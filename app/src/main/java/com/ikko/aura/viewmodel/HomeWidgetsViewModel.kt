@@ -704,7 +704,89 @@ class HomeWidgetsViewModel @Inject constructor(
             val seed = rotationSeed.value
             sectionsSettled.first { it }
             val live = uiState.first { it.loaded && it.sectionsSeed == seed && it.sections.isNotEmpty() }
-            sectionsHeld.value = enrichSectionCovers(live.sections)
+            val valid = validateSections(live.sections)
+            sectionsHeld.value = enrichSectionCovers(valid)
+            // The reserve of each row is checked behind it: what takes the place of an album that goes is as sure as what is shown.
+            fillSpares(valid, live.sections)
+        }
+    }
+
+    /** Albums of the sources that were found to open (a page that loads, songs that play): the only ones that may be offered or take a place. */
+    private val opened = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** Whether an album may be shown: a local one, an artist's, a radio, or a source's album that was checked and opens. */
+    private fun mayShow(a: com.ikko.aura.data.home.SectionAlbum): Boolean =
+        a.album != null || a.isArtist || a.playsItems || a.sameAs in opened
+
+    /**
+     * The album as it will open, or null when it will not: an album of the source is only offered when its page has been found and read (or
+     * its songs are there to play, or its song is on the source). What opens at a tap is decided here, before the tile is drawn, not at the tap.
+     */
+    private suspend fun opens(item: com.ikko.aura.data.home.SectionAlbum): com.ikko.aura.data.home.SectionAlbum? {
+        if (item.album != null || item.isArtist || item.playsItems) return item
+        if (item.sameAs in unopenable) return null
+        val checked = kotlinx.coroutines.withTimeoutOrNull(12_000L) {
+            val ref = runCatching { albumRefOf(item) }.getOrNull()
+            when {
+                ref != null && runCatching { prepareAlbum(ref) }.getOrDefault(false) -> if (item.ref == null) item.copy(ref = ref) else item
+                item.items.isNotEmpty() -> item
+                songFor(item.title, item.artist) != null -> item
+                else -> null
+            }
+        }
+        if (checked != null) opened += checked.sameAs else unopenable += item.sameAs
+        return checked
+    }
+
+    /**
+     * The rows with only albums that open. An album that does not is replaced by the next one of the row's reserve; a row left with less than a
+     * line goes. When nothing of the sources answers at all (no network, the source off) nothing can be judged and the rows are left as they are.
+     */
+    private suspend fun validateSections(sections: List<com.ikko.aura.data.home.HomeSection>): List<com.ikko.aura.data.home.HomeSection> =
+        withContext(Dispatchers.IO) {
+            val gate = kotlinx.coroutines.sync.Semaphore(8)
+            class Result(val section: com.ikko.aura.data.home.HomeSection, val keep: List<com.ikko.aura.data.home.SectionAlbum>, val next: Int)
+            val results = kotlinx.coroutines.coroutineScope {
+                sections.map { section ->
+                    async {
+                        val target = section.albums.size
+                        val pool = section.albums + section.spare
+                        val keep = ArrayList<com.ikko.aura.data.home.SectionAlbum>()
+                        section.albums.map { a -> async { gate.withPermit { opens(a) } } }.awaitAll().filterNotNullTo(keep)
+                        var next = section.albums.size
+                        while (keep.size < target && next < pool.size) {
+                            gate.withPermit { opens(pool[next]) }?.let { keep += it }
+                            next++
+                        }
+                        Result(section, keep, next)
+                    }
+                }.awaitAll()
+            }
+            val externalTried = results.sumOf { r -> (r.section.albums + r.section.spare).take(r.next).count { it.album == null && !it.isArtist && !it.playsItems } }
+            val externalOk = results.sumOf { r -> r.keep.count { it.album == null && !it.isArtist && !it.playsItems } }
+            if (externalTried > 0 && externalOk == 0) return@withContext sections
+            results.mapNotNull { r ->
+                if (r.keep.size < r.section.albums.size) null
+                else r.section.copy(albums = r.keep, spare = (r.section.albums + r.section.spare).drop(r.next).filter { mayShow(it) })
+            }
+        }
+
+    /** The reserve of the held rows, checked in the background and added to them as it is (up to a page's worth). */
+    private fun fillSpares(held: List<com.ikko.aura.data.home.HomeSection>, original: List<com.ikko.aura.data.home.HomeSection>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val gate = kotlinx.coroutines.sync.Semaphore(4)
+            for (section in held) {
+                val source = original.firstOrNull { it.id == section.id } ?: continue
+                val shownKeys = section.albums.mapTo(HashSet()) { it.sameAs }
+                for (candidate in source.spare) {
+                    if (section.spare.size >= 12) break
+                    if (candidate.sameAs in shownKeys || mayShow(candidate).not() && candidate.sameAs in unopenable) continue
+                    val ok = gate.withPermit { opens(candidate) } ?: continue
+                    sectionsHeld.value = sectionsHeld.value?.map { s ->
+                        if (s.id == section.id && s.spare.none { it.sameAs == ok.sameAs } && s.spare.size < 12) s.copy(spare = s.spare + ok) else s
+                    }
+                }
+            }
         }
     }
 
@@ -756,8 +838,10 @@ class HomeWidgetsViewModel @Inject constructor(
         // The rows are the ones held, never the live ones: nothing moves in them because of what is played or found meanwhile.
         // Not drawn before they have settled, rather than drawn and then drawn again.
         val sections = rows?.let { com.ikko.aura.data.home.SectionHold.reconcile(
-            it, live.sections, blocked.mapTo(HashSet()) { b -> b.key }, refused,
-            poolOf = { id -> live.rotation?.let { ctx -> com.ikko.aura.data.home.HomeRotation.pool(id, ctx) }.orEmpty() },
+            it,
+            live.sections.map { s -> s.copy(albums = s.albums.filter(::mayShow), spare = s.spare.filter(::mayShow)) },
+            blocked.mapTo(HashSet()) { b -> b.key }, refused,
+            poolOf = { id -> live.rotation?.let { ctx -> com.ikko.aura.data.home.HomeRotation.pool(id, ctx) }.orEmpty().filter(::mayShow) },
         ) }
             ?: emptyList()
         // Nothing held until there is something to hold: a library still being read must not freeze empty carousels.
