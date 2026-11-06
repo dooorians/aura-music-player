@@ -549,7 +549,7 @@ class CrossfadeController(
         // Arm early: the standby has to open the incoming track and buffer to
         // its cue point, and that work has to be finished by the time the fade
         // is due rather than started then.
-        if (remaining > fade + ARM_LEAD_MS) return
+        if (remaining > fade + armLeadFor(player)) return
 
         begin(fade, endMs = duration, smart = false)
     }
@@ -676,7 +676,7 @@ class CrossfadeController(
         // the plan's own start rather than a fixed offset from track end —
         // an analyzed mix-out anchor can place that start well before the
         // file actually ends.
-        if (remaining > ARM_LEAD_MS) return
+        if (remaining > armLeadFor(player)) return
 
         begin(
             fade,
@@ -829,6 +829,21 @@ class CrossfadeController(
      * is applied before a note has been rendered rather than being switched on
      * underneath one already playing.
      */
+    /**
+     * How long before the fade the standby starts loading the next song. A song from a source has to be resolved and
+     * fetched, and a local one opened at its cue point; a standby that is not ready when the song ends is a transition
+     * dropped, heard as a plain cut. Arming costs nothing audible, so it errs early.
+     */
+    /** The id of the song the standby was loaded to play next. */
+    private var armedNextId: String? = null
+
+    private fun armLeadFor(player: ExoPlayer): Long {
+        val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let { player.getMediaItemAt(it) }
+        val scheme = next?.localConfiguration?.uri?.scheme
+        val local = scheme == null || scheme == "content" || scheme == "file"
+        return if (local) ARM_LEAD_MS else ARM_LEAD_STREAMED_MS
+    }
+
     private fun begin(
         fade: Long,
         endMs: Long,
@@ -875,6 +890,7 @@ class CrossfadeController(
         // fight each other. Undone in [finish].
         into.setPlaybackSpeed((AutomixSettings.playbackSpeed.value * incomingPlaybackRate).toFloat())
         into.volume = 0f
+        armedNextId = items.getOrNull(nextIndex)?.mediaId
         into.setMediaItems(items, nextIndex, incomingCueTimeMs)
         // Buffers without sounding. Started for real in [startFade].
         into.playWhenReady = false
@@ -895,6 +911,10 @@ class CrossfadeController(
         val out = outgoing ?: return bail()
         val into = incoming ?: return bail()
         if (!stillWorthFading()) return bail()
+        // The song to come was changed under the standby (moved, removed, queue reordered) while it waited, now that it
+        // waits longer: what it holds is not what plays next, so it is dropped and armed again on the right one.
+        val nextNow = out.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let { out.getMediaItemAt(it).mediaId }
+        if (nextNow != armedNextId) return bail()
         // Paused while armed: the transition is no longer imminent, and holding
         // a prepared decoder open against a stopped player is worse than arming
         // again when playback resumes.
@@ -908,7 +928,10 @@ class CrossfadeController(
         // A standby that never got the incoming track ready has nothing to fade
         // up. Give up and let the queue move on plainly rather than fading into
         // silence.
-        if (expired && !ready) return bail()
+        if (expired && !ready) {
+            Log.w(TAG, "standby not ready after ${ARM_TIMEOUT_MS}ms (state=${into.playbackState}): transition dropped")
+            return bail()
+        }
 
         // Wait for the track to actually reach the fade point. [fadeEndMs] is
         // the track's own duration in standard mode, or a Automix plan's
@@ -1463,7 +1486,10 @@ class CrossfadeController(
          * transition that arrives before its incoming track is ready is one that
          * gets dropped.
          */
-        const val ARM_LEAD_MS = 4_000L
+        const val ARM_LEAD_MS = 8_000L
+
+        /** The same for a song that comes from a source: it has to be resolved and fetched first. */
+        const val ARM_LEAD_STREAMED_MS = 16_000L
 
         /**
          * States in which a track is measured well enough to be *entered* on.
@@ -1485,7 +1511,7 @@ class CrossfadeController(
          * become ready. Past this the queue is left to move on plainly, which is
          * a missed crossfade rather than a broken one.
          */
-        const val ARM_TIMEOUT_MS = 12_000L
+        const val ARM_TIMEOUT_MS = 24_000L
 
         /**
          * Where the outgoing low-pass sits the instant a filter ride begins.
