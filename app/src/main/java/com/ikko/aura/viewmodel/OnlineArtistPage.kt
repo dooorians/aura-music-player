@@ -94,13 +94,9 @@ class OnlineArtistPage(
     private fun findSimilar() {
         val source = deezer ?: return
         scope.launch(Dispatchers.IO) {
-            val key = com.ikko.aura.reco.ArtistNames.primaryKey(name)
-            val me = runCatching { source.searchArtist(name, 5) }.getOrNull()
-                ?.firstOrNull { com.ikko.aura.reco.ArtistNames.primaryKey(it.name) == key } ?: return@launch
-            val close = runCatching { source.getRelatedArtists(me.id, 20) }.getOrDefault(emptyList())
-                .filter { com.ikko.aura.reco.ArtistNames.primaryKey(it.name) != key }
+            val close = similarArtistsOf(source, name)
             if (close.isEmpty()) return@launch
-            _state.update { it.copy(similar = close.map { SimilarArtist(it.name, it.pictureXl) }) }
+            _state.update { it.copy(similar = close) }
         }
     }
 
@@ -207,4 +203,22 @@ internal object ArtistPageCache {
     @Synchronized fun get(name: String): YtmArtistState? = pages[name.lowercase()]
 
     @Synchronized fun put(name: String, state: YtmArtistState) { pages[name.lowercase()] = state }
+}
+
+/**
+ * The artists the catalogue gives as close to [name], closest first. The catalogue may hold several sheets for one name (an "Adela" with no
+ * relations next to the "ADÉLA" that has them): each sheet whose name matches is tried, in the order of the search, and the first with
+ * close artists wins. Empty when the catalogue knows none.
+ */
+internal suspend fun similarArtistsOf(deezer: com.ikko.aura.data.deezer.DeezerClient, name: String): List<SimilarArtist> {
+    val key = com.ikko.aura.reco.ArtistNames.primaryKey(name)
+    val sheets = runCatching { deezer.searchArtist(name, 8) }.getOrDefault(emptyList())
+        .filter { com.ikko.aura.reco.ArtistNames.primaryKey(it.name) == key }
+        .take(3)
+    for (sheet in sheets) {
+        val close = runCatching { deezer.getRelatedArtists(sheet.id, 20) }.getOrDefault(emptyList())
+            .filter { com.ikko.aura.reco.ArtistNames.primaryKey(it.name) != key }
+        if (close.isNotEmpty()) return close.map { SimilarArtist(it.name, it.pictureXl) }
+    }
+    return emptyList()
 }

@@ -81,12 +81,8 @@ class ArtistLinksViewModel @Inject constructor(
         val flow = MutableStateFlow<List<SimilarArtist>>(emptyList())
         similarFlows[name] = flow
         viewModelScope.launch(Dispatchers.IO) {
-            val key = ArtistNames.primaryKey(name)
-            val me = runCatching { deezer.searchArtist(name, 5) }.getOrNull()
-                ?.firstOrNull { ArtistNames.primaryKey(it.name) == key } ?: return@launch
-            val close = runCatching { deezer.getRelatedArtists(me.id, 20) }.getOrDefault(emptyList())
-                .filter { ArtistNames.primaryKey(it.name) != key }
-            if (close.isNotEmpty()) flow.value = close.map { SimilarArtist(it.name, it.pictureXl) }
+            val close = similarArtistsOf(deezer, name)
+            if (close.isNotEmpty()) flow.value = close
         }
         return flow
     }
