@@ -177,6 +177,20 @@ class SettingsStore @Inject constructor(
         prefs[automixKey] ?: false
     }
 
+    private val autoplaySimilarKey = booleanPreferencesKey("autoplay_similar")
+
+    /**
+     * Whether the queue keeps itself going with similar music when few songs are left to come. It used to ride on the Automix
+     * switch; until the listener chooses, it follows that switch, so nobody's playback changes on update.
+     */
+    val autoplaySimilarEnabled = setting { prefs ->
+        prefs[autoplaySimilarKey] ?: (prefs[automixKey] ?: false)
+    }
+
+    suspend fun setAutoplaySimilarEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[autoplaySimilarKey] = enabled }
+    }
+
     /** Skips the silence at the start and end of local tracks. On by default. */
     val trimSilenceEnabled = setting { prefs -> prefs[trimSilenceKey] ?: true }
 

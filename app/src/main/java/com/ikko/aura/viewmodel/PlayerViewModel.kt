@@ -70,6 +70,8 @@ data class PlayerUiState(
     val primaryColor: Color = AuraColors.DefaultPrimary,
     val audioOutput: AudioOutputState = AudioOutputState(),
     val automixEnabled: Boolean = false,
+    /** The queue is topped up with similar music when few songs are left (the "Lecture automatique de musique similaire" switch). */
+    val autoplaySimilar: Boolean = false,
     /** What the app's background is lit with: the playing cover's colours. */
     val albumTheme: AlbumTheme = AlbumTheme.Neutral,
 )
@@ -112,7 +114,7 @@ class PlayerViewModel @Inject constructor(
      */
     private fun refillIfNeeded() {
         val state = _uiState.value
-        if (!state.automixEnabled || refilling || state.currentTrack == null) return
+        if (!state.autoplaySimilar || refilling || state.currentTrack == null) return
         val remaining = state.queue.size - state.queueIndex - 1
         if (remaining >= com.ikko.aura.reco.RecommendationConfig.REFILL_BELOW) return
         refilling = true
@@ -450,6 +452,13 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             settingsStore.automixEnabled.collect { enabled ->
                 _uiState.update { it.copy(automixEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            settingsStore.autoplaySimilarEnabled.collect { enabled ->
+                _uiState.update { it.copy(autoplaySimilar = enabled) }
+                // Turned on mid-queue: the queue is topped up now, not at the next song.
+                if (enabled) refillIfNeeded()
             }
         }
         viewModelScope.launch {
