@@ -63,6 +63,13 @@ class ArtistLinksViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The songs of the ranking that were shown on an artist's page (by their ids, in their order), by artist and side. Kept for as long as the
+     * page is in the back stack: back from an album or a single, the ranking is put back as it was, not worked out again (placeholders, fade,
+     * and an order that could change under the finger).
+     */
+    val rankingShown = HashMap<String, List<String>>()
+
     private var onlinePage: OnlineArtistPage? = null
     private var onlineName: String? = null
 

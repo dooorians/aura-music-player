@@ -216,7 +216,12 @@ fun ArtistPageContent(
         // The five songs that lead the artist's page, in the order the page has them (a source's own is its ranking).
         // A local artist's: the songs played most. An artist of a source: the source's own order.
         val fullRanking = remember(uiState.tracks, uiState.ranked) { uiState.ranked.ifEmpty { uiState.tracks } }
-        val ranking = remember(fullRanking) { fullRanking.take(5) }
+        // What was shown the last time this page was up (see ArtistLinksViewModel.rankingShown): put back as it was, if all its songs are still there.
+        val rankingKey = "${uiState.name}|$showOnline"
+        val remembered = remember(rankingKey) {
+            links.rankingShown[rankingKey]?.let { ids -> ids.mapNotNull { id -> fullRanking.firstOrNull { it.id == id } }.takeIf { it.size == ids.size } }
+        }
+        val ranking = remember(fullRanking, remembered) { remembered ?: fullRanking.take(5) }
         // The ranking appears whole: while the line under one of its five songs is still being found (a song of a source has no album of
         // its own) it stays as grey shapes, and its rows come in together, each with its line. After a while it is shown as it is.
         var rankingWaitOver by remember(uiState.name) { androidx.compose.runtime.mutableStateOf(false) }
@@ -227,11 +232,14 @@ fun ArtistPageContent(
         val rankingKnown = ranking.all { t ->
             (t.album.isNotBlank() && t.album != "YouTube Music") || uiState.subtitleOf.containsKey(t.id) || uiState.albumOf.containsKey(t.id)
         }
-        val rankingReady = rankingKnown || rankingWaitOver
+        val rankingReady = rankingKnown || rankingWaitOver || remembered != null
         val hasRanking = !loading && ranking.isNotEmpty() && rankingReady
         val showRankingSkeleton = loading || (ranking.isNotEmpty() && !rankingReady)
         // The ranking came in after the page (its lines were waited for): its rows fade in as they arrive.
-        val rankingLate = remember { !hasRanking }
+        val rankingLate = remember { !hasRanking && remembered == null }
+        androidx.compose.runtime.LaunchedEffect(hasRanking, ranking) {
+            if (hasRanking) links.rankingShown[rankingKey] = ranking.map { it.id }
+        }
         val rankAccent = com.ikko.aura.ui.components.rememberPlayerAccent()
         // Artists close to this one come from another source, often after the rest of the page: when they arrive late they fade in.
         val similarLate = remember { uiState.similar.isEmpty() }
