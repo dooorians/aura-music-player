@@ -362,7 +362,10 @@ fun AlbumPageContent(
                             },
                             onFavorite = onFavorite,
                             // The source switch: this page lists what is on the device (local) or the whole album (online).
-                            online = if (uiState.loading) true else if (streamed != null) streamed.onShowFullAlbum == null else showOnline,
+                            // Known from the first frame: a streamed page says which side it opens on (its route), loaded or not. Only a page with no such
+                            // information (the placeholder) shows the online side while it loads. The switch used to open on "En ligne" and slide to
+                            // "Local" once the album was in.
+                            online = if (streamed != null) streamed.onShowFullAlbum == null else if (uiState.loading) true else showOnline,
                             onlineAvailable = fullAlbum != null || (streamed != null && streamed.onShowFullAlbum == null),
                             localAvailable = streamed?.localAvailable ?: true,
                             onSource = { toOnline ->
@@ -785,10 +788,10 @@ private fun AlbumHeader(
             modifier = Modifier.heroRise(0, rows = true),
             favorite = uiState.isFavorite,
             onFavorite = onFavorite,
-            // The "+" opens the page's menu: add to a playlist, play next, download, the whole album...
+            // The three dots open the page's menu: add to a playlist, play next, download, the whole album...
             add = {
                 Box(moreAnchor) {
-                    com.ikko.aura.ui.components.AddButton(onClick = onMore)
+                    com.ikko.aura.ui.components.MoreButton(onClick = onMore)
                     moreMenu()
                 }
             },
