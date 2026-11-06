@@ -241,7 +241,6 @@ fun rememberMixArt(ambience: CardAmbience, tracks: List<Track>, sizePx: Int = 51
     val context = LocalContext.current
     val day = remember { java.time.LocalDate.now().toEpochDay() }
     val albums = remember(tracks) { tracks.distinctBy { it.albumId }.take(MixGradients.ALBUMS) }
-    if (albums.isEmpty() && tracks.isEmpty()) return null
     // Built once per set of albums, not on every recomposition of the card that shows it.
     val key = remember(ambience, day, albums, sizePx) {
         "${ambience.ordinal}:$day:${albums.joinToString(",") { it.albumId.toString() }}:$sizePx"

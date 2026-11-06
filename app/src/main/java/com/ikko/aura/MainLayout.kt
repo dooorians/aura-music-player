@@ -956,6 +956,9 @@ fun MainLayout() {
             } else {
                 pageTheme.value ?: backdrop.theme
             }
+        }.let { found ->
+            // Nothing played (a fresh start, a profile that was reset) and no page with a cover of its own: the app's own colours, not grey.
+            if (!backdrop.hasTrack && found === AlbumTheme.Neutral) AlbumTheme.Default else found
         }
         val ectoPalette = remember(currentTheme) {
             val neutral = currentTheme === AlbumTheme.Neutral || currentTheme.hue == null

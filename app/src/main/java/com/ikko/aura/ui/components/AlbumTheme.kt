@@ -47,6 +47,19 @@ class AlbumTheme(
 
     companion object {
         /** Before the cover has been read, and for a cover with no colour to speak of. */
+        /**
+         * The look of the app when nothing has been played (a fresh install, a profile that was reset): the app's own indigo, lit as a cover
+         * is. The neutral theme is for a cover that has no colour; no cover at all is not the same thing, and left the background grey.
+         */
+        val Default = AlbumTheme(
+            accent = Color(0xFF8F9BFF),
+            accentSoft = Color(0xFFC4CBFF),
+            onAccent = Color(0xFF0B0C1F),
+            solid = Color(0xFF12143A),
+            glows = listOf(Color(0xFF3A40B0), Color(0xFF6B3FB0)),
+            hue = 234f,
+        )
+
         val Neutral = AlbumTheme(
             accent = Color(0xFFE6E6EA),
             accentSoft = Color(0xFFF4F4F6),
