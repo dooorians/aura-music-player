@@ -471,9 +471,10 @@ object HomeRotation {
                 row("scene:${s.id}", s.title, ranked(albums, c, "scene:${s.id}") { 1.0 }, used, c.seed, "scene:${s.id}", shuffle = false)
             }
         }
-        // The concerts of the artists the listener knows.
+        // The concerts of the artists the listener knows first, then of the ones who could please them (the pool is drawn from their taste: the artists
+        // close to the ones they play): ranked by how close to the listener's taste, not restricted to what they already play.
         list += Candidate("live", "live", "live") { used ->
-            val albums = c.external.filter { a -> a.album == null && isLiveAlbum(a.title) && creditKeys(a).any { it in c.knownArtists } }
+            val albums = c.external.filter { a -> a.album == null && isLiveAlbum(a.title) }
             row("live", "En concert", ranked(albums, c, "live") { 1.0 }, used, c.seed, "live", shuffle = false, kicker = "Sur scène")
         }
         // The slow albums of the library, by the tempo Automix measured (the sources give none).
