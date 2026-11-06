@@ -82,7 +82,7 @@ fun YtmAlbumScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     // The cover the trip carried: kept for the life of the page, so when the source's own picture arrives it does not replace
     // the one on show (that swap was a blink of the cover as the page opened).
-    val tripCover = remember { if (hero.phase != com.ikko.aura.ui.components.HeroPhase.Idle) hero.uri else null }
+    val tripCover = remember { if (hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening) hero.uri else null }
 
     when {
         state.failed -> GradientScreenScaffold { Failed(onRetry = viewModel::load) }
@@ -185,7 +185,7 @@ fun RemoteAlbumScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     // The cover the trip carried: kept for the life of the page, so when the source's own picture arrives it does not replace
     // the one on show (that swap was a blink of the cover as the page opened).
-    val tripCover = remember { if (hero.phase != com.ikko.aura.ui.components.HeroPhase.Idle) hero.uri else null }
+    val tripCover = remember { if (hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening) hero.uri else null }
 
     when {
         state.failed -> GradientScreenScaffold { Failed(onRetry = viewModel::load) }
