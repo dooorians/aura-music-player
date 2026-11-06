@@ -944,7 +944,7 @@ class HeroState {
     }
 
     /** How much of an item of the list that is clearing (or coming back) is still there, and how big. */
-    internal fun rippleOf(center: Offset, own: Boolean, unitPx: Float, fast: Boolean = false, withFirst: Boolean = false, early: Boolean = false): Pair<Float, Float> {
+    internal fun rippleOf(center: Offset, own: Boolean, unitPx: Float, fast: Boolean = false, withFirst: Boolean = false, early: Boolean = false, withOthers: Boolean = false): Pair<Float, Float> {
         if (fromPlayer) return 1f to 1f
         val c = srcCover?.center ?: srcTitle?.rect?.center ?: return 1f to 1f
         val dx = center.x - c.x
@@ -964,7 +964,8 @@ class HeroState {
             HeroPhase.Closing -> {
                 // The touched item of Home waits 200 ms and comes in on its own. In the library's lists ([early]) it comes back with the
                 // others, on the same clock: alone, it was the last to return and the quickest, and read as a blink beside the rest.
-                if (own && !early) {
+                // [withOthers]: the same for a row of tiles (the library's recent albums) that is not rebuilt: the touched one comes back with its neighbours.
+                if (own && !early && !withOthers) {
                     val t = ((returnMs() - 200f) / 220f).coerceIn(0f, 1f)
                     return EaseOut.transform(t) to 1f
                 }
@@ -1022,6 +1023,7 @@ fun Modifier.heroRipple(
     shiftX: (() -> Float)? = null,
     withFirst: Boolean = false,
     early: Boolean = false,
+    withOthers: Boolean = false,
 ): Modifier {
     val center = remember { floatArrayOf(Float.NaN, Float.NaN) }
     val unitPx = with(LocalDensity.current) { designUnit().toPx() }
@@ -1045,7 +1047,7 @@ fun Modifier.heroRipple(
             // Not placed yet (composed during the trip): treated as being at the touched item, so it never shows at full
             // strength for a frame, and this block still reads the trip's clocks, so it is redrawn with them.
             val at = if (center[0].isNaN()) hero.srcCover?.center ?: Offset.Zero else Offset(center[0], center[1])
-            val (a, s) = hero.rippleOf(at, key != null && hero.matchesSource(key), unitPx, fast, withFirst, early)
+            val (a, s) = hero.rippleOf(at, key != null && hero.matchesSource(key), unitPx, fast, withFirst, early, withOthers)
             alpha = a * base
             scaleX = s
             scaleY = s
