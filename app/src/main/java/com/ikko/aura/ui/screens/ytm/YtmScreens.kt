@@ -71,10 +71,10 @@ fun YtmAlbumScreen(
     val complete by viewModel.complete.collectAsStateWithLifecycle()
     // The last downloaded song going (the download removed from the check's menu) leaves nothing on the device to list: the page
     // goes to the whole album, where the plus is to download it again.
-    var hadLocal by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(hasLocal) }
+    val hadLocal = androidx.compose.runtime.remember { booleanArrayOf(hasLocal) }
     androidx.compose.runtime.LaunchedEffect(hasLocal) {
-        if (hadLocal && !hasLocal && !online) viewModel.setOnline(true)
-        hadLocal = hasLocal
+        if (hadLocal[0] && !hasLocal && !online) viewModel.setOnline(true)
+        hadLocal[0] = hasLocal
     }
     val kept by playerViewModel.keptStreamedIds.collectAsStateWithLifecycle()
     val downloads by playerViewModel.downloadStates.collectAsStateWithLifecycle()
@@ -174,10 +174,10 @@ fun RemoteAlbumScreen(
     val complete by viewModel.complete.collectAsStateWithLifecycle()
     // The last downloaded song going (the download removed from the check's menu) leaves nothing on the device to list: the page
     // goes to the whole album, where the plus is to download it again.
-    var hadLocal by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(hasLocal) }
+    val hadLocal = androidx.compose.runtime.remember { booleanArrayOf(hasLocal) }
     androidx.compose.runtime.LaunchedEffect(hasLocal) {
-        if (hadLocal && !hasLocal && !online) viewModel.setOnline(true)
-        hadLocal = hasLocal
+        if (hadLocal[0] && !hasLocal && !online) viewModel.setOnline(true)
+        hadLocal[0] = hasLocal
     }
     val kept by playerViewModel.keptStreamedIds.collectAsStateWithLifecycle()
     val downloads by playerViewModel.downloadStates.collectAsStateWithLifecycle()
