@@ -168,6 +168,8 @@ class StreamedAlbumControls(
     val downloads: Map<String, DownloadEntry>,
     val onDownloadAlbum: () -> Unit,
     val onRemoveAlbumDownloads: () -> Unit,
+    /** Only the downloaded files go; the songs stay in the library, as streams. */
+    val onRemoveDownloadFiles: () -> Unit = {},
     val onDownloadTrack: (Track) -> Unit,
     /** Run before the songs are handed to something that only knows their ids (the add-to-playlist dialog). */
     val prepare: suspend () -> Unit,
@@ -177,6 +179,8 @@ class StreamedAlbumControls(
     val onShowLocal: (() -> Unit)? = null,
     /** Whether anything of the album is on the device: the "Local" side of the source switch has nothing to show otherwise. */
     val localAvailable: Boolean = true,
+    /** Every song of the album the app knows is on the device (downloaded): on the "Local" side, where the page lists only those. */
+    val completeOnDevice: Boolean = false,
 )
 
 /**
@@ -301,7 +305,7 @@ fun AlbumPageContent(
     // Not while the player is open over this page: its own back closes the player, and this one would leave the page too
     // (and play the page's return) from under it.
     val sheetCard = com.ikko.aura.LocalSheetCard.current
-    androidx.activity.compose.BackHandler(enabled = sheetCard.owner == null || sheetCard.leavingSideways) {
+    val leavePage = {
         // The whole album, opened from the page of what is downloaded of it, has no trip of its own to close: the one
         // that is open belongs to the page under it (closing it here would hide that page for good).
         val under = navController.previousBackStackEntry?.destination?.route.orEmpty()
@@ -309,6 +313,11 @@ fun AlbumPageContent(
         if (hero.canClose && !overAlbum) hero.startClosing()
         navController.popBackStack()
     }
+    androidx.activity.compose.BackHandler(enabled = sheetCard.owner == null || sheetCard.leavingSideways) { leavePage() }
+    val checkMenuState = com.ikko.aura.ui.components.rememberGlassMenuState()
+    val fullyDownloaded = streamed != null && !uiState.loading && uiState.tracks.isNotEmpty() &&
+        uiState.tracks.all { streamed.downloads[it.id]?.state == DownloadState.DONE } &&
+        (streamed.onShowFullAlbum == null || streamed.completeOnDevice)
 
     androidx.compose.runtime.CompositionLocalProvider(LocalPageTheme provides localPageThemeState) {
     MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
@@ -374,12 +383,26 @@ fun AlbumPageContent(
                                 else if (streamed == null) showOnline = false
                                 else streamed.onShowLocal?.invoke()
                             },
-                            hasDownload = streamed != null,
+                            hasDownload = streamed != null && !uiState.loading,
                             downloadSlot = {
-                                if (streamed != null) {
-                                    AlbumDownloadChip(uiState.tracks, streamed)
-                                }
+                                if (streamed != null) AlbumDownloadButton(uiState.tracks, streamed)
                             },
+                            // An album wholly downloaded (and not mixed with another): the switch gives its place to a check, which opens
+                            // what can be done with the download. The online side lists the whole album, so all of it downloaded is
+                            // known there; the local side lists only what is on the device, and the page says whether that is all of it.
+                            checkSlot = if (fullyDownloaded && streamed != null) { {
+                                Box(Modifier.glassMenuAnchor(checkMenuState)) {
+                                    com.ikko.aura.ui.components.CheckButton(onClick = { checkMenuState.open() })
+                                    DownloadedMenu(
+                                        state = checkMenuState,
+                                        onRemoveFiles = streamed.onRemoveDownloadFiles,
+                                        onRemoveFromLibrary = {
+                                            streamed.onRemoveAlbumDownloads()
+                                            leavePage()
+                                        },
+                                    )
+                                }
+                            } } else null,
                             onMore = { if (!uiState.loading) moreMenuState.open() },
                             moreAnchor = Modifier.glassMenuAnchor(moreMenuState),
                             moreMenu = {
@@ -639,6 +662,7 @@ private fun AlbumHeader(
     moreAnchor: Modifier = Modifier,
     downloadSlot: @Composable () -> Unit = {},
     hasDownload: Boolean = false,
+    checkSlot: (@Composable () -> Unit)? = null,
     onArtist: () -> Unit = {},
     artistTripKey: String? = null,
     artistTripAnyOfKind: Boolean = false,
@@ -788,6 +812,8 @@ private fun AlbumHeader(
             modifier = Modifier.heroRise(0, rows = true),
             favorite = uiState.isFavorite,
             onFavorite = onFavorite,
+            check = checkSlot,
+            download = if (hasDownload && checkSlot == null) downloadSlot else null,
             // The three dots open the page's menu: add to a playlist, play next, download, the whole album...
             add = {
                 Box(moreAnchor) {
@@ -1090,6 +1116,42 @@ private fun DownloadBadge(entry: DownloadEntry?, accent: State<Color>, onDownloa
 }
 
 /** The album's download as one icon (in the header's capsule): its arrow, its progress ring, its check. */
+@Composable
+internal fun AlbumDownloadButton(tracks: List<Track>, controls: StreamedAlbumControls) {
+    val states = remember(tracks, controls.downloads) { tracks.map { controls.downloads[it.id] } }
+    val busy = remember(states) { states.any { it?.state == DownloadState.QUEUED || it?.state == DownloadState.DOWNLOADING } }
+    if (busy) {
+        val progress = states.sumOf { (it?.progress ?: 0f).toDouble() }.toFloat() / tracks.size.coerceAtLeast(1)
+        com.ikko.aura.ui.components.GlassCircle(onClick = {}) {
+            CircularProgressIndicator(
+                progress = { progress.coerceIn(0.03f, 1f) },
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+                color = Color.White,
+                trackColor = Color.White.copy(alpha = 0.2f),
+            )
+        }
+    } else {
+        com.ikko.aura.ui.components.AddButton(onClick = { controls.onDownloadAlbum() })
+    }
+}
+
+/** What the check of a downloaded album opens: nothing, only the download, or the album out of the library (the page then closes). */
+@Composable
+private fun DownloadedMenu(
+    state: com.ikko.aura.ui.components.GlassMenuState,
+    onRemoveFiles: () -> Unit,
+    onRemoveFromLibrary: () -> Unit,
+) {
+    com.ikko.aura.ui.components.DesignMenu(state = state, width = 304.dp, shade = 0.30f) {
+        val go: (() -> Unit) -> () -> Unit = { action -> { state.close(); action() } }
+        com.ikko.aura.ui.components.DesignMenuRow("Annuler", go {}, icon = CupertinoIcons.Close)
+        com.ikko.aura.ui.components.DesignMenuDivider()
+        com.ikko.aura.ui.components.DesignMenuRow("Supprimer le téléchargement", go(onRemoveFiles), icon = CupertinoIcons.ArrowDownCircle)
+        com.ikko.aura.ui.components.DesignMenuRow("Supprimer de la bibliothèque", go(onRemoveFromLibrary), icon = CupertinoIcons.Delete, danger = true)
+    }
+}
+
 @Composable
 internal fun AlbumDownloadChip(tracks: List<Track>, controls: StreamedAlbumControls) {
     // Counted once per change of the songs or of their downloads, not on every recomposition of the header.

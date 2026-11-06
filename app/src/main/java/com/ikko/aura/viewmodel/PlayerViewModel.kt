@@ -642,6 +642,11 @@ class PlayerViewModel @Inject constructor(
      */
     fun removeDownloads(tracks: List<Track>) = unkeepStreamed(tracks)
 
+    /** Only the downloaded files go: the songs stay in the library, as streams, and can be downloaded again. */
+    fun removeDownloadFiles(tracks: List<Track>) {
+        viewModelScope.launch(Dispatchers.IO) { runCatching { ytmDownloads.remove(tracks.map { it.id }) } }
+    }
+
     fun playQueue(
         tracks: List<Track>,
         startIndex: Int,

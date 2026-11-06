@@ -53,6 +53,16 @@ class RemoteAlbumViewModel @Inject constructor(
     private val _hasLocal = MutableStateFlow(false)
     /** Whether any of the album is on the device: what the "Local" side of the switch has to show. */
     val hasLocal: StateFlow<Boolean> = _hasLocal.asStateFlow()
+    private val _complete = MutableStateFlow(false)
+    /** Whether every song of the album the app knows is downloaded: the page then shows the check in place of the source switch. */
+    val complete: StateFlow<Boolean> = _complete.asStateFlow()
+
+    private suspend fun refreshLocal() {
+        val ref = "$sourceId:$albumId"
+        val done = library.downloadedOfAlbum(ref)
+        _hasLocal.value = done.isNotEmpty()
+        _complete.value = done.isNotEmpty() && done.size >= library.known().count { it.remoteAlbumId == ref }
+    }
     /** The album's reference on its source, for the page that lists all of it. */
     val ref: String get() = "$sourceId:$albumId"
 
@@ -80,7 +90,11 @@ class RemoteAlbumViewModel @Inject constructor(
         .mapLatest { track -> track?.let { AlbumPage(buildAlbumTheme(context, it), FileTags()) } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    init { load() }
+    init {
+        load()
+        // Downloads finishing or going change what is on the device and whether it is all there, while the page is open.
+        viewModelScope.launch { library.observeDoneKeys().collect { refreshLocal() } }
+    }
 
     fun toggleFavorite() {
         _state.value.tracks.firstOrNull()?.let { favoritesStore.toggle(it.albumId) }
@@ -91,7 +105,7 @@ class RemoteAlbumViewModel @Inject constructor(
         if (!keepPage) _state.value = YtmAlbumState()
         viewModelScope.launch {
             val onDevice = library.downloadedOfAlbum("$sourceId:$albumId")
-            _hasLocal.value = onDevice.isNotEmpty()
+            refreshLocal()
             if (!_online.value) {
                 if (onDevice.isNotEmpty()) {
                     _state.value = YtmAlbumState(

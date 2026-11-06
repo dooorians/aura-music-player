@@ -1,6 +1,7 @@
 package com.ikko.aura.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,6 +67,13 @@ fun ActionBar(
     divider: Boolean = true,
     /** Whether the En ligne / Local switch is there (a playlist has no other side). */
     source: Boolean = true,
+    /**
+     * Drawn in the place of the source switch when set (an album that is wholly downloaded): the switch morphs into it, and back
+     * into the switch when it is null again. A page that opens with either shows it at once, with no movement.
+     */
+    check: (@Composable () -> Unit)? = null,
+    /** The page's download button (a plus, or its progress), next to the menu's, when it has one. */
+    download: (@Composable () -> Unit)? = null,
     /** Whether shuffle and play are there (a playlist with no song has nothing to play). */
     playback: Boolean = true,
 ) {
@@ -77,7 +85,20 @@ fun ActionBar(
             horizontalArrangement = Arrangement.spacedBy(u * 12f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (source) SourceSwitch(online, onSource, onlineAvailable, localAvailable, colors.primaryFill, colors.primaryInk)
+            if (source) androidx.compose.animation.AnimatedContent(
+                targetState = check != null,
+                transitionSpec = {
+                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) +
+                        androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(220), initialScale = 0.82f)) togetherWith
+                        (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) +
+                            androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(140), targetScale = 0.82f)) using
+                        androidx.compose.animation.SizeTransform(clip = false)
+                },
+                label = "source-or-check",
+            ) { isCheck ->
+                if (isCheck && check != null) check()
+                else SourceSwitch(online, onSource, onlineAvailable, localAvailable, colors.primaryFill, colors.primaryInk)
+            }
             if (favorite != null) GlassCircle(onFavorite) {
                 FillableIcon(
                     outline = CupertinoIcons.Star, filled = CupertinoIcons.StarFilled, active = favorite,
@@ -85,6 +106,7 @@ fun ActionBar(
                 )
             }
             add?.invoke()
+            download?.invoke()
             Box(Modifier.weight(1f))
             if (playback) GlassCircle(onShuffle) {
                 Icon(CupertinoIcons.Shuffle, contentDescription = "Aléatoire", tint = Color.White, modifier = Modifier.size(u * 52f))
@@ -114,6 +136,23 @@ fun ActionBar(
 fun MoreButton(onClick: () -> Unit) {
     GlassCircle(onClick) {
         Icon(CupertinoIcons.MoreVertical, contentDescription = "Plus d'options", tint = Color.White, modifier = Modifier.size(designUnit() * 52f))
+    }
+}
+
+/** The check of an album that is wholly downloaded, in the page's accent: it opens the menu of what can be done with the download. */
+@Composable
+fun CheckButton(onClick: () -> Unit) {
+    val u = designUnit()
+    val colors = rememberAlbumButtonColors()
+    Box(
+        modifier = Modifier
+            .size(u * BUTTON_U)
+            .clip(CircleShape)
+            .background(colors.primaryFill)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(CupertinoIcons.Check, contentDescription = "Téléchargé", tint = colors.primaryInk, modifier = Modifier.size(u * 56f))
     }
 }
 

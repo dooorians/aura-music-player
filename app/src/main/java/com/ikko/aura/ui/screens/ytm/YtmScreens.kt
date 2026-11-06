@@ -68,6 +68,14 @@ fun YtmAlbumScreen(
     val page by viewModel.page.collectAsStateWithLifecycle()
     val online by viewModel.onlineFlow.collectAsStateWithLifecycle()
     val hasLocal by viewModel.hasLocal.collectAsStateWithLifecycle()
+    val complete by viewModel.complete.collectAsStateWithLifecycle()
+    // The last downloaded song going (the download removed from the check's menu) leaves nothing on the device to list: the page
+    // goes to the whole album, where the plus is to download it again.
+    var hadLocal by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(hasLocal) }
+    androidx.compose.runtime.LaunchedEffect(hasLocal) {
+        if (hadLocal && !hasLocal && !online) viewModel.setOnline(true)
+        hadLocal = hasLocal
+    }
     val kept by playerViewModel.keptStreamedIds.collectAsStateWithLifecycle()
     val downloads by playerViewModel.downloadStates.collectAsStateWithLifecycle()
     val hero = com.ikko.aura.ui.components.LocalHero.current
@@ -117,6 +125,7 @@ fun YtmAlbumScreen(
                     downloads = downloads,
                     onDownloadAlbum = { playerViewModel.downloadStreamed(tracks) },
                     onRemoveAlbumDownloads = { playerViewModel.removeDownloads(tracks) },
+                    onRemoveDownloadFiles = { playerViewModel.removeDownloadFiles(tracks) },
                     onDownloadTrack = { playerViewModel.downloadStreamed(listOf(it)) },
                     prepare = { playerViewModel.rememberForUse(tracks) },
                     // Opened from the library, the page lists what is on the device: the whole album is one step away.
@@ -124,6 +133,7 @@ fun YtmAlbumScreen(
                     onShowFullAlbum = if (online) null else { { viewModel.setOnline(true) } },
                     onShowLocal = if (online) { { viewModel.setOnline(false) } } else null,
                     localAvailable = hasLocal,
+                    completeOnDevice = complete,
                 ),
             )
         }
@@ -161,6 +171,14 @@ fun RemoteAlbumScreen(
     val page by viewModel.page.collectAsStateWithLifecycle()
     val online by viewModel.onlineFlow.collectAsStateWithLifecycle()
     val hasLocal by viewModel.hasLocal.collectAsStateWithLifecycle()
+    val complete by viewModel.complete.collectAsStateWithLifecycle()
+    // The last downloaded song going (the download removed from the check's menu) leaves nothing on the device to list: the page
+    // goes to the whole album, where the plus is to download it again.
+    var hadLocal by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(hasLocal) }
+    androidx.compose.runtime.LaunchedEffect(hasLocal) {
+        if (hadLocal && !hasLocal && !online) viewModel.setOnline(true)
+        hadLocal = hasLocal
+    }
     val kept by playerViewModel.keptStreamedIds.collectAsStateWithLifecycle()
     val downloads by playerViewModel.downloadStates.collectAsStateWithLifecycle()
     val hero = com.ikko.aura.ui.components.LocalHero.current
@@ -210,6 +228,7 @@ fun RemoteAlbumScreen(
                     downloads = downloads,
                     onDownloadAlbum = { playerViewModel.downloadStreamed(tracks) },
                     onRemoveAlbumDownloads = { playerViewModel.removeDownloads(tracks) },
+                    onRemoveDownloadFiles = { playerViewModel.removeDownloadFiles(tracks) },
                     onDownloadTrack = { playerViewModel.downloadStreamed(listOf(it)) },
                     prepare = { playerViewModel.rememberForUse(tracks) },
                     // Opened from the library, the page lists what is on the device: the whole album is one step away.
@@ -217,6 +236,7 @@ fun RemoteAlbumScreen(
                     onShowFullAlbum = if (online) null else { { viewModel.setOnline(true) } },
                     onShowLocal = if (online) { { viewModel.setOnline(false) } } else null,
                     localAvailable = hasLocal,
+                    completeOnDevice = complete,
                 ),
             )
         }

@@ -78,6 +78,15 @@ class YtmAlbumViewModel @Inject constructor(
     private val _hasLocal = MutableStateFlow(false)
     /** Whether any of the album is on the device: what the "Local" side of the switch has to show. */
     val hasLocal: StateFlow<Boolean> = _hasLocal.asStateFlow()
+    private val _complete = MutableStateFlow(false)
+    /** Whether every song of the album the app knows is downloaded: the page then shows the check in place of the source switch. */
+    val complete: StateFlow<Boolean> = _complete.asStateFlow()
+
+    private suspend fun refreshLocal() {
+        val done = library.downloadedOfAlbum(albumId)
+        _hasLocal.value = done.isNotEmpty()
+        _complete.value = done.isNotEmpty() && done.size >= library.known().count { it.remoteAlbumId == albumId }
+    }
 
     fun setOnline(on: Boolean) {
         if (on == _online.value) return
@@ -112,7 +121,7 @@ class YtmAlbumViewModel @Inject constructor(
         // The "Local" side opens as soon as a song of this album is on the device (downloaded), and closes when the last one goes:
         // it is not worked out once, when the page opens.
         viewModelScope.launch {
-            library.observeDoneKeys().collect { _hasLocal.value = library.downloadedOfAlbum(albumId).isNotEmpty() }
+            library.observeDoneKeys().collect { refreshLocal() }
         }
     }
 
@@ -125,7 +134,7 @@ class YtmAlbumViewModel @Inject constructor(
         if (!keepPage) _state.value = YtmAlbumState()
         viewModelScope.launch {
             val onDevice = library.downloadedOfAlbum(albumId)
-            _hasLocal.value = onDevice.isNotEmpty()
+            refreshLocal()
             // Once any of it is downloaded, the album is the one on the device: its downloaded songs, no network, from
             // wherever it is opened but the search.
             if (!_online.value) {
