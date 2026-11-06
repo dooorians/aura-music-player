@@ -290,6 +290,7 @@ fun NowPlayingScreen(
         return androidx.compose.ui.geometry.Rect(0f, top, dm.widthPixels.toFloat(), top + dm.widthPixels)
     }
     fun startAlbumTrip(playing: Track, albumId: Long): Boolean = heroState.beginFromPlayer(
+        anyOfKind = YtmLibrary.isStreamed(playing),
         key = "album:$albumId",
         uri = playing.artworkUri,
         cacheKey = playing.albumId.toString(),
@@ -305,6 +306,7 @@ fun NowPlayingScreen(
     // The artist's name rises to the page's head; the cover slips into the card of this album among the artist's (or
     // fades towards the name if it is not there); the title goes under it as its caption.
     fun startArtistTrip(playing: Track, artistId: Long): Boolean = heroState.beginFromPlayer(
+        anyOfKind = YtmLibrary.isStreamed(playing),
         key = "artist:$artistId",
         uri = playing.artworkUri,
         cacheKey = playing.albumId.toString(),

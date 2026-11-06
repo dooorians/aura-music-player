@@ -1143,6 +1143,14 @@ fun MainLayout() {
                     if (isSheet(initialState)) { sheetFlags.closing = false; sheetFlags.away = true }
                     val base: ExitTransition = when {
                         isSheet(targetState) -> AuraMotion.sheetUnderExit
+                        // An album or artist page under the player, left for another one that the player opens: it is gone at once,
+                        // not dimmed behind the new page, where its words showed through and mixed with the new page's.
+                        isUnderPlayer(initialState) && hero.armed && hero.fromPlayer &&
+                            isHeroPageRoute(initialState.destination.route) && isHeroPageRoute(targetState.destination.route) -> {
+                            sheetFlags.closing = false
+                            sheetFlags.away = true
+                            fadeOut(tween(90, easing = LinearEasing))
+                        }
                         isUnderPlayer(initialState) -> {
                             sheetFlags.closing = false
                             sheetFlags.away = true

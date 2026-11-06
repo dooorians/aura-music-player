@@ -534,14 +534,23 @@ class HeroState {
         coverAlbumTitle: String? = null,
         lyrics: Boolean = false,
         radiusPx: Float = if (lyrics) 0f else 72f,
+        /**
+         * The page is known only by its kind (a song from a source: its album and artist ids are the source's). A page of the
+         * library is known exactly, and the page of another album that waits under the player must not answer to this trip.
+         */
+        anyOfKind: Boolean = true,
     ): Boolean {
         if (phase == HeroPhase.Opening) return false
-        savedTrips.clear()
-        start(key, uri, cacheKey, cover, OPEN_CLIP, radiusPx, null, title, sub, pushCurrentIfSettled = false)
+        // A page that was opened with a trip of its own and is under the player (an album the listener came to from the library)
+        // keeps that trip: it is put aside, and comes back as this one ends, so that leaving that page afterwards returns to where it
+        // came from, as it would have without the player. Anything else left over is dropped.
+        val keepUnder = phase == HeroPhase.Settled && !fromPlayer && key != null
+        if (!keepUnder) savedTrips.clear()
+        start(key, uri, cacheKey, cover, OPEN_CLIP, radiusPx, null, title, sub, pushCurrentIfSettled = keepUnder)
         srcVisibleFromY = null
         srcPicture = picture
         fromPlayer = true
-        anyPageOfKind = true
+        anyPageOfKind = anyOfKind
         this.coverAlbumId = coverAlbumId
         this.coverAlbumTitle = coverAlbumTitle?.trim()?.takeIf { it.isNotEmpty() }
         lyricsMode = lyrics
@@ -1574,7 +1583,9 @@ fun HeroOverlay(hero: HeroState = LocalHero.current, reduceMotion: Boolean = fal
 private fun HeroTextCopy(hero: HeroState, from: HeroText?, to: HeroText?) {
     if (from == null) return
     val end = to ?: from
-    val dy = (end.rect.top - from.rect.top).coerceIn(-48f, 48f) * 0.25f
+    // From the player the words only cross-fade where they stand: the artist's name (and the title) used to drift up
+    // 12 px as it went and rise 12 px into its place, which read as the text climbing.
+    val dy = if (hero.fromPlayer) 0f else (end.rect.top - from.rect.top).coerceIn(-48f, 48f) * 0.25f
 
     Box(Modifier.fillMaxSize()) {
         HeroTextLayer(
