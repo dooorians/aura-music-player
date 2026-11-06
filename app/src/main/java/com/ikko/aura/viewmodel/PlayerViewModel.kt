@@ -41,6 +41,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withPermit
 
 enum class RepeatMode { OFF, ALL, ONE }
 
@@ -94,6 +98,7 @@ class PlayerViewModel @Inject constructor(
     private val ytmClient: com.ikko.aura.source.ytm.YtmClient,
     private val remoteSources: com.ikko.aura.source.remote.RemoteSources,
     private val jioSaavnClient: com.ikko.aura.source.jiosaavn.JioSaavnClient,
+    private val enricher: com.ikko.aura.reco.LastFmEnricher,
     @param:ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -195,7 +200,10 @@ class PlayerViewModel @Inject constructor(
         val shown = ownNow.mapTo(hashSetOf(track.id)) { it.id }
         viewModelScope.launch(Dispatchers.IO) {
             val own = runCatching { artistOwnSongs(track.artist) }.getOrDefault(emptyList()).filter { it.id !in shown }.shuffled()
-            val close = runCatching { radioCandidates(track) }.getOrDefault(emptyList()).filter { it.id !in shown && !isOfArtist(it, key) }
+            val close = ofSeedStyle(
+                track.artist,
+                runCatching { radioCandidates(track) }.getOrDefault(emptyList()).filter { it.id !in shown && !isOfArtist(it, key) },
+            )
             val more = com.ikko.aura.reco.RadioMix.mix(own, close).distinctBy { it.id }.take(RADIO_SIZE)
             if (more.isEmpty()) return@launch
             withContext(Dispatchers.Main) {
@@ -203,6 +211,27 @@ class PlayerViewModel @Inject constructor(
                 if (_uiState.value.currentTrack?.id == track.id) { autoplayIds += more.map { it.id }; addToQueue(more) }
             }
         }
+    }
+
+    /**
+     * What a station goes on with, reduced to what is of the seed's style (see [com.ikko.aura.reco.StationCoherence]): the tags of the
+     * seed's artist and of each artist proposed, from Last.fm (kept on the device), a few at a time.
+     */
+    private suspend fun ofSeedStyle(seedArtist: String, songs: List<Track>): List<Track> {
+        if (songs.isEmpty()) return songs
+        val gate = kotlinx.coroutines.sync.Semaphore(6)
+        suspend fun tags(name: String): Set<String> = gate.withPermit {
+            withTimeoutOrNull(6_000L) { runCatching { enricher.tagsOf(com.ikko.aura.reco.ArtistNames.askName(name)) }.getOrDefault(emptySet()) }.orEmpty()
+        }
+        val seedTags = tags(seedArtist)
+        if (com.ikko.aura.reco.StyleFit.families(seedTags).isEmpty()) return songs
+        val byKey = HashMap<String, Set<String>>()
+        kotlinx.coroutines.coroutineScope {
+            songs.distinctBy { com.ikko.aura.reco.ArtistNames.primaryKey(it.artist) }.take(STATION_ARTISTS_ASKED)
+                .map { t -> async { com.ikko.aura.reco.ArtistNames.primaryKey(t.artist) to tags(t.artist) } }
+                .awaitAll().forEach { (k, v) -> byKey[k] = v }
+        }
+        return com.ikko.aura.reco.StationCoherence.keep(seedTags, songs, { it.artist }, { byKey[it] })
     }
 
     /** Whether [t] is by the artist whose key is [key], as its first or second credit. */
@@ -235,13 +264,16 @@ class PlayerViewModel @Inject constructor(
             val extra = if (ownFound.size >= RADIO_OWN_ENOUGH) emptyList() else
                 kotlinx.coroutines.withTimeoutOrNull(5_000L) { runCatching { artistOwnSongs(artist) }.getOrDefault(emptyList()) }.orEmpty()
             val own = (ownFound + extra).distinctBy { it.id }.shuffled()
-            val queue = com.ikko.aura.reco.RadioMix.mix(own, found.filterNot { isOfArtist(it, key) }.distinctBy { it.id }).take(RADIO_SIZE)
+            val others = ofSeedStyle(artist, found.filterNot { isOfArtist(it, key) }.distinctBy { it.id })
+            val queue = com.ikko.aura.reco.RadioMix.mix(own, others).take(RADIO_SIZE)
             if (queue.isEmpty()) return@launch
             val shown = queue.mapTo(HashSet()) { it.id }
             withContext(Dispatchers.Main) { playQueue(queue, 0, context = context) }
             // A little of what is close to them, from the source, behind it.
-            val close = runCatching { radioCandidates(queue.first()) }.getOrDefault(emptyList())
-                .filter { it.id !in shown && !isOfArtist(it, key) }.distinctBy { it.id }.take(RADIO_SIZE / 2)
+            val close = ofSeedStyle(
+                artist,
+                runCatching { radioCandidates(queue.first()) }.getOrDefault(emptyList()).filter { it.id !in shown && !isOfArtist(it, key) }.distinctBy { it.id },
+            ).take(RADIO_SIZE / 2)
             if (close.isEmpty()) return@launch
             withContext(Dispatchers.Main) {
                 // Not if something else was started meanwhile.
@@ -1102,6 +1134,8 @@ private fun RepeatMode.toPlayerRepeatMode(): Int = when (this) {
 private fun Track.albumForPlays(): Long = if (YtmLibrary.isStreamed(this) && remoteAlbumId == null) 0L else albumId
 
 private const val RADIO_SIZE = 40
+/** How many of a station's artists have their style looked up (the rest are judged on what is known of them). */
+private const val STATION_ARTISTS_ASKED = 60
 
 /** With this many songs of the artist found, their radio does not wait to look for more. */
 private const val RADIO_OWN_ENOUGH = 8
