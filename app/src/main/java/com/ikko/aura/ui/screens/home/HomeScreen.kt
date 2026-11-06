@@ -542,7 +542,7 @@ internal fun SectionTile(
     }
     Column(
         modifier
-            .heroRipple(heroKey, pageKey = pageKey)
+            .heroRipple(heroKey, pageKey = pageKey, withOthers = true)
             .then(warmOnTouch)
             .combinedClickable(onClick = onItemClick, onLongClick = onItemLongClick),
         verticalArrangement = Arrangement.spacedBy(u * 12f),
@@ -658,7 +658,7 @@ private fun RecentAlbumRect(
     Row(
         modifier
             .height(u * 150f)
-            .heroRipple(heroKey)
+            .heroRipple(heroKey, withOthers = true)
             .darkGlass(shape, u * 1.5f)
             .clip(shape)
             .combinedClickable(
@@ -744,7 +744,7 @@ private fun MixBanner(card: ForYouCard, modifier: Modifier, onOpen: () -> Unit, 
     Box(
         modifier
             .height(u * 296f)
-            .heroRipple(heroKey ?: "mix:${card.id}")
+            .heroRipple(heroKey ?: "mix:${card.id}", withOthers = true)
             .clip(shape)
             .background(Color(0xFF1A1A20))
             .clickable {
