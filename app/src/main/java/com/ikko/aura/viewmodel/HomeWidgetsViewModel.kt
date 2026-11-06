@@ -646,7 +646,7 @@ class HomeWidgetsViewModel @Inject constructor(
                 val slowAlbums = runCatching { slowAlbumsOf(allTracks, albumsById) }.getOrDefault(emptyList())
                 val loop = com.ikko.aura.data.home.ListeningAlbums.looped(listenRows, now, zone, ::place).map { it.album }
                 val everything = com.ikko.aura.data.home.ListeningAlbums.group(listenRows, zone, ::place)
-                val owned = allAlbums.mapTo(HashSet()) { it.title.trim().lowercase() + "\u0000" + it.artist.trim().lowercase() }
+                val owned = allAlbums.mapTo(HashSet()) { com.ikko.aura.data.home.recordKeyOf(it.title, it.artist) }
                 // The styles of the artists the listener cares about, with how much: the rows of genres are drawn from them.
                 val tasteTags = HashMap<String, Double>()
                 for (meta in runCatching { smartDao.allArtists() }.getOrDefault(emptyList())) {
@@ -676,7 +676,7 @@ class HomeWidgetsViewModel @Inject constructor(
                                     ofCloseArtist(a.artist) &&
                                     com.ikko.aura.reco.ArtistNames.split(a.artist).none { it in blockedKeys } &&
                                     com.ikko.aura.reco.AlbumKeys.ofName(a.title, a.artist) !in refusedAlbums &&
-                                    (a.title.trim().lowercase() + "\u0000" + a.artist.trim().lowercase()) !in owned
+                                    com.ikko.aura.data.home.recordKeyOf(a.title, a.artist) !in owned
                             }.map { a -> com.ikko.aura.data.home.SectionAlbum(a.title, a.artist, artworkUrl = a.coverXl) }
                         },
                         // The library's artists and the ones chosen: the rows "Plus de…" are made for them.

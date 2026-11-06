@@ -20,6 +20,36 @@ object AlbumIdentity {
 
     fun baseAlbumKey(title: String): String = TrackIdentity.baseKey(title)
 
+    /** Words that make an edition of the same record (a part in brackets, or after a dash, that says only this is set aside). */
+    private val EDITION_WORDS = Regex(
+        "\\b(?:deluxe|expanded|remaster(?:ed)?(?:\\s+\\d{4})?|\\d{4}\\s+remaster(?:ed)?|anniversary|bonus|collector'?s?|special|" +
+            "complete|international|platinum|digital|tour|reissue|re-?release|super|extended|explicit|clean|edition|version|standard|" +
+            "\\d+(?:st|nd|rd|th)|track(?:s)?|a?\\s*live)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val BRACKETS = Regex("[(\\[][^)\\]]*[)\\]]")
+    private val DASH_SUFFIX = Regex("\\s[-\u2013\u2014]\\s(.*)$")
+    private val FOLD = Regex("\\p{M}+")
+
+    private fun isEditionNote(note: String): Boolean {
+        val low = note.lowercase()
+        if (OTHER.values.any { it.containsMatchIn(low) }) return false
+        return EDITION_WORDS.containsMatchIn(low)
+    }
+
+    /**
+     * The record an album is, whatever edition it is listed in: "Album", "Album (Deluxe Edition)", "Album - Remastered 2011" and "Album (Expanded)"
+     * share a key, "Album (Live)" and "Album (Remixes)" do not. What the Home shows once, and what the library already has.
+     */
+    fun recordKey(title: String): String {
+        var s = java.text.Normalizer.normalize(title, java.text.Normalizer.Form.NFKD).replace(FOLD, "").lowercase()
+        s = BRACKETS.replace(s) { m -> if (isEditionNote(m.value)) " " else m.value }
+        s = DASH_SUFFIX.replace(s) { m -> if (isEditionNote(m.groupValues[1])) "" else m.value }
+        // An edition written plainly after the name ("Album Deluxe") goes too, when something else stands before it.
+        s = s.replace(Regex("\\s+(?:deluxe|expanded|remastered|anniversary)(?:\\s+(?:edition|version))?\\s*$"), "")
+        return s.replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    }
+
     private fun tagsIn(title: String, table: Map<String, Regex>): Set<String> {
         val low = title.lowercase()
         return table.filterValues { it.containsMatchIn(low) }.keys
