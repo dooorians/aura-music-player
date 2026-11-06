@@ -30,8 +30,6 @@ data class SettingsUiState(
     val trackLayoutMode: TrackLayoutMode = TrackLayoutMode.GRID_2,
     /** Silence at the edges of local tracks is skipped. */
     val trimSilenceEnabled: Boolean = true,
-    /** The queue is topped up with similar music when few songs are left. */
-    val autoplaySimilar: Boolean = false,
 )
 
 @HiltViewModel
@@ -67,7 +65,6 @@ class SettingsViewModel @Inject constructor(
         settingsStore.albumLayoutMode,
         settingsStore.trackLayoutMode,
         settingsStore.trimSilenceEnabled,
-        settingsStore.autoplaySimilarEnabled,
     ) { values ->
         SettingsUiState(
             isScanning = values[0] as Boolean,
@@ -78,7 +75,6 @@ class SettingsViewModel @Inject constructor(
             albumLayoutMode = values[5] as AlbumLayoutMode,
             trackLayoutMode = values[6] as TrackLayoutMode,
             trimSilenceEnabled = values[7] as Boolean,
-            autoplaySimilar = values[8] as Boolean,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
@@ -107,10 +103,6 @@ class SettingsViewModel @Inject constructor(
 
     fun setAutomixEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsStore.setAutomixEnabled(enabled) }
-    }
-
-    fun setAutoplaySimilar(enabled: Boolean) {
-        viewModelScope.launch { settingsStore.setAutoplaySimilarEnabled(enabled) }
     }
 
     fun setTrimSilenceEnabled(enabled: Boolean) {

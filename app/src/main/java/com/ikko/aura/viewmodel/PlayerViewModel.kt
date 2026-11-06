@@ -777,6 +777,11 @@ class PlayerViewModel @Inject constructor(
      * Automix, from the player rather than only from Réglages. It changes how the *next* track
      * arrives, which is a decision you make while listening, not while configuring.
      */
+    /** The queue goes on with similar music when few songs are left (the radio button of the queue), or stops where it ends. */
+    fun toggleAutoplaySimilar() {
+        viewModelScope.launch { settingsStore.setAutoplaySimilarEnabled(!_uiState.value.autoplaySimilar) }
+    }
+
     fun toggleAutomix() {
         viewModelScope.launch { settingsStore.setAutomixEnabled(!_uiState.value.automixEnabled) }
     }

@@ -257,13 +257,6 @@ private fun PlaybackPage(vm: SettingsViewModel, navController: NavHostController
         )
         SettingsDivider()
         SettingsSwitchRow(
-            title = "Lecture automatique de musique similaire",
-            summary = "Prolonge la file avec des titres proches",
-            detail = "Quand il reste peu de titres à venir, l'app ajoute à la file de la musique proche de ce que tu écoutes, pour que la lecture ne s'arrête pas.",
-            checked = ui.autoplaySimilar, onCheckedChange = vm::setAutoplaySimilar,
-        )
-        SettingsDivider()
-        SettingsSwitchRow(
             title = "Ignorer les silences",
             summary = "Passe directement les silences d'introduction et de conclusion des pistes locales",
             detail = "Les blancs sous -50 dBFS au début et à la fin des fichiers locaux sont sautés, sans coupure ni décalage des paroles.",

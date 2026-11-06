@@ -84,16 +84,42 @@ fun QueueScreen(
                 color = AuraColors.TextPrimary,
                 modifier = Modifier.heroRise(0),
             )
-            // Only offered when there is something to clear beyond the track playing.
-            if (uiState.queue.size > 1) {
-                AuraButton(
-                    onClick = playerViewModel::clearQueue,
-                    tone = ButtonTone.Neutral,
-                    minHeight = 36.dp,
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    modifier = Modifier.heroRise(1),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.heroRise(1),
+            ) {
+                // "Lecture automatique de musique similaire": lit when the queue goes on by itself once it runs out.
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val autoplay = uiState.autoplaySimilar
+                com.ikko.aura.ui.components.AuraIconButton(
+                    onClick = {
+                        playerViewModel.toggleAutoplaySimilar()
+                        android.widget.Toast.makeText(
+                            context,
+                            if (autoplay) "Lecture automatique de musique similaire désactivée" else "Lecture automatique de musique similaire activée",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    },
+                    tone = if (autoplay) ButtonTone.Primary else ButtonTone.Neutral,
+                    size = 40.dp,
                 ) {
-                    Text(text = "Vider", style = MaterialTheme.typography.labelLarge)
+                    androidx.compose.material3.Icon(
+                        com.ikko.aura.ui.theme.CupertinoIcons.Radio,
+                        contentDescription = "Lecture automatique de musique similaire : " + if (autoplay) "activée" else "désactivée",
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                // Only offered when there is something to clear beyond the track playing.
+                if (uiState.queue.size > 1) {
+                    AuraButton(
+                        onClick = playerViewModel::clearQueue,
+                        tone = ButtonTone.Neutral,
+                        minHeight = 36.dp,
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                    ) {
+                        Text(text = "Vider", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         }
