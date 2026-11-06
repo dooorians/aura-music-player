@@ -52,6 +52,8 @@ fun WavyProgressBar(
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
     edgeInset: Dp = 0.dp,
+    /** Where the Automix will blend this track into the next one (fractions of the track), or null when it is not known. */
+    transitionWindow: () -> com.ikko.aura.player.smart.TransitionWindow? = { null },
 ) {
     val accent = rememberPlayerAccent()
     var dragging by remember { mutableStateOf(false) }
@@ -139,6 +141,21 @@ fun WavyProgressBar(
                         color = accent.copy(alpha = 0.92f),
                         size = Size(filled.coerceAtLeast(size.height).coerceAtMost(size.width), size.height),
                         cornerRadius = radius,
+                    )
+                }
+                // Where the Automix will take over: a bright slot in the middle of the track, as wide as the blend lasts
+                // (never thinner than a notch you can see), so the listener knows when the next song starts to come in.
+                transitionWindow()?.let { w ->
+                    val barH = size.height * 0.46f
+                    val x0 = (size.width * w.start).coerceIn(0f, size.width)
+                    val x1 = (size.width * w.end).coerceIn(x0, size.width)
+                    val wide = (x1 - x0).coerceAtLeast(3.dp.toPx())
+                    val left = x0.coerceAtMost(size.width - wide)
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.9f),
+                        topLeft = androidx.compose.ui.geometry.Offset(left, (size.height - barH) / 2f),
+                        size = Size(wide, barH),
+                        cornerRadius = CornerRadius(barH / 2f),
                     )
                 }
             }

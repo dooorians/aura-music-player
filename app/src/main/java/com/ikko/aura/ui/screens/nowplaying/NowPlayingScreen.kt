@@ -321,6 +321,9 @@ fun NowPlayingScreen(
     )
     val positionMsState = viewModel.positionMs.collectAsStateWithLifecycle()
     val durationMsState = viewModel.durationMs.collectAsStateWithLifecycle()
+    // Where the Automix will blend into the next song; read while the bar draws, so a new plan does not recompose the player.
+    val windowState = com.ikko.aura.player.smart.AutomixSettings.smartTransitionWindow.collectAsStateWithLifecycle()
+    val automixOn = uiState.automixEnabled
 
     val outputMenuState = rememberGlassMenuState()
     val queueSheet = rememberQueueSheetState()
@@ -841,6 +844,7 @@ fun NowPlayingScreen(
                     // The full width of the screen, drawn inset by the page's margin: its touch area reaches the edges
                     // and is kept out of Android's back gesture — grabbing the bar from the side went back instead.
                     edgeInset = SCREEN_PADDING,
+                    transitionWindow = { if (automixOn) windowState.value else null },
                 )
             }
             }
