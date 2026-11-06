@@ -70,6 +70,27 @@ class ArtistLinksViewModel @Inject constructor(
      */
     val rankingShown = HashMap<String, List<String>>()
 
+    private val similarFlows = HashMap<String, MutableStateFlow<List<SimilarArtist>>>()
+
+    /**
+     * The artists close to [name], found on their own: the page of an artist of the library (an artist whose albums are only on the device)
+     * has no online page loaded, and showed nothing here although the artist is known by the catalogue. Asked once per artist.
+     */
+    fun similar(name: String): StateFlow<List<SimilarArtist>> {
+        similarFlows[name]?.let { return it }
+        val flow = MutableStateFlow<List<SimilarArtist>>(emptyList())
+        similarFlows[name] = flow
+        viewModelScope.launch(Dispatchers.IO) {
+            val key = ArtistNames.primaryKey(name)
+            val me = runCatching { deezer.searchArtist(name, 5) }.getOrNull()
+                ?.firstOrNull { ArtistNames.primaryKey(it.name) == key } ?: return@launch
+            val close = runCatching { deezer.getRelatedArtists(me.id, 20) }.getOrDefault(emptyList())
+                .filter { ArtistNames.primaryKey(it.name) != key }
+            if (close.isNotEmpty()) flow.value = close.map { SimilarArtist(it.name, it.pictureXl) }
+        }
+        return flow
+    }
+
     private var onlinePage: OnlineArtistPage? = null
     private var onlineName: String? = null
 

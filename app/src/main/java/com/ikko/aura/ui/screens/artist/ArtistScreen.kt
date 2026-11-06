@@ -242,7 +242,12 @@ fun ArtistPageContent(
         }
         val rankAccent = com.ikko.aura.ui.components.rememberPlayerAccent()
         // Artists close to this one come from another source, often after the rest of the page: when they arrive late they fade in.
-        val similarLate = remember { uiState.similar.isEmpty() }
+        // The page's own close artists, else those the catalogue gives for the name (a page of the library has none of its own).
+        val ownSimilar = uiState.similar
+        val noSimilar = remember { kotlinx.coroutines.flow.MutableStateFlow(emptyList<com.ikko.aura.viewmodel.SimilarArtist>()) }
+        val foundSimilar by (if (ownSimilar.isEmpty() && !loading) links.similar(uiState.name) else noSimilar).collectAsStateWithLifecycle()
+        val similar = ownSimilar.ifEmpty { foundSimilar }
+        val similarLate = remember { similar.isEmpty() }
         // What a side of the page brings in when the switch moves (its sections, not the header the switch is in) arrives softly: it
         // fades in and rises a little, instead of standing there all at once.
         val sideArrival = remember { androidx.compose.animation.core.Animatable(1f) }
@@ -617,7 +622,7 @@ fun ArtistPageContent(
             }
 
             // Artists close to this one (an artist of a source only: a page of the library has nothing here).
-            if (!loading && uiState.similar.isNotEmpty()) {
+            if (!loading && similar.isNotEmpty()) {
                 item(key = "artist_similar_title", contentType = "section_title") {
                     val tripKey = com.ikko.aura.navigation.settingsTripKey("similar/${uiState.name}")
                     val titleAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
@@ -631,7 +636,7 @@ fun ArtistPageContent(
                             .heroAnchor(tripKey, titleAnchor)
                             .heroRise(6)
                             .clickable {
-                                com.ikko.aura.ui.screens.settings.SimilarArtists.list = uiState.similar
+                                com.ikko.aura.ui.screens.settings.SimilarArtists.list = similar
                                 if (hero.begin(
                                         key = tripKey, uri = null, cacheKey = null, cover = titleAnchor, radiusPx = 0f,
                                         title = null, sub = null, drawCover = false,
@@ -654,7 +659,7 @@ fun ArtistPageContent(
                         Modifier.fillMaxWidth().then(sideIn).then(if (similarLate) Modifier.softArrival(1) else Modifier).padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        uiState.similar.take(3).forEachIndexed { index, artist ->
+                        similar.take(3).forEachIndexed { index, artist ->
                             Column(
                                 Modifier
                                     .weight(1f)
