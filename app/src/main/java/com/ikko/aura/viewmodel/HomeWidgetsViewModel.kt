@@ -716,7 +716,7 @@ class HomeWidgetsViewModel @Inject constructor(
 
     /** Whether an album may be shown: a local one, an artist's, a radio, or a source's album that was checked and opens. */
     private fun mayShow(a: com.ikko.aura.data.home.SectionAlbum): Boolean =
-        a.album != null || a.isArtist || a.playsItems || a.sameAs in opened
+        a.album != null || a.isArtist || a.playsItems || a.sameAs in opened || (!a.ref.isNullOrBlank() && a.sameAs !in unopenable)
 
     /**
      * The album as it will open, or null when it will not: an album of the source is only offered when its page has been found and read (or
@@ -739,53 +739,98 @@ class HomeWidgetsViewModel @Inject constructor(
     }
 
     /**
-     * The rows with only albums that open. An album that does not is replaced by the next one of the row's reserve; a row left with less than a
-     * line goes. When nothing of the sources answers at all (no network, the source off) nothing can be judged and the rows are left as they are.
+     * Whether an album is known to open without asking anything: a local one, an artist's, a radio, an album whose page the source named (its
+     * reference) or whose songs came with it. The others have no page yet (found from their title) and are looked for before they are shown.
+     */
+    private fun isTrusted(a: com.ikko.aura.data.home.SectionAlbum): Boolean =
+        a.album != null || a.isArtist || a.playsItems || !a.ref.isNullOrBlank() || a.items.isNotEmpty() || a.sameAs in opened
+
+    /**
+     * The rows with only albums that open, quickly: what has a page reference is shown at once and read behind the rows ([verifyShown]); only what
+     * has none is looked for first, all at once and within a few seconds. What is not found is replaced by the next of the row's reserve, and a row
+     * left under a line goes. When nothing of the sources answers (no network, the source off) nothing can be judged and the rows are left as they are.
      */
     private suspend fun validateSections(sections: List<com.ikko.aura.data.home.HomeSection>): List<com.ikko.aura.data.home.HomeSection> =
         withContext(Dispatchers.IO) {
-            val gate = kotlinx.coroutines.sync.Semaphore(8)
-            class Result(val section: com.ikko.aura.data.home.HomeSection, val keep: List<com.ikko.aura.data.home.SectionAlbum>, val next: Int)
-            val results = kotlinx.coroutines.coroutineScope {
-                sections.map { section ->
-                    async {
-                        val target = section.albums.size
-                        val pool = section.albums + section.spare
-                        val keep = ArrayList<com.ikko.aura.data.home.SectionAlbum>()
-                        section.albums.map { a -> async { gate.withPermit { opens(a) } } }.awaitAll().filterNotNullTo(keep)
-                        var next = section.albums.size
-                        while (keep.size < target && next < pool.size) {
-                            gate.withPermit { opens(pool[next]) }?.let { keep += it }
-                            next++
+            val gate = kotlinx.coroutines.sync.Semaphore(16)
+            suspend fun check(a: com.ikko.aura.data.home.SectionAlbum): com.ikko.aura.data.home.SectionAlbum? =
+                if (isTrusted(a)) a else gate.withPermit { kotlinx.coroutines.withTimeoutOrNull(6_000L) { opens(a) } }
+            val checked = kotlinx.coroutines.withTimeoutOrNull(9_000L) {
+                kotlinx.coroutines.coroutineScope {
+                    sections.map { section ->
+                        async {
+                            val target = section.albums.size
+                            val pool = section.albums + section.spare
+                            val keep = ArrayList<com.ikko.aura.data.home.SectionAlbum>()
+                            section.albums.map { a -> async { check(a) } }.awaitAll().filterNotNullTo(keep)
+                            var next = section.albums.size
+                            while (keep.size < target && next < pool.size) {
+                                check(pool[next])?.let { keep += it }
+                                next++
+                            }
+                            Triple(section, keep, next)
                         }
-                        Result(section, keep, next)
-                    }
-                }.awaitAll()
+                    }.awaitAll()
+                }
             }
-            val externalTried = results.sumOf { r -> (r.section.albums + r.section.spare).take(r.next).count { it.album == null && !it.isArtist && !it.playsItems } }
-            val externalOk = results.sumOf { r -> r.keep.count { it.album == null && !it.isArtist && !it.playsItems } }
-            if (externalTried > 0 && externalOk == 0) return@withContext sections
-            results.mapNotNull { r ->
-                if (r.keep.size < r.section.albums.size) null
-                else r.section.copy(albums = r.keep, spare = (r.section.albums + r.section.spare).drop(r.next).filter { mayShow(it) })
+            if (checked == null) {
+                // Too slow to be sure: only what is sure is kept, the rest waits for the next arrangement.
+                return@withContext sections.mapNotNull { s ->
+                    val sure = s.albums.filter(::isTrusted)
+                    if (sure.size < s.albums.size) null else s.copy(albums = sure, spare = s.spare.filter(::isTrusted))
+                }
+            }
+            val looked = checked.sumOf { (s, _, next) -> (s.albums + s.spare).take(next).count { !it.isTrustedByNature() } }
+            val found = checked.sumOf { (_, keep, _) -> keep.count { !it.isTrustedByNature() } }
+            if (looked > 0 && found == 0) return@withContext sections
+            checked.mapNotNull { (section, keep, next) ->
+                if (keep.size < section.albums.size) null
+                else section.copy(albums = keep, spare = (section.albums + section.spare).drop(next).filter(::isTrusted))
             }
         }
 
-    /** The reserve of the held rows, checked in the background and added to them as it is (up to a page's worth). */
+    private fun com.ikko.aura.data.home.SectionAlbum.isTrustedByNature(): Boolean =
+        album != null || isArtist || playsItems || !ref.isNullOrBlank() || items.isNotEmpty()
+
+    /**
+     * What was shown on trust (a page reference the source named) is read behind the rows: the page is fetched, as a tap would. An album whose
+     * page does not load goes at once, and the next album of the row's reserve that opens takes its place; the reserve is checked there too.
+     */
     private fun fillSpares(held: List<com.ikko.aura.data.home.HomeSection>, original: List<com.ikko.aura.data.home.HomeSection>) {
         viewModelScope.launch(Dispatchers.IO) {
-            val gate = kotlinx.coroutines.sync.Semaphore(4)
+            val gate = kotlinx.coroutines.sync.Semaphore(6)
+            // First what is on screen.
+            kotlinx.coroutines.coroutineScope {
+                held.flatMap { it.albums }.filter { it.sameAs !in opened && it.album == null && !it.isArtist && !it.playsItems }.map { a ->
+                    async {
+                        if (gate.withPermit { opens(a) } == null) dropShown(a)
+                    }
+                }.awaitAll()
+            }
             for (section in held) {
                 val source = original.firstOrNull { it.id == section.id } ?: continue
                 val shownKeys = section.albums.mapTo(HashSet()) { it.sameAs }
                 for (candidate in source.spare) {
-                    if (section.spare.size >= 12) break
-                    if (candidate.sameAs in shownKeys || mayShow(candidate).not() && candidate.sameAs in unopenable) continue
+                    if (candidate.sameAs in shownKeys || candidate.sameAs in unopenable) continue
+                    if (sectionsHeld.value?.firstOrNull { it.id == section.id }?.spare?.size ?: 12 >= 12) break
                     val ok = gate.withPermit { opens(candidate) } ?: continue
                     sectionsHeld.value = sectionsHeld.value?.map { s ->
                         if (s.id == section.id && s.spare.none { it.sameAs == ok.sameAs } && s.spare.size < 12) s.copy(spare = s.spare + ok) else s
                     }
                 }
+            }
+        }
+    }
+
+    /** A shown album that does not open goes: the first of the row's reserve takes its place, or the row goes when it has none. */
+    private fun dropShown(bad: com.ikko.aura.data.home.SectionAlbum) {
+        sectionsHeld.value = sectionsHeld.value?.mapNotNull { s ->
+            if (s.albums.none { it.sameAs == bad.sameAs }) return@mapNotNull s
+            val kept = s.albums.filter { it.sameAs != bad.sameAs }
+            val next = s.spare.firstOrNull { mayShow(it) && kept.none { k -> k.sameAs == it.sameAs } }
+            when {
+                next != null -> s.copy(albums = kept + next, spare = s.spare.filter { it.sameAs != next.sameAs })
+                else -> null
             }
         }
     }
@@ -969,4 +1014,4 @@ private const val TAGS_PER_ROUND = 160
 
 
 /** The most that Home waits for its rows to settle before showing them. */
-private const val SETTLE_MS = 12_000L
+private const val SETTLE_MS = 6_000L

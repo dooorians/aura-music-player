@@ -176,7 +176,8 @@ object HomeRotation {
         if (albums.size >= ROW) HomeSection(id, kicker, title, albums.take(ROW), subtitle, spare) else null
 
     /** What a row keeps in reserve: enough that refusing a few albums (or blocking their artists) still leaves what takes their place. */
-    private const val SPARE = 12
+    /** Twelve for the page of a row, and as many again to stand in for the ones that do not open. */
+    private const val SPARE = 24
 
     /** What fits the row as well as what it shows, one per artist: what takes the place of an album that is refused or of an artist that is blocked. */
     private fun spareFor(source: List<SectionAlbum>, used: Set<String>, picked: List<SectionAlbum>, sameArtist: Boolean): List<SectionAlbum> {
@@ -190,6 +191,14 @@ object HomeRotation {
             seen += r
             out += a
             if (out.size >= SPARE) break
+        }
+        // Not enough artists to fill the page of the row: more albums of the artists already in it complete it (twelve are asked for).
+        if (out.size < SPARE) {
+            for (a in source) {
+                if (!free(a, used) || a.key in shown || out.any { it.sameAs == a.sameAs } || picked.any { it.sameAs == a.sameAs }) continue
+                out += a
+                if (out.size >= SPARE) break
+            }
         }
         return out
     }
