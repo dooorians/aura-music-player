@@ -115,6 +115,8 @@ fun MediaContextSheet(
     keptInLibrary: Boolean = false,
     onToggleKeep: () -> Unit = {},
     streamedHasAlbum: Boolean = false,
+    /** The menu is opened on the page of the album itself: "Ouvrir l'album" would open the page that is already there. */
+    inAlbumPage: Boolean = false,
     /** An album downloaded from another source: its menu deletes the downloads, not files of the system's. */
     streamedAlbum: Boolean = false,
     /** The streamed song's download, when it has one. */
@@ -302,7 +304,7 @@ fun MediaContextSheet(
                                 }
                             }
                             DesignMenuDivider()
-                            if (!streamed || streamedHasAlbum) DesignMenuRow("Ouvrir l'album", act(onOpenAlbum), CupertinoIcons.Album, subtitle = track.album.ifBlank { null })
+                            if (!inAlbumPage && (!streamed || streamedHasAlbum)) DesignMenuRow("Ouvrir l'album", act(onOpenAlbum), CupertinoIcons.Album, subtitle = track.album.ifBlank { null })
                             DesignMenuRow("Ouvrir l'artiste", act(onOpenArtist), CupertinoIcons.Person, subtitle = track.artist.ifBlank { null })
                             DesignMenuRow("Informations sur le titre", act(onInfo), CupertinoIcons.Info)
                             if (streamed) {
@@ -329,7 +331,7 @@ fun MediaContextSheet(
                             DesignMenuRow("Lancer la radio", act(onRadio), CupertinoIcons.Radio)
                             if (onDownloadAll != null) DesignMenuRow("Tout télécharger", act(onDownloadAll), CupertinoIcons.ArrowDownCircle)
                             DesignMenuDivider()
-                            DesignMenuRow("Ouvrir l'album", act(onOpenAlbum), CupertinoIcons.Album)
+                            if (!inAlbumPage) DesignMenuRow("Ouvrir l'album", act(onOpenAlbum), CupertinoIcons.Album)
                             DesignMenuRow("Ouvrir l'artiste", act(onOpenArtist), CupertinoIcons.Person, subtitle = album.artist.ifBlank { null })
                             if (albumFavorite != null) {
                                 DesignMenuRow(
@@ -360,7 +362,7 @@ fun MediaContextSheet(
                             DesignMenuRow("Lancer la radio", act(onRadio), CupertinoIcons.Radio)
                             if (onDownloadAll != null) DesignMenuRow("Tout télécharger", act(onDownloadAll), CupertinoIcons.ArrowDownCircle)
                             DesignMenuDivider()
-                            if (remote.ref != null) DesignMenuRow("Ouvrir l'album", act(onOpenAlbum), CupertinoIcons.Album)
+                            if (!inAlbumPage && remote.ref != null) DesignMenuRow("Ouvrir l'album", act(onOpenAlbum), CupertinoIcons.Album)
                             DesignMenuRow("Ouvrir l'artiste", act(onOpenArtist), CupertinoIcons.Person, subtitle = remote.artist.ifBlank { null })
                         }
                     }

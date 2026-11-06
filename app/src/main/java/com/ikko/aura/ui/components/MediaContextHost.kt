@@ -187,6 +187,10 @@ fun MediaContextHost(
             onRemoveDownload = { (shown as? LibraryContextTarget.TrackTarget)?.track?.let { playerViewModel.removeDownloads(listOf(it)) } },
             // Any streamed song: one that does not carry its album has it looked up by name when asked.
             streamedHasAlbum = (shown as? LibraryContextTarget.TrackTarget)?.track?.let(YtmLibrary::isStreamed) == true,
+            // On the page of an album, its own menu has no "Ouvrir l'album": the page is the album.
+            inAlbumPage = navController.currentBackStackEntry?.destination?.route.orEmpty().let {
+                it.startsWith("album/") || it.startsWith("ytm_album/") || it.startsWith("remote_album/")
+            },
             onOpenAlbum = {
                 val streamedTrack = (shown as? LibraryContextTarget.TrackTarget)?.track?.takeIf(YtmLibrary::isStreamed)
                 if (streamedTrack != null) {
