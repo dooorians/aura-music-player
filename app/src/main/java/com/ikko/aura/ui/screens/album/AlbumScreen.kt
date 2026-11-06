@@ -391,17 +391,29 @@ fun AlbumPageContent(
                             // what can be done with the download. The online side lists the whole album, so all of it downloaded is
                             // known there; the local side lists only what is on the device, and the page says whether that is all of it.
                             checkSlot = if (fullyDownloaded && streamed != null) { {
+                                var confirmLibrary by remember { mutableStateOf(false) }
                                 Box(Modifier.glassMenuAnchor(checkMenuState)) {
                                     com.ikko.aura.ui.components.CheckButton(onClick = { checkMenuState.open() })
                                     DownloadedMenu(
                                         state = checkMenuState,
                                         onRemoveFiles = streamed.onRemoveDownloadFiles,
-                                        onRemoveFromLibrary = {
-                                            streamed.onRemoveAlbumDownloads()
-                                            leavePage()
-                                        },
+                                        onRemoveFromLibrary = { confirmLibrary = true },
                                     )
                                 }
+                                // Taking an album out of the library also erases its files from the device: asked once, since it cannot be undone.
+                                if (confirmLibrary) AlertDialog(
+                                    onDismissRequest = { confirmLibrary = false },
+                                    title = { Text("Supprimer de la bibliothèque ?") },
+                                    text = { Text("L'album sera retiré de la bibliothèque et ses fichiers téléchargés effacés de l'appareil.") },
+                                    confirmButton = {
+                                        TextButton(onClick = {
+                                            confirmLibrary = false
+                                            streamed.onRemoveAlbumDownloads()
+                                            leavePage()
+                                        }) { Text("Supprimer") }
+                                    },
+                                    dismissButton = { TextButton(onClick = { confirmLibrary = false }) { Text("Annuler") } },
+                                )
                             } } else null,
                             onMore = { if (!uiState.loading) moreMenuState.open() },
                             moreAnchor = Modifier.glassMenuAnchor(moreMenuState),
