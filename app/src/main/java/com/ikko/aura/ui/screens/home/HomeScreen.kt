@@ -275,6 +275,7 @@ fun HomeScreen(
                     onBlockArtist = viewModel::blockArtist,
                     prepareRef = { ref -> viewModel.prepareAlbum(ref) },
                     resolveSong = { item -> kotlinx.coroutines.withTimeoutOrNull(8_000L) { viewModel.songFor(item.title, item.artist) } },
+                    onUnopenable = viewModel::markUnopenable,
                 )
             }
         }
@@ -294,6 +295,7 @@ private fun HomeSectionBlock(
     onBlockArtist: (String) -> Unit,
     prepareRef: suspend (String) -> Unit,
     resolveSong: suspend (com.ikko.aura.data.home.SectionAlbum) -> com.ikko.aura.data.model.Track?,
+    onUnopenable: (com.ikko.aura.data.home.SectionAlbum) -> Unit = {},
 ) {
     val u = designUnit()
     val ink = Color.White.copy(alpha = 0.62f)
@@ -379,7 +381,7 @@ private fun HomeSectionBlock(
                 SectionTile(
                     item = item, section = section, modifier = Modifier.weight(1f), navController = navController,
                     playerViewModel = playerViewModel, resolveRef = resolveRef, onLongPress = onLongPress, tracksOf = tracksOf,
-                    onBlockArtist = onBlockArtist, prepareRef = prepareRef, resolveSong = resolveSong,
+                    onBlockArtist = onBlockArtist, prepareRef = prepareRef, resolveSong = resolveSong, onUnopenable = onUnopenable,
                 )
             }
             repeat(com.ikko.aura.data.home.HomeSections.PER_ROW - pair.size) { Spacer(Modifier.weight(1f)) }
@@ -407,8 +409,10 @@ internal fun SectionTile(
     prepareRef: suspend (String) -> Unit,
     resolveSong: suspend (com.ikko.aura.data.home.SectionAlbum) -> com.ikko.aura.data.model.Track?,
     pageKey: String? = null,
+    onUnopenable: (com.ikko.aura.data.home.SectionAlbum) -> Unit = {},
 ) {
     val u = designUnit()
+    val context = androidx.compose.ui.platform.LocalContext.current
     // The radio of one artist whose long press asked to stop recommending them: confirmed before it is done.
     var artistToBlock by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -514,12 +518,13 @@ internal fun SectionTile(
                         playerViewModel.playQueue(item.items.map { with(com.ikko.aura.reco.RecoItemTracks) { it.toTrack() } }, 0, context = section.id)
                     } else {
                         // No album page on the source and no songs came with the tile: a single or a remix has none. Its song, if the source has
-                        // it, is what to open; failing that, the artist's page, since a tap that does nothing reads as a broken app.
+                        // it, is what to open. Failing that it is said, and the tile is not offered again: the artist's page used to open, and
+                        // the album is not on it (it is inaccessible there too), which read as the tile leading to the wrong place.
                         val song = resolveSong(item)
                         if (song != null) playerViewModel.playQueue(listOf(song), 0, context = section.id)
-                        else if (item.artist.isNotBlank()) {
-                            went = true
-                            navController.navigate(com.ikko.aura.navigation.AuraDestination.YtmArtistPattern.route(item.artist))
+                        else {
+                            onUnopenable(item)
+                            android.widget.Toast.makeText(context, "Album introuvable sur les sources", android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
                     // Nothing was opened (songs played, or nothing found): the tile can be tapped again.

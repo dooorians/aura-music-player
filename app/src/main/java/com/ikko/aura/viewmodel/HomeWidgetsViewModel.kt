@@ -299,6 +299,7 @@ class HomeWidgetsViewModel @Inject constructor(
     suspend fun albumRefOf(item: com.ikko.aura.data.home.SectionAlbum): String? {
         item.ref?.let { return it }
         albumRefFor(item.title, item.artist)?.let { return it }
+        albumRefs.find(item.title, item.artist, loose = true)?.let { return it }
         val track = item.items.firstOrNull()?.let { with(com.ikko.aura.reco.RecoItemTracks) { it.toTrack() } } ?: return null
         val route = albumResolver.routeOf(track) ?: return null
         val path = route.substringBefore('?').split('/')
@@ -334,6 +335,10 @@ class HomeWidgetsViewModel @Inject constructor(
     private val spacesRegex = Regex("\\s+")
 
     suspend fun albumRefFor(title: String, artist: String): String? = albumRefs.find(title, artist)
+
+    /** Albums of the sources that were tapped and had no page, no song to play: not offered again until the next arrangement of Home. */
+    private val unopenable = java.util.Collections.synchronizedSet(HashSet<String>())
+    fun markUnopenable(item: com.ikko.aura.data.home.SectionAlbum) { unopenable += item.sameAs }
 
     /**
      * The song of a Home tile that has no album page on the source (a single, a remix): found by its title and artist, the same
@@ -664,7 +669,7 @@ class HomeWidgetsViewModel @Inject constructor(
                                         com.ikko.aura.reco.ArtistNames.split(a.artist).none { it in blockedNow.mapTo(HashSet()) { b -> b.key } } &&
                                         com.ikko.aura.reco.AlbumKeys.ofName(a.title, a.artist) !in refusedAlbums
                                 }.map { a -> com.ikko.aura.data.home.SectionAlbum(a.title, a.artist, artworkUrl = a.coverXl) }
-                            ).distinctBy { it.sameAs }.filter { it.sameAs !in owned },
+                            ).distinctBy { it.sameAs }.filter { it.sameAs !in owned && it.sameAs !in unopenable },
                         artistTags = sourceTags, recoItems = offered, nowMs = now, seed = seed, zone = zone,
                         slowAlbums = slowAlbums,
                         tasteTags = tasteTags,

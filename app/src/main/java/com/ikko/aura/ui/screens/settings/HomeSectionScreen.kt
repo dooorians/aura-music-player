@@ -88,6 +88,7 @@ fun HomeSectionScreen(
                             prepareRef = { ref -> homeViewModel.prepareAlbum(ref) },
                             resolveSong = resolveSong,
                             pageKey = pageKey,
+                            onUnopenable = homeViewModel::markUnopenable,
                         )
                     }
                 }

@@ -29,12 +29,18 @@ class AlbumRefResolver internal constructor(
         foundRefs.clear()
     }
 
-    suspend fun find(rawTitle: String, rawArtist: String): String? = withContext(Dispatchers.IO) {
+    /**
+     * [loose]: when the exact album is not listed, the same record under another edition ("Album" for "Album (Deluxe Edition)", and the
+     * reverse) by the same artist is taken, the nearest edition first. For a tile that must open somewhere (a recommendation); never for the
+     * source switch of a page, which must show the very record.
+     */
+    suspend fun find(rawTitle: String, rawArtist: String, loose: Boolean = false): String? = withContext(Dispatchers.IO) {
         // A source's text may carry HTML entities, sometimes escaped twice ("Kaskade &amp;amp; Tiësto"): a search for that finds nothing.
         val title = unescape(rawTitle)
         val artist = unescape(rawArtist)
         val cacheKey = title.trim().lowercase() + "\u0000" + artist.trim().lowercase()
         foundRefs[cacheKey]?.let { return@withContext it }
+        if (loose) foundRefs[cacheKey + "~"]?.let { return@withContext it }
         // Titles are written with signs that are letters to the unicode and nothing to a search: "ᐸHyper-Egoᐳ".
         fun norm(s: String) = s.lowercase().replace(normBrackets, "").replace(normSymbols, " ").trim()
         val wantTitle = norm(title)
@@ -77,7 +83,15 @@ class AlbumRefResolver internal constructor(
                 ?: found.filter { a -> !isUnwanted(a.title) && artistMatches(a) }.firstOrNull { a -> withoutReleaseKind(norm(a.title)) == withoutReleaseKind(wantTitle) }
 
         val exact = queries.firstNotNullOfOrNull { q -> exactIn(searchFunc(q)) }
-        exact?.id?.also { foundRefs[cacheKey] = it }
+        if (exact != null || !loose) return@withContext exact?.id?.also { foundRefs[cacheKey] = it }
+        // The same record under another edition: the nearest one (same extras) first, never a live, remix or acoustic one.
+        val edition = queries.firstNotNullOfOrNull { q ->
+            searchFunc(q)
+                .filter { a -> !isUnwanted(a.title) && artistMatches(a) }
+                .mapNotNull { a -> com.ikko.aura.reco.AlbumIdentity.fit(title, a.title)?.let { fit -> a to fit } }
+                .maxByOrNull { it.second }?.first
+        }
+        edition?.id?.also { foundRefs[cacheKey + "~"] = it }
     }
 
     /** A normalised title without "ep" or "single" as its last word, when something else stands before it. */
