@@ -610,13 +610,13 @@ class CrossfadeController(
         )
         // One line per distinct verdict rather than one per 250ms tick, so the
         // log says what the planner decided for this pair without burying it.
-        val verdict = "${plan.reason}|${plan.transitionStyle}|fade=${plan.fadeMs}" +
+        val verdict = "${currentItem.mediaId}>${nextItem.mediaId}|dur=$duration|pos=${player.currentPosition / 20_000}|${plan.reason}|${plan.transitionStyle}|fade=${plan.fadeMs}" +
             "|cue=${plan.incomingCueTime}|rate=${plan.incomingPlaybackRate}" +
             "|vocalOverlap=${"%.2f".format(Locale.ROOT, plan.vocalOverlap)}" +
             "|blocked=${plan.blocked}|policy=${plan.policyReasons.joinToString(",")}"
         if (verdict != lastPlanVerdict) {
             lastPlanVerdict = verdict
-            Log.d(
+            Log.w(
                 TAG,
                 "plan ${currentItem.mediaId}->${nextItem.mediaId}: $verdict " +
                     "bpm=${currentAnalysis.bpm}/${nextAnalysis.bpm} " +
@@ -665,7 +665,13 @@ class CrossfadeController(
             null
         }
 
-        if (plan.blocked) return
+        if (plan.blocked) {
+            if (lastBlockLog != plan.reason + currentItem.mediaId) {
+                lastBlockLog = plan.reason + currentItem.mediaId
+                Log.w(TAG, "plan blocked: ${plan.reason} for ${currentItem.mediaId}")
+            }
+            return
+        }
 
         val fade = plan.fadeMs
         if (fade <= 0L) return
@@ -836,6 +842,7 @@ class CrossfadeController(
      */
     /** The id of the song the standby was loaded to play next. */
     private var armedNextId: String? = null
+    private var lastBlockLog: String? = null
 
     private fun armLeadFor(player: ExoPlayer): Long {
         val next = player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let { player.getMediaItemAt(it) }
@@ -872,7 +879,7 @@ class CrossfadeController(
         val items = (0 until out.mediaItemCount).map { out.getMediaItemAt(it) }
         queuedItemCount = items.size
 
-        Log.d(
+        Log.w(
             TAG,
             "arm ${if (smart) "smart" else "standard"} fade=${fade}ms end=${endMs}ms " +
                 "cue=${incomingCueTimeMs}ms rate=$incomingPlaybackRate at=${out.currentPosition}ms " +
@@ -1103,7 +1110,7 @@ class CrossfadeController(
      */
     private fun bail() {
         if (phase == Phase.IDLE || phase == Phase.BAILING) return
-        Log.d(TAG, "bail from $phase")
+        Log.w(TAG, "bail from $phase")
         AutomixSettings.smartMixInProgress.value = false
         if (!handedOff) {
             // Nothing was ever audible; no ramp to run.
