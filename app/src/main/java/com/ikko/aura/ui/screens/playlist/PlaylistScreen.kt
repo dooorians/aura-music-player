@@ -1,6 +1,9 @@
 package com.ikko.aura.ui.screens.playlist
 
 import com.ikko.aura.ui.components.heroPageOut
+import com.ikko.aura.ui.components.coverArrival
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.background
 import com.ikko.aura.ui.components.heroTarget
 import com.ikko.aura.ui.components.heroRise
 import com.ikko.aura.ui.components.listTopBlur
@@ -224,95 +227,130 @@ fun PlaylistScreen(
                 verticalArrangement = Arrangement.spacedBy(0.dp),
             ) {
                 item(key = "header", contentType = "header") {
+                    val u = com.ikko.aura.ui.components.designUnit()
+                    // As an album's page: the cover on the left, the name / kind / count beside it, then one row of actions.
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(
-                                start = com.ikko.aura.ui.components.designUnit() * 40f,
-                                end = com.ikko.aura.ui.components.designUnit() * 40f,
+                                start = u * 40f,
+                                end = u * 40f,
                                 top = statusTop + HEADER_TOP_BELOW_STATUS,
-                                bottom = com.ikko.aura.ui.components.designUnit() * 48f,
+                                bottom = u * 24f,
                             ),
                     ) {
-                        Column {
-                            val heroKey = "playlist:$playlistId"
-                            val heroNameStyle = androidx.compose.ui.text.TextStyle(
-                                fontFamily = com.ikko.aura.ui.theme.AuraFontFamily, fontWeight = FontWeight.ExtraBold,
-                                fontSize = com.ikko.aura.ui.components.designSp(80f), lineHeight = com.ikko.aura.ui.components.designSp(88f),
-                            )
-                            val heroMetaStyle = androidx.compose.ui.text.TextStyle(
-                                fontFamily = com.ikko.aura.ui.theme.AuraFontFamily, fontWeight = FontWeight.SemiBold,
-                                fontSize = com.ikko.aura.ui.components.designSp(34f), lineHeight = com.ikko.aura.ui.components.designSp(42f),
-                            )
-                            Text(
-                                text = current.name,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = com.ikko.aura.ui.components.designSp(80f),
-                                lineHeight = com.ikko.aura.ui.components.designSp(88f),
-                                letterSpacing = com.ikko.aura.ui.components.designSp(80f * -0.03f),
-                                color = Color.White,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.heroTarget(
-                                    heroKey,
-                                    text = com.ikko.aura.ui.components.HeroText(current.name, androidx.compose.ui.geometry.Rect.Zero, heroNameStyle.copy(letterSpacing = com.ikko.aura.ui.components.designSp(80f * -0.03f)), Color.White, maxLines = 2),
-                                ),
-                            )
-                            Text(
-                                text = (if (isFavorites) "Tes favoris" else "Playlist") + " · " + meta,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = com.ikko.aura.ui.components.designSp(34f),
-                                lineHeight = com.ikko.aura.ui.components.designSp(42f),
-                                color = Color.White.copy(alpha = 0.78f),
-                                modifier = Modifier
-                                    .padding(top = com.ikko.aura.ui.components.designUnit() * 6f)
-                                    .heroTarget(
+                        val heroKey = "playlist:$playlistId"
+                        val heroNameStyle = androidx.compose.ui.text.TextStyle(
+                            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily, fontWeight = FontWeight.ExtraBold,
+                            fontSize = com.ikko.aura.ui.components.designSp(66f), lineHeight = com.ikko.aura.ui.components.designSp(76f),
+                            letterSpacing = com.ikko.aura.ui.components.designSp(66f * -0.02f),
+                        )
+                        val heroKindStyle = androidx.compose.ui.text.TextStyle(
+                            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily, fontWeight = FontWeight.Bold,
+                            fontSize = com.ikko.aura.ui.components.designSp(40f), lineHeight = com.ikko.aura.ui.components.designSp(48f),
+                        )
+                        val kindText = if (isFavorites) "Tes favoris" else "Playlist"
+                        val kindColor = androidx.compose.ui.graphics.lerp(rememberPlayerAccent(), Color.White, 0.55f)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val coverModifier = Modifier
+                                .heroTarget(heroKey, radiusPx = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.toPx() })
+                                .coverArrival(heroKey)
+                                .size(u * 240f)
+                            val shownArt = currentCustomBmp ?: cardArt
+                            if (shownArt != null) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = shownArt.asImageBitmap(),
+                                    contentDescription = current.name,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = coverModifier.clip(AuraShapes.AlbumCover),
+                                )
+                            } else if (firstTrack != null) {
+                                AlbumArt(
+                                    uri = firstTrack.artworkUri,
+                                    contentDescription = current.name,
+                                    shape = AuraShapes.AlbumCover,
+                                    modifier = coverModifier,
+                                    targetSizeDp = u * 240f,
+                                    cacheKey = firstTrack.albumId.toString(),
+                                )
+                            } else {
+                                Box(coverModifier.clip(AuraShapes.AlbumCover).background(Color.White.copy(alpha = 0.10f)))
+                            }
+                            Spacer(Modifier.width(u * 40f))
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(u * 6f)) {
+                                val titleWidth = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                                Text(
+                                    text = current.name.trim(),
+                                    style = heroNameStyle.copy(color = Color.White),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .onGloballyPositioned { titleWidth.intValue = it.size.width }
+                                        .heroTarget(
+                                            heroKey,
+                                            text = com.ikko.aura.ui.components.HeroText(current.name.trim(), androidx.compose.ui.geometry.Rect.Zero, heroNameStyle, Color.White, maxLines = 2, widthPx = titleWidth.intValue),
+                                        ),
+                                )
+                                Text(
+                                    text = kindText,
+                                    style = heroKindStyle.copy(color = kindColor),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.heroTarget(
                                         heroKey,
                                         isSub = true,
-                                        text = com.ikko.aura.ui.components.HeroText((if (isFavorites) "Tes favoris" else "Playlist") + " · " + meta, androidx.compose.ui.geometry.Rect.Zero, heroMetaStyle, Color.White.copy(alpha = 0.78f)),
+                                        text = com.ikko.aura.ui.components.HeroText(kindText, androidx.compose.ui.geometry.Rect.Zero, heroKindStyle, kindColor),
                                     ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            // A recommended playlist says when it was made, and can be made again now: the listener's
-                            // answers and the profile are kept.
-                            reco?.let { page ->
-                                val updated = remember(page.updatedAtMs) {
-                                    if (page.updatedAtMs > 0) {
-                                        "Mis à jour le " + java.time.Instant.ofEpochMilli(page.updatedAtMs)
-                                            .atZone(java.time.ZoneId.systemDefault())
-                                            .format(UPDATED_DATE_FORMAT)
-                                    } else "Pas encore mis à jour"
-                                }
-                                Row(
+                                )
+                                Text(
+                                    text = meta,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = com.ikko.aura.ui.components.designSp(32f),
+                                    lineHeight = com.ikko.aura.ui.components.designSp(40f),
+                                    color = Color.White.copy(alpha = 0.78f),
+                                    maxLines = 1,
+                                    modifier = Modifier.heroRise(0),
+                                )
+                            }
+                        }
+                        // A recommended playlist says when it was made, and can be made again now: the listener's
+                        // answers and the profile are kept.
+                        reco?.let { page ->
+                            val updated = remember(page.updatedAtMs) {
+                                if (page.updatedAtMs > 0) {
+                                    "Mis à jour le " + java.time.Instant.ofEpochMilli(page.updatedAtMs)
+                                        .atZone(java.time.ZoneId.systemDefault())
+                                        .format(UPDATED_DATE_FORMAT)
+                                } else "Pas encore mis à jour"
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .padding(top = u * 24f)
+                                    .heroRise(0),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(u * 20f),
+                            ) {
+                                Text(
+                                    text = updated + when (page.status) { "unavailable" -> " · sources indisponibles, liste conservée"; else -> if (page.status.startsWith("kept")) " · pas assez de nouveautés, liste conservée" else "" },
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = com.ikko.aura.ui.components.designSp(30f),
+                                    lineHeight = com.ikko.aura.ui.components.designSp(36f),
+                                    color = Color.White.copy(alpha = 0.7f),
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (recoRefreshing) "Mise à jour…" else "Actualiser",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = com.ikko.aura.ui.components.designSp(30f),
+                                    lineHeight = com.ikko.aura.ui.components.designSp(36f),
+                                    color = Color.White,
                                     modifier = Modifier
-                                        .padding(top = com.ikko.aura.ui.components.designUnit() * 10f)
-                                        .heroRise(0),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(com.ikko.aura.ui.components.designUnit() * 20f),
-                                ) {
-                                    Text(
-                                        text = updated + when (page.status) { "unavailable" -> " · sources indisponibles, liste conservée"; else -> if (page.status.startsWith("kept")) " · pas assez de nouveautés, liste conservée" else "" },
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = com.ikko.aura.ui.components.designSp(30f),
-                                        lineHeight = com.ikko.aura.ui.components.designSp(36f),
-                                        color = Color.White.copy(alpha = 0.7f),
-                                        modifier = Modifier.weight(1f, fill = false),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = if (recoRefreshing) "Mise à jour…" else "Actualiser",
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = com.ikko.aura.ui.components.designSp(30f),
-                                        lineHeight = com.ikko.aura.ui.components.designSp(36f),
-                                        color = Color.White,
-                                        modifier = Modifier
-                                            .clip(androidx.compose.foundation.shape.CircleShape)
-                                            .clickable(enabled = !recoRefreshing) { playlistDetailViewModel.refresh() }
-                                            .padding(horizontal = com.ikko.aura.ui.components.designUnit() * 6f, vertical = com.ikko.aura.ui.components.designUnit() * 6f),
-                                    )
-                                }
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .clickable(enabled = !recoRefreshing) { playlistDetailViewModel.refresh() }
+                                        .padding(horizontal = u * 6f, vertical = u * 6f),
+                                )
                             }
                         }
                         if (renaming) {
@@ -322,72 +360,60 @@ fun PlaylistScreen(
                                 onCancel = { renaming = false },
                             )
                         }
-                        Spacer(Modifier.height(com.ikko.aura.ui.components.designUnit() * 52f))
-                        if (current.tracks.isNotEmpty() || !isFavorites) Row(
-                            modifier = Modifier.heroRise(1).fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(com.ikko.aura.ui.components.designUnit() * 22f),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (current.tracks.isNotEmpty()) {
-                                PlayAllButton(
-                                    onClick = { playerViewModel.playQueue(current.tracks, 0, context = autoKey) },
-                                    label = "Lire tout",
-                                    modifier = Modifier.weight(1f),
-                                )
-                                com.ikko.aura.ui.screens.album.SecondaryPillButton(
-                                    onClick = { playerViewModel.playShuffled(current.tracks, context = autoKey) },
-                                    label = "Mélanger",
-                                    icon = CupertinoIcons.Shuffle,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            } else {
-                                Spacer(Modifier.weight(1f))
-                            }
-                            // Favoris is kept: no renaming or deleting it, so no menu.
-                            if (!isFavorites) Box(Modifier.glassMenuAnchor(menuState)) {
-                                val btnColors = com.ikko.aura.ui.screens.album.rememberAlbumButtonColors()
-                                CircleAction(onClick = { menuState.open() }) {
-                                    Icon(CupertinoIcons.MoreVertical, contentDescription = "Plus d'options", tint = btnColors.secondaryContent, modifier = Modifier.size(com.ikko.aura.ui.components.designUnit() * 42f))
-                                }
-                                // The design's playlist menu (600 px wide, the page's colour at 24 %).
-                                DesignMenu(state = menuState, width = 240.dp, shade = 0.24f) {
-                                    val isPersonal = !isFavorites && autoKey == null
-                                    if (isPersonal) {
-                                        DesignMenuRow(
-                                            label = "Changer la photo",
-                                            onClick = {
-                                                menuState.close()
-                                                photoPicker.launch(arrayOf("image/*"))
-                                            },
-                                            icon = CupertinoIcons.Album,
-                                        )
-                                        if (customArtwork != null) {
+                        Spacer(Modifier.height(u * 40f))
+                        val hasTracks = current.tracks.isNotEmpty()
+                        // Favoris is kept (no renaming or deleting it, so no menu), and a playlist with no song has nothing to play.
+                        if (hasTracks || !isFavorites) com.ikko.aura.ui.components.ActionBar(
+                            online = false,
+                            onSource = {},
+                            source = false,
+                            playback = hasTracks,
+                            onShuffle = { playerViewModel.playShuffled(current.tracks, context = autoKey) },
+                            onPlay = { playerViewModel.playQueue(current.tracks, 0, context = autoKey) },
+                            modifier = Modifier.heroRise(1, rows = true),
+                            add = if (isFavorites) null else ({
+                                Box(Modifier.glassMenuAnchor(menuState)) {
+                                    com.ikko.aura.ui.components.MoreButton(onClick = { menuState.open() })
+                                    // The design's playlist menu (600 px wide, the page's colour at 24 %).
+                                    DesignMenu(state = menuState, width = 240.dp, shade = 0.24f) {
+                                        val isPersonal = autoKey == null
+                                        if (isPersonal) {
                                             DesignMenuRow(
-                                                label = "Supprimer la photo",
+                                                label = "Changer la photo",
                                                 onClick = {
                                                     menuState.close()
-                                                    playlistDetailViewModel.setCustomArtwork(null)
+                                                    photoPicker.launch(arrayOf("image/*"))
                                                 },
-                                                icon = CupertinoIcons.Delete,
+                                                icon = CupertinoIcons.Album,
                                             )
+                                            if (customArtwork != null) {
+                                                DesignMenuRow(
+                                                    label = "Supprimer la photo",
+                                                    onClick = {
+                                                        menuState.close()
+                                                        playlistDetailViewModel.setCustomArtwork(null)
+                                                    },
+                                                    icon = CupertinoIcons.Delete,
+                                                )
+                                            }
+                                            DesignMenuDivider()
                                         }
+                                        DesignMenuRow("Renommer", { menuState.close(); renaming = true }, icon = CupertinoIcons.Pencil)
                                         DesignMenuDivider()
+                                        DesignMenuRow(
+                                            "Supprimer la playlist",
+                                            {
+                                                menuState.close()
+                                                playlistDetailViewModel.delete()
+                                                navController.popBackStack()
+                                            },
+                                            icon = CupertinoIcons.Delete,
+                                            danger = true,
+                                        )
                                     }
-                                    DesignMenuRow("Renommer", { menuState.close(); renaming = true }, icon = CupertinoIcons.Pencil)
-                                    DesignMenuDivider()
-                                    DesignMenuRow(
-                                        "Supprimer la playlist",
-                                        {
-                                            menuState.close()
-                                            playlistDetailViewModel.delete()
-                                            navController.popBackStack()
-                                        },
-                                        icon = CupertinoIcons.Delete,
-                                        danger = true,
-                                    )
                                 }
-                            }
-                        }
+                            }),
+                        )
                     }
                 }
                 if (current.tracks.isEmpty() && current.unavailable.isEmpty()) {

@@ -64,6 +64,10 @@ fun ActionBar(
     add: (@Composable () -> Unit)? = null,
     /** A hairline under the bar, as under the rows of the lists, between it and what it acts on. */
     divider: Boolean = true,
+    /** Whether the En ligne / Local switch is there (a playlist has no other side). */
+    source: Boolean = true,
+    /** Whether shuffle and play are there (a playlist with no song has nothing to play). */
+    playback: Boolean = true,
 ) {
     val colors = rememberAlbumButtonColors()
     val u = designUnit()
@@ -73,7 +77,7 @@ fun ActionBar(
             horizontalArrangement = Arrangement.spacedBy(u * 12f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SourceSwitch(online, onSource, onlineAvailable, localAvailable, colors.primaryFill, colors.primaryInk)
+            if (source) SourceSwitch(online, onSource, onlineAvailable, localAvailable, colors.primaryFill, colors.primaryInk)
             if (favorite != null) GlassCircle(onFavorite) {
                 FillableIcon(
                     outline = CupertinoIcons.Star, filled = CupertinoIcons.StarFilled, active = favorite,
@@ -82,10 +86,10 @@ fun ActionBar(
             }
             add?.invoke()
             Box(Modifier.weight(1f))
-            GlassCircle(onShuffle) {
+            if (playback) GlassCircle(onShuffle) {
                 Icon(CupertinoIcons.Shuffle, contentDescription = "Aléatoire", tint = Color.White, modifier = Modifier.size(u * 52f))
             }
-            Box(
+            if (playback) Box(
                 modifier = Modifier
                     .size(u * PLAY_U)
                     .clip(CircleShape)
