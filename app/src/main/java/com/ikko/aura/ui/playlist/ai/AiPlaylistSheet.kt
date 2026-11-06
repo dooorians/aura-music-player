@@ -256,6 +256,7 @@ fun AiPlaylistSheet(
                                 onSubmit = { focus.clearFocus(); viewModel.compose() },
                                 onInspiration = { label -> focus.clearFocus(); viewModel.compose(label) },
                                 onDownload = viewModel::downloadModel,
+                                onToggleRecommended = viewModel::toggleRecommended,
                                 onCancelDownload = viewModel::cancelDownload,
                                 onPlayFrom = { index ->
                                     playerViewModel.playQueue(viewModel.state.value.tracks, index, context = LISTENING_CONTEXT)
@@ -283,6 +284,7 @@ internal class AiPanelActions(
     val onCancelDownload: () -> Unit,
     val onPlayFrom: (Int) -> Unit,
     val onSave: () -> Unit,
+    val onToggleRecommended: () -> Unit = {},
 )
 
 /**
@@ -331,6 +333,8 @@ internal fun ColumnScope.AiPlaylistPanelContent(
         Modifier.fillMaxWidth().then(rise(2)).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(u * 18f),
     ) {
+        // A switch among the suggestions: the recommendations may propose songs the library does not have.
+        InspirationChip("Avec des recommandations", selected = state.includeRecommended, accent = accent) { actions.onToggleRecommended() }
         INSPIRATIONS.forEach { label ->
             InspirationChip(label, selected = state.request == label && state.phase != AiPhase.Idle, accent = accent) { actions.onInspiration(label) }
         }

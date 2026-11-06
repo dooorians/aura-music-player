@@ -26,6 +26,10 @@ interface AiTrackSource {
     suspend fun refused(): Set<String>
     /** [AiPlaylistDao.taggedIds]. */
     suspend fun tagged(): Set<String>
+    /** The styles of the artists, by artist key (a JSON array of strings): what a song with no file tags is placed by. */
+    suspend fun artistGenres(): Map<String, String> = emptyMap()
+    /** The songs the recommendations propose (from the sources, not in the library): offered when the listener asks for them. */
+    suspend fun recommended(): List<Track> = emptyList()
 }
 
 sealed interface AiPlaylistOutcome {
@@ -62,14 +66,18 @@ class AiPlaylistGenerator(private val source: AiTrackSource) {
         var relevance = 0.0
     }
 
-    suspend fun generate(intent: PlaylistIntent, seed: String = ""): AiPlaylistOutcome {
+    suspend fun generate(intent: PlaylistIntent, seed: String = "", includeRecommended: Boolean = false): AiPlaylistOutcome {
         val job = currentCoroutineContext()[Job]
         val cancel = { job?.ensureActive(); Unit }
         val library = source.library()
-        if (library.isEmpty()) return AiPlaylistOutcome.LibraryEmpty
-        val byId = library.associateBy { it.id }
+        // What the recommendations propose, when asked: songs the listener does not have, drawn on their taste. Never what they refused.
+        val offered = if (includeRecommended) source.recommended().filter { r -> library.none { it.id == r.id } } else emptyList()
+        if (library.isEmpty() && offered.isEmpty()) return AiPlaylistOutcome.LibraryEmpty
+        val byId = (library + offered).associateBy { it.id }
+        val offeredIds = offered.mapTo(HashSet()) { it.id }
         val refused = source.refused()
         val tagged = source.tagged()
+        val artistStyles = source.artistGenres()
         val genreKeys = HashMap<String, String>()
         val artistGenres = HashMap<String, List<String>>()
         val needed = minOf(MIN_TRACKS, library.count { it.id !in refused }.coerceAtLeast(1))
@@ -93,8 +101,21 @@ class AiPlaylistGenerator(private val source: AiTrackSource) {
                 )
             }
             // Songs whose file has not been read yet: unknown tempo and genre, which no tempo window refuses.
-            val unread = library.filter { it.id !in tagged && it.id !in refused }.map { Candidate(it, null, null, emptyList(), 0.0, false, 0) }
-            pool = (fromRows + unread)
+            // Their artist's style, when the app knows it, places them (a song downloaded from a source has no tags of its own).
+            val unread = library.filter { it.id !in tagged && it.id !in refused }.map {
+                val styles = artistStyles[ArtistNames.primaryKey(it.artist)]
+                val genres = styles?.let { json -> artistGenres.getOrPut(json) { parseJsonList(json) } }.orEmpty()
+                    .mapNotNull { g -> genreKeys.getOrPut(g) { AiPlaylistPlanner.genreKey(g) }.takeIf { k -> k.isNotEmpty() } }.distinct()
+                Candidate(it, null, null, genres, 0.0, false, 0)
+            }
+            // A recommended song has no file to read: it is placed by its artist's style, as a downloaded one is.
+            val proposed = offered.filter { it.id !in refused }.map {
+                val styles = artistStyles[ArtistNames.primaryKey(it.artist)]
+                val genres = styles?.let { json -> artistGenres.getOrPut(json) { parseJsonList(json) } }.orEmpty()
+                    .mapNotNull { g -> genreKeys.getOrPut(g) { AiPlaylistPlanner.genreKey(g) }.takeIf { k -> k.isNotEmpty() } }.distinct()
+                Candidate(it, null, null, genres, RECOMMENDED_AFFINITY, false, 0)
+            }
+            pool = (fromRows + unread + proposed)
                 .filterNot { c -> plan.exclude.any { ex -> c.genres.any { g -> AiPlaylistPlanner.genreMatches(ex, g) } } }
                 .filter { c -> !plan.strictGenres || plan.include.any { want -> c.genres.any { g -> AiPlaylistPlanner.genreMatches(want, g) } } }
                 .distinctBy { it.track.id }
@@ -111,6 +132,8 @@ class AiPlaylistGenerator(private val source: AiTrackSource) {
         val k = ceil(plan.targetDurationMs / meanMs * 1.25 + 2).toInt().coerceIn(1, MAX_TRACKS)
         val perArtist = maxOf(MIN_PER_ARTIST, ceil(k * MAX_ARTIST_SHARE).toInt())
         val artistCount = HashMap<String, Int>()
+        val maxOffered = ceil(k * OFFERED_SHARE).toInt().coerceAtLeast(1)
+        var offeredTaken = 0
         val diverse = Diversifier.select(
             items = ranked,
             k = k,
@@ -119,7 +142,10 @@ class AiPlaylistGenerator(private val source: AiTrackSource) {
             similarity = ::similarity,
             admit = { c ->
                 val n = artistCount[c.artistKey] ?: 0
-                (c.artistKey.isEmpty() || n < perArtist).also { ok -> if (ok) artistCount[c.artistKey] = n + 1 }
+                val fromOffered = c.track.id in offeredIds
+                // The recommendations are a share of the playlist, not the playlist.
+                (c.artistKey.isEmpty() || n < perArtist).also { ok -> if (ok) artistCount[c.artistKey] = n + 1 } &&
+                    (!fromOffered || offeredTaken < maxOffered).also { ok -> if (ok && fromOffered) offeredTaken++ }
             },
             cancel = cancel,
         )
@@ -214,6 +240,9 @@ class AiPlaylistGenerator(private val source: AiTrackSource) {
         /** No artist takes more than this share of the playlist (and at least two songs are always allowed). */
         const val MAX_ARTIST_SHARE = 0.2
         const val MIN_PER_ARTIST = 2
+        /** At most this share of a playlist comes from the recommendations, when they are asked for. */
+        const val OFFERED_SHARE = 0.4
+        private const val RECOMMENDED_AFFINITY = 1.5
         private const val DEFAULT_TRACK_MS = 210_000.0
         private const val W_GENRE = 0.4
         private const val W_TEMPO = 0.25

@@ -13,6 +13,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
 
 /** What the assistant is doing, for the sheet's indicator. */
 enum class AiStage { READING, SELECTING }
@@ -38,13 +39,13 @@ class AiPlaylistAssistant(
     private val interpreter: PlaylistIntentInterpreter,
     private val generator: AiPlaylistGenerator,
 ) {
-    suspend fun compose(request: String, onStage: (AiStage) -> Unit = {}): AiPlaylistResult {
+    suspend fun compose(request: String, includeRecommended: Boolean = false, onStage: (AiStage) -> Unit = {}): AiPlaylistResult {
         val text = request.trim()
         if (text.isEmpty()) return AiPlaylistResult.EmptyRequest
         onStage(AiStage.READING)
         val interpretation = interpreter.interpret(text)
         onStage(AiStage.SELECTING)
-        return when (val outcome = generator.generate(interpretation.intent, seed = text.lowercase())) {
+        return when (val outcome = generator.generate(interpretation.intent, seed = text.lowercase(), includeRecommended = includeRecommended)) {
             AiPlaylistOutcome.LibraryEmpty -> AiPlaylistResult.LibraryEmpty
             is AiPlaylistOutcome.NoMatch -> AiPlaylistResult.NoMatch(interpretation)
             is AiPlaylistOutcome.Ready -> AiPlaylistResult.Ready(outcome.tracks, outcome.totalDurationMs, interpretation, outcome.plan.relaxation)
@@ -56,8 +57,25 @@ class AiPlaylistAssistant(
 class RoomAiTrackSource @Inject constructor(
     private val dao: AiPlaylistDao,
     private val music: MusicRepository,
+    private val streamed: com.ikko.aura.source.ytm.YtmLibrary,
+    private val recommendations: com.ikko.aura.reco.RecommendationEngine,
 ) : AiTrackSource {
-    override suspend fun library(): List<Track> = music.tracks.value
+    /**
+     * The songs on the device, and the ones downloaded from a source and kept (files of the app's own folder, as much the listener's as
+     * the rest): the assistant used to see only what the media index lists.
+     */
+    override suspend fun library(): List<Track> {
+        val local = music.tracks.value
+        val done = runCatching { streamed.observeDoneKeys().first().toHashSet() }.getOrDefault(hashSetOf())
+        if (done.isEmpty()) return local
+        val downloaded = runCatching { streamed.observeKept().first() }.getOrDefault(emptyList()).filter { it.id in done }
+        return (local + downloaded).distinctBy { it.id }
+    }
+    override suspend fun recommended(): List<Track> = runCatching {
+        recommendations.items.first().values.flatten().distinctBy { it.trackId }
+            .map { with(com.ikko.aura.reco.RecoItemTracks) { it.toTrack() } }
+    }.getOrDefault(emptyList())
+    override suspend fun artistGenres(): Map<String, String> = dao.artistGenres().associate { it.artistKey to it.genresJson }
     override suspend fun rows(query: TrackQuery): List<AiTrackRow> =
         dao.candidates(query.anyTempo, query.lo, query.hi, query.halfLo, query.halfHi, query.doubleLo, query.doubleHi, query.limit)
     override suspend fun refused(): Set<String> = dao.refusedIds().toSet()

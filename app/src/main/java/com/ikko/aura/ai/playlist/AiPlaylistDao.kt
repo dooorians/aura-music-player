@@ -24,8 +24,16 @@ data class AiTrackRow(
     val playCount: Int,
 )
 
+/** What Last.fm says of an artist's sound, as a JSON array of strings. */
+data class AiArtistGenres(val artistKey: String, val genresJson: String)
+
 @Dao
 interface AiPlaylistDao {
+
+    /** The styles of every artist known: what a song with no file tags (a downloaded one) is placed by. */
+    @Query("SELECT artistKey AS artistKey, genresJson AS genresJson FROM artist_meta WHERE genresJson != '[]'")
+    suspend fun artistGenres(): List<AiArtistGenres>
+
 
     /**
      * The songs whose tempo fits one of three windows: the one asked for, and its half and double, since a catalogue

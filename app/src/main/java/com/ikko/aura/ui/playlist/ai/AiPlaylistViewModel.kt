@@ -43,6 +43,8 @@ data class AiPlaylistUiState(
     val relaxation: Relaxation = Relaxation.NONE,
     val saving: Boolean = false,
     val savedPlaylistId: Long? = null,
+    /** Songs the recommendations propose (not in the library) may be part of the playlist. */
+    val includeRecommended: Boolean = false,
 )
 
 @HiltViewModel
@@ -50,6 +52,7 @@ class AiPlaylistViewModel @Inject constructor(
     private val assistant: AiPlaylistAssistant,
     private val models: SlmModelStore,
     private val playlists: PlaylistRepository,
+    private val streamed: com.ikko.aura.source.ytm.YtmLibrary,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AiPlaylistUiState())
@@ -70,6 +73,13 @@ class AiPlaylistViewModel @Inject constructor(
         viewModelScope.launch { _engineAvailable.value = withContext(Dispatchers.Default) { LlamaBridge.available } }
     }
 
+    /** Lets the recommendations propose some of the songs, or takes them back; a playlist already shown is made again. */
+    fun toggleRecommended() {
+        _state.update { it.copy(includeRecommended = !it.includeRecommended) }
+        val s = _state.value
+        if (s.phase == AiPhase.Ready || s.phase == AiPhase.NoMatch) compose(s.request)
+    }
+
     fun onPromptChange(text: String) {
         _state.update { it.copy(prompt = text.take(MAX_PROMPT)) }
     }
@@ -81,7 +91,7 @@ class AiPlaylistViewModel @Inject constructor(
         job?.cancel()
         _state.update { it.copy(prompt = text, phase = AiPhase.Thinking, stage = AiStage.READING, request = text, savedPlaylistId = null) }
         job = viewModelScope.launch {
-            val result = assistant.compose(text) { stage -> _state.update { it.copy(stage = stage) } }
+            val result = assistant.compose(text, _state.value.includeRecommended) { stage -> _state.update { it.copy(stage = stage) } }
             _state.update { s ->
                 when (result) {
                     AiPlaylistResult.EmptyRequest -> s.copy(phase = AiPhase.Idle)
@@ -125,6 +135,8 @@ class AiPlaylistViewModel @Inject constructor(
         _state.update { it.copy(saving = true) }
         viewModelScope.launch {
             val id = runCatching {
+                // A song from a source is named by the library before a playlist can hold it.
+                runCatching { streamed.remember(s.tracks.filter(com.ikko.aura.source.ytm.YtmLibrary::isStreamed)) }
                 val id = playlists.createPlaylist(IntentSummary.playlistName(s.request))
                 for (t in s.tracks) playlists.addTrack(id, t.id)
                 id
