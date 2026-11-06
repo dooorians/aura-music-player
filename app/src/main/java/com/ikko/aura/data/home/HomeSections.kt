@@ -65,7 +65,10 @@ object HomeSections {
     const val MAX_ALBUMS = PER_ROW
     const val MAX_SECTIONS = 6
     private const val EXTERNAL_PER_ARTIST = 3
-    private const val SPARE = 6
+    /** What a row holds besides its line (a row shows [MAX_ALBUMS]; the page of the whole row, and what replaces an album that goes, hold up to [MAX_ALBUMS] + this: 12). */
+    private const val SPARE = 9
+    /** The albums of the sources kept for the page of an artist's row, line included. */
+    private const val EXTERNAL_PER_ARTIST_PAGE = 12
 
     private fun realAlbum(album: String): String =
         if (album.equals("YouTube Music", ignoreCase = true) || album.equals("JioSaavn", ignoreCase = true)) "" else album.trim()
@@ -165,9 +168,13 @@ object HomeSections {
         for (artist in artistOrder) {
             if (artistRows >= 2) break
             val own = library.filter { it.artist.equals(artist, ignoreCase = true) }.map(::loc)
-            val more = externalByArtist[artist.lowercase()].orEmpty().take(EXTERNAL_PER_ARTIST).map(::ext).filter { !isExcludedAlbum(it.title) }
+            val moreAll = externalByArtist[artist.lowercase()].orEmpty().take(EXTERNAL_PER_ARTIST_PAGE).map(::ext).filter { !isExcludedAlbum(it.title) }
+            // The line of the row is made as it always was (the library's albums first, completed by the sources' three first); what
+            // follows it is for the page of the whole row.
+            val more = moreAll.take(EXTERNAL_PER_ARTIST)
+            val ownLine = own.take((MAX_ALBUMS - more.size).coerceAtLeast(0))
             val before = out.size
-            add("artist:$artist", "Plus de", artist, own.take(MAX_ALBUMS - more.size) + more)
+            add("artist:$artist", "Plus de", artist, ownLine + more + own.drop(ownLine.size) + moreAll.drop(more.size))
             if (out.size > before) artistRows++
         }
 
