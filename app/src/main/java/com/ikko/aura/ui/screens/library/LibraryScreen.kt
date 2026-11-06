@@ -3,6 +3,8 @@ package com.ikko.aura.ui.screens.library
 import com.ikko.aura.ui.screens.home.underHeaderScrim
 import com.ikko.aura.ui.components.tabFade
 import com.ikko.aura.ui.components.heroRipple
+import com.ikko.aura.ui.components.heroRise
+import com.ikko.aura.ui.components.heroPageOut
 import com.ikko.aura.ui.components.heroSideLine
 import com.ikko.aura.ui.components.heroAnchor
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -237,6 +239,9 @@ fun LibraryScreen(
     }
 
     val scope = rememberCoroutineScope()
+    val hero = com.ikko.aura.ui.components.LocalHero.current
+    // Where each row of the menu is, for the trip a page starts from it.
+    val rowAnchors = remember { HashMap<LibraryFilter, com.ikko.aura.ui.components.HeroAnchor>() }
     // Shared by the sort button and the menu laid over the page: the menu grows out of the button, and the button
     // empties while it does.
     val sortMenu = rememberGlassMenuState()
@@ -249,7 +254,11 @@ fun LibraryScreen(
 
     // Header visibility on scroll for the 4 sub-menus:
     // Disappears on scroll down, reappears even on very slight scroll up.
-    val subMenuHeaderVisible = remember { androidx.compose.animation.core.Animatable(1f) }
+    // Built again after an album (the library is not kept while one is on screen), with its lists where they were left: a list that is
+    // scrolled has its header folded, as it was, instead of the header coming back over the covers.
+    val listsScrolled = tracksGridState.firstVisibleItemIndex > 0 || albumsGridState.firstVisibleItemIndex > 0 ||
+        artistsListState.firstVisibleItemIndex > 0 || playlistsListState.firstVisibleItemIndex > 0
+    val subMenuHeaderVisible = remember { androidx.compose.animation.core.Animatable(if (listsScrolled) 0f else 1f) }
     var subMenuScrollAccumulator by remember { mutableFloatStateOf(0f) }
     val densityFactor = density.density
     val subMenuScrollConnection = remember(densityFactor) {
@@ -310,6 +319,14 @@ fun LibraryScreen(
     }
     fun openPage(filter: LibraryFilter, bounds: androidx.compose.ui.geometry.Rect) {
         if (shown != null) return
+        // The page opens as the settings' pages do: a trip from the touched row. What is on the menu steps back and clears from
+        // it, and the page rises in its place. A second tap while it opens is ignored.
+        val rowAnchor = rowAnchors[filter]
+        if (rowAnchor != null && !hero.begin(
+                key = libraryTripKey(filter), uri = null, cacheKey = null, cover = rowAnchor, radiusPx = 0f,
+                title = null, sub = null, drawCover = false,
+            )
+        ) return
         resetScrolls()
         libraryViewModel.setFilter(filter)
         origin = bounds.translate(-containerOrigin[0])
@@ -319,6 +336,11 @@ fun LibraryScreen(
         shown = filter.name
         scope.launch { subMenuHeaderVisible.snapTo(1f) }
         subMenuScrollAccumulator = 0f
+    }
+    // The page was closed while another trip (an album's return) was still running: when that trip ends, the library's own is put back at
+    // rest under a page that is no longer there. It is let go, or it would be pushed under the next one.
+    androidx.compose.runtime.LaunchedEffect(shown, hero.phase, hero.key) {
+        if (shown == null && hero.phase == com.ikko.aura.ui.components.HeroPhase.Settled && hero.key?.startsWith("settings:library/") == true) hero.reset()
     }
     androidx.compose.runtime.LaunchedEffect(shown) {
         if (shown != null && clip.value < 1f) {
@@ -334,6 +356,13 @@ fun LibraryScreen(
     fun closePage() {
         if (shown == null || closing) return
         closing = true
+        // Its trip is closed: the page leaves in a breath, and the menu comes back from the row it left from.
+        // Pressed while the return of an element (an album, an artist, a playlist) is still running: that return is cut short and the
+        // page's own trip, put back under it, is the one that closes. Without this the page had no return of its own, and went in one frame.
+        if (page != null && hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && !hero.fromPlayer &&
+            !hero.matchesTarget(libraryTripKey(page))
+        ) hero.reset()
+        if (page != null && hero.canClose && hero.matchesTarget(libraryTripKey(page))) hero.startClosing()
         // The page leaves as it is (scrolled, its header folded): what is put back to the top is put back once it is gone.
         // Except the common header's fold (shared with the page's), which it has no reason to keep: the header is on its way
         // back as the page goes, and must not wait for the end of it, slid up and faded, to appear.
@@ -364,10 +393,17 @@ fun LibraryScreen(
     }
     // The common header (search, profile) gives way to the page's own while it is up.
     val pageProgress = com.ikko.aura.LocalLibraryPageProgress.current
+    // How far a page of the library is up is known from the very first composition, not a moment after it: the page is built anew when it
+    // comes back from an album (the library is not kept while the album is on screen), and for the frames before an effect had said so, the
+    // common header ("Bibliothèque") showed over the page's own.
+    androidx.compose.runtime.SideEffect { pageProgress?.floatValue = clip.value }
     androidx.compose.runtime.LaunchedEffect(clip) {
         androidx.compose.runtime.snapshotFlow { clip.value }.collect { pageProgress?.floatValue = it }
     }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { pageProgress?.floatValue = 0f } }
+    // Left while a page is up (an album opened from it is on top): the header stays hidden for the length of the album, as the page is
+    // still the one it comes back to. Only a page that was closed gives the header back.
+    val pageUp = androidx.compose.runtime.rememberUpdatedState(shown != null)
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (!pageUp.value) pageProgress?.floatValue = 0f } }
 
     val counts = remember(uiState.tracks.size, uiState.albums.size, uiState.artists.size, playlists.size) {
         listOf(
@@ -428,6 +464,9 @@ fun LibraryScreen(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer {
+                            // Only while the page's own trip opens or closes it: any other trip (an album's return, say) leaves the slide to
+                            // the page's clock, so a page closed in the middle of it still goes out as a page does, not in one frame.
+                            if (libraryTripRunning(hero)) return@graphicsLayer
                             val c = clip.value
                             translationX = -AXIS_SHIFT.toPx() * c
                             alpha = 1f - (1f - AXIS_MENU_REST) * c
@@ -445,6 +484,7 @@ fun LibraryScreen(
                             },
                             onOpen = ::openPage,
                             rowBounds = rowBounds,
+                            rowAnchors = rowAnchors,
                             scrollState = rootScrollState,
                         )
                     }
@@ -455,17 +495,23 @@ fun LibraryScreen(
                 // A page of the library is the other end of a shared axis (Material): it comes in from the right, 30 dp, fading
                 // in once the menu has begun to leave, over its own ground (the same mesh); and goes back out to the right.
                 // [clip] is how far in it is, 0 gone, 1 in place.
+                val pageGround = com.ikko.aura.ui.components.rememberHeroGround()
                 Box(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer {
+                            // With a trip the page does not slide: its ground comes in and leaves with it, its parts rise.
+                            if (libraryTripRunning(hero)) return@graphicsLayer
                             val c = clip.value
                             translationX = (1f - c) * AXIS_SHIFT.toPx()
                             alpha = c
                         },
                 ) {
-                    com.ikko.aura.ui.components.EctoMesh(com.ikko.aura.ui.components.LocalEctoPalette.current, drifting = false)
-                    Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().graphicsLayer { if (libraryTripRunning(hero)) alpha = pageGround.value }) {
+                        com.ikko.aura.ui.components.EctoMesh(com.ikko.aura.ui.components.LocalEctoPalette.current, drifting = false)
+                    }
+                    androidx.compose.runtime.CompositionLocalProvider(LocalLibraryPageKey provides libraryTripKey(page)) {
+                    Box(Modifier.fillMaxSize().heroPageOut()) {
                     LibraryPageArrival {
                         val pageCount = when (page) {
                             LibraryFilter.PLAYLISTS -> playlists.size
@@ -551,6 +597,7 @@ fun LibraryScreen(
                             onAi = { composingWithAi = true },
                             visibleProgress = subMenuHeaderVisible.value,
                         )
+                    }
                     }
                     }
                 }
@@ -659,7 +706,7 @@ private fun TrackList(
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             gridItemsIndexed(tracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
-                Box(Modifier.tabStagger(index, 12, 300, risePx = 16f, baseMs = 0)) {
+                Box(Modifier.heroRise(index, rows = true)) {
                 LibraryTrackRow(
                     track = track,
                     playing = track.id == nowPlayingId,
@@ -843,8 +890,8 @@ private fun AlbumGrid(
             verticalArrangement = Arrangement.spacedBy(u * 32f),
         ) {
             itemsIndexed(albums, key = { _, album -> album.id }, contentType = { _, _ -> if (isList) "album_row" else "album_cell" }) { albumIndex, album ->
-                Box(Modifier.tabStagger(albumIndex, 12, 300, risePx = 16f, baseMs = 0)) {
-                    AlbumGridCell(album, isList, columns, navController, onAlbumLongPress)
+                Box(Modifier.heroRise(albumIndex, rows = true)) {
+                    AlbumGridCell(album, isList, columns, navController, onAlbumLongPress, pageKey = LocalLibraryPageKey.current, early = true)
                 }
             }
         }
@@ -862,6 +909,8 @@ internal fun AlbumGridCell(
     onAlbumLongPress: (Album) -> Unit,
     /** The hero page this grid lives in, when it is not a list of the library's own: its cells then stay while the trip that came to it rests. */
     pageKey: String? = null,
+    /** The grid is the library's own: its tiles come back at once when an album closes (see heroRipple's `early`). */
+    early: Boolean = false,
 ) {
     val u = com.ikko.aura.ui.components.designUnit()
     val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
@@ -903,7 +952,7 @@ internal fun AlbumGridCell(
                     val subAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
                     val tileDensity = androidx.compose.ui.platform.LocalDensity.current
                     Column(
-                        modifier = Modifier.heroRipple(heroKey, pageKey = pageKey),
+                        modifier = Modifier.heroRipple(heroKey, pageKey = pageKey, early = early),
                         verticalArrangement = Arrangement.spacedBy(u * 12f),
                     ) { // 316 px cover, 12 px under it
                         Box(
@@ -1000,7 +1049,7 @@ private fun ArtistList(
     ) {
         itemsIndexed(rows, key = { _, r -> r.first().id }, contentType = { _, _ -> "track_pair" }) { rowIndex, pair ->
             Row(
-                modifier = Modifier.tabStagger(rowIndex, 12, 300, risePx = 16f, baseMs = 0).fillMaxWidth().height(u * 132f),
+                modifier = Modifier.heroRise(rowIndex, rows = true).fillMaxWidth().height(u * 132f),
                 horizontalArrangement = Arrangement.spacedBy(u * 40f),
             ) {
                 pair.forEach { artist ->
@@ -1017,7 +1066,7 @@ private fun ArtistList(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .heroRipple(heroKey)
+                            .heroRipple(heroKey, pageKey = LocalLibraryPageKey.current, early = true)
                             .clickable {
                                 if (hero.begin(
                                     key = heroKey,
@@ -1133,7 +1182,7 @@ internal fun PlaylistsList(
 
         itemsIndexed(rows, key = { _, r -> r.first().id }, contentType = { _, _ -> "playlist_trio" }) { rowIndex, trio ->
             Row(
-                modifier = Modifier.tabStagger(rowIndex, 12, 300, risePx = 16f, baseMs = 0).fillMaxWidth(),
+                modifier = Modifier.heroRise(rowIndex, rows = true).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(u * 26f),
             ) {
                 trio.forEach { playlist ->
@@ -1155,7 +1204,7 @@ internal fun PlaylistsList(
                     Column(
                         Modifier
                             .weight(1f)
-                            .heroRipple(heroKey)
+                            .heroRipple(heroKey, pageKey = LocalLibraryPageKey.current, early = true)
                             .clickable {
                                 if (hero.begin(
                                     key = heroKey,
@@ -1311,6 +1360,11 @@ private fun listBottomPadding(): androidx.compose.ui.unit.Dp = LocalPlayerPillHe
  * the rest, so the two always make a whole and nothing dips in between (fading one out and then the other in left a dark moment
  * at the middle, which blinked).
  */
+/** Whether the trip in progress is the library's own: the menu opening one of its pages, or closing it. */
+internal fun libraryTripRunning(hero: com.ikko.aura.ui.components.HeroState): Boolean =
+    (hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening || hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing) &&
+        hero.key?.startsWith("settings:library/") == true
+
 private val AXIS_SHIFT = 30.dp
 private const val AXIS_MENU_REST = 0.3f
 private const val PUSH_MS = 300

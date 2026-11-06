@@ -68,6 +68,8 @@ import com.ikko.aura.ui.components.glassSurface
 import com.ikko.aura.ui.components.GlassMenuState
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.heroRipple
+import com.ikko.aura.ui.components.heroRise
+import androidx.compose.runtime.compositionLocalOf
 import com.ikko.aura.ui.components.tabStagger
 import com.ikko.aura.ui.theme.AuraFontFamily
 import com.ikko.aura.ui.theme.CupertinoIcons
@@ -89,6 +91,12 @@ private fun ts(sizePx: Float, linePx: Float, weight: FontWeight, spacingEm: Floa
         letterSpacing = if (spacingEm == 0f) androidx.compose.ui.unit.TextUnit.Unspecified else designSp(sizePx * spacingEm),
     )
 
+/** The key of the trip from a row of the menu to its page (the family of the settings' pages). */
+internal fun libraryTripKey(filter: LibraryFilter): String = com.ikko.aura.navigation.settingsTripKey("library/${filter.name}")
+
+/** The trip key of the library's page that is up, for what is on it: its header and its rows rest while that trip does. */
+internal val LocalLibraryPageKey = compositionLocalOf<String?> { null }
+
 /**
  * The library's menu: Titres, Albums, Artistes, Playlists, each with its count and a chevron, then
  * "Ajoutés récemment" - the albums that arrived last, in three columns. No card round it: the words are translucent over the
@@ -104,6 +112,8 @@ internal fun LibraryRoot(
     onAlbumLongPress: (Album) -> Unit,
     onOpen: (LibraryFilter, Rect) -> Unit,
     rowBounds: MutableMap<LibraryFilter, Rect>,
+    /** Where each row is, for the trip a page starts from it: what is on the menu steps back and clears from the touched row. */
+    rowAnchors: MutableMap<LibraryFilter, HeroAnchor>,
     scrollState: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState(),
 ) {
     val u = designUnit()
@@ -120,15 +130,18 @@ internal fun LibraryRoot(
             Modifier
                 .padding(horizontal = u * 40f)
                 .fillMaxWidth()
-                .heroRipple(fast = true)
                 .clip(panel),
         ) {
             counts.forEachIndexed { i, (filter, count) ->
                 val bounds = remember { arrayOf(Rect.Zero) }
+                val rowAnchor = remember(filter) { rowAnchors.getOrPut(filter) { HeroAnchor() } }
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .height(u * 148f)
+                        // Each row steps back and clears from the touched one (the nearer first), and comes back from it.
+                        .heroRipple()
+                        .heroAnchor(libraryTripKey(filter), rowAnchor)
                         .onGloballyPositioned { bounds[0] = it.boundsInRoot(); rowBounds[filter] = bounds[0] }
                         .clickable { onOpen(filter, bounds[0]) },
                 ) {
@@ -306,6 +319,7 @@ internal fun LibraryPageHeader(
     visibleProgress: Float = 1f,
 ) {
     val u = designUnit()
+    val libraryHero = LocalHero.current
     Box(
         Modifier
             .fillMaxWidth()
@@ -315,7 +329,16 @@ internal fun LibraryPageHeader(
                 alpha = clamped
                 translationY = -u.toPx() * 50f * (1f - clamped)
             }
-            .heroRipple(fast = true),
+            .heroRipple(pageKey = LocalLibraryPageKey.current, fast = true)
+            // The page's own header is gone by the time the common one comes back: it leaves in the first half of the page's own leaving,
+            // so the two titles are never on screen together.
+            .graphicsLayer {
+                if (libraryHero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && libraryHero.returnRunning && !libraryHero.fromPlayer &&
+                    libraryHero.key?.startsWith("settings:library/") == true
+                ) {
+                    alpha *= 1f - (libraryHero.contentOut.value * 2.4f).coerceIn(0f, 1f)
+                }
+            },
     ) {
         // Page Title: same style, position and translucency as Accueil and Bibliothèque (x = 40, y = 112, 84sp ExtraBold, alpha 42%)
         Text(
@@ -331,7 +354,8 @@ internal fun LibraryPageHeader(
             maxLines = 1,
             modifier = Modifier
                 .offset(x = u * 40f, y = u * 112f)
-                .tabStagger(1, 12, 300, risePx = 16f, baseMs = 0),
+                // After the menu's own title has cleared (110 ms): the two are never on screen together.
+                .heroRise(4),
         )
 
         // Actions row aligned to the right at y = 112f
@@ -339,7 +363,7 @@ internal fun LibraryPageHeader(
             Modifier
                 .align(Alignment.TopEnd)
                 .offset(x = -(u * 40f), y = u * 112f)
-                .tabStagger(2, 12, 300, risePx = 16f, baseMs = 0),
+                .heroRise(5),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(u * 16f),
         ) {

@@ -409,17 +409,22 @@ private fun androidx.compose.animation.AnimatedVisibilityScope.rememberLeaving(h
  * departure be called off) but is not placed - so it takes no touch - and what is seen is the last picture it drew.
  */
 @Composable
-private fun HandsOverTouchWhenLeaving(leaving: Boolean, content: @Composable () -> Unit) {
+private fun androidx.compose.animation.AnimatedVisibilityScope.HandsOverTouchWhenLeaving(leaving: Boolean, content: @Composable () -> Unit) {
     val picture = rememberGraphicsLayer()
     val hero = com.ikko.aura.ui.components.LocalHero.current
+    val exiting = transition.targetState == androidx.compose.animation.EnterExitState.PostExit
+    // How much of the page is still seen. From the moment it is on its way out it can only go down, until it is called back (the transition
+    // is again heading for visible). It used to be read off the hero's leaving value on every frame - one value for the whole app, put back
+    // to 0 at the start of the next return - so a page that had left, and was still kept alive under that return, came back whole for the
+    // length of it, over the page that was returning: the flash.
+    val seen = remember { floatArrayOf(1f) }
     androidx.compose.ui.layout.Layout(
         content = content,
         modifier = Modifier.fillMaxSize().drawWithContent {
             if (!leaving) picture.record { this@drawWithContent.drawContent() }
-            // What is seen while the page leaves is this picture, not the page: the fades of its parts (see heroRise) are never
-            // applied to it, so the page stayed whole over the list for the length of the return. It leaves as a whole instead,
-            // on the trip's own clock.
-            picture.alpha = if (leaving) 1f - androidx.compose.animation.core.EaseIn.transform(hero.contentOut.value) else 1f
+            val wanted = if (leaving) 1f - androidx.compose.animation.core.EaseIn.transform(hero.contentOut.value) else 1f
+            seen[0] = if (exiting) minOf(seen[0], wanted) else 1f
+            picture.alpha = seen[0]
             drawLayer(picture)
         },
     ) { measurables, constraints ->
@@ -602,26 +607,19 @@ private fun isAlbumKind(route: String?): Boolean =
 
 private fun isSheet(entry: NavBackStackEntry) = entry.destination.route == AuraDestination.NowPlaying.route
 
-// Every push and pop starts a little late (PUSH_/POP_START_DELAY_MS), both pages together. The page coming in is built in
-// the transition's first frame — an album page takes ~70 ms of it, measured — and the transition's clock was
-// already running through that frame: its next frame drew the slide a third of the way in, half-way along
-// this easing, and the rest played in a handful of frames (the jerk on opening an album). Waiting out that
-// first frame before moving anything lets the whole slide play, at its own pace, from its start.
+// A page that opens or closes with no trip of the hero (from the search, a menu's option, a link) does a plain, quick fade: nothing
+// slides, so nothing of the page it leaves can show through as a ghost while the other comes back. The pages that do have a trip
+// are moved by it (see HeroState); the player, the lyrics and the queue keep their own transitions below.
+private const val QUICK_FADE_MS = 150
+
+private fun quickFadeIn() = fadeIn(tween(QUICK_FADE_MS, easing = LinearEasing))
+
+private fun quickFadeOut() = fadeOut(tween(QUICK_FADE_MS, easing = LinearEasing))
+
+// What is left of the old push, for a page opened while the player is up: it slides in a quarter of the screen with a fade.
 private fun pushEnter() =
     slideInHorizontally(tween(AuraMotion.PUSH_MS, delayMillis = AuraMotion.PUSH_START_DELAY_MS, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) { it / 4 } +
         fadeIn(tween(AuraMotion.PUSH_MS, delayMillis = AuraMotion.PUSH_START_DELAY_MS))
-
-private fun pushExit() =
-    slideOutHorizontally(tween(AuraMotion.PUSH_MS, delayMillis = AuraMotion.PUSH_START_DELAY_MS, easing = androidx.compose.animation.core.FastOutLinearInEasing)) { -it / 4 } +
-        fadeOut(tween(AuraMotion.PUSH_MS, delayMillis = AuraMotion.PUSH_START_DELAY_MS))
-
-private fun popEnter() =
-    slideInHorizontally(tween(AuraMotion.PUSH_MS, delayMillis = AuraMotion.POP_START_DELAY_MS, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) { -it / 4 } +
-        fadeIn(tween(AuraMotion.PUSH_MS, delayMillis = AuraMotion.POP_START_DELAY_MS))
-
-private fun popExit() =
-    slideOutHorizontally(tween(AuraMotion.PUSH_MS, delayMillis = AuraMotion.POP_START_DELAY_MS, easing = androidx.compose.animation.core.FastOutLinearInEasing)) { it / 4 } +
-        fadeOut(tween(AuraMotion.PUSH_MS, delayMillis = AuraMotion.POP_START_DELAY_MS))
 
 /**
  * The player and the full-screen lyrics are the two densest screens in the app and each is mostly
@@ -1132,7 +1130,7 @@ fun MainLayout() {
                             sheetFlags.away = true
                             pushEnter()
                         }
-                        else -> pushEnter()
+                        else -> quickFadeIn()
                     }
                     // An album opened from a card or from the player: nothing of the page slides or fades as a whole.
                     // The cover, the title and the artist travel (the hero), what the page brings rises by itself and
@@ -1152,7 +1150,7 @@ fun MainLayout() {
                         }
                         isLyricsOrAlbum(targetState) && isSheet(initialState) -> throughExit(toLeft = true, startMs = AuraMotion.PUSH_START_DELAY_MS)
                         isSheet(initialState) -> fadeOut(tween(com.ikko.aura.ui.theme.AuraMotion.PUSH_MS, delayMillis = com.ikko.aura.ui.theme.AuraMotion.PUSH_START_DELAY_MS))
-                        else -> pushExit()
+                        else -> quickFadeOut()
                     }
                     // The list stays composed until it has cleared (the ripple of the hero, 310 ms) and is not dimmed as a
                     // whole: a transparent fade that does nothing but keep the page alive for as long.
@@ -1191,7 +1189,7 @@ fun MainLayout() {
                         }
                         isSheet(targetState) && isLyricsOrAlbum(initialState) -> { sheetCard.passing = true; throughEnter(fromLeft = true, startMs = AuraMotion.PUSH_START_DELAY_MS) }
                         isSheet(targetState) -> fadeIn(tween(com.ikko.aura.ui.theme.AuraMotion.PUSH_MS, delayMillis = com.ikko.aura.ui.theme.AuraMotion.POP_START_DELAY_MS))
-                        else -> popEnter()
+                        else -> quickFadeIn()
                     }
                     // Back to the list: it is there, and each item comes back by itself from the one that was touched.
                     val toHeroList = targetState.destination.route == AuraDestination.Tabs.route ||
@@ -1222,7 +1220,7 @@ fun MainLayout() {
                         isSheet(initialState) -> AuraMotion.sheetExit
                         returningToPlayer && isLyricsOrAlbum(initialState) ->
                             fadeOut(tween(PLAYER_RETURN_FADE_MS + 40, easing = LinearEasing), targetAlpha = 0.999f)
-                        else -> popExit()
+                        else -> quickFadeOut()
                     }
                     val toHeroList = targetState.destination.route == AuraDestination.Tabs.route ||
                         isArtistRoute(targetState.destination.route) ||
@@ -1230,7 +1228,7 @@ fun MainLayout() {
                         com.ikko.aura.navigation.isSettingsPageRoute(targetState.destination.route)
                     if (returningToPlayer && (matchesClosing || isLyricsOrAlbum(initialState))) {
                         fadeOut(tween(PLAYER_RETURN_FADE_MS + 40, easing = LinearEasing), targetAlpha = 0.999f)
-                    } else if (matchesClosing && hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && hero.scrolledFallbackClose) {
+                    } else if (matchesClosing && hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && hero.scrolledFallbackClose && !(toHeroList && hero.hasParentTrip)) {
                         // Target cover is scrolled off-screen: use a smooth 340ms fadeOut + slideOutVertically + scaleOut
                         // fallback transition instead of freezing the page or showing a floating cover over the full-screen player.
                         fadeOut(tween(340, easing = FastOutSlowInEasing)) +
@@ -2019,10 +2017,16 @@ private fun TabPager(
                 groupAlpha = {
                     val libWeight = motion.p.coerceIn(0f, 1f)
                     val dy = libraryCollapseOffsetPx.floatValue * libWeight
-                    (1f + dy / fadeSpanPx).coerceIn(0f, 1f) * (1f - libraryPageProgress.floatValue * libWeight) * headerShown.value.coerceIn(0f, 1f)
+                    // A page that opens from a row of the menu is a trip: the header clears and comes back with it, as Home's does, on
+                    // the ripple's own clock. The slow fade below is for a page asked for with no trip (nothing else clears the header).
+                    val tripOn = libraryOwnTrip(profileTripHero)
+                    (1f + dy / fadeSpanPx).coerceIn(0f, 1f) * (if (tripOn) 1f else 1f - libraryPageProgress.floatValue * libWeight) * headerShown.value.coerceIn(0f, 1f)
                 },
-                // With a page pushed on the library it goes with the menu: 30 dp to the left, and out.
-                shiftX = { -30f * density.density * libraryPageProgress.floatValue * motion.p.coerceIn(0f, 1f) },
+                // With a page pushed on the library, and no trip to clear it, it goes with the menu: 30 dp to the left, and out.
+                shiftX = {
+                    if (libraryOwnTrip(profileTripHero)) 0f
+                    else -30f * density.density * libraryPageProgress.floatValue * motion.p.coerceIn(0f, 1f)
+                },
             )
         }
     }
@@ -2125,3 +2129,14 @@ private class TopRoundedClip(private val radius: Float) : androidx.compose.ui.gr
 private const val IMMERSIVE_HOLD_MS = 320L
 private const val CAPSULE_HIDDEN = true
 private const val CAPSULE_PARKED_PX = 20_000f
+
+/**
+ * Whether the trip in progress is the library's own (the menu opening one of its pages, or closing it): the common header then clears
+ * and comes back with the menu, as Home's does. An album or a playlist opened from a page of the library is another trip: the page has
+ * its own header, and the common one stays hidden under it, as it was, instead of showing through for the length of the trip.
+ */
+private fun libraryOwnTrip(hero: com.ikko.aura.ui.components.HeroState): Boolean =
+    // Only while it opens or closes: at rest (the trip put back under an album that was opened from the page, say) the page is up and has its
+    // own header, and the common one stays hidden under it.
+    (hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening || hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing) &&
+        hero.key?.startsWith("settings:library/") == true

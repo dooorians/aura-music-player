@@ -81,16 +81,16 @@ fun CommonHeader(
                 // trips' ripple - and added to the mesh: a layer above it (the header's, a trip's) would isolate it from the
                 // mesh and it would be blank until that layer went, then come back all at once.
                 .heroRipple(
-                    fast = true,
                     blend = androidx.compose.ui.graphics.BlendMode.Plus,
                     baseAlpha = { 0.42f * groupAlpha() },
                     shiftX = shiftX,
+                    withFirst = true,
                 ),
         )
         Box(
             Modifier
                 .offset(x = u * 832f, y = u * 112f)
-                .heroRipple(fast = true, baseAlpha = groupAlpha, shiftX = shiftX)
+                .heroRipple(baseAlpha = groupAlpha, shiftX = shiftX, withFirst = true)
                 .size(u * 96f)
                 .glassSurface(CircleShape)
                 .clip(CircleShape)
@@ -102,7 +102,7 @@ fun CommonHeader(
         Box(
             Modifier
                 .offset(x = u * 944f, y = u * 112f)
-                .heroRipple(fast = true, baseAlpha = groupAlpha, shiftX = shiftX)
+                .heroRipple(baseAlpha = groupAlpha, shiftX = shiftX, withFirst = true)
                 .size(u * 96f)
                 .then(if (profileAnchor != null && profileTripKey != null) Modifier.heroAnchor(profileTripKey, profileAnchor) else Modifier)
                 .clip(CircleShape)

@@ -31,6 +31,7 @@ import com.ikko.aura.navigation.route
 import com.ikko.aura.navigation.streamedAlbumRoute
 import com.ikko.aura.navigation.streamedArtistRoute
 import com.ikko.aura.viewmodel.PlayerViewModel
+import androidx.compose.ui.geometry.Rect
 
 /** Opens the context menu. Handed to [MediaContextHost]'s content so any row can raise one. */
 @Stable
@@ -126,6 +127,29 @@ fun MediaContextHost(
             },
     ) { content(controller) }
 
+    // An option that opens a page does it as a card does: a trip from the place that was pressed. What is on the page steps back and
+    // clears from that point, the page it opens rises, and the way back is the trip's own. The page's key follows its route: a page of a
+    // source has no id to name beforehand, and answers to its kind.
+    val hero = LocalHero.current
+    fun open(route: String) {
+        val arg = route.substringAfter('/', "").substringBefore('?')
+        val key = when {
+            route.startsWith("album/") -> "album:$arg"
+            route.startsWith("artist/") -> "artist:$arg"
+            route.startsWith("ytm_album/") || route.startsWith("remote_album/") -> "album:menu"
+            route.startsWith("ytm_artist/") || route.startsWith("remote_artist/") -> "artist:menu"
+            else -> null
+        }
+        val at = origin ?: pressAt
+        if (key == null || at == null) { navController.navigate(route); return }
+        val anchor = HeroAnchor().also { it.fixed = Rect(at.x - 24f, at.y - 24f, at.x + 24f, at.y + 24f) }
+        if (hero.begin(
+                key = key, uri = null, cacheKey = null, cover = anchor, radiusPx = 0f,
+                title = null, sub = null, drawCover = false, anyOfKind = true,
+            )
+        ) navController.navigate(route)
+    }
+
     // What an action applies to: for an album of another source, its songs are fetched first.
     fun withTracks(shown: LibraryContextTarget, run: (List<Track>) -> Unit) {
         if (shown !is LibraryContextTarget.RemoteAlbumTarget) { run(shown.tracks()); return }
@@ -168,31 +192,31 @@ fun MediaContextHost(
                 if (streamedTrack != null) {
                     scope.launch {
                         val route = playerViewModel.streamedAlbumRouteOf(streamedTrack)
-                        if (route != null) navController.navigate(route)
+                        if (route != null) open(route)
                         else android.widget.Toast.makeText(context, "Album introuvable", android.widget.Toast.LENGTH_SHORT).show()
                     }
                     return@MediaContextSheet
                 }
-                (shown as? LibraryContextTarget.RemoteAlbumTarget)?.ref?.let { navController.navigate(streamedAlbumRoute(it, online = true)); return@MediaContextSheet }
-                (shown as? LibraryContextTarget.AlbumTarget)?.let { navController.navigate(it.album.route()); return@MediaContextSheet }
+                (shown as? LibraryContextTarget.RemoteAlbumTarget)?.ref?.let { open(streamedAlbumRoute(it, online = true)); return@MediaContextSheet }
+                (shown as? LibraryContextTarget.AlbumTarget)?.let { open(it.album.route()); return@MediaContextSheet }
                 val albumId = (shown as? LibraryContextTarget.TrackTarget)?.track?.albumId
                     ?: return@MediaContextSheet
-                navController.navigate(AuraDestination.AlbumPattern.route(albumId.toString()))
+                open(AuraDestination.AlbumPattern.route(albumId.toString()))
             },
             onOpenArtist = {
                 val streamedTrack = (shown as? LibraryContextTarget.TrackTarget)?.track?.takeIf(YtmLibrary::isStreamed)
                 if (streamedTrack != null) {
-                    navController.navigate(streamedTrack.streamedArtistRoute())
+                    open(streamedTrack.streamedArtistRoute())
                     return@MediaContextSheet
                 }
                 (shown as? LibraryContextTarget.RemoteAlbumTarget)?.let { remote ->
-                    withTracks(remote) { navController.navigate(it.first().streamedArtistRoute()) }
+                    withTracks(remote) { open(it.first().streamedArtistRoute()) }
                     return@MediaContextSheet
                 }
                 val streamedAlbumArtist = (shown as? LibraryContextTarget.AlbumTarget)
                     ?.takeIf { it.album.remoteId != null }?.tracks?.firstOrNull()
                 if (streamedAlbumArtist != null) {
-                    navController.navigate(streamedAlbumArtist.streamedArtistRoute())
+                    open(streamedAlbumArtist.streamedArtistRoute())
                     return@MediaContextSheet
                 }
                 val artistId = when (shown) {
@@ -200,7 +224,7 @@ fun MediaContextHost(
                     is LibraryContextTarget.AlbumTarget -> shown.album.artistId
                     is LibraryContextTarget.RemoteAlbumTarget -> return@MediaContextSheet
                 }
-                navController.navigate(AuraDestination.ArtistPattern.route(artistId.toString()))
+                open(AuraDestination.ArtistPattern.route(artistId.toString()))
             },
             streamedAlbum = (shown as? LibraryContextTarget.AlbumTarget)?.album?.remoteId != null,
             albumFavorite = (shown as? LibraryContextTarget.AlbumTarget)?.takeIf { it.album.remoteId == null }?.let { it.album.id in favoriteAlbums },

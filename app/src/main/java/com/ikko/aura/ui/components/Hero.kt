@@ -186,7 +186,9 @@ class HeroAnchor {
     var coords: LayoutCoordinates? = null
     /** What the element says now, for a source whose words change by themselves (the line being sung). */
     var label: String? = null
-    fun rect(): Rect? = coords?.fullRectInRoot()
+    /** A place given outright (where a finger pressed, for a menu that opens a page), when there is no element to measure. */
+    var fixed: Rect? = null
+    fun rect(): Rect? = fixed ?: coords?.fullRectInRoot()
     fun clip(): Rect = coords?.containerClipInRoot() ?: OPEN_CLIP
 }
 
@@ -429,6 +431,11 @@ class HeroState {
     internal var tripId = 0
         private set
     internal fun parentTripId(): Int = savedTrips.lastOrNull()?.tripId ?: -1
+    /**
+     * Whether a trip waits under the current one: the page it comes back to was itself reached by a trip (a page of the library, an artist's
+     * page opened from an album). Home's own trips have none: they come back to a page that is always there, and are moved as they always were.
+     */
+    internal val hasParentTrip: Boolean get() = savedTrips.isNotEmpty()
     /** When the current trip started: a page that comes with it times its parts from here, not from its own composition. */
     internal var tripStartNanos = 0L
         private set
@@ -937,12 +944,14 @@ class HeroState {
     }
 
     /** How much of an item of the list that is clearing (or coming back) is still there, and how big. */
-    internal fun rippleOf(center: Offset, own: Boolean, unitPx: Float, fast: Boolean = false): Pair<Float, Float> {
+    internal fun rippleOf(center: Offset, own: Boolean, unitPx: Float, fast: Boolean = false, withFirst: Boolean = false, early: Boolean = false): Pair<Float, Float> {
         if (fromPlayer) return 1f to 1f
         val c = srcCover?.center ?: srcTitle?.rect?.center ?: return 1f to 1f
         val dx = center.x - c.x
         val dy = center.y - c.y
-        val dist = sqrt(dx * dx + dy * dy * 0.6f) / unitPx
+        // [withFirst]: it goes and comes back with the nearest of the touched item's neighbours, whatever its distance (a header, far from
+        // every card, would otherwise be the last to go and the last to come back, a beat after the rest).
+        val dist = if (withFirst) 0f else sqrt(dx * dx + dy * dy * 0.6f) / unitPx
         return when (phase) {
             HeroPhase.Opening, HeroPhase.Settled -> {
                 // The touched item goes at once (it is where the trip starts); its cover and texts are already out of
@@ -953,12 +962,16 @@ class HeroState {
                 (1f - e) to (1f - 0.04f * e)
             }
             HeroPhase.Closing -> {
-                if (own) {
+                // The touched item of Home waits 200 ms and comes in on its own. In the library's lists ([early]) it comes back with the
+                // others, on the same clock: alone, it was the last to return and the quickest, and read as a blink beside the rest.
+                if (own && !early) {
                     val t = ((returnMs() - 200f) / 220f).coerceIn(0f, 1f)
                     return EaseOut.transform(t) to 1f
                 }
                 if (fast) return EaseOut.transform(((returnMs() - 90f) / 240f).coerceIn(0f, 1f)) to 1f
-                val delay = 110f + min(100f, dist / 9f)
+                // [early]: the list of a page that is built again for the return (the library's) starts back at once. It used to wait 110 ms
+                // as Home's cards do, and the page it comes back from is gone in 140: for the frames between, the screen held almost nothing.
+                val delay = if (early) 15f + min(60f, dist / 14f) else 110f + min(100f, dist / 9f)
                 val t = ((returnMs() - delay) / 300f).coerceIn(0f, 1f)
                 val e = EaseOut.transform(t)
                 e to (0.96f + 0.04f * e)
@@ -1007,6 +1020,8 @@ fun Modifier.heroRipple(
     blend: androidx.compose.ui.graphics.BlendMode? = null,
     baseAlpha: (() -> Float)? = null,
     shiftX: (() -> Float)? = null,
+    withFirst: Boolean = false,
+    early: Boolean = false,
 ): Modifier {
     val center = remember { floatArrayOf(Float.NaN, Float.NaN) }
     val unitPx = with(LocalDensity.current) { designUnit().toPx() }
@@ -1030,7 +1045,7 @@ fun Modifier.heroRipple(
             // Not placed yet (composed during the trip): treated as being at the touched item, so it never shows at full
             // strength for a frame, and this block still reads the trip's clocks, so it is redrawn with them.
             val at = if (center[0].isNaN()) hero.srcCover?.center ?: Offset.Zero else Offset(center[0], center[1])
-            val (a, s) = hero.rippleOf(at, key != null && hero.matchesSource(key), unitPx, fast)
+            val (a, s) = hero.rippleOf(at, key != null && hero.matchesSource(key), unitPx, fast, withFirst, early)
             alpha = a * base
             scaleX = s
             scaleY = s
@@ -1130,7 +1145,9 @@ fun Modifier.heroRise(index: Int, hero: HeroState = LocalHero.current, rows: Boo
         // A trip that is only restored (the one this page's own was opened from, put back as the return ends) does not bring a
         // page that has left back for the frames it is still kept: only a new trip does, or its own, resting again.
         else if (hero.phase == HeroPhase.Opening || (hero.phase == HeroPhase.Settled && hero.tripId == myTripId)) left[0] = false
-        val out = if (isClosingMine || left[0]) EaseIn.transform(if (isClosingMine) hero.contentOut.value else 1f) else 0f
+        // The leaving value is read only once this return's clocks have been reset (returnRunning): before that it still holds the 1 of
+        // the page that closed just before, and the page it belongs to was gone for the frames until the reset, then back.
+        val out = if (isClosingMine || left[0]) EaseIn.transform(if (isClosingMine) (if (hero.returnRunning) hero.contentOut.value else 0f) else 1f) else 0f
         alpha = p.value * (1f - out)
         // Rows rise less than the page's other parts (14 against 28 design px): enough to read as arriving, not enough to
         // cross the title in flight.
@@ -1169,7 +1186,7 @@ fun Modifier.heroPageOut(hero: HeroState = LocalHero.current): Modifier {
     return this.graphicsLayer {
         if (!hero.fromPlayer && hero.phase == HeroPhase.Closing && myTripId != -1 && hero.tripId == myTripId) {
             left[0] = true
-            alpha = 1f - EaseIn.transform(hero.contentOut.value)
+            alpha = 1f - EaseIn.transform(if (hero.returnRunning) hero.contentOut.value else 0f)
         } else if (left[0]) {
             if (hero.phase == HeroPhase.Opening || (hero.phase == HeroPhase.Settled && hero.tripId == myTripId)) left[0] = false else alpha = 0f
         }
@@ -1255,8 +1272,19 @@ fun HeroOverlay(hero: HeroState = LocalHero.current, reduceMotion: Boolean = fal
                 }
             }
             HeroPhase.Closing -> {
+                // The page the trip returns to is composed from scratch in the first frame or two (a navigation entry that is not on
+                // screen is not kept): a long frame, measured at over 100 ms for the library's pages. Clocks started before it took it
+                // for time that had passed, and the whole return was over by the time the page could be seen: a cut, not a return.
+                // They start after it. Only where there is such a page: Home's return is not delayed.
+                if (!hero.fromPlayer && hero.hasParentTrip) {
+                    androidx.compose.runtime.withFrameNanos { }
+                    androidx.compose.runtime.withFrameNanos { }
+                }
                 hero.waitFade.snapTo(0f)
                 hero.returnClock.snapTo(0f)
+                // The page's own leaving starts from nothing: a trip put back under an album that has just closed still held its
+                // 1 from that closing, and the page it belongs to was gone from the first frame instead of fading out.
+                if (!hero.fromPlayer) hero.contentOut.snapTo(0f)
                 hero.returnRunning = true
                 if (hero.fromPlayer) {
                     hero.running = true
