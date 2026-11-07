@@ -196,6 +196,21 @@ fun PlaylistSquareCover(
         }
     }
 
+    // A playlist the app makes (the recommended ones) with no song cover to show (a profile that was reset, songs of a source that are not in
+    // the library): its own colours, as the others of its kind have, not the grey tile.
+    val lower = playlist.name.trim().lowercase()
+    val ambience = when {
+        lower.contains("nouveaut") || lower.contains("style") || lower.contains("du jour") -> com.ikko.aura.data.home.CardAmbience.NOUVEAUTES
+        else -> null
+    }
+    if (ambience != null) {
+        val art = com.ikko.aura.ui.screens.home.rememberMixArt(ambience, emptyList())
+        if (art != null) {
+            Image(bitmap = art.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.fillMaxSize())
+            return
+        }
+    }
+
     // Sober empty state: gray tile with icon
     Box(
         modifier = modifier
