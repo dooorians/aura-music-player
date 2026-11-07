@@ -969,13 +969,16 @@ fun MainLayout() {
         // While the player covers the pages the mesh under it keeps its colours: a change of cover would redraw it for
         // nothing, frame after frame, while the player is changing its own. It takes the new ones when the player goes.
         val meshHeld = remember { arrayOf(ectoPalette) }
-        if (!playerOpen) meshHeld[0] = ectoPalette
+        // A page opened from the player is a page like any other: the player is only under it, so the background takes that page's colours and
+        // moves as it does anywhere else. It was held at the colours it had before (and still), which is the grey top the pages opened from the player had.
+        val behindPlayer = playerOpen && !playerLeavingSideways
+        if (!behindPlayer) meshHeld[0] = ectoPalette
         val meshPalette = meshHeld[0]
         // With the glass pastille the mesh is drawn inside the page's recorded layer instead (below): it is what the glass refracts.
         if (albumAuroraVisible && !miniPlayerGlass) {
             // One background for every page (the mesh of Home and Library): the colours of the cover it comes from,
             // and a change of page or cover fades them (see EctoMesh).
-            com.ikko.aura.ui.components.EctoMesh(meshPalette, drifting = !playerOpen && currentRoute !in AuraDestination.fullScreenRoutes)
+            com.ikko.aura.ui.components.EctoMesh(meshPalette, drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes)
         }
         if (amoledBackgroundEnabled && albumAuroraScrim > 0f) {
             Box(
@@ -1092,7 +1095,7 @@ fun MainLayout() {
                 ),
         ) {
         if (albumAuroraVisible && miniPlayerGlass) {
-            com.ikko.aura.ui.components.EctoMesh(meshPalette, drifting = !playerOpen && currentRoute !in AuraDestination.fullScreenRoutes)
+            com.ikko.aura.ui.components.EctoMesh(meshPalette, drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes)
         }
         Column(
             modifier = Modifier
