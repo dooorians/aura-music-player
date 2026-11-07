@@ -30,6 +30,8 @@ object AlbumIdentity {
     private val BRACKETS = Regex("[(\\[][^)\\]]*[)\\]]")
     private val DASH_SUFFIX = Regex("\\s[-\u2013\u2014]\\s(.*)$")
     private val FOLD = Regex("\\p{M}+")
+    private val PLAIN_EDITION = Regex("\\s+(?:deluxe|expanded|remastered|anniversary)(?:\\s+(?:edition|version))?\\s*$")
+    private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
 
     private fun isEditionNote(note: String): Boolean {
         val low = note.lowercase()
@@ -46,8 +48,8 @@ object AlbumIdentity {
         s = BRACKETS.replace(s) { m -> if (isEditionNote(m.value)) " " else m.value }
         s = DASH_SUFFIX.replace(s) { m -> if (isEditionNote(m.groupValues[1])) "" else m.value }
         // An edition written plainly after the name ("Album Deluxe") goes too, when something else stands before it.
-        s = s.replace(Regex("\\s+(?:deluxe|expanded|remastered|anniversary)(?:\\s+(?:edition|version))?\\s*$"), "")
-        return s.replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        s = s.replace(PLAIN_EDITION, "")
+        return s.replace(NON_WORD, " ").trim()
     }
 
     private fun tagsIn(title: String, table: Map<String, Regex>): Set<String> {

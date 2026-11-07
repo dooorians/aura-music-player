@@ -30,7 +30,7 @@ data class SectionAlbum(
     // An album with neither a page reference nor songs (a chart's) is told apart by its name and its artist's.
     val key: String get() = album?.let { "local:${it.id}" } ?: ref?.let { "ref:$it" } ?: "songs:${items.firstOrNull()?.trackId ?: sameAs}"
     /** The record, whatever its edition: the standard album and its Deluxe or Remastered are one tile, and the library's own copy covers them. */
-    val sameAs: String get() = recordKeyOf(title, artist)
+    val sameAs: String by lazy(LazyThreadSafetyMode.NONE) { recordKeyOf(title, artist) }
 
     /** The album's own cover when known; else the song's artwork the tile was built from. */
     fun effectiveCover(): String? = albumCoverUrl ?: artworkUrl.takeIf { it.isNotBlank() }

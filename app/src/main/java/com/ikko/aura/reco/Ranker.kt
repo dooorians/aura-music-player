@@ -43,6 +43,7 @@ enum class Exclusion { BLOCKED_ARTIST, HIDDEN, KNOWN, LOCAL_DUPLICATE, LOCAL_ALB
 
 object Eligibility {
 
+    private val WHITESPACE = Regex("\\s+")
     private val JUNK_TITLE = Regex(
         "\\b(?:karaoke|karaoké|8[- ]?bit|16[- ]?bit|tribute|ringtone|sonnerie|nightcore|made famous by|originally performed|" +
             "in the style of|backing track|midi version|lullaby (?:version|rendition)|music box|full album|\\d+ hours?|hours? of|" +
@@ -62,7 +63,7 @@ object Eligibility {
         RegexOption.IGNORE_CASE,
     )
 
-    private fun videoLike(title: String): Boolean = JUNK_TITLE_VIDEO.containsMatchIn(title) && title.trim().split(Regex("\\s+")).size >= 3
+    private fun videoLike(title: String): Boolean = JUNK_TITLE_VIDEO.containsMatchIn(title) && title.trim().split(WHITESPACE).size >= 3
 
     /** Channels that publish playlists-in-disguise: cover bands, "workout" and "lofi" compilations, sleep music. */
     private val JUNK_ARTIST = Regex(

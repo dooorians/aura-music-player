@@ -333,6 +333,7 @@ class HomeWidgetsViewModel @Inject constructor(
     }
 
     private val spacesRegex = Regex("\\s+")
+    private val NON_WORD_RE = Regex("[^\\p{L}\\p{N}]+")
 
     suspend fun albumRefFor(title: String, artist: String): String? = albumRefs.find(title, artist)
 
@@ -346,7 +347,7 @@ class HomeWidgetsViewModel @Inject constructor(
      */
     suspend fun songFor(title: String, artist: String): com.ikko.aura.data.model.Track? = kotlinx.coroutines.withContext(Dispatchers.IO) {
         runCatching {
-            fun norm(s: String) = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+            fun norm(s: String) = s.lowercase().replace(NON_WORD_RE, " ").trim()
             val want = norm(title)
             val credits = com.ikko.aura.reco.ArtistNames.split(artist)
             ytmClient.search("$title $artist").songs

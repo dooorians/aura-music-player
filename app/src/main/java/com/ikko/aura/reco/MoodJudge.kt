@@ -34,6 +34,7 @@ data class SongFeatures(
  * Pure, so it is checked without a device.
  */
 object MoodJudge {
+    private val NON_LETTER = Regex("[^\\p{L}]+")
     const val CHILL_MIN = 0.25
     const val NIGHT_MIN = 0.40
     const val ENERGY_MIN = 0.25
@@ -195,7 +196,7 @@ object MoodJudge {
             signals += tempo(bpm, sure = heard != null)
         }
         val evidence = signals.size
-        val words = title.lowercase().split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() }
+        val words = title.lowercase().split(NON_LETTER).filter { it.isNotEmpty() }
         val titleCalm = words.count { it in CALM_TITLE }
         val titleEnergetic = words.count { it in ENERGETIC_TITLE }
         if (titleCalm + titleEnergetic > 0) signals += Signal(((titleCalm - titleEnergetic) * 0.6).coerceIn(-1.0, 1.0), 0.12)

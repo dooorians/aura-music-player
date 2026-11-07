@@ -10,6 +10,7 @@ import kotlin.math.abs
 object TrackIdentity {
 
     private val DIACRITICS = Regex("\\p{M}+")
+    private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
     private val BRACKETED = Regex("[(\\[][^)\\]]*[)\\]]")
     private val SUFFIX_DASH = Regex("\\s-\\s(.*)$")
 
@@ -27,7 +28,7 @@ object TrackIdentity {
         s = BRACKETED.replace(s) { m -> if (NOISE.containsMatchIn(m.value) && !MEANINGFUL.containsMatchIn(m.value)) "" else m.value }
         s = SUFFIX_DASH.replace(s) { m -> if (NOISE.containsMatchIn(m.groupValues[1]) && !MEANINGFUL.containsMatchIn(m.groupValues[1])) "" else m.value }
         s = NOISE.replace(s, " ")
-        s = s.replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        s = s.replace(NON_WORD, " ").trim()
         return s
     }
 
@@ -42,7 +43,7 @@ object TrackIdentity {
         s = BRACKETED.replace(s, " ")
         s = SUFFIX_DASH.replace(s, "")
         s = NOISE.replace(s, " ")
-        return s.replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+        return s.replace(NON_WORD, " ").trim()
     }
 
     /** The base key of a song for matching against others' bases: base title and primary artist. */

@@ -31,6 +31,8 @@ object LibraryNormalizer {
         "\\s*[-–—:]?\\s*[(\\[]?\\s*(?:disc|disk|cd|dvd)\\s*\\.?\\s*(\\d{1,2})\\s*[)\\]]?\\s*$",
         RegexOption.IGNORE_CASE,
     )
+    private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
+    private val DISC_NUMBER = Regex("(?i)(?:cd|disc|disk)\\s*\\.?\\s*(\\d{1,2})[/\\\\]?$")
     private val DISC_DIR = Regex("(?i)[/\\\\](?:cd|disc|disk)\\s*\\.?\\s*\\d{1,2}[/\\\\]?$")
     private val VARIOUS = Regex("(?i)^(?:various(?: artists)?|v\\.?a\\.?|compilation|divers|artistes? divers)$")
 
@@ -58,9 +60,9 @@ object LibraryNormalizer {
     /** The disc a title or a folder names, 0 when none. */
     fun discOf(album: String, dir: String?): Int =
         DISC_SUFFIX.find(album)?.groupValues?.get(1)?.toIntOrNull()
-            ?: dir?.let { Regex("(?i)(?:cd|disc|disk)\\s*\\.?\\s*(\\d{1,2})[/\\\\]?$").find(it)?.groupValues?.get(1)?.toIntOrNull() } ?: 0
+            ?: dir?.let { DISC_NUMBER.find(it)?.groupValues?.get(1)?.toIntOrNull() } ?: 0
 
-    private fun folded(s: String) = ArtistNames.key(s).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    private fun folded(s: String) = ArtistNames.key(s).replace(NON_WORD, " ").trim()
 
     private fun dirKey(dir: String?) = dir.orEmpty().replace(DISC_DIR, "/").lowercase()
 
