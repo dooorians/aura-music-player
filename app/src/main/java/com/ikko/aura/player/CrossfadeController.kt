@@ -970,7 +970,7 @@ class CrossfadeController(
         into.playWhenReady = true
         fadeStartedAt = SystemClock.elapsedRealtime()
 
-        Log.d(TAG, "handoff at cue=${into.currentPosition}ms out=${out.currentPosition}ms")
+        Log.w(TAG, "handoff at cue=${into.currentPosition}ms out=${out.currentPosition}ms")
 
         // Before the swap, so the listener follows the session rather than
         // firing on a player this class is about to demote.
@@ -1018,7 +1018,7 @@ class CrossfadeController(
         if (appended.isEmpty()) return
         into.addMediaItems(appended)
         queuedItemCount = out.mediaItemCount
-        Log.d(TAG, "reconciled ${appended.size} appended item(s) onto the incoming player")
+        Log.w(TAG, "reconciled ${appended.size} appended item(s) onto the incoming player")
     }
 
     /**
@@ -1130,7 +1130,7 @@ class CrossfadeController(
 
     private fun finish() {
         if (phase != Phase.IDLE) {
-            Log.d(TAG, "finish from $phase")
+            Log.w(TAG, "finish from $phase")
             // Stamped under this guard rather than beside the assignment at the
             // bottom, because this function is idempotent and gets called with
             // nothing in flight: marking every one of those as a transition

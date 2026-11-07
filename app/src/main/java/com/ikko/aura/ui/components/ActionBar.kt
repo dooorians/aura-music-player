@@ -42,6 +42,9 @@ import com.ikko.aura.ui.screens.album.rememberAlbumButtonColors
 private const val BUTTON_U = 120f
 private const val PLAY_U = 150f
 
+/** How much the bar's buttons are drawn at: a bar that carries one more button (the download's plus) draws them a little smaller so that the play button is not squeezed out. */
+private val LocalButtonScale = androidx.compose.runtime.compositionLocalOf { 1f }
+
 /**
  * The action bar of an album or an artist: the source switch (online / on the device), then the round buttons (favourite, add to a
  * playlist, more), and on the right the shuffle and the play button. The round buttons are the app's dark glass, as everywhere
@@ -79,6 +82,7 @@ fun ActionBar(
 ) {
     val colors = rememberAlbumButtonColors()
     val u = designUnit()
+    androidx.compose.runtime.CompositionLocalProvider(LocalButtonScale provides (if (download != null) 0.9f else 1f)) {
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -113,7 +117,7 @@ fun ActionBar(
             }
             if (playback) Box(
                 modifier = Modifier
-                    .size(u * PLAY_U)
+                    .size(u * PLAY_U * LocalButtonScale.current)
                     .clip(CircleShape)
                     .background(colors.primaryFill)
                     .border(u * 3f, Color.White.copy(alpha = 0.28f), CircleShape)
@@ -128,6 +132,7 @@ fun ActionBar(
             // The hairline of the lists: 1.5 units, white at 16 %.
             Box(Modifier.fillMaxWidth().height(u * 1.5f).background(Color.White.copy(alpha = 0.16f)))
         }
+    }
     }
 }
 
@@ -146,7 +151,7 @@ fun CheckButton(onClick: () -> Unit) {
     val colors = rememberAlbumButtonColors()
     Box(
         modifier = Modifier
-            .size(u * BUTTON_U)
+            .size(u * BUTTON_U * LocalButtonScale.current)
             .clip(CircleShape)
             .background(colors.primaryFill)
             .clickable(onClick = onClick),
@@ -170,7 +175,7 @@ fun GlassCircle(onClick: () -> Unit, content: @Composable () -> Unit) {
     val u = designUnit()
     Box(
         modifier = Modifier
-            .size(u * BUTTON_U)
+            .size(u * BUTTON_U * LocalButtonScale.current)
             .glassSurface(CircleShape)
             .clip(CircleShape)
             .clickable(onClick = onClick),
@@ -215,13 +220,13 @@ private fun SourceSwitch(
     }
     Box(
         modifier = Modifier
-            .height(u * BUTTON_U)
+            .height(u * BUTTON_U * LocalButtonScale.current)
             .glassSurface(CircleShape)
             .clip(CircleShape)
             .onGloballyPositioned { origin = it.positionInRoot().x },
     ) {
         if (pillW.value > 0f) {
-            val pillHeight = u * (BUTTON_U - 14f)
+            val pillHeight = u * (BUTTON_U * LocalButtonScale.current - 14f)
             Box(
                 Modifier
                     .offset { androidx.compose.ui.unit.IntOffset(pillX.value.roundToInt(), (u * 7f).roundToPx()) }
@@ -231,7 +236,7 @@ private fun SourceSwitch(
             )
         }
         Row(
-            modifier = Modifier.height(u * BUTTON_U).padding(u * 7f),
+            modifier = Modifier.height(u * BUTTON_U * LocalButtonScale.current).padding(u * 7f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Segment(
@@ -252,7 +257,7 @@ private fun Segment(label: String, selected: Boolean, enabled: Boolean, ink: Col
     val text by animateColorAsState(if (selected) ink else Color.White.copy(alpha = 0.78f), label = "segment-ink")
     Box(
         modifier = modifier
-            .height(u * (BUTTON_U - 14f))
+            .height(u * (BUTTON_U * LocalButtonScale.current - 14f))
             .clip(CircleShape)
             .alpha(if (enabled) 1f else 0.3f)
             .clickable(enabled = enabled && !selected, onClick = onClick)

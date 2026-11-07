@@ -194,7 +194,7 @@ fun AlbumLoadingPage(navController: NavHostController, playerViewModel: PlayerVi
     val context = androidx.compose.ui.platform.LocalContext.current
     // What the card knows, read once as the page opens: the trip's own record of it.
     val cover = remember { hero.uri }
-    val title = remember { hero.srcTitle?.text.orEmpty() }
+    val title = remember { hero.pageTitle ?: hero.srcTitle?.text.orEmpty() }
     val artist = remember { hero.srcSub?.text.orEmpty() }
     // Its colours come from the cover as the real page's do, so that nothing changes colour when the songs arrive.
     val theme by androidx.compose.runtime.produceState<com.ikko.aura.ui.components.AlbumTheme?>(

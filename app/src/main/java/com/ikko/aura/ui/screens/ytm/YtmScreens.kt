@@ -89,7 +89,7 @@ fun YtmAlbumScreen(
         else -> {
             val effectiveUiState = if (state.loading && uiState.title.isBlank()) {
                 com.ikko.aura.viewmodel.AlbumUiState(
-                    title = hero.srcTitle?.text.orEmpty(),
+                    title = hero.pageTitle ?: hero.srcTitle?.text.orEmpty(),
                     artist = hero.srcSub?.text.orEmpty(),
                     coverUri = hero.uri,
                     loading = true,
@@ -192,7 +192,7 @@ fun RemoteAlbumScreen(
         else -> {
             val effectiveUiState = if (state.loading && uiState.title.isBlank()) {
                 com.ikko.aura.viewmodel.AlbumUiState(
-                    title = hero.srcTitle?.text.orEmpty(),
+                    title = hero.pageTitle ?: hero.srcTitle?.text.orEmpty(),
                     artist = hero.srcSub?.text.orEmpty(),
                     coverUri = hero.uri,
                     loading = true,

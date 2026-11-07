@@ -297,6 +297,13 @@ class HeroState {
     private var tgtTitleCoords: LayoutCoordinates? = null
     private var tgtSubCoords: LayoutCoordinates? = null
 
+    /**
+     * The name of the page a trip from the player goes to, while it loads: the album's, not the song's (the words that fly are the song's
+     * title). Without it the page was called by the song for a moment, then by the album, and the lines under it moved.
+     */
+    var pageTitle: String? = null
+        private set
+
     private val savedTrips = ArrayDeque<SavedHeroTrip>()
     private var tripCounter = 0
 
@@ -539,6 +546,8 @@ class HeroState {
          * library is known exactly, and the page of another album that waits under the player must not answer to this trip.
          */
         anyOfKind: Boolean = true,
+        /** What the page the trip goes to is called, when it is not the words that travel (the album's name, for a song's title). */
+        pageTitle: String? = null,
     ): Boolean {
         if (phase == HeroPhase.Opening) return false
         // A page that was opened with a trip of its own and is under the player (an album the listener came to from the library)
@@ -550,6 +559,7 @@ class HeroState {
         srcVisibleFromY = null
         srcPicture = picture
         fromPlayer = true
+        this.pageTitle = pageTitle?.trim()?.takeIf { it.isNotEmpty() }
         anyPageOfKind = anyOfKind
         this.coverAlbumId = coverAlbumId
         this.coverAlbumTitle = coverAlbumTitle?.trim()?.takeIf { it.isNotEmpty() }
@@ -627,6 +637,7 @@ class HeroState {
         fromPlayer = false
         scrolledFallbackClose = false
         anyPageOfKind = false
+        pageTitle = null
         coverAlbumId = null
         coverAlbumTitle = null
         srcCoverAnchor = coverAnchor

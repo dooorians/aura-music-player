@@ -291,6 +291,7 @@ fun NowPlayingScreen(
     }
     fun startAlbumTrip(playing: Track, albumId: Long): Boolean = heroState.beginFromPlayer(
         anyOfKind = YtmLibrary.isStreamed(playing),
+        pageTitle = playing.album.takeIf { !it.equals("YouTube Music", ignoreCase = true) && !it.equals("JioSaavn", ignoreCase = true) },
         key = "album:$albumId",
         uri = playing.artworkUri,
         cacheKey = playing.albumId.toString(),
