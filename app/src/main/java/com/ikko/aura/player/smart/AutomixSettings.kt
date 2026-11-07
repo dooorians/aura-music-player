@@ -72,7 +72,7 @@ object AutomixSettings {
     val playbackSpeed = MutableStateFlow(1f)
 
     /** The CPU budget used by Beat This! and the vocal model. */
-    val automixPerformanceMode = MutableStateFlow(AutomixPerformanceMode.BALANCED)
+    val automixPerformanceMode = MutableStateFlow(AutomixPerformanceMode.PERFORMANCE)
 
     /**
      * True only while a transition is running that a plain crossfade could not have produced —
