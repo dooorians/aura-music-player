@@ -203,8 +203,12 @@ class TrackAnalyzer(private val context: Context) {
                 val landed = results[trackId]
                 if (landed != null && landed.isUsable) return@execute
 
+                val startedAt = android.os.SystemClock.elapsedRealtime()
+                Log.w(TAG, "analysis of $trackId starts")
                 val outcome = analyze(trackId, uri, durationSeconds)
                 val whole = outcome.analysis
+                Log.w(TAG, "analysis of $trackId done in ${android.os.SystemClock.elapsedRealtime() - startedAt} ms: " +
+                    (whole?.let { "bpm=${it.bpm} conf=${it.beatConfidence} usable=${it.isUsable}" } ?: "no result (short=${outcome.decodedShort})"))
                 if (whole != null) {
                     results[trackId] = whole
                     shortDecodes.remove(trackId)
