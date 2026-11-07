@@ -312,8 +312,10 @@ class TrackAnalyzer(private val context: Context) {
         effectiveDuration: Double,
     ): Structural {
         val structRate = TrackFeatures.sampleRate
+        val s0 = android.os.SystemClock.elapsedRealtime()
         val decoded = copy.open()?.use { AudioDecoder.decodeRegion(it, 0.0, effectiveDuration) }
             ?: return Structural(null)
+        val s1 = android.os.SystemClock.elapsedRealtime()
         val (pcm, _) = decoded
 
         // A decode that stops early is indistinguishable, downstream, from a
@@ -347,7 +349,11 @@ class TrackAnalyzer(private val context: Context) {
             pcm.samples
         }
 
-        return Structural(TrackFeatures.analyze(samples, effectiveDuration))
+        val s2 = android.os.SystemClock.elapsedRealtime()
+        val result = TrackFeatures.analyze(samples, effectiveDuration)
+        val s3 = android.os.SystemClock.elapsedRealtime()
+        Log.w(TAG, "structure of $trackId: decode ${s1 - s0} ms, resample ${s2 - s1} ms, features ${s3 - s2} ms (rate ${pcm.sampleRate} -> $structRate)")
+        return Structural(result)
     }
 
     /**
