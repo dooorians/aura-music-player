@@ -109,8 +109,14 @@ sealed class AuraDestination(val route: String) {
 fun com.ikko.aura.data.model.Album.route(): String =
     remoteId?.let { streamedAlbumRoute(it) } ?: AuraDestination.AlbumPattern.route(id.toString())
 
-/** The page of a streamed album: [ref] is a YouTube Music playlist id, or `<source>:<albumId>` for an added source. */
-fun streamedAlbumRoute(ref: String, online: Boolean = false): String {
+/**
+ * The page of a streamed album: [ref] is a YouTube Music playlist id, or `<source>:<albumId>` for an added source.
+ *
+ * It opens on the whole album ([online]), from wherever it is opened (Home, the search, the library, the player, a menu): the page of an album is one
+ * page. It used to open on the songs downloaded of it when the way in was a song or a library tile, and on the whole album when it was a card of Home,
+ * so the same album was two pages depending on where it was reached from. Without a network it falls back on what is on the device by itself.
+ */
+fun streamedAlbumRoute(ref: String, online: Boolean = true): String {
     val source = ref.substringBefore(':', "")
     return if (ref.contains(':')) AuraDestination.RemoteAlbumPattern.route(source, ref.substringAfter(':'), online)
     else AuraDestination.YtmAlbumPattern.route(ref, online)
