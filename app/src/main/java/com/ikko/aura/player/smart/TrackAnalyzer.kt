@@ -66,6 +66,9 @@ class TrackAnalyzer(private val context: Context) {
     private val results = ConcurrentHashMap<String, TrackAnalysis>()
     private val running = ConcurrentHashMap.newKeySet<String>()
 
+    /** When each song was last asked for (see [request]). */
+    private val wantedAt = ConcurrentHashMap<String, Long>()
+
     /**
      * How many times each track's whole-track pass has been refused for
      * decoding short. Counted rather than flagged so a rendition still filling
@@ -166,6 +169,9 @@ class TrackAnalyzer(private val context: Context) {
      */
     fun request(trackId: String, uri: Uri, durationSeconds: Double) {
         if (trackId.isBlank()) return
+        // The watcher asks again every tick for what it still wants: a song nobody asks for any more (skipped, the queue changed) is left out
+        // of the line below instead of costing the seconds a measure takes ahead of the songs that are due.
+        wantedAt[trackId] = android.os.SystemClock.elapsedRealtime()
         if (trackId in running) return
         if (!LocalAudioSource.isLocal(uri)) return
 
@@ -186,6 +192,11 @@ class TrackAnalyzer(private val context: Context) {
 
         executor.execute {
             try {
+                val wanted = android.os.SystemClock.elapsedRealtime() - (wantedAt[trackId] ?: 0L) <= STALE_MS
+                if (!wanted) {
+                    Log.w(TAG, "analysis of $trackId dropped: not asked for any more")
+                    return@execute
+                }
                 // Efficient mode yields to decoding and playback rather than competing for a
                 // core. Thread count remains the speed knob.
                 Process.setThreadPriority(
@@ -377,7 +388,9 @@ class TrackAnalyzer(private val context: Context) {
         // held while the models ran, in a process that was reaching a 256 MB heap limit and had
         // died on it. Returning is what releases them — a `val` cannot be nulled, and a narrower
         // scope alone does not make ART treat one as dead.
+        val t0 = android.os.SystemClock.elapsedRealtime()
         val structural = structure(trackId, uri, copy, effectiveDuration)
+        val t1 = android.os.SystemClock.elapsedRealtime()
         if (structural.decodedShort) return WholeTrack(null, decodedShort = true)
         val features = structural.features ?: return WholeTrack(empty(trackId, effectiveDuration))
 
@@ -391,6 +404,8 @@ class TrackAnalyzer(private val context: Context) {
         val head = region(openSource, 0.0, minOf(window, effectiveDuration), features)
         val tail = if (tailStart > window / 2) region(openSource, tailStart, effectiveDuration, features) else null
 
+        val t2 = android.os.SystemClock.elapsedRealtime()
+        Log.w(TAG, "stages of $trackId: structure ${t1 - t0} ms, head+tail ${t2 - t1} ms")
         val headGrid = head?.grid
         val tailGrid = tail?.grid
 
@@ -627,6 +642,9 @@ class TrackAnalyzer(private val context: Context) {
 
     private companion object {
         const val TAG = "AuraTrackAnalyzer"
+
+        /** A queued measure of a song not asked for in this long is not run. */
+        private const val STALE_MS = 5_000L
 
         /**
          * What an unmeasured instant reads as. Below the policy's VOCAL_ACTIVE_THRESHOLD by
