@@ -354,6 +354,10 @@ class CrossfadeController(
                 // harmless and shouldn't cost the listener the blend.
                 Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> bail()
                 Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> bail()
+                // A song that ended and the next one started with nothing blended between them: the cut. What armed or did not arm is in the log
+                // line before it (the plan, the arm, a standby that was not ready).
+                Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ->
+                    if (phase == Phase.IDLE) Log.w(TAG, "natural change to ${mediaItem?.mediaId} (no transition; last plan: $lastPlanVerdict)")
             }
         }
 
@@ -719,6 +723,16 @@ class CrossfadeController(
         val nextItem = player.getMediaItemAt(nextIndex)
         requestAnalysis(currentItem, duration)
         requestAnalysis(nextItem, nextItemDurationMs(nextIndex, nextItem))
+        // The one after it as well: a song is measured in several seconds, one at a time, and one measured only once it is next would
+        // too often not be ready when the transition into it is due (it then gets the plain fade of the fallback).
+        val timeline = player.currentTimeline
+        if (!timeline.isEmpty) {
+            val after = timeline.getNextWindowIndex(nextIndex, Player.REPEAT_MODE_OFF, player.shuffleModeEnabled)
+            if (after != C.INDEX_UNSET) {
+                val item = player.getMediaItemAt(after)
+                requestAnalysis(item, nextItemDurationMs(after, item))
+            }
+        }
     }
 
     /**

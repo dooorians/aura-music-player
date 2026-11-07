@@ -144,6 +144,17 @@ class TrackAnalyzer(private val context: Context) {
     fun isAnalysing(trackId: String): Boolean = trackId in running
 
     /**
+     * Whether [trackId] was measured before (this session or an earlier one), loading what is kept on disk into the results. For a caller that
+     * is about to spend a download on a song and must not if the answer is already known; blocking, so off the playback thread.
+     */
+    fun restoreBlocking(trackId: String): Boolean {
+        if (results[trackId]?.isUsable == true) return true
+        val stored = store.load(trackId) ?: return false
+        results.putIfAbsent(trackId, stored)
+        return stored.isUsable
+    }
+
+    /**
      * Queues [trackId] (playing at [uri]) for analysis if it is not already done or in flight.
      * Cheap to call repeatedly; the crossfade watcher re-requests on every tick.
      *

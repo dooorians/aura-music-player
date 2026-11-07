@@ -121,6 +121,17 @@ class PlaybackService : MediaSessionService() {
         TrackAnalyzer(applicationContext)
     }
 
+    /** Fetches the songs of the sources the Automix has to measure. */
+    private val onlineAnalysis by lazy {
+        com.ikko.aura.player.smart.OnlineAnalysisFetcher(
+            context = applicationContext,
+            scope = scope,
+            openSource = { streamCache.factory { YtmDataSource(ytmClient) }.createDataSource() },
+            enabled = { ytmClient.isEnabled() },
+            analyzer = trackAnalyzer,
+        )
+    }
+
     private var crossfade: CrossfadeController? = null
     private var mediaSession: MediaSession? = null
 
@@ -163,9 +174,10 @@ class PlaybackService : MediaSessionService() {
             onHandoff = ::adoptPlayer,
             analysisFor = { item -> trackAnalyzer.analysisFor(item.mediaId) },
             requestAnalysis = { item, durationMs ->
-                item.localConfiguration?.uri?.takeIf { it.scheme != "ytm" }?.let { uri ->
-                    trackAnalyzer.request(item.mediaId, uri, durationMs / 1000.0)
-                }
+                val uri = item.localConfiguration?.uri
+                // A song of a source is fetched once and measured as a file of the device is (see [OnlineAnalysisFetcher]).
+                if (uri?.scheme == "ytm") onlineAnalysis.request(item, durationMs)
+                else uri?.let { trackAnalyzer.request(item.mediaId, it, durationMs / 1000.0) }
             },
             // Read fresh on every call rather than closing over an instance: the two filters
             // change hands halfway through a transition, along with the players they sit on.
