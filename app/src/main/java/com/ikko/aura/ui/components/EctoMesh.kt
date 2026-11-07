@@ -132,11 +132,19 @@ fun EctoMesh(palette: EctoPalette, modifier: Modifier = Modifier, drifting: Bool
             var last = 0L
             while (true) {
                 androidx.compose.runtime.withFrameNanos { now ->
-                    if (last != 0L) {
-                        val t = MeshClock.seconds.floatValue + ((now - last) / 1e9f).coerceAtMost(0.1f)
-                        MeshClock.seconds.floatValue = t % MESH_PERIOD_S
+                    if (last == 0L) {
+                        last = now
+                    } else {
+                        // The field is a slow, soft drift: it is moved thirty times a second (twenty while the screen is being touched, when the
+                        // frames are wanted by what is moving under the finger), not on every frame of a 96 Hz screen. Redrawing it on every frame
+                        // kept the screen rendering at 92 frames a second with nothing happening, and the GPU half busy before anything moved.
+                        val busy = android.os.SystemClock.uptimeMillis() - AuroraPace.lastTouchAt < 1500L
+                        val elapsed = (now - last) / 1e9f
+                        if (elapsed >= (if (busy) 0.045f else 0.033f)) {
+                            MeshClock.seconds.floatValue = (MeshClock.seconds.floatValue + elapsed.coerceAtMost(0.1f)) % MESH_PERIOD_S
+                            last = now
+                        }
                     }
-                    last = now
                 }
             }
         }
