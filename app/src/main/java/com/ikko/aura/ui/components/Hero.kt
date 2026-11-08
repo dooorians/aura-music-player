@@ -1657,6 +1657,8 @@ private fun HeroTextLayer(
     alpha: () -> Float,
     place: () -> TextPlacement,
 ) {
+    // Room round the words for their shadow (a blur of up to 24 px), so the smaller layer cuts nothing of what was drawn.
+    val padPx = with(LocalDensity.current) { 24.dp.toPx() }.roundToInt()
     Text(
         text = t.text,
         style = t.style.copy(textAlign = t.align),
@@ -1668,15 +1670,17 @@ private fun HeroTextLayer(
             .layout { m, c ->
                 val w = textWidth(t)
                 val pl = m.measure(Constraints(minWidth = if (t.align == TextAlign.Start) 0 else w, maxWidth = w))
-                layout(c.maxWidth, c.maxHeight) { pl.place(0, 0) }
+                // The layer is the size of the words and their shadow, not of the screen: a copy of the title and of the artist, in and out,
+                // were four layers of the whole screen composed on every frame of a page opening (the GPU's whole budget).
+                layout(pl.width + 2 * padPx, pl.height + 2 * padPx) { pl.place(padPx, padPx) }
             }
             .graphicsLayer {
                 val p = place()
                 transformOrigin = TransformOrigin(0f, 0f)
                 scaleX = p.scaleX
                 scaleY = p.scaleY
-                translationX = p.x
-                translationY = p.y
+                translationX = p.x - padPx
+                translationY = p.y - padPx
                 this.alpha = alpha()
                 compositingStrategy = CompositingStrategy.Offscreen
             }
