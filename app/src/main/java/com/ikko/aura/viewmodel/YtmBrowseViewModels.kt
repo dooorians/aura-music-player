@@ -133,6 +133,18 @@ class YtmAlbumViewModel @Inject constructor(
     fun load(keepPage: Boolean = false) {
         if (!keepPage) _state.value = YtmAlbumState()
         viewModelScope.launch {
+            // What the app already knows of the album is on the page at once, while the source answers (a second or more for an album it
+            // has not met): a page that opened on grey rows and then filled in all at once, as the trip ended, read as a stutter.
+            val provisional = if (keepPage) null else library.knownOfAlbum(albumId).takeIf { it.isNotEmpty() }
+            if (provisional != null && _state.value.tracks.isEmpty()) {
+                _state.value = YtmAlbumState(
+                    loading = false,
+                    title = provisional.first().album,
+                    artist = provisional.first().artist,
+                    coverUrl = provisional.first().artworkUri?.toString(),
+                    tracks = provisional,
+                )
+            }
             val onDevice = library.downloadedOfAlbum(albumId)
             refreshLocal()
             // Once any of it is downloaded, the album is the one on the device: its downloaded songs, no network, from
@@ -165,12 +177,18 @@ class YtmAlbumViewModel @Inject constructor(
                     tracks = saved,
                 )
             } else {
-                YtmAlbumState(
+                val answered = album.songs.map(YtmLibrary::trackOf)
+                val shown = _state.value
+                // The same songs as the page already shows: it stays as it is (no reordering, nothing blinks).
+                if (provisional != null && !shown.loading && shown.tracks.size == answered.size &&
+                    shown.tracks.mapTo(HashSet()) { it.id } == answered.mapTo(HashSet()) { it.id }
+                ) shown
+                else YtmAlbumState(
                     loading = false,
                     title = album.ref.title,
                     artist = album.ref.artist,
                     coverUrl = album.ref.thumbnailUrl,
-                    tracks = album.songs.map(YtmLibrary::trackOf),
+                    tracks = answered,
                 )
             }
         }

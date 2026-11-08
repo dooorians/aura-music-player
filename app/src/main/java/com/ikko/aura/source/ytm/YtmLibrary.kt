@@ -128,6 +128,9 @@ class YtmLibrary @Inject constructor(
             .sortedBy { it.trackNumber }
     }
 
+    /** The songs of the album [albumRef] the app already knows (downloaded or not), in the order it keeps them: what a page can open on before its source answers. */
+    suspend fun knownOfAlbum(albumRef: String): List<Track> = observeKnown().first().filter { it.remoteAlbumId == albumRef }
+
     fun observeKeptIds(): Flow<Set<String>> = observeKept().map { list -> list.mapTo(HashSet()) { it.id } }
 
     suspend fun prune(now: Long = System.currentTimeMillis()) {

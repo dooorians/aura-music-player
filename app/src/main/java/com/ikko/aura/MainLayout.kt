@@ -661,6 +661,13 @@ private fun throughExit(toLeft: Boolean, startMs: Int = AuraMotion.PUSH_START_DE
 /** How long a page that a trip leaves from (or returns to) stays composed, for the trip's clocks to run. */
 private const val HERO_KEEP_ALIVE_MS = 820
 
+/**
+ * A page that is only being kept alive for the trip (nothing to see of it changing) used to fade to 99.9 %: an alpha under 1 makes the whole
+ * page an offscreen layer, redrawn every frame of the 820 ms with everything on it (the mix videos, the carousels). A scale of 99.9 % is the
+ * same nothing to look at (half a pixel at the edge) and costs nothing.
+ */
+private const val KEEP_ALIVE_SCALE = 0.999f
+
 /** The player stepping aside for a page a trip of the hero goes to, and back over it. */
 private const val PLAYER_STEP_ASIDE_MS = 180
 private const val PLAYER_STEP_BACK_MS = 160
@@ -1184,7 +1191,7 @@ fun MainLayout() {
                         if (fromArtist || albumToArtist || settingsToSettings) {
                             fadeOut(tween(110, easing = androidx.compose.animation.core.FastOutLinearInEasing))
                         } else {
-                            fadeOut(tween(HERO_KEEP_ALIVE_MS, easing = LinearEasing), targetAlpha = 0.999f)
+                            androidx.compose.animation.scaleOut(tween(HERO_KEEP_ALIVE_MS, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
                         }
                     } else base
                 },
@@ -1233,7 +1240,7 @@ fun MainLayout() {
                     val base: ExitTransition = when {
                         isSheet(initialState) -> AuraMotion.sheetExit
                         returningToPlayer && isLyricsOrAlbum(initialState) ->
-                            fadeOut(tween(PLAYER_RETURN_FADE_MS + 40, easing = LinearEasing), targetAlpha = 0.999f)
+                            androidx.compose.animation.scaleOut(tween(PLAYER_RETURN_FADE_MS + 40, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
                         else -> quickFadeOut()
                     }
                     val toHeroList = targetState.destination.route == AuraDestination.Tabs.route ||
@@ -1241,7 +1248,7 @@ fun MainLayout() {
                         (isArtistRoute(initialState.destination.route) && isAlbumKind(targetState.destination.route)) ||
                         com.ikko.aura.navigation.isSettingsPageRoute(targetState.destination.route)
                     if (returningToPlayer && (matchesClosing || isLyricsOrAlbum(initialState))) {
-                        fadeOut(tween(PLAYER_RETURN_FADE_MS + 40, easing = LinearEasing), targetAlpha = 0.999f)
+                        androidx.compose.animation.scaleOut(tween(PLAYER_RETURN_FADE_MS + 40, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
                     } else if (matchesClosing && hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && hero.scrolledFallbackClose && !(toHeroList && hero.hasParentTrip)) {
                         // Target cover is scrolled off-screen: use a smooth 340ms fadeOut + slideOutVertically + scaleOut
                         // fallback transition instead of freezing the page or showing a floating cover over the full-screen player.
@@ -1251,7 +1258,7 @@ fun MainLayout() {
                     } else if (matchesClosing && hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing &&
                         toHeroList
                     ) {
-                        fadeOut(tween(HERO_KEEP_ALIVE_MS, easing = LinearEasing), targetAlpha = 0.999f)
+                        androidx.compose.animation.scaleOut(tween(HERO_KEEP_ALIVE_MS, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
                     } else if (isLyrics(initialState)) {
                         fadeOut(tween(340, easing = FastOutSlowInEasing)) +
                             androidx.compose.animation.scaleOut(tween(340, easing = FastOutSlowInEasing), targetScale = 0.96f)
