@@ -164,8 +164,11 @@ fun AlbumScreen(
 class StreamedAlbumControls(
     val kept: Boolean,
     val onToggleKeep: () -> Unit,
-    /** Each song's download, by id. */
-    val downloads: Map<String, DownloadEntry>,
+    /**
+     * Each song's download, by id, as a state that is read where it is shown: a running download publishes its progress five times a second,
+     * and handed over as a value it rebuilt this object, so the whole page (header, every row) recomposed with each one.
+     */
+    private val downloadsState: androidx.compose.runtime.State<Map<String, DownloadEntry>>,
     val onDownloadAlbum: () -> Unit,
     val onRemoveAlbumDownloads: () -> Unit,
     /** Only the downloaded files go; the songs stay in the library, as streams. */
@@ -181,7 +184,9 @@ class StreamedAlbumControls(
     val localAvailable: Boolean = true,
     /** Every song of the album the app knows is on the device (downloaded): on the "Local" side, where the page lists only those. */
     val completeOnDevice: Boolean = false,
-)
+) {
+    val downloads: Map<String, DownloadEntry> get() = downloadsState.value
+}
 
 /**
  * An album's page before the source has answered: the page itself (header, the very buttons, the rows) with what the card it came from
@@ -315,9 +320,14 @@ fun AlbumPageContent(
     }
     androidx.activity.compose.BackHandler(enabled = sheetCard.owner == null || sheetCard.leavingSideways) { leavePage() }
     val checkMenuState = com.ikko.aura.ui.components.rememberGlassMenuState()
-    val fullyDownloaded = streamed != null && !uiState.loading && uiState.tracks.isNotEmpty() &&
-        uiState.tracks.all { streamed.downloads[it.id]?.state == DownloadState.DONE } &&
-        (streamed.onShowFullAlbum == null || streamed.completeOnDevice)
+    // Derived, so a download's progress (read inside) does not recompose the whole page: only a flip of this does.
+    val whole = streamed?.let { it.onShowFullAlbum == null || it.completeOnDevice } == true
+    val fullyDownloaded by remember(streamed != null, uiState.loading, uiState.tracks, whole) {
+        androidx.compose.runtime.derivedStateOf {
+            streamed != null && !uiState.loading && uiState.tracks.isNotEmpty() &&
+                uiState.tracks.all { streamed.downloads[it.id]?.state == DownloadState.DONE } && whole
+        }
+    }
 
     androidx.compose.runtime.CompositionLocalProvider(LocalPageTheme provides localPageThemeState) {
     MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->

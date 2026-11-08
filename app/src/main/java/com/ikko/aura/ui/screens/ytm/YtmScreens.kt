@@ -77,7 +77,7 @@ fun YtmAlbumScreen(
         hadLocal[0] = hasLocal
     }
     val kept by playerViewModel.keptStreamedIds.collectAsStateWithLifecycle()
-    val downloads by playerViewModel.downloadStates.collectAsStateWithLifecycle()
+    val downloadsState = playerViewModel.downloadStates.collectAsStateWithLifecycle()
     val hero = com.ikko.aura.ui.components.LocalHero.current
     val context = androidx.compose.ui.platform.LocalContext.current
     // The cover the trip carried: kept for the life of the page, so when the source's own picture arrives it does not replace
@@ -122,7 +122,7 @@ fun YtmAlbumScreen(
                     onToggleKeep = {
                         if (tracks.all { it.id in kept }) playerViewModel.unkeepStreamed(tracks) else playerViewModel.keepStreamed(tracks)
                     },
-                    downloads = downloads,
+                    downloadsState = downloadsState,
                     onDownloadAlbum = { playerViewModel.downloadStreamed(tracks) },
                     onRemoveAlbumDownloads = { playerViewModel.removeDownloads(tracks) },
                     onRemoveDownloadFiles = { playerViewModel.removeDownloadFiles(tracks) },
@@ -180,7 +180,7 @@ fun RemoteAlbumScreen(
         hadLocal[0] = hasLocal
     }
     val kept by playerViewModel.keptStreamedIds.collectAsStateWithLifecycle()
-    val downloads by playerViewModel.downloadStates.collectAsStateWithLifecycle()
+    val downloadsState = playerViewModel.downloadStates.collectAsStateWithLifecycle()
     val hero = com.ikko.aura.ui.components.LocalHero.current
     val context = androidx.compose.ui.platform.LocalContext.current
     // The cover the trip carried: kept for the life of the page, so when the source's own picture arrives it does not replace
@@ -225,7 +225,7 @@ fun RemoteAlbumScreen(
                     onToggleKeep = {
                         if (tracks.all { it.id in kept }) playerViewModel.unkeepStreamed(tracks) else playerViewModel.keepStreamed(tracks)
                     },
-                    downloads = downloads,
+                    downloadsState = downloadsState,
                     onDownloadAlbum = { playerViewModel.downloadStreamed(tracks) },
                     onRemoveAlbumDownloads = { playerViewModel.removeDownloads(tracks) },
                     onRemoveDownloadFiles = { playerViewModel.removeDownloadFiles(tracks) },
