@@ -11,6 +11,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 /**
@@ -67,13 +68,13 @@ class YtmLibrary @Inject constructor(
         combine(dao.observeSaved(), settings.ytmEnabled, downloads.observeDoneKeys(), remote.enabledIds) { rows, on, done, others ->
             // Downloaded songs are files: they stay whatever the switch says.
             rows.filter { offered(it.key, on, others) || it.key in done }.map(::trackOf)
-        }
+        }.flowOn(kotlinx.coroutines.Dispatchers.Default) // The whole table, rebuilt: not on the thread that draws, whoever collects.
 
     /** Every song the app knows, kept or not, while the source is on (and the downloaded ones always). */
     fun observeKnown(): Flow<List<Track>> =
         combine(dao.observeStreamed(), settings.ytmEnabled, downloads.observeDoneKeys(), remote.enabledIds) { rows, on, done, others ->
             rows.filter { offered(it.key, on, others) || it.key in done }.map(::trackOf)
-        }
+        }.flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     suspend fun known(): List<Track> = observeKnown().first()
 

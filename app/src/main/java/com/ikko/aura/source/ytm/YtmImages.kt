@@ -21,7 +21,24 @@ object YtmImages {
      */
     fun sized(url: String?, px: Int = COVER_PX): String? {
         if (url.isNullOrEmpty()) return url
-        VIDEO_THUMB.find(url)?.let { return "https://i.ytimg.com/vi/${it.groupValues[1]}/maxresdefault.jpg" }
+        // Asked for every known song each time the library is listed (thousands): the answer is kept, and an address that is not
+        // one of YouTube's never reaches a pattern.
+        if (px == COVER_PX) cache[url]?.let { return it }
+        val result = compute(url, px)
+        if (px == COVER_PX) {
+            if (cache.size > CACHE_MAX) cache.clear()
+            cache[url] = result
+        }
+        return result
+    }
+
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private const val CACHE_MAX = 20_000
+
+    private fun compute(url: String, px: Int): String {
+        if ("ytimg.com" in url || "img.youtube.com" in url) {
+            VIDEO_THUMB.find(url)?.let { return "https://i.ytimg.com/vi/${it.groupValues[1]}/maxresdefault.jpg" }
+        }
         if ("googleusercontent.com" !in url && "ggpht.com" !in url) return url
         return when {
             SIZED.containsMatchIn(url) -> url.replace(SIZED, "=w$px-h$px")
