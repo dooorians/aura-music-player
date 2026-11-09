@@ -8,6 +8,8 @@ import com.ikko.aura.source.ytm.YtmAlbumRef
 import com.ikko.aura.source.ytm.YtmLibrary
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 
 /**
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.first
 class ArtistOtherSources @Inject constructor(
     private val jioSaavn: JioSaavnClient,
     private val library: YtmLibrary,
+    private val sources: com.ikko.aura.source.remote.RemoteSources,
 ) {
     class Found(val tracks: List<Track>, val albums: List<YtmAlbumRef>)
 
@@ -27,14 +30,36 @@ class ArtistOtherSources @Inject constructor(
         fun isOf(t: Track) = ArtistNames.creditsOf(t.artist, t.title).any { ArtistNames.primaryKey(it) == key }
         val saavn = runCatching { jioSaavn.searchSongsOrThrow(name, SAAVN_COUNT).map(JioSaavnTracks::trackOf) }.getOrDefault(emptyList()).filter(::isOf)
         val mine = runCatching { library.observeKept().first() }.getOrDefault(emptyList()).filter(::isOf)
-        val tracks = (mine + saavn).distinctBy { it.id }
+        // The servers the user added (Subsonic...): their songs by that artist, and the albums they list for the name.
+        val servers = runCatching {
+            coroutineScope {
+                sources.active().map { handle ->
+                    async {
+                        runCatching {
+                            val songs = handle.client.search(name).songs
+                                .map { com.ikko.aura.source.remote.RemoteTracks.trackOf(handle.config.id, it, handle.client) }
+                                .filter(::isOf)
+                            val refs = handle.client.artistAlbums(name).map { a ->
+                                YtmAlbumRef(
+                                    "${handle.config.id}:${a.id}", a.title, a.artist,
+                                    handle.client.coverUrl(a.coverId, com.ikko.aura.source.remote.RemoteTracks.COVER_PX),
+                                )
+                            }
+                            songs to refs
+                        }.getOrNull()
+                    }
+                }.mapNotNull { it.await() }
+            }
+        }.getOrDefault(emptyList())
+        val tracks = (mine + servers.flatMap { it.first } + saavn).distinctBy { it.id }
+        val serverAlbums = servers.flatMap { it.second }
         val albums = tracks.filter { it.remoteAlbumId != null && it.album.isNotBlank() }
             .groupBy { it.remoteAlbumId }
             .map { (ref, songs) ->
                 val first = songs.first()
                 YtmAlbumRef(ref.orEmpty(), first.album, first.artist, first.artworkUri?.toString())
             }
-        return Found(tracks, albums)
+        return Found(tracks, (serverAlbums + albums).distinctBy { it.id })
     }
 
     private companion object {

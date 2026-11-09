@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,6 +103,14 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    /** The songs that are files of the device (downloaded), and the albums that have a song that is not: what the lists mark as not downloaded. */
+    val downloadedIds: StateFlow<Set<String>> = ytmLibrary.observeDoneKeys()
+        .map { it.toHashSet<String>() as Set<String> }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    val albumDeviceState: StateFlow<com.ikko.aura.source.ytm.YtmLibrary.AlbumDeviceState> = ytmLibrary.observeAlbumDeviceState()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.ikko.aura.source.ytm.YtmLibrary.AlbumDeviceState(emptySet(), emptySet()))
+
     private val filter = selection.filter
     private val sort = MutableStateFlow(LibrarySort.NAME)
 
@@ -116,7 +125,15 @@ class LibraryViewModel @Inject constructor(
                 local + downloaded.filter { d -> d.id !in localIds }
             }
         },
-        repository.artists,
+        // The device's artists, then those of the songs added from the other sources that the device has no artist for.
+        combine(repository.artists, ytmLibrary.observeLibraryArtists()) { local, streamed ->
+            if (streamed.isEmpty()) {
+                local
+            } else {
+                val have = local.mapTo(HashSet(local.size)) { com.ikko.aura.reco.ArtistNames.primaryKey(it.name) }
+                (local + streamed.filter { com.ikko.aura.reco.ArtistNames.primaryKey(it.name) !in have }).sortedBy { it.name.lowercase() }
+            }
+        },
         repository.isScanning,
         ytmLibrary.observeDownloadedAlbumDates(),
     ) { tracks, albums, artists, isScanning, downloadedDates ->

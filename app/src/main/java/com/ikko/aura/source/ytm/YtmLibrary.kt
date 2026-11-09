@@ -28,6 +28,7 @@ class YtmLibrary @Inject constructor(
     private val settings: SettingsStore,
     private val downloads: com.ikko.aura.catalog.DownloadDao,
     private val remote: com.ikko.aura.source.remote.RemoteSources,
+    private val jioSaavnAlbums: com.ikko.aura.source.jiosaavn.JioSaavnAlbumLinker,
 ) {
     private fun entity(track: Track, inLibrary: Boolean) = CatalogTrackEntity(
         key = track.id,
@@ -56,6 +57,8 @@ class YtmLibrary @Inject constructor(
     /** Puts these songs in the library. */
     suspend fun keep(tracks: List<Track>) {
         tracks.filter(::isStreamed).forEach { dao.saveItem(entity(it, inLibrary = true), binding(it)) }
+        // A JioSaavn song comes from a search with no album: the catalogue gives it, and the song is then under its album in the library.
+        if (tracks.any { it.id.startsWith("jiosaavn:") }) runCatching { jioSaavnAlbums.linkMissing() }
     }
 
     /** Takes a song out of the library. Still known, so a playlist that holds it keeps it. */
@@ -113,6 +116,41 @@ class YtmLibrary @Inject constructor(
             mine.addAll(done)
             albumsOf(known.filter { it.id in mine })
         }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+
+    /**
+     * The artists of the songs added to the library from the other sources, as the library's Artists tab lists them beside the device's own: an
+     * id of their own (negative, so it is never a device artist's), and a page that is the online one.
+     */
+    fun observeLibraryArtists(): Flow<List<com.ikko.aura.data.model.Artist>> = observeKept().map { kept ->
+        kept.filter(::isStreamed)
+            .groupBy { com.ikko.aura.reco.ArtistNames.primaryKey(it.artist) }
+            .filterKeys { it.isNotEmpty() }
+            .map { (key, songs) ->
+                com.ikko.aura.data.model.Artist(
+                    id = pseudoAlbumId("artist:$key"),
+                    name = com.ikko.aura.reco.ArtistNames.primary(songs.first().artist),
+                    trackCount = songs.size,
+                    albumCount = songs.mapNotNull { it.remoteAlbumId }.distinct().size,
+                )
+            }
+            .sortedBy { it.name.lowercase() }
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+
+    /** What the library lists say of each streamed album (by the id they carry): [off] has a song that is not on the device, [whole] has all of its songs there. */
+    class AlbumDeviceState(val off: Set<Long>, val whole: Set<Long>)
+
+    fun observeAlbumDeviceState(): Flow<AlbumDeviceState> = combine(observeKept(), downloads.observeDoneKeys()) { kept, done ->
+        val onDevice = done.toHashSet()
+        val off = HashSet<Long>()
+        val seen = HashSet<Long>()
+        for (t in kept) {
+            val ref = t.remoteAlbumId ?: continue
+            val id = pseudoAlbumId(ref)
+            seen += id
+            if (t.id !in onDevice) off += id
+        }
+        AlbumDeviceState(off, seen - off)
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     /**
      * When each downloaded album last gained a song, in seconds, by the id it has in the lists (see [albumsOf]): what the

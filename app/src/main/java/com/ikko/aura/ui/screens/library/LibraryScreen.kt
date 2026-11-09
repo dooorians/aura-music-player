@@ -424,9 +424,13 @@ fun LibraryScreen(
     ) { context ->
     val stripTopPx = with(density) { (statusBarTop + STRIP_RELATIVE_TOP).toPx() }
     val listTopBasePx = headerHeightPx
+    val downloadedIds by libraryViewModel.downloadedIds.collectAsStateWithLifecycle()
+    val albumDevice by libraryViewModel.albumDeviceState.collectAsStateWithLifecycle()
+    val offDevice = remember(downloadedIds, albumDevice) { OffDevice(downloadedIds, albumDevice.off, albumDevice.whole) }
     androidx.compose.runtime.CompositionLocalProvider(
         // The strip holds still on the screen while the header above the list folds.
         LocalIndexStripShift provides { stripTopPx - (listTopBasePx + headerOffsetPx) },
+        LocalOffDevice provides offDevice,
     ) {
     Box(Modifier.fillMaxSize()) {
     GradientScreenScaffold(
@@ -721,6 +725,39 @@ private fun TrackList(
     }
 }
 
+/**
+ * Which of the library's songs and albums are not on the device: added to it (with the plus) but not downloaded. The lists mark them with the
+ * download arrow, so a title that is only a stream is not taken for a file.
+ */
+internal class OffDevice(private val downloaded: Set<String>, private val offAlbums: Set<Long>, private val wholeAlbums: Set<Long>) {
+    fun track(track: Track) = track.id.contains(':') && track.id !in downloaded
+    fun trackDownloaded(track: Track) = track.id.contains(':') && track.id in downloaded
+    fun album(album: Album) = album.id in offAlbums
+    fun albumDownloaded(album: Album) = album.id in wholeAlbums
+}
+
+internal val LocalOffDevice = androidx.compose.runtime.compositionLocalOf { OffDevice(emptySet(), emptySet(), emptySet()) }
+
+/** The small download arrow beside a song or an album that is not on the device. */
+@Composable
+internal fun NotDownloadedMark(modifier: Modifier = Modifier) {
+    val u = com.ikko.aura.ui.components.designUnit()
+    Icon(
+        com.ikko.aura.ui.theme.CupertinoIcons.ArrowDownCircle, contentDescription = "Pas téléchargé",
+        tint = LibMuted, modifier = modifier.size(u * 40f),
+    )
+}
+
+/** The small check beside a song or an album that is downloaded (a file of the device). */
+@Composable
+internal fun DownloadedMark(modifier: Modifier = Modifier) {
+    val u = com.ikko.aura.ui.components.designUnit()
+    Icon(
+        com.ikko.aura.ui.theme.CupertinoIcons.Check, contentDescription = "Téléchargé",
+        tint = LibMuted, modifier = modifier.size(u * 40f),
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryTrackRow(
@@ -739,6 +776,8 @@ private fun LibraryTrackRow(
         trailingText = length,
         playing = playing, accent = accent, compact = compact,
         onClick = onClick, onLongClick = onLongClick,
+        offDevice = LocalOffDevice.current.track(track),
+        downloaded = LocalOffDevice.current.trackDownloaded(track),
     )
 }
 
@@ -754,6 +793,10 @@ internal fun LibraryListRow(
     title: String, subtitle: String, trailingText: String?,
     playing: Boolean, accent: Color, compact: Boolean,
     onClick: () -> Unit, onLongClick: () -> Unit,
+    /** Shown with the download arrow: the song or album is added to the library but is not on the device. */
+    offDevice: Boolean = false,
+    /** Shown with the check: the song or album is downloaded. */
+    downloaded: Boolean = false,
 ) {
     val u = com.ikko.aura.ui.components.designUnit()
     // Every album cover has Apple Music's small corners, the same everywhere (the Home's four cards and the mini player aside).
@@ -798,6 +841,7 @@ internal fun LibraryListRow(
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (offDevice) NotDownloadedMark() else if (downloaded) DownloadedMark()
             if (!compact) {
                 if (trailingText != null) {
                     Text(
@@ -986,6 +1030,19 @@ internal fun AlbumGridCell(
                                 targetSizeDp = targetArtDp,
                                 cacheKey = album.id.toString(),
                             )
+                            val deviceMark = LocalOffDevice.current.let { if (it.album(album)) 1 else if (it.albumDownloaded(album)) 2 else 0 }
+                            if (deviceMark != 0) {
+                                // On the cover's corner, on a veil so it reads on any picture.
+                                Box(
+                                    Modifier.align(Alignment.BottomEnd).padding(u * 14f).size(u * 64f).clip(CircleShape).background(Color(0x99000000)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        if (deviceMark == 1) com.ikko.aura.ui.theme.CupertinoIcons.ArrowDownCircle else com.ikko.aura.ui.theme.CupertinoIcons.Check,
+                                        if (deviceMark == 1) "Pas téléchargé" else "Téléchargé", tint = Color.White, modifier = Modifier.size(u * 40f),
+                                    )
+                                }
+                            }
                         }
                         Column {
                             Text(
@@ -1024,6 +1081,8 @@ private fun AlbumListItem(
             trailingText = if (album.trackCount > 0) "${album.trackCount} titre${if (album.trackCount > 1) "s" else ""}" else null,
             playing = false, accent = Color.Unspecified, compact = false,
             onClick = onClick, onLongClick = onLongClick,
+            offDevice = LocalOffDevice.current.album(album),
+            downloaded = LocalOffDevice.current.albumDownloaded(album),
         )
     }
 }
@@ -1077,7 +1136,11 @@ private fun ArtistList(
                                     title = titleAnchor to com.ikko.aura.ui.components.HeroText(artist.name, androidx.compose.ui.geometry.Rect.Zero, nameStyle, LibInk),
                                     sub = null,
                                     drawCover = false,
-                                )) navController.navigate(AuraDestination.ArtistPattern.route(artist.id.toString()))
+                                )) navController.navigate(
+                                    // An artist of the songs added from the other sources (a negative id) has the online page, by name.
+                                    if (artist.id < 0) AuraDestination.YtmArtistPattern.route(artist.name)
+                                    else AuraDestination.ArtistPattern.route(artist.id.toString()),
+                                )
                             },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(u * 24f),
