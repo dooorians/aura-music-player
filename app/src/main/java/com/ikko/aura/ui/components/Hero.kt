@@ -59,6 +59,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -1289,6 +1290,20 @@ fun HeroOverlay(hero: HeroState = LocalHero.current, reduceMotion: Boolean = fal
                 hero.clearClock.snapTo(0f)
                 hero.clearRunning = true
                 hero.contentOut.snapTo(0f)
+                // The list stays whole until the page it opens says where things go (its first composition is long, for a playlist's
+                // mosaic or an album's rows): clearing on a fixed clock left the screen nearly empty for the frames before the page was there.
+                // Past a tenth of a second and a bit it clears anyway, so a page that is slow to answer does not hold it.
+                kotlinx.coroutines.withTimeoutOrNull(ms(130).toLong()) {
+                    androidx.compose.runtime.snapshotFlow {
+                        val coverTrip = hero.drawCover && hero.srcCover != null
+                        val textTrip = hero.srcTitle != null || hero.srcSub != null
+                        (!hero.drawCover || hero.uri == null || imageReadyKey == pictureKey) && when {
+                            coverTrip -> hero.tgtCover != null
+                            textTrip -> hero.tgtTitle != null || hero.tgtSub != null
+                            else -> true
+                        }
+                    }.first { it }
+                }
                 coroutineScope {
                     launch { hero.clearClock.animateTo(310f, tween(ms(310), easing = LinearEasing)) }
                 }
