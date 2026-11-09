@@ -30,6 +30,8 @@ class OnlineArtistPage(
     private val scope: CoroutineScope,
     /** Where the artists close to this one come from (free, no key); none: the page has no such section. */
     private val deezer: com.ikko.aura.data.deezer.DeezerClient? = null,
+    /** The other sources' songs and albums of the artist, and the user's own: they complete what YouTube Music lists, without doubles. */
+    private val others: ArtistOtherSources? = null,
 ) {
     // A page already loaded in this run is there at once, with everything it had: no placeholders for what is already known.
     private val cached = ArtistPageCache.get(name)
@@ -154,6 +156,21 @@ class OnlineArtistPage(
         publish()
     }
 
+    /**
+     * YouTube Music's songs and albums, completed with the other sources': a song is added only when no song of the same name is there already,
+     * an album only when no album of the same record is (an edition is the same record), so nothing appears twice.
+     */
+    private fun merged(tracks: List<Track>, albums: List<YtmAlbumRef>, extra: ArtistOtherSources.Found?): Pair<List<Track>, List<YtmAlbumRef>> {
+        if (extra == null) return tracks to albums
+        val ids = tracks.mapTo(HashSet()) { it.id }
+        val names = tracks.mapTo(HashSet()) { norm(it.title) }
+        val outTracks = tracks + extra.tracks.filter { it.id !in ids && names.add(norm(it.title)) }
+        val refs = albums.mapTo(HashSet()) { it.id }
+        val records = albums.mapTo(HashSet()) { com.ikko.aura.reco.AlbumIdentity.recordKey(it.title) }
+        val outAlbums = albums + extra.albums.filter { it.id !in refs && records.add(com.ikko.aura.reco.AlbumIdentity.recordKey(it.title)) }
+        return outTracks to outAlbums
+    }
+
     /** Loads the page once: asking again while it is there does nothing. */
     fun start() {
         if (started) return
@@ -172,18 +189,22 @@ class OnlineArtistPage(
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     coroutineScope {
-                        val songs = async { client.artistSongs(name) }
+                        val songs = async { runCatching { client.artistSongs(name) }.getOrDefault(emptyList()) }
                         val albums = async { runCatching { client.artistAlbums(name) }.getOrDefault(emptyList()) }
+                        val more = async { others?.let { runCatching { it.of(name) }.getOrNull() } }
                         // Asked with the page, and not waited for longer than a moment: the lines come with the rows or a little after.
                         val byTitle = async { kotlinx.coroutines.withTimeoutOrNull(3500) { deezerSubtitles(songs.await().take(8)) } ?: emptyMap() }
-                        Triple(songs.await(), albums.await(), byTitle.await())
+                        Pair(Triple(songs.await(), albums.await(), byTitle.await()), more.await())
                     }
                 }
             }.getOrNull()
-            if (result == null || (result.first.isEmpty() && result.second.isEmpty())) {
+            val found = result?.first
+            val extra = result?.second
+            if (found == null || (found.first.isEmpty() && found.second.isEmpty() && extra?.tracks.isNullOrEmpty() && extra?.albums.isNullOrEmpty())) {
                 _state.value = YtmArtistState(loading = false, failed = result == null, name = name)
             } else {
-                present(result.first.map(YtmLibrary::trackOf), result.second, result.third)
+                val (tracks, albums) = merged(found.first.map(YtmLibrary::trackOf), found.second, extra)
+                present(tracks, albums, found.third)
             }
         }
     }

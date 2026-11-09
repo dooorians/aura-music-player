@@ -102,6 +102,19 @@ class YtmLibrary @Inject constructor(
         }
 
     /**
+     * The albums of the songs the user has in the library (kept, or downloaded), each with only those songs: what the library's Albums tab lists
+     * beside the device's own. An album added with its plus is there as much as one downloaded: the search already lists its songs "in the
+     * library", and the tab said otherwise.
+     */
+    fun observeLibraryAlbums(): Flow<List<com.ikko.aura.data.model.Album>> =
+        combine(observeKnown(), observeKept(), downloads.observeDoneKeys()) { known, kept, done ->
+            val mine = HashSet<String>(kept.size + done.size)
+            kept.mapTo(mine) { it.id }
+            mine.addAll(done)
+            albumsOf(known.filter { it.id in mine })
+        }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+
+    /**
      * When each downloaded album last gained a song, in seconds, by the id it has in the lists (see [albumsOf]): what the
      * library's "Ajoutés récemment" orders them by, beside the device's own files' dates.
      */
@@ -153,7 +166,8 @@ class YtmLibrary @Inject constructor(
             val songId = row.key.substringAfter(':')
             Track(
                 id = row.key, title = row.title, artist = row.artist, album = row.album, artistId = 0L,
-                albumId = com.ikko.aura.source.jiosaavn.jioSaavnAlbumId("", songId),
+                albumId = com.ikko.aura.source.jiosaavn.jioSaavnAlbumId(row.albumRef.substringAfter("jiosaavn:", ""), songId),
+                remoteAlbumId = row.albumRef.ifEmpty { null },
                 artworkUri = row.artworkUrl.takeIf { it.isNotEmpty() }?.let(android.net.Uri::parse),
                 contentUri = android.net.Uri.Builder().scheme("jiosaavn").authority(songId).build(),
                 durationMs = row.durationMs, bitrateKbps = 320, sampleRateHz = 44100, bitDepth = 16,

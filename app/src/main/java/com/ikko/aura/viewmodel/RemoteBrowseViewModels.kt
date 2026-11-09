@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val JIOSAAVN = "jiosaavn"
+
 /** An album of an added source, as the shared album page is drawn from it. */
 @HiltViewModel
 class RemoteAlbumViewModel @Inject constructor(
@@ -42,6 +44,7 @@ class RemoteAlbumViewModel @Inject constructor(
     private val sources: RemoteSources,
     private val library: com.ikko.aura.source.ytm.YtmLibrary,
     private val favoritesStore: FavoritesStore,
+    private val jioSaavn: JioSaavnClient,
     @param:ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val sourceId: String = savedStateHandle.get<String>("source").orEmpty()
@@ -117,6 +120,40 @@ class RemoteAlbumViewModel @Inject constructor(
                     )
                     return@launch
                 }
+            }
+            if (sourceId == JIOSAAVN) {
+                val ref = "$sourceId:$albumId"
+                val raw = runCatching { jioSaavn.albumDetails(albumId) }.getOrNull()
+                _state.value = if (raw == null) {
+                    // No answer: what the app knows of the album (downloaded or kept) is the page.
+                    val saved = library.downloadedOfAlbum(ref).ifEmpty { library.knownOfAlbum(ref) }
+                    if (saved.isEmpty()) YtmAlbumState(loading = false, failed = true)
+                    else YtmAlbumState(
+                        loading = false,
+                        title = saved.first().album,
+                        artist = saved.first().artist,
+                        coverUrl = saved.first().artworkUri?.toString(),
+                        tracks = saved,
+                    )
+                } else {
+                    val title = JioSaavnTracks.unescape(raw.title)
+                    YtmAlbumState(
+                        loading = false,
+                        title = title,
+                        artist = raw.artist,
+                        coverUrl = raw.image.replace(Regex("150x150|50x50"), "500x500").replace(Regex("^http://"), "https://").ifEmpty { null },
+                        tracks = raw.songs.mapIndexed { index, song ->
+                            // Every song carries its album, whatever the listing said.
+                            JioSaavnTracks.trackOf(song).copy(
+                                album = title,
+                                remoteAlbumId = ref,
+                                albumId = com.ikko.aura.source.jiosaavn.jioSaavnAlbumId(albumId, song.id),
+                                trackNumber = index + 1,
+                            )
+                        },
+                    )
+                }
+                return@launch
             }
             val client = sources.client(sourceId)
             val page: RemoteAlbumPage? = client?.let { runCatching { withContext(Dispatchers.IO) { it.album(albumId) } }.getOrNull() }

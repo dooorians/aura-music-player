@@ -22,6 +22,7 @@ object JioSaavnTracks {
             album = unescape(res.moreInfo.album).ifBlank { "" },
             artistId = 0L,
             albumId = jioSaavnAlbumId(res.moreInfo.album_id, res.id),
+            remoteAlbumId = res.moreInfo.album_id.takeIf { it.isNotBlank() }?.let(::jioSaavnAlbumRef),
             artworkUri = android.net.Uri.parse(thumbnail),
             contentUri = android.net.Uri.Builder().scheme("jiosaavn").authority(res.id).build(),
             durationMs = res.moreInfo.duration.toLongOrNull()?.times(1000) ?: 0L,

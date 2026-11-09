@@ -41,8 +41,8 @@ class JioSaavnClient @Inject constructor() {
     suspend fun warmUp() { searchSongs("music") }
 
     /** [searchSongs], but a failure (no network, an error from the server) is thrown instead of reading as "no results". */
-    suspend fun searchSongsOrThrow(query: String): List<RawSongItem> = withContext(Dispatchers.IO) {
-        val urlString = "$baseUrl?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=android&p=1&n=10&q=${java.net.URLEncoder.encode(query, "UTF-8")}"
+    suspend fun searchSongsOrThrow(query: String, count: Int = 10): List<RawSongItem> = withContext(Dispatchers.IO) {
+        val urlString = "$baseUrl?__call=search.getResults&_format=json&_marker=0&api_version=4&ctx=android&p=1&n=$count&q=${java.net.URLEncoder.encode(query, "UTF-8")}"
         val body = json.decodeFromString<RawSearchResponse>(executeRequest(urlString))
         cacheStreams(body.results).sortedByDescending { it.isExplicit }
     }
@@ -66,6 +66,37 @@ class JioSaavnClient @Inject constructor() {
             else -> null
         } ?: return@withContext emptyList()
         cacheStreams(array.mapNotNull { runCatching { json.decodeFromJsonElement(RawSongItem.serializer(), it) }.getOrNull() })
+    }
+
+    /** A song with its album, by its id (what a listing without album ids lacks); null when the catalogue does not answer. */
+    suspend fun songDetails(songId: String): RawSongItem? = withContext(Dispatchers.IO) {
+        runCatching {
+            val urlString = "$baseUrl?__call=song.getDetails&_format=json&_marker=0&api_version=4&ctx=android&pids=${java.net.URLEncoder.encode(songId, "UTF-8")}"
+            val root = json.parseToJsonElement(executeRequest(urlString)) as? JsonObject ?: return@runCatching null
+            val element = (root["songs"] as? JsonArray)?.firstOrNull() ?: root.values.firstOrNull { it is JsonObject } ?: return@runCatching null
+            json.decodeFromJsonElement(RawSongItem.serializer(), element)
+        }.getOrNull()
+    }
+
+    /** An album with all its songs, by its id; null when the catalogue does not answer or knows no such album. */
+    suspend fun albumDetails(albumId: String): RawAlbum? = withContext(Dispatchers.IO) {
+        runCatching {
+            val urlString = "$baseUrl?__call=content.getAlbumDetails&_format=json&_marker=0&api_version=4&ctx=android&albumid=${java.net.URLEncoder.encode(albumId, "UTF-8")}"
+            val root = json.parseToJsonElement(executeRequest(urlString)) as? JsonObject ?: return@runCatching null
+            val list = root["list"] as? JsonArray ?: return@runCatching null
+            val all = list.mapNotNull { runCatching { json.decodeFromJsonElement(RawSongItem.serializer(), it) }.getOrNull() }
+            val songs = cacheStreams(all).ifEmpty { all }
+            if (songs.isEmpty()) return@runCatching null
+            fun text(key: String) = (root[key] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+            RawAlbum(
+                id = albumId,
+                title = text("title"),
+                artist = JioSaavnTracks.artistOf(songs.first()),
+                image = text("image"),
+                year = text("year"),
+                songs = songs,
+            )
+        }.getOrNull()
     }
 
     suspend fun getStreamUrl(saavnSongId: String): SaavnStream? = withContext(Dispatchers.IO) {

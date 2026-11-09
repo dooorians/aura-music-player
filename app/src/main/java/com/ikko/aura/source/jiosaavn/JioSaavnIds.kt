@@ -10,4 +10,7 @@ import com.ikko.aura.source.ytm.YtmLibrary
  * and never 0 ("no album").
  */
 internal fun jioSaavnAlbumId(albumId: String, songId: String): Long =
-    YtmLibrary.pseudoAlbumId(if (albumId.isNotBlank()) "jiosaavn-album:$albumId" else "jiosaavn:$songId")
+    YtmLibrary.pseudoAlbumId(if (albumId.isNotBlank()) jioSaavnAlbumRef(albumId) else "jiosaavn:$songId")
+
+/** The reference of a JioSaavn album, as every streamed album's is: `<source>:<albumId>`, the page being `remote_album/jiosaavn/<albumId>`. */
+internal fun jioSaavnAlbumRef(albumId: String): String = "jiosaavn:$albumId"

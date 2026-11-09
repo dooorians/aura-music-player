@@ -107,8 +107,8 @@ class LibraryViewModel @Inject constructor(
 
     private val repositorySnapshot = combine(
         repository.tracks,
-        // The device's albums, then the ones downloaded from the other sources (YouTube Music, a Subsonic server…).
-        combine(repository.albums, ytmLibrary.observeDownloadedAlbums()) { local, downloaded ->
+        // The device's albums, then the ones kept or downloaded from the other sources (YouTube Music, JioSaavn, a Subsonic server…).
+        combine(repository.albums, ytmLibrary.observeLibraryAlbums()) { local, downloaded ->
             if (downloaded.isEmpty()) {
                 local
             } else {

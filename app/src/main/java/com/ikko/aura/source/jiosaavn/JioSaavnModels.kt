@@ -54,3 +54,13 @@ data class SaavnStream(
     val kbps: Int?,
     val fallbackUrl: String? = null,
 )
+
+/** An album of the catalogue with its songs, as [JioSaavnClient.albumDetails] reads it. */
+data class RawAlbum(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val image: String,
+    val year: String,
+    val songs: List<RawSongItem>,
+)

@@ -40,6 +40,7 @@ class LocalMusicRepository @Inject constructor(
     private val catalog: CatalogDao,
     private val ytmLibrary: com.ikko.aura.source.ytm.YtmLibrary,
     private val tagScanner: com.ikko.aura.reco.TrackTagScanner,
+    private val jioSaavnAlbums: com.ikko.aura.source.jiosaavn.JioSaavnAlbumLinker,
 ) : MusicRepository {
 
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -68,6 +69,8 @@ class LocalMusicRepository @Inject constructor(
             }
             ytmLibrary.observeKept().collect { _saved.value = it }
         }
+        // The JioSaavn songs kept with no album get theirs, off the main path: the library lists them under it from then on.
+        repositoryScope.launch { runCatching { jioSaavnAlbums.linkMissing() } }
     }
 
     override val albums: StateFlow<List<Album>> = _tracks

@@ -125,9 +125,12 @@ fun streamedAlbumRoute(ref: String, online: Boolean = true): String {
 /** The album page of a streamed song, if its album is known. */
 fun com.ikko.aura.data.model.Track.streamedAlbumRoute(): String? = remoteAlbumId?.let { streamedAlbumRoute(it) }
 
-/** The artist page of a streamed song: YouTube Music's by name, or the song's own source's by name. */
+/**
+ * The artist page of a streamed song: the one page of the artist (YouTube Music's, completed with JioSaavn's and the library's) for a song of those
+ * two sources, or the song's own source's by name.
+ */
 fun com.ikko.aura.data.model.Track.streamedArtistRoute(): String =
-    if (id.startsWith("ytm:")) AuraDestination.YtmArtistPattern.route(artist)
+    if (id.startsWith("ytm:") || id.startsWith("jiosaavn:")) AuraDestination.YtmArtistPattern.route(artist)
     else AuraDestination.RemoteArtistPattern.route(id.substringBefore(':'), artist)
 
 /**

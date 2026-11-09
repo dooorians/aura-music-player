@@ -201,9 +201,10 @@ class YtmArtistViewModel @Inject constructor(
     client: YtmClient,
     discographies: com.ikko.aura.reco.authority.ArtistDiscographies,
     deezer: com.ikko.aura.data.deezer.DeezerClient,
+    others: ArtistOtherSources,
 ) : ViewModel() {
     private val name: String = savedStateHandle.get<String>("name").orEmpty()
-    private val page = OnlineArtistPage(name, client, discographies, viewModelScope, deezer)
+    private val page = OnlineArtistPage(name, client, discographies, viewModelScope, deezer, others)
     val state: StateFlow<YtmArtistState> = page.state
 
     /** The same state a local artist page is drawn from. */

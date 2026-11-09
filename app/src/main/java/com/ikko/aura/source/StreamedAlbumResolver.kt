@@ -29,13 +29,19 @@ class StreamedAlbumResolver internal constructor(
     internal var isEnabledFunc: () -> Boolean = { ytm?.isEnabled() ?: false },
     internal var searchAlbumsFunc: (String) -> List<com.ikko.aura.source.ytm.YtmAlbumRef> = { ytm?.searchAlbums(it) ?: emptyList() },
     internal var detailsAlbumFunc: (String) -> String? = { ytm?.details(it)?.album },
+    /** A JioSaavn song's album reference (`jiosaavn:<albumId>`), asked of its catalogue by the song's id; null when it names none. */
+    internal var jioSaavnAlbumFunc: suspend (String) -> String? = { null },
 ) {
     @Inject
-    constructor(ytm: YtmClient) : this(
+    constructor(ytm: YtmClient, jioSaavn: com.ikko.aura.source.jiosaavn.JioSaavnClient) : this(
         ytm,
         { ytm.isEnabled() },
         { ytm.searchAlbums(it) },
         { ytm.details(it).album },
+        { songId ->
+            jioSaavn.songDetails(songId)?.moreInfo?.album_id?.takeIf { it.isNotBlank() }
+                ?.let { com.ikko.aura.source.jiosaavn.jioSaavnAlbumRef(it) }
+        },
     )
 
     /** Track id → the route found, or "" when none was (so a song with no album is not looked up at every tap). */
@@ -49,6 +55,11 @@ class StreamedAlbumResolver internal constructor(
     suspend fun routeOf(track: Track): String? {
         track.remoteAlbumId?.let { return streamedAlbumRoute(it) }
         found[track.id]?.let { return it.ifEmpty { null } }
+        // A JioSaavn song names its album by id in its catalogue: no lookup by name on another source.
+        if (track.id.startsWith("jiosaavn:")) {
+            val ref = jioSaavnAlbumFunc(track.id.substringAfter(':')) ?: return null
+            return streamedAlbumRoute(ref).also { found[track.id] = it }
+        }
         val route = lookUp(track)
         // Only a definite answer is kept: a failed lookup (no network) is tried again at the next tap.
         found[track.id] = route.orEmpty()

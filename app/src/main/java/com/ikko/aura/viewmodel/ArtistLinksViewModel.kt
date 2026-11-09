@@ -30,6 +30,7 @@ class ArtistLinksViewModel @Inject constructor(
     private val discographies: ArtistDiscographies,
     private val engine: com.ikko.aura.reco.RecommendationEngine,
     private val deezer: com.ikko.aura.data.deezer.DeezerClient,
+    private val others: ArtistOtherSources,
 ) : ViewModel() {
     /** The keys of the artists the listener likes (the taste picker's choice, the ones typed in) and of the ones they blocked. */
     val likedKeys: StateFlow<Set<String>> = engine.seedArtists
@@ -98,7 +99,7 @@ class ArtistLinksViewModel @Inject constructor(
 
     /** The artist's page on the sources, loaded once when first asked for. */
     fun online(name: String): StateFlow<YtmArtistState> {
-        val page = onlinePage?.takeIf { onlineName == name } ?: OnlineArtistPage(name, client, discographies, viewModelScope, deezer).also {
+        val page = onlinePage?.takeIf { onlineName == name } ?: OnlineArtistPage(name, client, discographies, viewModelScope, deezer, others).also {
             onlinePage = it
             onlineName = name
         }

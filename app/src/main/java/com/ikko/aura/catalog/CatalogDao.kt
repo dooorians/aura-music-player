@@ -74,6 +74,10 @@ interface CatalogDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertBindingsIfAbsent(bindings: List<TrackBindingEntity>)
 
+    /** The JioSaavn songs the user keeps or has downloaded that were saved with no album: what an album page and an artist's albums are made of. */
+    @Query("SELECT * FROM catalog_tracks WHERE `key` LIKE 'jiosaavn:%' AND albumRef = '' AND (inLibrary = 1 OR `key` IN (SELECT `key` FROM ytm_downloads))")
+    suspend fun jioSaavnWithoutAlbum(): List<CatalogTrackEntity>
+
     @Query("UPDATE catalog_tracks SET album = :album, albumRef = :ref WHERE `key` = :key AND albumRef = ''")
     suspend fun attachAlbum(key: String, album: String, ref: String)
 
