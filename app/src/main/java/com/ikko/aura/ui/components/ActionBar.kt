@@ -79,10 +79,15 @@ fun ActionBar(
     download: (@Composable () -> Unit)? = null,
     /** Whether shuffle and play are there (a playlist with no song has nothing to play). */
     playback: Boolean = true,
+    /**
+     * The smaller buttons of a bar that carries the download's. A page that is still loading has no download button yet but will, and
+     * its buttons were drawn at full size then shrank when the page was in: this says so from the first frame.
+     */
+    compact: Boolean = download != null,
 ) {
     val colors = rememberAlbumButtonColors()
     val u = designUnit()
-    androidx.compose.runtime.CompositionLocalProvider(LocalButtonScale provides (if (download != null) 0.9f else 1f)) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalButtonScale provides (if (compact) 0.9f else 1f)) {
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),

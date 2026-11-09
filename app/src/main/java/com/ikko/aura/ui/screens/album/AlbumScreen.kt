@@ -394,6 +394,7 @@ fun AlbumPageContent(
                                 else streamed.onShowLocal?.invoke()
                             },
                             hasDownload = streamed != null && !uiState.loading,
+                            streamedPage = streamed != null,
                             downloadSlot = {
                                 if (streamed != null) AlbumDownloadButton(uiState.tracks, streamed)
                             },
@@ -684,6 +685,8 @@ private fun AlbumHeader(
     moreAnchor: Modifier = Modifier,
     downloadSlot: @Composable () -> Unit = {},
     hasDownload: Boolean = false,
+    /** A streamed page: its buttons are the compact ones even while it loads (the download button comes with the songs). */
+    streamedPage: Boolean = false,
     checkSlot: (@Composable () -> Unit)? = null,
     onArtist: () -> Unit = {},
     artistTripKey: String? = null,
@@ -836,6 +839,7 @@ private fun AlbumHeader(
             onFavorite = onFavorite,
             check = checkSlot,
             download = if (hasDownload && checkSlot == null) downloadSlot else null,
+            compact = streamedPage && checkSlot == null,
             // The three dots open the page's menu: add to a playlist, play next, download, the whole album...
             add = {
                 Box(moreAnchor) {
