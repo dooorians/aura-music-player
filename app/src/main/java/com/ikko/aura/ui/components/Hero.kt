@@ -331,12 +331,22 @@ class HeroState {
             // Where the covers do not fly (see COVERS_FLY), [drawCover] is always off: the page's cover is still what says whether the way
             // back has somewhere to land, or the words (which do travel) were sent off with a fade every time.
             if (!drawCover && COVERS_FLY) return false
-            val c = tgtCover ?: return false
+            // A trip of words only (an artist opened from the list: the name travels, no cover flies): the way back has somewhere to land while the
+            // page's name is on screen. Without this it never had, and the return was always the plain fade, not the album's return.
+            val c = tgtCover ?: return wordsOnlyTargetVisible()
             val coords = tgtCoverCoords
             if (coords != null && !coords.isAttached) return false
             val visible = coords?.boundsInRoot() ?: c
             return !visible.isEmpty && visible.bottom > 110f && visible.height >= c.height * 0.35f
         }
+    private fun wordsOnlyTargetVisible(): Boolean {
+        val t = tgtTitle ?: return false
+        val coords = tgtTitleCoords
+        if (coords != null && !coords.isAttached) return false
+        val visible = coords?.boundsInRoot() ?: t.rect
+        return !visible.isEmpty && visible.bottom > 110f
+    }
+
     /**
      * The page the trip goes to is known only by its kind (an album, an artist), not by its id: a song streamed from a
      * source has its own album ids, so the next page of that kind is the destination, whatever its id.
