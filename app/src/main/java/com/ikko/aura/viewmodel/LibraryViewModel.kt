@@ -125,15 +125,7 @@ class LibraryViewModel @Inject constructor(
                 local + downloaded.filter { d -> d.id !in localIds }
             }
         },
-        // The device's artists, then those of the songs added from the other sources that the device has no artist for.
-        combine(repository.artists, ytmLibrary.observeLibraryArtists()) { local, streamed ->
-            if (streamed.isEmpty()) {
-                local
-            } else {
-                val have = local.mapTo(HashSet(local.size)) { com.ikko.aura.reco.ArtistNames.primaryKey(it.name) }
-                (local + streamed.filter { com.ikko.aura.reco.ArtistNames.primaryKey(it.name) !in have }).sortedBy { it.name.lowercase() }
-            }
-        },
+        repository.artists,
         repository.isScanning,
         ytmLibrary.observeDownloadedAlbumDates(),
     ) { tracks, albums, artists, isScanning, downloadedDates ->
