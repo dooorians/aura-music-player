@@ -117,6 +117,25 @@ class YtmLibrary @Inject constructor(
             albumsOf(known.filter { it.id in mine })
         }.flowOn(kotlinx.coroutines.Dispatchers.Default)
 
+    /**
+     * The artists of the songs added to the library from the other sources, as the library's Artists tab lists them beside the device's own: an
+     * id of their own (negative, so it is never a device artist's), and a page that is the online one.
+     */
+    fun observeLibraryArtists(): Flow<List<com.ikko.aura.data.model.Artist>> = observeKept().map { kept ->
+        kept.filter(::isStreamed)
+            .groupBy { com.ikko.aura.reco.ArtistNames.primaryKey(it.artist) }
+            .filterKeys { it.isNotEmpty() }
+            .map { (key, songs) ->
+                com.ikko.aura.data.model.Artist(
+                    id = pseudoAlbumId("artist:$key"),
+                    name = com.ikko.aura.reco.ArtistNames.primary(songs.first().artist),
+                    trackCount = songs.size,
+                    albumCount = songs.mapNotNull { it.remoteAlbumId }.distinct().size,
+                )
+            }
+            .sortedBy { it.name.lowercase() }
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+
     /** What the library lists say of each streamed album (by the id they carry): [off] has a song that is not on the device, [whole] has all of its songs there. */
     class AlbumDeviceState(val off: Set<Long>, val whole: Set<Long>)
 
