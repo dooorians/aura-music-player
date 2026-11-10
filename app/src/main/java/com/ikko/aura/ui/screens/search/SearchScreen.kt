@@ -145,17 +145,13 @@ fun SearchPanel(
     val unifiedLoadingMore by searchViewModel.unifiedLoadingMore.collectAsStateWithLifecycle()
     val sources by searchViewModel.sources.collectAsStateWithLifecycle()
     val recents by searchViewModel.recents.collectAsStateWithLifecycle()
-    val memory = LocalSearchMemory.current
-    // Put back as it was, when the listener comes back from a page a result opened: the words and the scope it held.
-    val restored = remember { memory.takeRestore() }
-    var query by rememberSaveable { mutableStateOf(restored?.first ?: "") }
-    var scope by rememberSaveable { mutableStateOf(restored?.second ?: SearchScope.ALL) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var scope by rememberSaveable { mutableStateOf(SearchScope.ALL) }
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(closing) {
-        // Put back with its words: no keyboard over the results the listener has come back to see.
-        if (closing) focusManager.clearFocus() else if (restored == null) focusRequester.requestFocus()
+        if (closing) focusManager.clearFocus() else focusRequester.requestFocus()
     }
     val u = designUnit()
     val accent = rememberPlayerAccent()
@@ -173,8 +169,6 @@ fun SearchPanel(
     // A search the listener acted on is one worth coming back to: remembered on leaving a result.
     val leave: () -> Unit = {
         searchViewModel.rememberQuery(query)
-        // The search is shut for the page the result opens, and comes back, as it was, when that page is left.
-        memory.leaveFor(navController.currentBackStackEntry?.id, query, scope)
         onNavigate()
     }
 

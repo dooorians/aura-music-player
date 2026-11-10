@@ -889,20 +889,6 @@ fun MainLayout() {
 
     BackHandler(enabled = searchOpen) { closeSearch() }
 
-    // The search shut for the page a result opened is put back, as it was, when that page is left (back): at once, with no opening
-    // to play, under the page that is coming back.
-    val searchMemory = remember { com.ikko.aura.ui.screens.search.SearchMemory() }
-    LaunchedEffect(backStackEntry?.id) {
-        val origin = searchMemory.originEntryId ?: return@LaunchedEffect
-        if (backStackEntry?.id == origin && !searchOpen) {
-            searchOpen = true
-            searchPull.snapTo(1f)
-        } else if (backStackEntry?.id != origin && backStackEntry?.destination?.route == AuraDestination.Tabs.route) {
-            // Back on the tabs by another way (the page switch, a pop to the tabs): the search is not what is wanted.
-            searchMemory.forget()
-        }
-    }
-
     val navigationBarHeight = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
     // The docked mini player: a bar of its own at the foot of the screen (black, with the progress along its bottom edge); the
     // page is cut above it. Its height is not the page's to use, so nothing is reserved on top of the 16 dp of air.
@@ -932,7 +918,6 @@ fun MainLayout() {
             LocalPlayerPillHeight provides reservedPillHeight,
             LocalAuraBackdrop provides glassBackdrop,
             LocalSearchOpener provides ::openSearch,
-            com.ikko.aura.ui.screens.search.LocalSearchMemory provides searchMemory,
             com.ikko.aura.ui.components.LocalHero provides hero,
             LocalPageTheme provides pageTheme,
             com.ikko.aura.ui.theme.LocalCoverColors provides coverColors,
