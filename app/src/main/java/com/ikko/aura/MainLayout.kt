@@ -874,6 +874,7 @@ fun MainLayout() {
     val searchPull = remember { Animatable(if (searchOpen) 1f else 0f) }
     val scope = rememberCoroutineScope()
 
+    val searchMemory = remember { com.ikko.aura.ui.screens.search.SearchMemory() }
     fun openSearch() {
         if (searchOpen) return
         searchOpen = true
@@ -883,6 +884,12 @@ fun MainLayout() {
 
     fun closeSearch() {
         searchOpen = false
+        if (searchMemory.parked) {
+            // Left for a page a result opens: the search holds until that page has begun, then fades over it, evenly. Its usual close
+            // (a curve that drops at once) showed the tabs under it for the frames before the page came in.
+            scope.launch { searchPull.animateTo(0f, tween(SEARCH_LEAVE_MS, delayMillis = SEARCH_LEAVE_HOLD_MS, easing = LinearEasing)) }
+            return
+        }
         val dur = if (pageMotion.reduceMotion) 150 else 380
         scope.launch { searchPull.animateTo(0f, tween(dur, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0.9f, 0.2f, 1f))) }
     }
@@ -891,16 +898,22 @@ fun MainLayout() {
 
     // The search shut for the page a result opened is shown again, as it was, when that page is left (back): at once, with no opening
     // to play, under the page that is coming back. Its panel stayed composed, parked out of sight.
-    val searchMemory = remember { com.ikko.aura.ui.screens.search.SearchMemory() }
+    // How far the search has come back from a page it opened (its own fade, apart from the pull that places its panel).
+    val searchReturn = remember { Animatable(1f) }
     LaunchedEffect(backStackEntry?.id) {
         val origin = searchMemory.originEntryId ?: return@LaunchedEffect
         if (backStackEntry?.id == origin) {
             if (!searchOpen) {
                 searchMemory.markResume()
                 searchOpen = true
+                searchReturn.snapTo(0f)
                 searchPull.snapTo(1f)
+                // Held until the fade is over: the transition of the tabs coming back reads it (they wait, unseen, for the search).
+                searchReturn.animateTo(1f, tween(SEARCH_RETURN_MS, easing = LinearEasing))
+                searchMemory.release()
+            } else {
+                searchMemory.release()
             }
-            searchMemory.release()
         } else if (backStackEntry?.destination?.route == AuraDestination.Tabs.route) {
             // Back on the tabs by another way (the page switch, a pop to the tabs): the search is not what is wanted.
             searchMemory.release()
@@ -1174,6 +1187,10 @@ fun MainLayout() {
                     if (isSheet(initialState)) { sheetFlags.closing = false; sheetFlags.away = true }
                     val base: ExitTransition = when {
                         isSheet(targetState) -> AuraMotion.sheetUnderExit
+                        // The tabs left for a page a result of the search opens: gone at once, under the search that fades out over the new
+                        // page. Dimmed with it, they showed through the search's fade, a ghost between the two.
+                        searchMemory.parked && initialState.destination.route == AuraDestination.Tabs.route ->
+                            fadeOut(tween(1, easing = LinearEasing))
                         // An album or artist page under the player, left for another one that the player opens: it is gone at once,
                         // not dimmed behind the new page, where its words showed through and mixed with the new page's.
                         isUnderPlayer(initialState) && hero.armed && hero.fromPlayer &&
@@ -1217,6 +1234,9 @@ fun MainLayout() {
                     if (isSheet(targetState)) { sheetFlags.opening = false; sheetFlags.away = false }
                     val base: EnterTransition = when {
                         isSheet(initialState) -> AuraMotion.sheetUnderEnter
+                        // Back to the tabs the search was left from: they wait, unseen, until the search has come back over them.
+                        searchMemory.originEntryId == targetState.id ->
+                            fadeIn(tween(1, delayMillis = SEARCH_RETURN_MS, easing = LinearEasing))
                         isUnderPlayer(targetState) -> {
                             sheetFlags.opening = false
                             sheetFlags.away = false
@@ -1256,6 +1276,9 @@ fun MainLayout() {
                     }
                     val returningToPlayer = isSheet(targetState) || isUnderPlayer(targetState)
                     val base: ExitTransition = when {
+                        // The page a search was left for, left by back: it fades as long as the search takes to come back over it.
+                        searchMemory.originEntryId == targetState.id && !isSheet(initialState) ->
+                            fadeOut(tween(SEARCH_RETURN_MS, easing = LinearEasing))
                         isSheet(initialState) -> AuraMotion.sheetExit
                         returningToPlayer && isLyricsOrAlbum(initialState) ->
                             androidx.compose.animation.scaleOut(tween(PLAYER_RETURN_FADE_MS + 40, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
@@ -1558,6 +1581,7 @@ fun MainLayout() {
             if (searchVisible) {
                 SearchOverlay(
                     progressProvider = { searchPull.value },
+                    returnAlpha = { searchReturn.value },
                     parked = searchParked,
                     open = searchOpen,
                     onDismiss = ::closeSearch,
@@ -2097,6 +2121,7 @@ private fun TabPager(
 @Composable
 private fun SearchOverlay(
     progressProvider: () -> Float,
+    returnAlpha: () -> Float,
     parked: Boolean,
     open: Boolean,
     onDismiss: () -> Unit,
@@ -2107,7 +2132,7 @@ private fun SearchOverlay(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                alpha = progressProvider()
+                alpha = progressProvider() * returnAlpha()
                 // Parked: out of sight and out of reach of every touch.
                 if (parked) translationX = PARKED_PX
             }
@@ -2126,7 +2151,7 @@ private fun SearchOverlay(
             .imePadding()
             .graphicsLayer {
                 // The field is the header's own, carried over: it must be there from the first frame, not fade in.
-                alpha = (progressProvider() * 4f).coerceAtMost(1f)
+                alpha = (progressProvider() * 4f).coerceAtMost(1f) * returnAlpha()
                 if (parked) translationX = PARKED_PX
             },
     ) {
@@ -2146,6 +2171,13 @@ private fun SearchOverlay(
 
 /** Where the search is parked while a page it opened is on show: a screen's worth of screens away. */
 private const val PARKED_PX = 1_000_000f
+
+/** How long the search holds, and then takes to fade, when it is left for a page a result opens. */
+private const val SEARCH_LEAVE_HOLD_MS = 70
+private const val SEARCH_LEAVE_MS = 200
+
+/** How long the search takes to come back over the page it was left for. */
+private const val SEARCH_RETURN_MS = 220
 
 /** How much the page shrinks and slides as it recedes. */
 private const val PAGE_RECEDE = 0f
