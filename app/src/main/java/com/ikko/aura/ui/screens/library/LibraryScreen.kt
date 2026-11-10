@@ -977,10 +977,23 @@ internal fun AlbumGridCell(
     }
     val targetArtDp = if (columns == 2) 260.dp else 180.dp
                 if (isList) {
+                    // The list's rows open by a trip like the grid's tiles: the row steps back with the others and comes back by the standard.
+                    val hero = com.ikko.aura.ui.components.LocalHero.current
+                    val heroKey = "album:${album.id}"
+                    val rowAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
+                    val rowDensity = androidx.compose.ui.platform.LocalDensity.current
                     AlbumListItem(
                         album = album,
-                        onClick = { navController.navigate(album.route()) },
+                        onClick = {
+                            if (hero.begin(
+                                    key = heroKey, uri = album.artworkUri, cacheKey = album.id.toString(), cover = rowAnchor,
+                                    radiusPx = with(rowDensity) { 8.dp.toPx() }, title = null, sub = null,
+                                    sizeDp = 116.dp, anyOfKind = album.remoteId != null,
+                                )
+                            ) navController.navigate(album.route())
+                        },
                         onLongClick = { onAlbumLongPress(album) },
+                        modifier = Modifier.heroRipple(heroKey, pageKey = pageKey).heroAnchor(heroKey, rowAnchor),
                     )
                 } else {
                     // The "F" grid: square covers with 32 px corners and a hairline rim, then the title and the artist, in design px.
