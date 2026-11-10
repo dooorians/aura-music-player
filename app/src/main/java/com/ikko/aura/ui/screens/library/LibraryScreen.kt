@@ -472,7 +472,6 @@ fun LibraryScreen(
                             // the page's clock, so a page closed in the middle of it still goes out as a page does, not in one frame.
                             if (libraryTripRunning(hero)) return@graphicsLayer
                             val c = clip.value
-                            translationX = -AXIS_SHIFT.toPx() * c
                             alpha = 1f - (1f - AXIS_MENU_REST) * c
                         },
                 ) {
@@ -496,9 +495,9 @@ fun LibraryScreen(
             }
 
             if (page != null) {
-                // A page of the library is the other end of a shared axis (Material): it comes in from the right, 30 dp, fading
-                // in once the menu has begun to leave, over its own ground (the same mesh); and goes back out to the right.
-                // [clip] is how far in it is, 0 gone, 1 in place.
+                // A page of the library opens and closes by the trip of the row it came from (the page rises, the menu clears): it never
+                // slides. Where no trip runs (a page asked for from elsewhere with no row to leave) it only fades. [clip] is how far in
+                // it is, 0 gone, 1 in place.
                 val pageGround = com.ikko.aura.ui.components.rememberHeroGround()
                 Box(
                     Modifier
@@ -506,9 +505,7 @@ fun LibraryScreen(
                         .graphicsLayer {
                             // With a trip the page does not slide: its ground comes in and leaves with it, its parts rise.
                             if (libraryTripRunning(hero)) return@graphicsLayer
-                            val c = clip.value
-                            translationX = (1f - c) * AXIS_SHIFT.toPx()
-                            alpha = c
+                            alpha = clip.value
                         },
                 ) {
                     Box(Modifier.fillMaxSize().graphicsLayer { if (libraryTripRunning(hero)) alpha = pageGround.value }) {
@@ -1428,7 +1425,6 @@ internal fun libraryTripRunning(hero: com.ikko.aura.ui.components.HeroState): Bo
     (hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening || hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing) &&
         hero.key?.startsWith("settings:library/") == true
 
-private val AXIS_SHIFT = 30.dp
 private const val AXIS_MENU_REST = 0.3f
 private const val PUSH_MS = 300
 private val PushEasing = androidx.compose.animation.core.FastOutSlowInEasing

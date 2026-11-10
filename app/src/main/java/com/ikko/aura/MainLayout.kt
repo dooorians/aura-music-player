@@ -616,10 +616,9 @@ private fun quickFadeIn() = fadeIn(tween(QUICK_FADE_MS, easing = LinearEasing))
 
 private fun quickFadeOut() = fadeOut(tween(QUICK_FADE_MS, easing = LinearEasing))
 
-// What is left of the old push, for a page opened while the player is up: it slides in a quarter of the screen with a fade.
+// A page opened while the player is up: it fades in. No page slides sideways anywhere in the app.
 private fun pushEnter() =
-    slideInHorizontally(tween(AuraMotion.PUSH_MS, delayMillis = AuraMotion.PUSH_START_DELAY_MS, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) { it / 4 } +
-        fadeIn(tween(AuraMotion.PUSH_MS, delayMillis = AuraMotion.PUSH_START_DELAY_MS))
+    fadeIn(tween(AuraMotion.PUSH_MS, delayMillis = AuraMotion.PUSH_START_DELAY_MS))
 
 /**
  * The player and the full-screen lyrics are the two densest screens in the app and each is mostly
@@ -650,13 +649,13 @@ private fun isLyricsOrAlbum(entry: NavBackStackEntry): Boolean {
 // incoming screen's first frame is the heavy one, and moving anything during it only drops it.
 // The outgoing screen clears a little ahead of the incoming one arriving, so the two overlap for a few frames (a
 // dissolve) and never leave the bare background between them, and never print two screens' text over each other for long.
+@Suppress("UNUSED_PARAMETER")
 private fun throughEnter(fromLeft: Boolean, startMs: Int = AuraMotion.PUSH_START_DELAY_MS) =
-    slideInHorizontally(tween(AuraMotion.PUSH_MS, delayMillis = startMs, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) { if (fromLeft) -it / 4 else it / 4 } +
-        fadeIn(tween(THROUGH_IN_MS, delayMillis = startMs + THROUGH_IN_LAG_MS, easing = LinearEasing))
+    fadeIn(tween(THROUGH_IN_MS, delayMillis = startMs + THROUGH_IN_LAG_MS, easing = LinearEasing))
 
+@Suppress("UNUSED_PARAMETER")
 private fun throughExit(toLeft: Boolean, startMs: Int = AuraMotion.PUSH_START_DELAY_MS) =
-    slideOutHorizontally(tween(AuraMotion.PUSH_MS, delayMillis = startMs, easing = androidx.compose.animation.core.FastOutLinearInEasing)) { if (toLeft) -it / 4 else it / 4 } +
-        fadeOut(tween(THROUGH_OUT_MS, delayMillis = startMs, easing = LinearEasing))
+    fadeOut(tween(THROUGH_OUT_MS, delayMillis = startMs, easing = LinearEasing))
 
 /** How long a page that a trip leaves from (or returns to) stays composed, for the trip's clocks to run. */
 private const val HERO_KEEP_ALIVE_MS = 820
@@ -1566,7 +1565,12 @@ fun MainLayout() {
                 // Only a trip that left from the player comes back to it: a page opened from the list, with the player opened over
                 // it, is not being left (the list's return used to play, and the page's content went with it).
                 val backToPlayer = playerOpen && !playerLeavingSideways && hero.fromPlayer
-                if (hero.canClose && (!onHeroPage || backToPlayer)) {
+                // The trip of a page of the library (Morceaux, Albums...) belongs to that page while it is up: the player opening over it is not
+                // the trip's end. Ended here, the page was left with its rows gone (an empty page once the player closed), and its way back had
+                // no trip to return by.
+                val libraryPageIsUp = currentRoute == AuraDestination.Tabs.route && !backToPlayer && hero.phase == com.ikko.aura.ui.components.HeroPhase.Settled &&
+                    hero.key?.startsWith("settings:library/") == true
+                if (hero.canClose && !libraryPageIsUp && (!onHeroPage || backToPlayer)) {
                     if (currentRoute == AuraDestination.Tabs.route || backToPlayer) {
                         hero.startClosing()
                     } else {
