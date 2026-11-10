@@ -1133,6 +1133,8 @@ private fun ArtistList(
                                     title = titleAnchor to com.ikko.aura.ui.components.HeroText(artist.name, androidx.compose.ui.geometry.Rect.Zero, nameStyle, LibInk),
                                     sub = null,
                                     drawCover = false,
+                                    // The online page has its own key: matched by kind, as an album of a source is.
+                                    anyOfKind = artist.id < 0,
                                 )) navController.navigate(
                                     // An artist of the songs added from the other sources (a negative id) has the online page, by name.
                                     if (artist.id < 0) AuraDestination.YtmArtistPattern.route(artist.name)
