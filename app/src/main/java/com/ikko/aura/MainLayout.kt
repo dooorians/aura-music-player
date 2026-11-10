@@ -889,17 +889,21 @@ fun MainLayout() {
 
     BackHandler(enabled = searchOpen) { closeSearch() }
 
-    // The search shut for the page a result opened is put back, as it was, when that page is left (back): at once, with no opening
-    // to play, under the page that is coming back.
+    // The search shut for the page a result opened is shown again, as it was, when that page is left (back): at once, with no opening
+    // to play, under the page that is coming back. Its panel stayed composed, parked out of sight.
     val searchMemory = remember { com.ikko.aura.ui.screens.search.SearchMemory() }
     LaunchedEffect(backStackEntry?.id) {
         val origin = searchMemory.originEntryId ?: return@LaunchedEffect
-        if (backStackEntry?.id == origin && !searchOpen) {
-            searchOpen = true
-            searchPull.snapTo(1f)
-        } else if (backStackEntry?.id != origin && backStackEntry?.destination?.route == AuraDestination.Tabs.route) {
+        if (backStackEntry?.id == origin) {
+            if (!searchOpen) {
+                searchMemory.markResume()
+                searchOpen = true
+                searchPull.snapTo(1f)
+            }
+            searchMemory.release()
+        } else if (backStackEntry?.destination?.route == AuraDestination.Tabs.route) {
             // Back on the tabs by another way (the page switch, a pop to the tabs): the search is not what is wanted.
-            searchMemory.forget()
+            searchMemory.release()
         }
     }
 
@@ -1547,11 +1551,14 @@ fun MainLayout() {
             // Search, over everything the page is doing. Composed only while it is on its way in
             // or already there, so a shut search costs nothing at all.
             val searchVisible by remember {
-                derivedStateOf { searchPull.value > 0f }
+                derivedStateOf { searchPull.value > 0f || searchMemory.parked }
             }
+            // Shut for a page a result opened: composed still, out of sight and out of reach, to be shown again as it was.
+            val searchParked by remember { derivedStateOf { searchPull.value <= 0f } }
             if (searchVisible) {
                 SearchOverlay(
                     progressProvider = { searchPull.value },
+                    parked = searchParked,
                     open = searchOpen,
                     onDismiss = ::closeSearch,
                     navController = navController,
@@ -2090,6 +2097,7 @@ private fun TabPager(
 @Composable
 private fun SearchOverlay(
     progressProvider: () -> Float,
+    parked: Boolean,
     open: Boolean,
     onDismiss: () -> Unit,
     navController: NavHostController,
@@ -2098,7 +2106,11 @@ private fun SearchOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = progressProvider() }
+            .graphicsLayer {
+                alpha = progressProvider()
+                // Parked: out of sight and out of reach of every touch.
+                if (parked) translationX = PARKED_PX
+            }
             // Hardly a scrim: the blur and the depth do the work, and a dark plate over the page was what made the
             // search read as a spotlight.
             .background(SEARCH_SCRIM)
@@ -2115,6 +2127,7 @@ private fun SearchOverlay(
             .graphicsLayer {
                 // The field is the header's own, carried over: it must be there from the first frame, not fade in.
                 alpha = (progressProvider() * 4f).coerceAtMost(1f)
+                if (parked) translationX = PARKED_PX
             },
     ) {
         // Built only once the gesture has committed: the field takes focus and raises the
@@ -2130,6 +2143,9 @@ private fun SearchOverlay(
         )
     }
 }
+
+/** Where the search is parked while a page it opened is on show: a screen's worth of screens away. */
+private const val PARKED_PX = 1_000_000f
 
 /** How much the page shrinks and slides as it recedes. */
 private const val PAGE_RECEDE = 0f
