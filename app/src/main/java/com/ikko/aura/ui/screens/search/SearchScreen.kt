@@ -444,11 +444,7 @@ fun SearchPanel(
                                             cover = { InitialCover(name) },
                                             onClick = {
                                                 leave()
-                                                // The combined online section opens the artist's one page (YouTube Music's, completed with the other sources'); one server's section, its own.
-                                                navController.navigate(
-                                                    if (section.sourceId == "unified") AuraDestination.YtmArtistPattern.route(name)
-                                                    else AuraDestination.RemoteArtistPattern.route(section.sourceId, name),
-                                                )
+                                                navController.navigate(AuraDestination.RemoteArtistPattern.route(section.sourceId, name))
                                             },
                                         )
                                     }
