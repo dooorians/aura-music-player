@@ -112,7 +112,7 @@ internal fun TastePickerContent(state: TastePickerUiState, onToggle: (PickerArti
                                 fontSize = designSp(84f), lineHeight = designSp(96f), letterSpacing = designSp(84f * -0.03f),
                             ),
                             modifier = Modifier
-                                .heroRipple(pageKey = rememberSettingsPageKey(), fast = true, blend = androidx.compose.ui.graphics.BlendMode.Plus, baseAlpha = { 0.42f })
+                                .heroRipple(pageKey = rememberSettingsPageKey(), blend = androidx.compose.ui.graphics.BlendMode.Plus, baseAlpha = { 0.42f })
                                 .settingsPageTitle(
                                     "Tes artistes",
                                     TextStyle(

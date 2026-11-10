@@ -1249,18 +1249,15 @@ fun MainLayout() {
                     if (returningToPlayer && (matchesClosing || isLyricsOrAlbum(initialState))) {
                         androidx.compose.animation.scaleOut(tween(PLAYER_RETURN_FADE_MS + 40, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
                     } else if (matchesClosing && hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && hero.scrolledFallbackClose && !(toHeroList && hero.hasParentTrip)) {
-                        // Target cover is scrolled off-screen: use a smooth 340ms fadeOut + slideOutVertically + scaleOut
-                        // fallback transition instead of freezing the page or showing a floating cover over the full-screen player.
-                        fadeOut(tween(340, easing = FastOutSlowInEasing)) +
-                            androidx.compose.animation.slideOutVertically(tween(340, easing = FastOutSlowInEasing)) { it / 12 } +
-                            androidx.compose.animation.scaleOut(tween(340, easing = FastOutSlowInEasing), targetScale = 0.94f)
+                        // The target is scrolled off screen: the page leaves in place, as it always does (it never slides or shrinks), and the
+                        // list it comes back to returns by the standard.
+                        fadeOut(tween(com.ikko.aura.ui.components.HeroState.PAGE_OUT_MS, easing = LinearEasing))
                     } else if (matchesClosing && hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing &&
                         toHeroList
                     ) {
                         androidx.compose.animation.scaleOut(tween(HERO_KEEP_ALIVE_MS, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
                     } else if (isLyrics(initialState)) {
-                        fadeOut(tween(340, easing = FastOutSlowInEasing)) +
-                            androidx.compose.animation.scaleOut(tween(340, easing = FastOutSlowInEasing), targetScale = 0.96f)
+                        fadeOut(tween(340, easing = FastOutSlowInEasing))
                     } else base
                 },
             ) {

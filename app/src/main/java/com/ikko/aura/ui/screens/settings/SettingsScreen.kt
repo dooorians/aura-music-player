@@ -139,7 +139,7 @@ internal fun SettingsHeader(title: String, onBack: () -> Unit) {
             color = Color.White,
             style = titleStyle,
             modifier = Modifier
-                .heroRipple(pageKey = pageKey, fast = true, blend = androidx.compose.ui.graphics.BlendMode.Plus, baseAlpha = { 0.42f })
+                .heroRipple(pageKey = pageKey, blend = androidx.compose.ui.graphics.BlendMode.Plus, baseAlpha = { 0.42f })
                 .settingsPageTitle(title, titleStyle),
         )
     }

@@ -972,10 +972,28 @@ class HeroState {
         const val ROLE_TITLE = 1
         const val ROLE_SUB = 2
         private const val HANDOVER = 0.04f
+
+        // The standard (see rippleOf).
+        const val OUT_MS = 150f
+        const val OUT_DELAY_MAX_MS = 40f
+        const val BACK_DELAY_MS = 110f
+        const val BACK_DELAY_MAX_MS = 100f
+        const val BACK_MS = 300f
+        const val PAGE_OUT_MS = 140
     }
 
-    /** How much of an item of the list that is clearing (or coming back) is still there, and how big. */
-    internal fun rippleOf(center: Offset, own: Boolean, unitPx: Float, fast: Boolean = false, withFirst: Boolean = false, early: Boolean = false, withOthers: Boolean = false): Pair<Float, Float> {
+    /**
+     * THE STANDARD of a page's arrival and withdrawal, the Home's (the four last listened, the cards): every list a trip leaves, and comes back to, uses it,
+     * and so does every future page, menu or sub-menu: mark the touched item with [heroAnchor], start the trip with [begin], give the list's items
+     * [heroRipple], and give the page that opens [heroRise], [heroPageOut] and [rememberHeroGround]. Nothing else is to be tuned per page.
+     *
+     * Going: the touched item goes at once; the others fade over [OUT_MS] and shrink by 4 %, the nearest first (up to [OUT_DELAY_MAX_MS] later for the farthest).
+     * Back: the page leaves in [PAGE_OUT_MS]; the list comes back from the touched item outwards (the touched one with its neighbours, not alone): after
+     * [BACK_DELAY_MS] plus up to [BACK_DELAY_MAX_MS] by distance, over [BACK_MS], growing from 96 % to 100 %.
+     *
+     * [fast] is the one exception, kept for the Library's menu (its four sub-menus), which was asked to stay as it is.
+     */
+    internal fun rippleOf(center: Offset, own: Boolean, unitPx: Float, fast: Boolean = false, withFirst: Boolean = false): Pair<Float, Float> {
         if (fromPlayer) return 1f to 1f
         val c = srcCover?.center ?: srcTitle?.rect?.center ?: return 1f to 1f
         val dx = center.x - c.x
@@ -987,24 +1005,15 @@ class HeroState {
             HeroPhase.Opening, HeroPhase.Settled -> {
                 // The touched item goes at once (it is where the trip starts); its cover and texts are already out of
                 // sight, this takes what is left of it (a count, a date) away too.
-                val delay = if (own || fast) 0f else min(40f, dist / 22f)
-                val t = ((clearMs() - delay) / (if (fast) 110f else 150f)).coerceIn(0f, 1f)
+                val delay = if (own || fast) 0f else min(OUT_DELAY_MAX_MS, dist / 22f)
+                val t = ((clearMs() - delay) / (if (fast) 110f else OUT_MS)).coerceIn(0f, 1f)
                 val e = EaseIn.transform(t)
                 (1f - e) to (1f - 0.04f * e)
             }
             HeroPhase.Closing -> {
-                // The touched item of Home waits 200 ms and comes in on its own. In the library's lists ([early]) it comes back with the
-                // others, on the same clock: alone, it was the last to return and the quickest, and read as a blink beside the rest.
-                // [withOthers]: the same for a row of tiles (the library's recent albums) that is not rebuilt: the touched one comes back with its neighbours.
-                if (own && !early && !withOthers) {
-                    val t = ((returnMs() - 200f) / 220f).coerceIn(0f, 1f)
-                    return EaseOut.transform(t) to 1f
-                }
                 if (fast) return EaseOut.transform(((returnMs() - 90f) / 240f).coerceIn(0f, 1f)) to 1f
-                // [early]: the list of a page that is built again for the return (the library's) starts back at once. It used to wait 110 ms
-                // as Home's cards do, and the page it comes back from is gone in 140: for the frames between, the screen held almost nothing.
-                val delay = if (early) 15f + min(60f, dist / 14f) else 110f + min(100f, dist / 9f)
-                val t = ((returnMs() - delay) / 300f).coerceIn(0f, 1f)
+                val delay = BACK_DELAY_MS + min(BACK_DELAY_MAX_MS, dist / 9f)
+                val t = ((returnMs() - delay) / BACK_MS).coerceIn(0f, 1f)
                 val e = EaseOut.transform(t)
                 e to (0.96f + 0.04f * e)
             }
@@ -1053,8 +1062,6 @@ fun Modifier.heroRipple(
     baseAlpha: (() -> Float)? = null,
     shiftX: (() -> Float)? = null,
     withFirst: Boolean = false,
-    early: Boolean = false,
-    withOthers: Boolean = false,
 ): Modifier {
     val center = remember { floatArrayOf(Float.NaN, Float.NaN) }
     val unitPx = with(LocalDensity.current) { designUnit().toPx() }
@@ -1078,7 +1085,7 @@ fun Modifier.heroRipple(
             // Not placed yet (composed during the trip): treated as being at the touched item, so it never shows at full
             // strength for a frame, and this block still reads the trip's clocks, so it is redrawn with them.
             val at = if (center[0].isNaN()) hero.srcCover?.center ?: Offset.Zero else Offset(center[0], center[1])
-            val (a, s) = hero.rippleOf(at, key != null && hero.matchesSource(key), unitPx, fast, withFirst, early, withOthers)
+            val (a, s) = hero.rippleOf(at, key != null && hero.matchesSource(key), unitPx, fast, withFirst)
             alpha = a * base
             scaleX = s
             scaleY = s
@@ -1346,14 +1353,14 @@ fun HeroOverlay(hero: HeroState = LocalHero.current, reduceMotion: Boolean = fal
                 if (hero.scrolledFallbackClose) {
                     hero.running = true
                     coroutineScope {
-                        launch { hero.contentOut.animateTo(1f, tween(ms(260), easing = FastOutSlowInEasing)) }
+                        launch { hero.contentOut.animateTo(1f, tween(ms(HeroState.PAGE_OUT_MS), easing = FastOutSlowInEasing)) }
                         launch { hero.coverP.animateTo(0f, tween(ms(340), easing = FastOutSlowInEasing)) }
                         launch { hero.textP.animateTo(0f, tween(ms(340), easing = FastOutSlowInEasing)) }
                         launch { hero.uiAlpha.animateTo(1f, tween(ms(340), easing = FastOutSlowInEasing)) }
                         launch { hero.buttonAlpha.animateTo(1f, tween(ms(240), easing = LinearEasing)) }
                         // The list it comes back to returns on its own clock, as after a normal return: without it the
                         // items stayed out until the trip's end and the screen was empty meanwhile.
-                        if (!hero.fromPlayer) launch { hero.returnClock.animateTo(560f, tween(ms(560), easing = LinearEasing)) }
+                        if (!hero.fromPlayer) launch { hero.returnClock.animateTo(800f, tween(ms(800), easing = LinearEasing)) }
                     }
                     hero.uiAlpha.snapTo(1f)
                     hero.reset()

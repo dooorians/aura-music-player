@@ -932,7 +932,7 @@ private fun AlbumGrid(
         ) {
             itemsIndexed(albums, key = { _, album -> album.id }, contentType = { _, _ -> if (isList) "album_row" else "album_cell" }) { albumIndex, album ->
                 Box(Modifier.heroRise(albumIndex, rows = true)) {
-                    AlbumGridCell(album, isList, columns, navController, onAlbumLongPress, pageKey = LocalLibraryPageKey.current, early = true)
+                    AlbumGridCell(album, isList, columns, navController, onAlbumLongPress, pageKey = LocalLibraryPageKey.current)
                 }
             }
         }
@@ -950,8 +950,6 @@ internal fun AlbumGridCell(
     onAlbumLongPress: (Album) -> Unit,
     /** The hero page this grid lives in, when it is not a list of the library's own: its cells then stay while the trip that came to it rests. */
     pageKey: String? = null,
-    /** The grid is the library's own: its tiles come back at once when an album closes (see heroRipple's `early`). */
-    early: Boolean = false,
 ) {
     val u = com.ikko.aura.ui.components.designUnit()
     val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
@@ -993,7 +991,7 @@ internal fun AlbumGridCell(
                     val subAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
                     val tileDensity = androidx.compose.ui.platform.LocalDensity.current
                     Column(
-                        modifier = Modifier.heroRipple(heroKey, pageKey = pageKey, early = early),
+                        modifier = Modifier.heroRipple(heroKey, pageKey = pageKey),
                         verticalArrangement = Arrangement.spacedBy(u * 12f),
                     ) { // 316 px cover, 12 px under it
                         Box(
@@ -1122,7 +1120,7 @@ private fun ArtistList(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .heroRipple(heroKey, pageKey = LocalLibraryPageKey.current, early = true)
+                            .heroRipple(heroKey, pageKey = LocalLibraryPageKey.current)
                             .clickable {
                                 if (hero.begin(
                                     key = heroKey,
@@ -1266,7 +1264,7 @@ internal fun PlaylistsList(
                     Column(
                         Modifier
                             .weight(1f)
-                            .heroRipple(heroKey, pageKey = LocalLibraryPageKey.current, early = true)
+                            .heroRipple(heroKey, pageKey = LocalLibraryPageKey.current)
                             .clickable {
                                 if (hero.begin(
                                     key = heroKey,
