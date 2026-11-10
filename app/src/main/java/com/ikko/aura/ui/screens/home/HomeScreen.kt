@@ -433,7 +433,7 @@ internal fun SectionTile(
     }
     val local = item.album
     // An album of a source has no page key yet: it is given one of the kind, the page answers to it by its kind.
-    val heroKey = "album:" + (local?.id?.toString() ?: "ext-${item.key}")
+    val heroKey = if (item.isArtist) "artist:${item.title}" else "album:" + (local?.id?.toString() ?: "ext-${item.key}")
     val coverAnchor = remember { HeroAnchor() }
     val titleAnchor = remember { HeroAnchor() }
     val subAnchor = remember { HeroAnchor() }
@@ -460,8 +460,17 @@ internal fun SectionTile(
     val onItemClick: () -> Unit = click@{
         if (opening || !lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return@click
         if (item.isArtist) {
-            opening = true
-            navController.navigate(com.ikko.aura.navigation.AuraDestination.YtmArtistPattern.route(item.title))
+            // An artist opens as every page does (the name travels, the list comes back by the standard): the page answers to this very key.
+            if (hero.begin(
+                    key = heroKey, uri = null, cacheKey = null, cover = coverAnchor,
+                    radiusPx = with(density) { 8.dp.toPx() },
+                    title = titleAnchor to HeroText(item.title, Rect.Zero, titleStyle, ink),
+                    sub = null, drawCover = false,
+                )
+            ) {
+                opening = true
+                navController.navigate(com.ikko.aura.navigation.AuraDestination.YtmArtistPattern.route(item.title))
+            }
         } else if (local != null) {
             if (hero.begin(
                     key = heroKey, uri = local.artworkUri, cacheKey = local.id.toString(), cover = coverAnchor,

@@ -28,6 +28,7 @@ import com.ikko.aura.ui.components.AlbumArt
 import com.ikko.aura.ui.components.GradientScreenScaffold
 import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
+import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.heroRipple
 import com.ikko.aura.ui.components.heroRise
 import com.ikko.aura.ui.theme.AuraFontFamily
@@ -61,24 +62,37 @@ fun SimilarArtistsScreen(navController: NavHostController) {
                 SettingsHeader("Artistes similaires") {}
             }
             itemsIndexed(artists, key = { _, it -> it.name }, contentType = { _, _ -> "artist" }) { index, artist ->
+                val hero = com.ikko.aura.ui.components.LocalHero.current
+                val tripKey = "artist:${artist.name}"
+                val coverAnchor = androidx.compose.runtime.remember { com.ikko.aura.ui.components.HeroAnchor() }
+                val titleAnchor = androidx.compose.runtime.remember { com.ikko.aura.ui.components.HeroAnchor() }
+                val tripDensity = androidx.compose.ui.platform.LocalDensity.current
                 Row(
                     Modifier
-                        .heroRipple(pageKey = pageKey)
+                        .heroRipple(tripKey, pageKey = pageKey)
                         .heroRise(index, rows = true)
                         .fillMaxWidth()
                         .height(u * 138f)
-                        .clickable { navController.navigate(AuraDestination.YtmArtistPattern.route(artist.name)) }
+                        .clickable {
+                            if (hero.begin(
+                                    key = tripKey, uri = null, cacheKey = null, cover = coverAnchor,
+                                    radiusPx = with(tripDensity) { (u * 58f).toPx() },
+                                    title = titleAnchor to com.ikko.aura.ui.components.HeroText(artist.name, androidx.compose.ui.geometry.Rect.Zero, face, androidx.compose.ui.graphics.Color.White),
+                                    sub = null, drawCover = false,
+                                )
+                            ) navController.navigate(AuraDestination.YtmArtistPattern.route(artist.name))
+                        }
                         .padding(horizontal = u * 40f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(u * 28f),
                 ) {
-                    Box(Modifier.size(u * 116f)) {
+                    Box(Modifier.size(u * 116f).heroAnchor(tripKey, coverAnchor)) {
                         AlbumArt(
                             uri = artist.pictureUrl?.let(android.net.Uri::parse), contentDescription = artist.name, shape = CircleShape,
                             modifier = Modifier.fillMaxSize(), targetSizeDp = u * 116f, cacheKey = artist.pictureUrl ?: artist.name,
                         )
                     }
-                    Text(artist.name, color = androidx.compose.ui.graphics.Color.White, style = face, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(artist.name, color = androidx.compose.ui.graphics.Color.White, style = face, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.heroAnchor(tripKey, titleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE))
                 }
             }
         }

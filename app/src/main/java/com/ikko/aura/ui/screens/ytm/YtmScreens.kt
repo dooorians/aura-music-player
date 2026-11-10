@@ -154,7 +154,7 @@ fun YtmArtistScreen(
     when {
         state.failed -> GradientScreenScaffold { Failed(onRetry = viewModel::load) }
         !state.loading && state.tracks.isEmpty() && state.albums.isEmpty() -> GradientScreenScaffold { Centered("Rien trouvé pour ${state.name}") }
-        else -> ArtistPageContent(uiState, navController, playerViewModel, loading = state.loading, online = true)
+        else -> ArtistPageContent(uiState, navController, playerViewModel, loading = state.loading, online = true, heroKey = "artist:${uiState.name}")
     }
 }
 
@@ -257,7 +257,7 @@ fun RemoteArtistScreen(
     when {
         state.failed -> GradientScreenScaffold { Failed(onRetry = viewModel::load) }
         !state.loading && state.tracks.isEmpty() && state.albums.isEmpty() -> GradientScreenScaffold { Centered("Rien trouvé pour ${state.name}") }
-        else -> ArtistPageContent(uiState, navController, playerViewModel, loading = state.loading, online = true)
+        else -> ArtistPageContent(uiState, navController, playerViewModel, loading = state.loading, online = true, heroKey = "artist:${uiState.name}")
     }
 }
 

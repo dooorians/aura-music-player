@@ -13,6 +13,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.MaterialTheme
+import com.ikko.aura.ui.components.heroAnchor
+import com.ikko.aura.ui.components.heroRipple
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -66,12 +68,30 @@ fun AlbumListScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(uiState.albums, key = { it.id }, contentType = { "album" }) { album ->
-                    Column {
+                    val hero = com.ikko.aura.ui.components.LocalHero.current
+                    val tripKey = "album:${album.id}"
+                    val coverAnchor = androidx.compose.runtime.remember { com.ikko.aura.ui.components.HeroAnchor() }
+                    val titleAnchor = androidx.compose.runtime.remember { com.ikko.aura.ui.components.HeroAnchor() }
+                    val subAnchor = androidx.compose.runtime.remember { com.ikko.aura.ui.components.HeroAnchor() }
+                    val tripDensity = androidx.compose.ui.platform.LocalDensity.current
+                    val titleStyle = MaterialTheme.typography.titleMedium
+                    val subStyle = MaterialTheme.typography.bodyMedium
+                    Column(Modifier.heroRipple(tripKey)) {
                         SquircleCard(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(1f),
-                            onClick = { navController.navigate(album.route()) },
+                                .aspectRatio(1f)
+                                .heroAnchor(tripKey, coverAnchor),
+                            onClick = {
+                                if (hero.begin(
+                                        key = tripKey, uri = album.artworkUri, cacheKey = album.id.toString(), cover = coverAnchor,
+                                        radiusPx = with(tripDensity) { 8.dp.toPx() },
+                                        title = titleAnchor to com.ikko.aura.ui.components.HeroText(album.title, androidx.compose.ui.geometry.Rect.Zero, titleStyle, androidx.compose.ui.graphics.Color.White),
+                                        sub = subAnchor to com.ikko.aura.ui.components.HeroText(album.artist, androidx.compose.ui.geometry.Rect.Zero, subStyle, androidx.compose.ui.graphics.Color.White),
+                                        sizeDp = 180.dp, anyOfKind = album.remoteId != null,
+                                    )
+                                ) navController.navigate(album.route())
+                            },
                             onLongClick = { menu.show(com.ikko.aura.ui.components.LibraryContextTarget.AlbumTarget(album, tracksOf(album.id))) },
                         ) {
                             AlbumArt(
@@ -88,7 +108,7 @@ fun AlbumListScreen(
                             color = AuraColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 8.dp),
+                            modifier = Modifier.padding(top = 8.dp).heroAnchor(tripKey, titleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE),
                         )
                         Text(
                             text = album.artist,
@@ -96,6 +116,7 @@ fun AlbumListScreen(
                             color = AuraColors.TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.heroAnchor(tripKey, subAnchor, com.ikko.aura.ui.components.HeroState.ROLE_SUB),
                         )
                     }
                 }
