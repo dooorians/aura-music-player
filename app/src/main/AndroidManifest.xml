@@ -25,7 +25,8 @@
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_launcher_bleu_nuit"
+        android:roundIcon="@mipmap/ic_launcher_bleu_nuit"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:usesCleartextTraffic="true"
@@ -37,12 +38,136 @@
             android:exported="true"
             android:launchMode="singleTop"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.Aura">
+            android:theme="@style/Theme.Aura" />
+
+        <!-- One launcher entry per icon of the app (Android cannot change an icon on the fly): only one is enabled at a time, the blue one at
+             first. The launcher intent is theirs, not the activity's. Chosen in Settings > Appearance (see ui/icons/AppIcon.kt). -->
+        <activity-alias
+            android:name=".IconBleuNuit"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_bleu_nuit"
+            android:roundIcon="@mipmap/ic_launcher_bleu_nuit"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconBordeaux"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_bordeaux"
+            android:roundIcon="@mipmap/ic_launcher_bordeaux"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconBrunDore"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_brun_dore"
+            android:roundIcon="@mipmap/ic_launcher_brun_dore"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconVioletNuit"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_violet_nuit"
+            android:roundIcon="@mipmap/ic_launcher_violet_nuit"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconVertProfond"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_vert_profond"
+            android:roundIcon="@mipmap/ic_launcher_vert_profond"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconNoirFume"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_noir_fume"
+            android:roundIcon="@mipmap/ic_launcher_noir_fume"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconPetrole"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_petrole"
+            android:roundIcon="@mipmap/ic_launcher_petrole"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconPrune"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_prune"
+            android:roundIcon="@mipmap/ic_launcher_prune"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".IconRouille"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_rouille"
+            android:roundIcon="@mipmap/ic_launcher_rouille"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
 
         <service
             android:name=".player.PlaybackService"

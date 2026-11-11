@@ -50,7 +50,7 @@ internal object PlaybackResumeNotice {
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_cu_headphones)
                 .setContentTitle("Lecture en pause")
-                .setContentText("Touche pour reprendre la lecture dans Aura.")
+                .setContentText("Touche pour reprendre la lecture dans Opal.")
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)

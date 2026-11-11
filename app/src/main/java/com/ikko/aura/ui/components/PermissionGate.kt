@@ -99,7 +99,7 @@ private fun PermissionRationale(onRequestClick: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Aura a besoin d'accéder à tes fichiers audio locaux pour scanner ta bibliothèque.",
+                text = "Opal a besoin d'accéder à tes fichiers audio locaux pour scanner ta bibliothèque.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = AuraColors.TextSecondary,
                 textAlign = TextAlign.Center,

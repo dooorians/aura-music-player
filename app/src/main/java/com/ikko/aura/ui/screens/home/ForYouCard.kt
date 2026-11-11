@@ -279,7 +279,7 @@ fun ForYouCardView(
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                "Aura",
+                "Opal",
                 style = face.copy(fontSize = sp(w * 0.042f), fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.92f)),
                 modifier = Modifier.align(Alignment.End),
             )

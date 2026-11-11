@@ -237,6 +237,10 @@ private fun AppearancePage(vm: SettingsViewModel) {
             checked = amoled, onCheckedChange = vm::setAmoledBackgroundEnabled,
         )
     }
+    SettingsGroup(
+        title = "Icône de l'app",
+        footer = "Le changement peut prendre quelques secondes ; certains lanceurs ferment l'app à ce moment-là.",
+    ) { IconChooser() }
 }
 
 @Composable
@@ -565,7 +569,7 @@ private fun ProfilePage(vm: SettingsViewModel) {
 
 @Composable
 private fun AboutPage() {
-    SettingsGroup(title = "Aura") {
+    SettingsGroup(title = "Opal") {
         SettingsRow(title = "Version", trailing = { InfoValue(BuildConfig.VERSION_NAME) })
         SettingsDivider()
         SettingsRow(title = "Appareil", trailing = { InfoValue("iKKO MindOne Pro") })
