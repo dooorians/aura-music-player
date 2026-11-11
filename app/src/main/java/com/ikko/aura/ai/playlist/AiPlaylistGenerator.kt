@@ -129,7 +129,9 @@ class AiPlaylistGenerator(private val source: AiTrackSource) {
 
         // How many to choose: enough songs of the pool's average length to fill the time asked for, with room to spare.
         val meanMs = ranked.map { it.track.durationMs }.filter { it > 0 }.average().takeIf { it.isFinite() && it > 0 } ?: DEFAULT_TRACK_MS
-        val k = ceil(plan.targetDurationMs / meanMs * 1.25 + 2).toInt().coerceIn(1, MAX_TRACKS)
+        // No length asked for: thirty songs, whatever they last. A length asked for (47 min, 2 h) is the length, in as many songs as it takes.
+        val byLength = intent.targetDurationMinutes != null
+        val k = if (byLength) ceil(plan.targetDurationMs / meanMs * 1.25 + 2).toInt().coerceIn(1, MAX_TRACKS) else DEFAULT_TRACKS
         val perArtist = maxOf(MIN_PER_ARTIST, ceil(k * MAX_ARTIST_SHARE).toInt())
         val artistCount = HashMap<String, Int>()
         val maxOffered = ceil(k * OFFERED_SHARE).toInt().coerceAtLeast(1)
@@ -154,7 +156,7 @@ class AiPlaylistGenerator(private val source: AiTrackSource) {
         val chosen = ArrayList<Candidate>()
         var total = 0L
         for (c in diverse) {
-            if (total >= plan.targetDurationMs) break
+            if (if (byLength) total >= plan.targetDurationMs else chosen.size >= DEFAULT_TRACKS) break
             chosen += c
             total += c.track.durationMs.coerceAtLeast(0)
         }
@@ -235,6 +237,8 @@ class AiPlaylistGenerator(private val source: AiTrackSource) {
     companion object {
         /** A playlist shorter than this is loosened before it is offered (or the library's size, if smaller). */
         const val MIN_TRACKS = 8
+        /** What a playlist holds when its length was not asked for. */
+        const val DEFAULT_TRACKS = 30
         const val MAX_TRACKS = 150
         const val MMR_LAMBDA = 0.72
         /** No artist takes more than this share of the playlist (and at least two songs are always allowed). */

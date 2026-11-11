@@ -48,6 +48,8 @@ fun TrackListItem(
     // Under the title. The artist, except where the page is already about the artist (see ArtistScreen).
     subtitle: String = track.artist,
     isPlayingTrack: Boolean = false,
+    /** A tighter row (a 104 high one, its cover 80): for a list that has to show many songs at once. */
+    compact: Boolean = false,
 ) {
     val accent = rememberPlayerAccent()
     // Made once per screen size, not on every composition of a row: a fling composes new rows on most of its frames.
@@ -77,7 +79,7 @@ fun TrackListItem(
                     base.combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 }
             }
-            .heightIn(min = designUnit() * 170f)
+            .heightIn(min = designUnit() * (if (compact) 112f else 170f))
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -85,11 +87,11 @@ fun TrackListItem(
             uri = track.artworkUri,
             contentDescription = track.album,
             shape = coverShape,
-            modifier = Modifier.size(artSize),
-            targetSizeDp = artSize,
+            modifier = Modifier.size(if (compact) designUnit() * 84f else artSize),
+            targetSizeDp = if (compact) designUnit() * 84f else artSize,
             cacheKey = track.albumId.toString(),
         )
-        Spacer(Modifier.width(designUnit() * 30f))
+        Spacer(Modifier.width(designUnit() * if (compact) 24f else 30f))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track.title,

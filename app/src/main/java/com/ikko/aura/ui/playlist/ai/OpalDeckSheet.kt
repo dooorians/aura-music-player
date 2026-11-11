@@ -121,6 +121,9 @@ import kotlinx.coroutines.launch
  */
 
 private val GlassDark = Color(0x8C08090E)
+
+/** The field's focus, for the main button (empty, it leads to the field); set while the field is on show. */
+private var deckFieldFocus: androidx.compose.ui.focus.FocusRequester? = null
 private val EaseOut = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
 /** Fast enough that a flick means "close" wherever the sheet was let go, in px/s. */
@@ -328,25 +331,29 @@ private fun ColumnScope.DeckContent(
             }
         }
     }
-    Spacer(Modifier.height(u * 28f))
-    val fieldFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    PromptField(state.prompt, actions.onPrompt, actions.onSubmit, accent, fieldFocus, Modifier.then(rise(1)))
-    Spacer(Modifier.height(u * 28f))
-    // The heading of what is below (its name changes with the phase), and the switch beside it: the recommendations may propose songs the library does not have.
-    Row(Modifier.fillMaxWidth().height(u * 56f).then(rise(2)), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            when (state.phase) {
-                AiPhase.Idle -> "Suggestions"
-                AiPhase.Thinking -> "Composition"
-                AiPhase.Ready -> "Ta playlist"
-                AiPhase.NoMatch, AiPhase.LibraryEmpty -> "Résultat"
-            },
-            color = Color.White.copy(alpha = 0.6f), fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
-            fontSize = designSp(36f), lineHeight = designSp(44f), modifier = Modifier.weight(1f), maxLines = 1,
-        )
-        DeckChip("Avec des recommandations", selected = state.includeRecommended, accent = accent, onClick = actions.onToggleRecommended)
+    val ready = state.phase == AiPhase.Ready
+    Spacer(Modifier.height(u * if (ready) 20f else 28f))
+    // The playlist is what the listener came for: once it is there the field, the heading and the switch give their room to the songs.
+    if (!ready) {
+        val fieldFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        PromptField(state.prompt, actions.onPrompt, actions.onSubmit, accent, fieldFocus, Modifier.then(rise(1)))
+        Spacer(Modifier.height(u * 28f))
+        // The heading of what is below (its name changes with the phase), and the switch beside it: the recommendations may propose songs the library does not have.
+        Row(Modifier.fillMaxWidth().height(u * 56f).then(rise(2)), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                when (state.phase) {
+                    AiPhase.Idle -> "Suggestions"
+                    AiPhase.Thinking -> "Composition"
+                    else -> "Résultat"
+                },
+                color = Color.White.copy(alpha = 0.6f), fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
+                fontSize = designSp(36f), lineHeight = designSp(44f), modifier = Modifier.weight(1f), maxLines = 1,
+            )
+            DeckChip("Avec des recommandations", selected = state.includeRecommended, accent = accent, onClick = actions.onToggleRecommended)
+        }
+        Spacer(Modifier.height(u * 14f))
+        deckFieldFocus = fieldFocus
     }
-    Spacer(Modifier.height(u * 14f))
     Column(Modifier.weight(1f, fill = true).then(rise(3))) {
         when (state.phase) {
             AiPhase.Idle -> Suggestions(tiles, actions.onSuggestion)
@@ -371,7 +378,7 @@ private fun ColumnScope.DeckContent(
             else -> DeckButton(
                 "Composer la playlist", CupertinoIcons.AutoAwesome, filled = true, accent = accent, onAccent = onAccent,
                 // Empty, the button leads to the field, where the words go.
-                action = { if (state.prompt.isNotBlank()) actions.onSubmit() else fieldFocus.requestFocus() },
+                action = { if (state.prompt.isNotBlank()) actions.onSubmit() else deckFieldFocus?.requestFocus() },
             )
         }
     }
@@ -561,18 +568,14 @@ private fun Tags(tags: List<String>) {
     }
 }
 
-/** The playlist proposed: what was understood, a cover and its length, and its songs (a tap plays from there). */
+/** The playlist proposed: a compact header (cover, length, how it was made, what was understood) and the songs, which take all the room left. */
 @Composable
 private fun ColumnScope.ResultCard(state: AiPlaylistUiState, onPlayFrom: (Int) -> Unit) {
     val u = designUnit()
-    if (state.tags.isNotEmpty()) {
-        Tags(state.tags)
-        Spacer(Modifier.height(u * 20f))
-    }
-    Column(Modifier.fillMaxWidth().weight(1f, fill = false).clip(RoundedCornerShape(u * 48f)).background(Color.Black.copy(alpha = 0.30f))) {
-        Row(Modifier.padding(start = u * 28f, end = u * 28f, top = u * 28f, bottom = u * 12f), verticalAlignment = Alignment.CenterVertically) {
-            CoverMosaic(state.tracks, u * 150f)
-            Spacer(Modifier.width(u * 30f))
+    Column(Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(u * 48f)).background(Color.Black.copy(alpha = 0.30f))) {
+        Row(Modifier.padding(start = u * 28f, end = u * 28f, top = u * 24f, bottom = u * 12f), verticalAlignment = Alignment.CenterVertically) {
+            CoverMosaic(state.tracks, u * 120f)
+            Spacer(Modifier.width(u * 26f))
             Column(Modifier.weight(1f)) {
                 Text(
                     IntentSummary.count(state.tracks.size, state.totalDurationMs), color = Color.White, fontFamily = AuraFontFamily,
@@ -586,16 +589,14 @@ private fun ColumnScope.ResultCard(state: AiPlaylistUiState, onPlayFrom: (Int) -
                     Relaxation.ANY_TEMPO -> "tempo libre"
                 }
                 Text(
-                    if (relaxed != null) "$origin · $relaxed" else origin, color = Color.White.copy(alpha = 0.58f), fontFamily = AuraFontFamily,
-                    fontWeight = FontWeight.SemiBold, fontSize = designSp(30f), lineHeight = designSp(38f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    listOfNotNull(state.request.takeIf { it.isNotBlank() }, origin, relaxed).joinToString(" · "), color = Color.White.copy(alpha = 0.58f), fontFamily = AuraFontFamily,
+                    fontWeight = FontWeight.SemiBold, fontSize = designSp(28f), lineHeight = designSp(36f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        BoxWithConstraints(Modifier.weight(1f, fill = false).padding(horizontal = u * 20f)) {
-            LazyColumn(Modifier.heightIn(max = maxHeight), contentPadding = PaddingValues(vertical = u * 8f)) {
-                itemsIndexed(state.tracks, key = { _, t -> t.id }) { index, track ->
-                    TrackListItem(track = track, onClick = { onPlayFrom(index) })
-                }
+        LazyColumn(Modifier.weight(1f).padding(horizontal = u * 20f), contentPadding = PaddingValues(bottom = u * 16f)) {
+            itemsIndexed(state.tracks, key = { _, t -> t.id }) { index, track ->
+                TrackListItem(track = track, onClick = { onPlayFrom(index) }, compact = true)
             }
         }
     }
