@@ -30,6 +30,9 @@ data class SettingsUiState(
     val trackLayoutMode: TrackLayoutMode = TrackLayoutMode.GRID_2,
     /** Silence at the edges of local tracks is skipped. */
     val trimSilenceEnabled: Boolean = true,
+    /** A manual change of track fades out and in (see SmoothSkip), over [smoothSkipSeconds]. */
+    val smoothSkipEnabled: Boolean = true,
+    val smoothSkipSeconds: Int = 1,
 )
 
 @HiltViewModel
@@ -65,6 +68,8 @@ class SettingsViewModel @Inject constructor(
         settingsStore.albumLayoutMode,
         settingsStore.trackLayoutMode,
         settingsStore.trimSilenceEnabled,
+        settingsStore.smoothSkipEnabled,
+        settingsStore.smoothSkipSeconds,
     ) { values ->
         SettingsUiState(
             isScanning = values[0] as Boolean,
@@ -75,6 +80,8 @@ class SettingsViewModel @Inject constructor(
             albumLayoutMode = values[5] as AlbumLayoutMode,
             trackLayoutMode = values[6] as TrackLayoutMode,
             trimSilenceEnabled = values[7] as Boolean,
+            smoothSkipEnabled = values[8] as Boolean,
+            smoothSkipSeconds = values[9] as Int,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
@@ -103,6 +110,14 @@ class SettingsViewModel @Inject constructor(
 
     fun setAutomixEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsStore.setAutomixEnabled(enabled) }
+    }
+
+    fun setSmoothSkipEnabled(enabled: Boolean) {
+        viewModelScope.launch { settingsStore.setSmoothSkipEnabled(enabled) }
+    }
+
+    fun setSmoothSkipSeconds(seconds: Int) {
+        viewModelScope.launch { settingsStore.setSmoothSkipSeconds(seconds) }
     }
 
     fun setTrimSilenceEnabled(enabled: Boolean) {

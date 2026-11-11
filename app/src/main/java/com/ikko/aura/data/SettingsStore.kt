@@ -51,6 +51,8 @@ class SettingsStore @Inject constructor(
     private val trackLayoutKey = stringPreferencesKey("library_track_layout")
     private val onlineLyricsKey = booleanPreferencesKey("online_lyrics")
     private val automixKey = booleanPreferencesKey("automix")
+    private val smoothSkipKey = booleanPreferencesKey("smooth_skip")
+    private val smoothSkipSecondsKey = intPreferencesKey("smooth_skip_seconds")
     private val ytmKey = booleanPreferencesKey("ytm_enabled")
     private val opalDeckKey = booleanPreferencesKey("opal_deck_enabled")
     private val trimSilenceKey = booleanPreferencesKey("trimSilenceEnabled")
@@ -236,6 +238,20 @@ class SettingsStore @Inject constructor(
         context.settingsDataStore.edit { it[onlineLyricsKey] = enabled }
     }
 
+    /** A manual change of track (next, previous, a song of the queue) fades the old one out and the new one in, instead of cutting: on by default. */
+    val smoothSkipEnabled = setting { prefs -> prefs[smoothSkipKey] ?: true }
+
+    /** How long the whole change takes, in seconds: half to fade out, half to fade in. */
+    val smoothSkipSeconds = setting { prefs -> (prefs[smoothSkipSecondsKey] ?: DEFAULT_SMOOTH_SKIP_SECONDS).coerceIn(MIN_SMOOTH_SKIP_SECONDS, MAX_SMOOTH_SKIP_SECONDS) }
+
+    suspend fun setSmoothSkipEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[smoothSkipKey] = enabled }
+    }
+
+    suspend fun setSmoothSkipSeconds(seconds: Int) {
+        context.settingsDataStore.edit { it[smoothSkipSecondsKey] = seconds.coerceIn(MIN_SMOOTH_SKIP_SECONDS, MAX_SMOOTH_SKIP_SECONDS) }
+    }
+
     suspend fun setAutomixEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { it[automixKey] = enabled }
     }
@@ -296,3 +312,7 @@ class SettingsStore @Inject constructor(
 }
 
 private const val SEARCH_RECENTS_MAX = 8
+
+const val MIN_SMOOTH_SKIP_SECONDS = 1
+const val MAX_SMOOTH_SKIP_SECONDS = 10
+const val DEFAULT_SMOOTH_SKIP_SECONDS = 1

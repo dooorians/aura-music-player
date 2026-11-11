@@ -272,6 +272,23 @@ private fun PlaybackPage(vm: SettingsViewModel, navController: NavHostController
             checked = ui.trimSilenceEnabled, onCheckedChange = vm::setTrimSilenceEnabled,
         )
     }
+    SettingsGroup(
+        title = "Changement de titre",
+        footer = if (ui.smoothSkipEnabled) "Le titre baisse, le suivant monte : ${ui.smoothSkipSeconds} s en tout, à moitié pour chacun."
+        else "Le titre est coupé net quand tu passes au suivant.",
+    ) {
+        SettingsSwitchRow(
+            title = "Fondu au changement",
+            summary = "Passe d'un titre à l'autre en douceur",
+            detail = "Quand tu choisis un autre titre (suivant, précédent, la file), le titre en cours baisse, puis le nouveau monte, au lieu d'une coupure. " +
+                "La fin naturelle d'un titre n'est pas concernée.",
+            checked = ui.smoothSkipEnabled, onCheckedChange = vm::setSmoothSkipEnabled,
+        )
+        if (ui.smoothSkipEnabled) {
+            SettingsDivider()
+            SmoothSkipDuration(ui.smoothSkipSeconds, vm::setSmoothSkipSeconds)
+        }
+    }
     SettingsGroup(title = "Paroles") {
         SettingsSwitchRow(
             title = "Paroles en ligne",

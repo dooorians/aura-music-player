@@ -571,3 +571,38 @@ internal fun AutomixDiagram(enabled: Boolean) {
 }
 
 private fun lerpF(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+/** The length of the fade of a change of track: a slider from [MIN_SMOOTH_SKIP_SECONDS] to [MAX_SMOOTH_SKIP_SECONDS] seconds, its value beside the title. */
+@Composable
+internal fun SmoothSkipDuration(seconds: Int, onChange: (Int) -> Unit) {
+    val u = designUnit()
+    val accent = settingsAccent()
+    // Held while the finger moves, written once it lets go: the setting is not rewritten at every pixel.
+    var shown by androidx.compose.runtime.remember(seconds) { androidx.compose.runtime.mutableFloatStateOf(seconds.toFloat()) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = u * 28f, vertical = u * 22f)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Durée", color = Color.White, modifier = Modifier.weight(1f),
+                style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = designSp(42f), lineHeight = designSp(50f)),
+            )
+            Text(
+                "${shown.toInt()} s", color = Color.White.copy(alpha = 0.6f),
+                style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = designSp(32f)),
+            )
+        }
+        androidx.compose.material3.Slider(
+            value = shown,
+            onValueChange = { shown = it },
+            onValueChangeFinished = { onChange(shown.toInt()) },
+            valueRange = com.ikko.aura.data.MIN_SMOOTH_SKIP_SECONDS.toFloat()..com.ikko.aura.data.MAX_SMOOTH_SKIP_SECONDS.toFloat(),
+            steps = com.ikko.aura.data.MAX_SMOOTH_SKIP_SECONDS - com.ikko.aura.data.MIN_SMOOTH_SKIP_SECONDS - 1,
+            colors = androidx.compose.material3.SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = accent,
+                inactiveTrackColor = Color.White.copy(alpha = 0.16f),
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent,
+            ),
+        )
+    }
+}

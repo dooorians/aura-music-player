@@ -133,6 +133,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private var crossfade: CrossfadeController? = null
+    private var smoothSkip: SmoothSkip? = null
     private var mediaSession: MediaSession? = null
 
     /** Moves past a track that cannot be played; follows the session's player — see [adoptPlayer]. */
@@ -198,7 +199,10 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE,
         )
-        mediaSession = MediaSession.Builder(this, SkipAwarePlayer(active, controller))
+        val smooth = SmoothSkip(scope, player = { requireNotNull(player) }, crossfadeBusy = { controller.isTransitioning() })
+        smoothSkip = smooth
+        AutomixSettings.transitionRunning = { controller.isTransitioning() }
+        mediaSession = MediaSession.Builder(this, SkipAwarePlayer(active, controller, smooth))
             .setSessionActivity(sessionActivity)
             .setCallback(AuraSessionCallback(trackResolver, queueSnapshotStore, scope))
             // Media3's default loader decodes the embedded cover at its full resolution for a
@@ -221,6 +225,12 @@ class PlaybackService : MediaSessionService() {
         // stored preference is mirrored onto them rather than collected at each read.
         settingsStore.automixEnabled
             .onEach { AutomixSettings.smartFadeEnabled.value = it }
+            .launchIn(scope)
+        settingsStore.smoothSkipEnabled
+            .onEach { AutomixSettings.smoothSkipEnabled.value = it }
+            .launchIn(scope)
+        settingsStore.smoothSkipSeconds
+            .onEach { AutomixSettings.smoothSkipSeconds.value = it }
             .launchIn(scope)
         // Read by both trimmers on the audio thread, buffer by buffer: a change applies at once, with
         // no restart of the players.
@@ -275,7 +285,7 @@ class PlaybackService : MediaSessionService() {
         spareTrimmer = heldTrimmer
         trailingSkipper.attach(incoming, activeTrimmer)
 
-        crossfade?.let { mediaSession?.player = SkipAwarePlayer(incoming, it) }
+        crossfade?.let { c -> smoothSkip?.let { mediaSession?.player = SkipAwarePlayer(incoming, c, it) } }
     }
 
     /**
@@ -436,34 +446,50 @@ class PlaybackService : MediaSessionService() {
      * would mean intercepting listener callbacks too.
      */
     private class SkipAwarePlayer(
-        player: Player,
+        private val inner: Player,
         private val crossfade: CrossfadeController,
-    ) : ForwardingPlayer(player) {
+        private val smooth: SmoothSkip,
+    ) : ForwardingPlayer(inner) {
 
-        override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
-            crossfade.onSkipRequested()
-            super.seekTo(mediaItemIndex, positionMs)
+        /** [changes]: whether the press changes the track (one that only restarts it, or finds nothing to go to, is not faded). */
+        private fun skip(changes: Boolean, action: () -> Unit) {
+            if (!changes || crossfade.isTransitioning()) {
+                crossfade.onSkipRequested()
+                action()
+            } else {
+                smooth.run {
+                    crossfade.onSkipRequested()
+                    action()
+                }
+            }
         }
 
-        override fun seekToPreviousMediaItem() {
-            crossfade.onSkipRequested()
-            super.seekToPreviousMediaItem()
+        // A new queue (a song chosen in an album, a list) comes from the app already faded down: the way up is done here, from silence.
+        override fun setMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long) {
+            super.setMediaItems(mediaItems, startIndex, startPositionMs)
+            smooth.riseFromSilence()
         }
 
-        override fun seekToNextMediaItem() {
-            crossfade.onSkipRequested()
-            super.seekToNextMediaItem()
+        override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) {
+            super.setMediaItem(mediaItem, startPositionMs)
+            smooth.riseFromSilence()
         }
 
-        override fun seekToNext() {
-            crossfade.onSkipRequested()
-            super.seekToNext()
-        }
+        override fun seekTo(mediaItemIndex: Int, positionMs: Long) =
+            skip(mediaItemIndex != inner.currentMediaItemIndex) { super.seekTo(mediaItemIndex, positionMs) }
 
-        override fun seekToPrevious() {
-            crossfade.onSkipRequested()
-            super.seekToPrevious()
-        }
+        override fun seekToPreviousMediaItem() =
+            skip(inner.hasPreviousMediaItem()) { super.seekToPreviousMediaItem() }
+
+        override fun seekToNextMediaItem() =
+            skip(inner.hasNextMediaItem()) { super.seekToNextMediaItem() }
+
+        override fun seekToNext() =
+            skip(inner.hasNextMediaItem()) { super.seekToNext() }
+
+        // Past the first seconds, "previous" restarts the track: a seek within it, not a change.
+        override fun seekToPrevious() =
+            skip(inner.hasPreviousMediaItem() && inner.currentPosition <= inner.maxSeekToPreviousPosition) { super.seekToPrevious() }
     }
 
     companion object {

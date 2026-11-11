@@ -68,6 +68,17 @@ object AutomixSettings {
      */
     val crossfadeSeconds = MutableStateFlow(0)
 
+    /** The fade of a manual change of track (see [com.ikko.aura.player.SmoothSkip]), mirrored from the settings. */
+    val smoothSkipEnabled = MutableStateFlow(true)
+    val smoothSkipSeconds = MutableStateFlow(1)
+
+    /**
+     * Whether a transition of the crossfade controller (Automix or plain) is in flight: it then owns the volume, and no fade of a manual change touches it.
+     * Set by the service, which holds the controller; read by the fade of the service and by the app's own.
+     */
+    @Volatile
+    var transitionRunning: () -> Boolean = { false }
+
     /** Aura has no speed control; the engine multiplies by it, so it stays at 1. */
     val playbackSpeed = MutableStateFlow(1f)
 

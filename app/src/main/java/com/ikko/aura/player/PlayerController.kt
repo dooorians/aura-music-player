@@ -1,5 +1,6 @@
 package com.ikko.aura.player
 
+import com.ikko.aura.player.smart.AutomixSettings
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -19,11 +20,14 @@ import java.io.ByteArrayOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
 
 /**
  * The app's single connection to the [Player] living inside [PlaybackService]. Every command and
@@ -43,6 +47,7 @@ class PlayerController @Inject constructor(
     private var controller: MediaController? = null
     private val controllerReady = CompletableDeferred<MediaController>()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val fadeScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
 
     private val _connectionFailed = MutableStateFlow(false)
 
@@ -112,9 +117,84 @@ class PlayerController @Inject constructor(
         isShuffleActive = active
     }
 
+    // ---- the fade of a change of track ----------------------------------------------------------------------------
+    //
+    // The app's screens follow this controller's own idea of the state, and Media3 gives it the new track the moment a change is asked for, then corrects
+    // it with the service's real state until the service has made the change: a change the service delayed (to fade the old track out) swung the cover
+    // of the next track, the old one, the next one... So the descent is done here, and the change is asked for at silence: the service makes it at once
+    // and only has the way up left (see SmoothSkip). Nothing is done while paused, with the setting off, or while a crossfade of the Automix runs.
+
+    private var fadingOut = false
+    private var hurry = false
+    private val pendingChanges = ArrayList<() -> Unit>()
+    private var fadeJob: Job? = null
+
+    private fun cancelFade(restoreVolume: Boolean = true) {
+        fadeJob?.cancel()
+        fadeJob = null
+        fadingOut = false
+        hurry = false
+        pendingChanges.clear()
+        if (restoreVolume) {
+            player?.let { if (!AutomixSettings.transitionRunning()) it.volume = 1f }
+        }
+    }
+
+    /** Asks for [change] (a change of track), after a fade down if it should have one. [changes] is false for a press that only restarts the track. */
+    private fun changeTrack(changes: Boolean = true, change: (Player) -> Unit) {
+        val p = player ?: return
+        val busy = AutomixSettings.transitionRunning()
+        if (!AutomixSettings.smoothSkipEnabled.value || !changes || busy || !(p.isPlaying || fadingOut)) {
+            if (!fadingOut) { change(p); return }
+            // A fade down is under way and this press cannot be faded: it goes after the ones waiting.
+            pendingChanges += { change(p) }
+            hurry = true
+            return
+        }
+        pendingChanges += { change(p) }
+        if (fadingOut) {
+            hurry = true
+            return
+        }
+        fadingOut = true
+        hurry = false
+        fadeJob = fadeScope.launch {
+            val half = AutomixSettings.smoothSkipSeconds.value.coerceAtLeast(1) * 500L
+            var from = p.volume.coerceIn(0f, 1f)
+            var ms = (half * from).toLong()
+            var start = android.os.SystemClock.elapsedRealtime()
+            var hurried = false
+            while (ms > 0L) {
+                // The Automix has the volume: the change is asked for now, and its controller unwinds what it was doing.
+                if (AutomixSettings.transitionRunning()) break
+                if (hurry && !hurried) {
+                    hurried = true
+                    from = p.volume.coerceIn(0f, 1f)
+                    ms = (HURRY_MS * from).toLong().coerceAtLeast(1L)
+                    start = android.os.SystemClock.elapsedRealtime()
+                }
+                val t = ((android.os.SystemClock.elapsedRealtime() - start).toFloat() / ms).coerceIn(0f, 1f)
+                p.volume = from * (1f + kotlin.math.cos(Math.PI.toFloat() * t)) / 2f
+                if (t >= 1f) break
+                delay(FADE_FRAME_MS)
+            }
+            if (!AutomixSettings.transitionRunning()) p.volume = 0f
+            val changes = pendingChanges.toList()
+            pendingChanges.clear()
+            fadingOut = false
+            hurry = false
+            fadeJob = null
+            changes.forEach { it() }
+        }
+    }
+
     fun playQueue(tracks: List<Track>, startIndex: Int, startPositionMs: Long = 0L) {
         if (tracks.isEmpty()) return
-        val player = player ?: return
+        player ?: return
+        changeTrack { startQueue(it, tracks, startIndex, startPositionMs) }
+    }
+
+    private fun startQueue(player: Player, tracks: List<Track>, startIndex: Int, startPositionMs: Long) {
         player.shuffleModeEnabled = false
         val safeStart = startIndex.coerceIn(0, tracks.lastIndex)
         if (tracks.size > 64) {
@@ -149,6 +229,11 @@ class PlayerController @Inject constructor(
 
     fun togglePlayPause() {
         val player = player ?: return
+        if (fadingOut) {
+            cancelFade(restoreVolume = true)
+            player.pause()
+            return
+        }
         if (player.playbackState == Player.STATE_ENDED) {
             player.seekToDefaultPosition()
         }
@@ -157,7 +242,11 @@ class PlayerController @Inject constructor(
 
     /** Used by the sleep timer; everything else toggles. */
     fun pause() {
-        player?.pause()
+        val player = player ?: return
+        if (fadingOut) {
+            cancelFade(restoreVolume = true)
+        }
+        player.pause()
     }
 
     fun seekTo(positionMs: Long) {
@@ -165,7 +254,8 @@ class PlayerController @Inject constructor(
     }
 
     fun skipNext() {
-        player?.seekToNextMediaItem()
+        val player = player ?: return
+        changeTrack(changes = player.hasNextMediaItem()) { it.seekToNextMediaItem() }
     }
 
     fun skipPrevious() {
@@ -173,7 +263,7 @@ class PlayerController @Inject constructor(
         if (player.currentPosition > SKIP_PREVIOUS_RESTART_THRESHOLD_MS) {
             player.seekTo(0)
         } else {
-            player.seekToPreviousMediaItem()
+            changeTrack(changes = player.hasPreviousMediaItem()) { it.seekToPreviousMediaItem() }
         }
     }
 
@@ -219,7 +309,7 @@ class PlayerController @Inject constructor(
 
     fun seekToQueueIndex(index: Int) {
         val player = player ?: return
-        if (index in 0 until player.mediaItemCount) player.seekTo(index, 0L)
+        if (index in 0 until player.mediaItemCount) changeTrack(changes = index != player.currentMediaItemIndex) { it.seekTo(index, 0L) }
     }
 
     /**
@@ -337,5 +427,7 @@ class PlayerController @Inject constructor(
     companion object {
         private const val SKIP_PREVIOUS_RESTART_THRESHOLD_MS = 3_000L
         private const val MAX_CONNECT_RETRIES = 4
+        private const val HURRY_MS = 100L
+        private const val FADE_FRAME_MS = 16L
     }
 }
