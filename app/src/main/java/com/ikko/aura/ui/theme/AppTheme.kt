@@ -31,6 +31,9 @@ val LocalPageTheme = staticCompositionLocalOf<androidx.compose.runtime.MutableSt
 /** Opens the search over whichever page is showing. Provided by the root layout. */
 val LocalSearchOpener = staticCompositionLocalOf<() -> Unit> { {} }
 
+/** Opens Opal Deck, the playlist assistant, over whichever page is showing. Provided by the root layout. */
+val LocalOpalDeckOpener = staticCompositionLocalOf<() -> Unit> { {} }
+
 
 /**
  * The dominant colors of whatever track is currently playing (or the default palette when

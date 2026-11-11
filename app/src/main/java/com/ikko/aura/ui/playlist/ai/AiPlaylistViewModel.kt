@@ -10,20 +10,15 @@ import com.ikko.aura.ai.playlist.EnergyLevel
 import com.ikko.aura.ai.playlist.IntentOrigin
 import com.ikko.aura.ai.playlist.PlaylistIntent
 import com.ikko.aura.ai.playlist.Relaxation
-import com.ikko.aura.ai.slm.LlamaBridge
-import com.ikko.aura.ai.slm.SlmModelState
-import com.ikko.aura.ai.slm.SlmModelStore
 import com.ikko.aura.data.model.Track
 import com.ikko.aura.data.playlist.PlaylistRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 enum class AiPhase { Idle, Thinking, Ready, NoMatch, LibraryEmpty }
@@ -50,7 +45,6 @@ data class AiPlaylistUiState(
 @HiltViewModel
 class AiPlaylistViewModel @Inject constructor(
     private val assistant: AiPlaylistAssistant,
-    private val models: SlmModelStore,
     private val playlists: PlaylistRepository,
     private val streamed: com.ikko.aura.source.ytm.YtmLibrary,
 ) : ViewModel() {
@@ -58,20 +52,7 @@ class AiPlaylistViewModel @Inject constructor(
     private val _state = MutableStateFlow(AiPlaylistUiState())
     val state: StateFlow<AiPlaylistUiState> = _state.asStateFlow()
 
-    val modelState: StateFlow<SlmModelState> = models.state
-    val modelName: String = models.spec.displayName
-    val modelSizeMb: Int = (models.spec.sizeBytes / 1_000_000L).toInt()
-
-    /** Null until known: loading the library happens off the main thread, once, when the sheet opens. */
-    private val _engineAvailable = MutableStateFlow<Boolean?>(null)
-    val engineAvailable: StateFlow<Boolean?> = _engineAvailable.asStateFlow()
-
     private var job: Job? = null
-    private var download: Job? = null
-
-    init {
-        viewModelScope.launch { _engineAvailable.value = withContext(Dispatchers.Default) { LlamaBridge.available } }
-    }
 
     /** Lets the recommendations propose some of the songs, or takes them back; a playlist already shown is made again. */
     fun toggleRecommended() {
@@ -117,14 +98,11 @@ class AiPlaylistViewModel @Inject constructor(
         _state.update { if (it.phase == AiPhase.Thinking) it.copy(phase = AiPhase.Idle) else it }
     }
 
-    fun downloadModel() {
-        if (download?.isActive == true) return
-        download = viewModelScope.launch { models.download() }
-    }
-
-    fun cancelDownload() {
-        download?.cancel()
-        download = null
+    /** Starts afresh, as the sheet opens: nothing asked, nothing shown (the recommendations switch is the listener's and stays). */
+    fun reset() {
+        job?.cancel()
+        job = null
+        _state.update { AiPlaylistUiState(includeRecommended = it.includeRecommended) }
     }
 
     /** Saves the playlist shown under a name drawn from its request; [onSaved] gets the new playlist's id. */
@@ -148,8 +126,6 @@ class AiPlaylistViewModel @Inject constructor(
 
     override fun onCleared() {
         job?.cancel()
-        // A download outlives nothing but the sheet: it resumes from its ".part" next time.
-        download?.cancel()
     }
 
     private companion object {

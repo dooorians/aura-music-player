@@ -52,6 +52,7 @@ class SettingsStore @Inject constructor(
     private val onlineLyricsKey = booleanPreferencesKey("online_lyrics")
     private val automixKey = booleanPreferencesKey("automix")
     private val ytmKey = booleanPreferencesKey("ytm_enabled")
+    private val opalDeckKey = booleanPreferencesKey("opal_deck_enabled")
     private val trimSilenceKey = booleanPreferencesKey("trimSilenceEnabled")
     private val profileImageUriKey = stringPreferencesKey("profile_image_uri")
     private val profileFirstNameKey = stringPreferencesKey("profile_first_name")
@@ -200,6 +201,9 @@ class SettingsStore @Inject constructor(
      */
     val ytmEnabled = setting { prefs -> prefs[ytmKey] ?: false }
 
+    /** Opal Deck (the playlist assistant): off until the listener turns it on in the settings, which is also what fetches its model. */
+    val opalDeckEnabled = setting { prefs -> prefs[opalDeckKey] ?: false }
+
     private val searchRecentsKey = stringPreferencesKey("search_recents")
 
     /** The last searches, most recent first (at most [SEARCH_RECENTS_MAX]), shown when the search opens empty. */
@@ -218,6 +222,10 @@ class SettingsStore @Inject constructor(
 
     suspend fun clearSearchRecents() {
         context.settingsDataStore.edit { it.remove(searchRecentsKey) }
+    }
+
+    suspend fun setOpalDeckEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[opalDeckKey] = enabled }
     }
 
     suspend fun setYtmEnabled(enabled: Boolean) {

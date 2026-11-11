@@ -16,12 +16,16 @@ class PlaylistsViewModel @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val settingsStore: com.ikko.aura.data.SettingsStore,
     private val uriAccessGuard: com.ikko.aura.data.UriAccessGuard,
+    private val opalDeck: com.ikko.aura.ai.deck.OpalDeck,
 ) : ViewModel() {
 
     val recentIds: StateFlow<List<Long>> = settingsStore.recentPlaylistIds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val isLoaded: StateFlow<Boolean> = playlistRepository.isLoaded
+
+    /** Whether Opal Deck is on and its model is there: the assistant's button is shown only then. */
+    val opalDeckReady: StateFlow<Boolean> = opalDeck.ready
 
     val playlists: StateFlow<List<PlaylistSummary>> = playlistRepository.playlists
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), playlistRepository.playlists.value)

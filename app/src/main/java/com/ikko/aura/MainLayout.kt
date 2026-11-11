@@ -889,6 +889,28 @@ fun MainLayout() {
 
     BackHandler(enabled = searchOpen) { closeSearch() }
 
+    // Opal Deck, the playlist assistant: a sheet over the page, which draws back (smaller, rounded, darker) as the sheet comes up. [deckPull] is how
+    // far up the sheet is, [deckDrag] how far it has been pulled down (as a share of its height); the page follows both.
+    var deckVisible by rememberSaveable { mutableStateOf(false) }
+    val deckPull = remember { Animatable(if (deckVisible) 1f else 0f) }
+    val deckDrag = remember { mutableFloatStateOf(0f) }
+    fun deckOpenness() = deckPull.value * (1f - deckDrag.floatValue)
+    fun openDeck() {
+        if (deckVisible) return
+        deckDrag.floatValue = 0f
+        deckVisible = true
+        scope.launch { deckPull.snapTo(0f); deckPull.animateTo(1f, tween(440, easing = androidx.compose.animation.core.CubicBezierEasing(0.16f, 1f, 0.3f, 1f))) }
+    }
+    fun closeDeck() {
+        if (!deckVisible) return
+        scope.launch {
+            deckPull.animateTo(0f, tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            deckVisible = false
+            deckDrag.floatValue = 0f
+        }
+    }
+    BackHandler(enabled = deckVisible) { closeDeck() }
+
     val navigationBarHeight = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
     // The docked mini player: a bar of its own at the foot of the screen (black, with the progress along its bottom edge); the
     // page is cut above it. Its height is not the page's to use, so nothing is reserved on top of the 16 dp of air.
@@ -918,6 +940,7 @@ fun MainLayout() {
             LocalPlayerPillHeight provides reservedPillHeight,
             LocalAuraBackdrop provides glassBackdrop,
             LocalSearchOpener provides ::openSearch,
+            com.ikko.aura.ui.theme.LocalOpalDeckOpener provides ::openDeck,
             com.ikko.aura.ui.components.LocalHero provides hero,
             LocalPageTheme provides pageTheme,
             com.ikko.aura.ui.theme.LocalCoverColors provides coverColors,
@@ -1107,9 +1130,20 @@ fun MainLayout() {
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    // Opal Deck over it: the page draws back, as the design has it (scaled to 92 % from its top middle, 28 down, corners of 52).
+                    val d = deckOpenness()
+                    if (d > 0f) {
+                        val unit = size.width / 1080f
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                        scaleX = 1f - 0.08f * d
+                        scaleY = 1f - 0.08f * d
+                        translationY = 28f * unit * d
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(52f * unit * d)
+                        clip = true
+                    }
                     val p = searchPull.value
                     if (p == 0f) return@graphicsLayer
-                    val shrink = 1f - PAGE_RECEDE * p
+                    val shrink = (1f - PAGE_RECEDE * p) * (1f - 0.08f * d)
                     scaleX = shrink
                     scaleY = shrink
                     val blurPx = SEARCH_BLUR_DP.dp.toPx() * p
@@ -1727,6 +1761,22 @@ fun MainLayout() {
                             },
                     )
                 }
+            }
+            // Opal Deck, over everything: the page is drawn back (see the deck's pull above), the sheet comes up from the foot.
+            if (deckVisible) {
+                com.ikko.aura.ui.playlist.ai.OpalDeckOverlay(
+                    pull = { deckPull.value },
+                    openness = { deckOpenness() },
+                    drag = deckDrag,
+                    palette = meshPalette,
+                    theme = currentTheme,
+                    playerViewModel = playerViewModel,
+                    onClose = ::closeDeck,
+                    onOpenPlaylist = { id ->
+                        closeDeck()
+                        navController.navigate(AuraDestination.PlaylistPattern.route(id.toString()))
+                    },
+                )
             }
         }
         }
