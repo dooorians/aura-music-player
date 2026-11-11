@@ -131,6 +131,14 @@ class HomeWidgetsViewModel @Inject constructor(
         }
     }
 
+    val refusedAlbumKeys: kotlinx.coroutines.flow.Flow<Set<String>> get() = recommendations.refusedAlbumKeys
+    val blockedArtists: kotlinx.coroutines.flow.Flow<List<com.ikko.aura.reco.BlockedArtist>> get() = recommendations.blockedArtists
+
+    fun poolFor(sectionId: String): List<com.ikko.aura.data.home.SectionAlbum> {
+        val ctx = uiState.value.rotation ?: return emptyList()
+        return com.ikko.aura.data.home.HomeRotation.pool(sectionId, ctx).filter(::mayShow)
+    }
+
     /** The albums most listened to in each genre of the catalogue, from Deezer's charts, fetched once and in the background. */
     private val chartAlbums = MutableStateFlow<Map<Int, List<com.ikko.aura.data.deezer.DeezerChartAlbum>>>(emptyMap())
     /** The albums of the artists the listener chose, from their discographies: what the rows of Home are made from beside what the engine found. */

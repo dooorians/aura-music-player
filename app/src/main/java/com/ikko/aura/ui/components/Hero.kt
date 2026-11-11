@@ -1140,6 +1140,9 @@ fun Modifier.heroTarget(
             } else if (text == null && !hero.drawCover) {
                 // When covers do not fly, the page cover stays visible and fades out with the page (via heroPageOut)
                 alpha = 1f
+            } else if (text != null && hero.srcTitle == null) {
+                // When there is no source title to fly, do not hide the target text waiting for a flight that never happens
+                alpha = 1f
             } else if (hero.hidesTarget(key)) {
                 alpha = 0f
             }

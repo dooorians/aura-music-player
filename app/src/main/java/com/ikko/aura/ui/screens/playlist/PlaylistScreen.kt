@@ -154,35 +154,47 @@ fun PlaylistScreen(
     }
     val autoKey by playlistDetailViewModel.autoKey.collectAsStateWithLifecycle()
     val ambience = autoKey?.let { cardAmbienceOf(it) }
-    // The five mixes that have an animated artwork take their page's colours from its still; the others, from their gradient.
-    val artwork = com.ikko.aura.ui.components.mixArtworkForPlaylist(
-        playlistId.toLongOrNull() ?: -1L,
+    val playlistIdLong = playlistId.toLongOrNull() ?: -1L
+    val mixCoverResId = com.ikko.aura.ui.components.mixCoverForPlaylist(
+        playlistIdLong,
+        detail?.name.orEmpty(),
+        autoKey,
+    )
+    val mixCoverBitmap = mixCoverResId?.let { res ->
+        remember(res) {
+            val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+            android.graphics.BitmapFactory.decodeResource(context.resources, res, options)
+        }
+    }
+    // Mix playlists take their art from their WebP cover; the others, from their poster or gradient.
+    val artwork = if (mixCoverBitmap != null) null else com.ikko.aura.ui.components.mixArtworkForPlaylist(
+        playlistIdLong,
         detail?.name.orEmpty(),
         autoKey,
     )
     val poster = artwork?.let { remember(it.poster) { android.graphics.BitmapFactory.decodeResource(context.resources, it.poster) } }
-    val cardArt = poster ?: ambience?.let { rememberMixArt(it, detail?.tracks.orEmpty()) }
+    val cardArt = mixCoverBitmap ?: poster ?: ambience?.let { rememberMixArt(it, detail?.tracks.orEmpty()) }
     val artSeed = (ambience?.ordinal ?: 0) * 31 + 7
     val firstTrack = detail?.tracks?.firstOrNull()
     val currentCustomBmp = customBitmap
-    var theme by remember(currentCustomBmp, ambience, firstTrack?.albumId, firstTrack?.artworkUri) {
+    var theme by remember(currentCustomBmp, ambience, firstTrack?.albumId, firstTrack?.artworkUri, mixCoverResId) {
         mutableStateOf<com.ikko.aura.ui.components.AlbumTheme?>(
             when {
                 currentCustomBmp != null -> albumThemeFromBitmap(currentCustomBmp, seed = 42)
-                cardArt != null && (ambience != null || artwork != null) -> albumThemeFromBitmap(cardArt, seed = artSeed)
+                cardArt != null && (mixCoverBitmap != null || ambience != null || artwork != null) -> albumThemeFromBitmap(cardArt, seed = artSeed)
                 firstTrack == null && detail != null -> com.ikko.aura.ui.components.AlbumTheme.Neutral
                 else -> null
             },
         )
     }
-    androidx.compose.runtime.LaunchedEffect(currentCustomBmp, cardArt, ambience, firstTrack?.albumId, firstTrack?.artworkUri, detail != null) {
+    androidx.compose.runtime.LaunchedEffect(currentCustomBmp, cardArt, ambience, firstTrack?.albumId, firstTrack?.artworkUri, detail != null, mixCoverResId) {
         if (theme == null || currentCustomBmp != null) {
             theme = when {
                 // A palette pass over the picture: on Default, like the card's below, not on the main thread.
                 currentCustomBmp != null -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     albumThemeFromBitmap(currentCustomBmp, seed = 42)
                 }
-                cardArt != null && (ambience != null || artwork != null) -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                cardArt != null && (mixCoverBitmap != null || ambience != null || artwork != null) -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                     albumThemeFromBitmap(cardArt, seed = artSeed)
                 }
                 firstTrack != null -> com.ikko.aura.ui.components.buildAlbumTheme(context, firstTrack)

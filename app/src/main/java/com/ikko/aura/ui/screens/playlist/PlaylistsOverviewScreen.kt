@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,12 +49,17 @@ import com.ikko.aura.ui.components.GradientScreenScaffold
 import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.components.glassSurface
+import com.ikko.aura.ui.components.heroRipple
+import com.ikko.aura.ui.components.heroRise
+import com.ikko.aura.ui.screens.settings.rememberSettingsPageKey
+import com.ikko.aura.ui.screens.settings.settingsPageBody
+import com.ikko.aura.ui.screens.settings.settingsPageTitle
 import com.ikko.aura.ui.screens.home.underHeaderBlur
+import com.ikko.aura.ui.screens.library.LocalLibraryPageKey
 import com.ikko.aura.ui.screens.library.PlaylistsList
 import com.ikko.aura.ui.theme.AuraFontFamily
 import com.ikko.aura.ui.theme.CupertinoIcons
 import com.ikko.aura.ui.theme.LocalSearchOpener
-import com.ikko.aura.viewmodel.LibraryViewModel
 import com.ikko.aura.viewmodel.PlayerViewModel
 import com.ikko.aura.viewmodel.PlaylistsViewModel
 
@@ -62,13 +68,12 @@ fun PlaylistsOverviewScreen(
     navController: NavHostController,
     playerViewModel: PlayerViewModel,
     playlistsViewModel: PlaylistsViewModel = hiltViewModel(),
-    libraryViewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val u = designUnit()
     val playlists by playlistsViewModel.playlists.collectAsStateWithLifecycle()
+    val isLoaded by playlistsViewModel.isLoaded.collectAsStateWithLifecycle()
     val customArtworks by playlistsViewModel.customArtworks.collectAsStateWithLifecycle()
-    val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
-    val tracksById = remember(uiState.tracks) { uiState.tracks.associateBy { it.id } }
+    val tracksById by playlistsViewModel.tracksById.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var creatingPlaylist by remember { mutableStateOf(false) }
     var composingWithAi by remember { mutableStateOf(false) }
@@ -109,27 +114,46 @@ fun PlaylistsOverviewScreen(
         }
     }
 
+    val fontSize = designSp(84f)
+    val lineHeight = designSp(96f)
+    val letterSpacing = designSp(84f * -0.03f)
+    val titleStyle = remember(fontSize, lineHeight, letterSpacing) {
+        TextStyle(
+            fontFamily = AuraFontFamily,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            letterSpacing = letterSpacing,
+        )
+    }
+    val pageKey = rememberSettingsPageKey()
+
     GradientScreenScaffold(applyStatusBarInset = false) {
         Box(Modifier.fillMaxSize()) {
             // Scrollable list under header with progressive blur
             Box(
                 Modifier
                     .fillMaxSize()
+                    .settingsPageBody()
                     .nestedScroll(scrollConnection),
             ) {
-                PlaylistsList(
-                    playlists = playlists,
-                    customArtworks = customArtworks,
-                    tracksById = tracksById,
-                    listState = listState,
-                    creating = false,
-                    onCreate = { name ->
-                        playlistsViewModel.createPlaylist(name)
-                        creatingPlaylist = false
-                    },
-                    onCancelCreate = { creatingPlaylist = false },
-                    onOpen = { id -> navController.navigate(AuraDestination.PlaylistPattern.route(id.toString())) },
-                )
+                CompositionLocalProvider(LocalLibraryPageKey provides pageKey) {
+                    PlaylistsList(
+                        playlists = playlists,
+                        customArtworks = customArtworks,
+                        tracksById = tracksById,
+                        listState = listState,
+                        creating = false,
+                        onCreate = { name ->
+                            playlistsViewModel.createPlaylist(name)
+                            creatingPlaylist = false
+                        },
+                        onCancelCreate = { creatingPlaylist = false },
+                        onOpen = { id -> navController.navigate(AuraDestination.PlaylistPattern.route(id.toString())) },
+                        pageKey = pageKey,
+                        isLoaded = isLoaded,
+                    )
+                }
             }
 
             // Header above the list, with progressive blur staying permanently underneath
@@ -147,21 +171,18 @@ fun PlaylistsOverviewScreen(
                 // Title at exactly 40, 112 with 84sp ExtraBold, translucent at 42%
                 Text(
                     text = "Playlists",
-                    color = Color.White.copy(alpha = 0.42f),
-                    style = TextStyle(
-                        fontFamily = AuraFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = designSp(84f),
-                        lineHeight = designSp(96f),
-                        letterSpacing = designSp(84f * -0.03f),
-                    ),
+                    color = Color.White,
+                    style = titleStyle,
                     maxLines = 1,
-                    modifier = Modifier.align(Alignment.CenterStart),
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .heroRipple(pageKey = pageKey, blend = androidx.compose.ui.graphics.BlendMode.Plus, baseAlpha = { 0.42f })
+                        .settingsPageTitle("Playlists", titleStyle),
                 )
 
                 // Actions: Search and Add buttons
                 Row(
-                    modifier = Modifier.align(Alignment.CenterEnd),
+                    modifier = Modifier.align(Alignment.CenterEnd).heroRise(5),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(u * 16f),
                 ) {

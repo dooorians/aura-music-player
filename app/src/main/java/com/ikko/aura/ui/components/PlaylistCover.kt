@@ -35,6 +35,20 @@ import kotlinx.coroutines.withContext
 
 private val playlistCustomArtCache = LruCache<String, Bitmap>(8)
 
+/** In-memory cache of downsampled mix cover bitmaps to avoid decoding 1600x1600 images synchronously on UI thread. */
+object MixCoverCache {
+    private val images = java.util.concurrent.ConcurrentHashMap<Int, androidx.compose.ui.graphics.ImageBitmap>()
+
+    fun get(context: android.content.Context, resId: Int): androidx.compose.ui.graphics.ImageBitmap? {
+        val cached = images[resId]
+        if (cached != null) return cached
+        return runCatching {
+            val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 3 }
+            android.graphics.BitmapFactory.decodeResource(context.resources, resId, options)?.asImageBitmap()
+        }.getOrNull()?.also { images[resId] = it }
+    }
+}
+
 /**
  * Loads and displays a custom image chosen by the user for a personal playlist.
  */
@@ -88,7 +102,7 @@ fun CustomPlaylistArt(uriString: String, modifier: Modifier = Modifier) {
 /**
  * Renders the square cover of a playlist:
  * 1. User custom photo if set.
- * 2. Animated mix video (or still poster) if it's a recognized mix category ("fav", "disc", "energy", "chill", "night").
+ * 2. Modern mix artwork (WebP cover) if it's a recognized mix category.
  * 3. 2x2 album art mosaic if the playlist has 4+ distinct albums, or 1x1 full cover if 1-3.
  * 4. Sober gray placeholder if empty or no artwork available.
  */
@@ -104,6 +118,30 @@ fun PlaylistSquareCover(
 
     if (!customArtworkUri.isNullOrBlank()) {
         CustomPlaylistArt(uriString = customArtworkUri, modifier = modifier)
+        return
+    }
+
+    val mixCoverResId = remember(playlist.id, playlist.name) {
+        mixCoverForPlaylist(playlist.id, playlist.name)
+    }
+    if (mixCoverResId != null) {
+        val context = LocalContext.current
+        val imageBitmap = remember(mixCoverResId) { MixCoverCache.get(context, mixCoverResId) }
+        if (imageBitmap != null) {
+            Image(
+                bitmap = imageBitmap,
+                contentDescription = playlist.name,
+                contentScale = ContentScale.Crop,
+                modifier = modifier.fillMaxSize(),
+            )
+        } else {
+            Image(
+                painter = androidx.compose.ui.res.painterResource(mixCoverResId),
+                contentDescription = playlist.name,
+                contentScale = ContentScale.Crop,
+                modifier = modifier.fillMaxSize(),
+            )
+        }
         return
     }
 

@@ -191,6 +191,7 @@ fun LibraryScreen(
 ) {
     val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
     val playlists by playlistsViewModel.playlists.collectAsStateWithLifecycle()
+    val isLoaded by playlistsViewModel.isLoaded.collectAsStateWithLifecycle()
     val customArtworks by playlistsViewModel.customArtworks.collectAsStateWithLifecycle()
     val tracksById = remember(uiState.tracks) { uiState.tracks.associateBy { it.id } }
     val homeViewModel: com.ikko.aura.viewmodel.HomeWidgetsViewModel = hiltViewModel()
@@ -576,6 +577,7 @@ fun LibraryScreen(
                                     onCreate = { name -> playlistsViewModel.createPlaylist(name); creatingPlaylist = false },
                                     onCancelCreate = { creatingPlaylist = false },
                                     onOpen = { id -> navController.navigate(AuraDestination.PlaylistPattern.route(id.toString())) },
+                                    isLoaded = isLoaded,
                                 )
                             }
                         }
@@ -1206,11 +1208,30 @@ internal fun PlaylistsList(
     onCreate: (String) -> Unit,
     onCancelCreate: () -> Unit,
     onOpen: (Long) -> Unit,
+    pageKey: String? = null,
+    isLoaded: Boolean = true,
 ) {
     val u = com.ikko.aura.ui.components.designUnit()
     var newName by remember { mutableStateOf("") }
     val rows = remember(playlists) { playlists.chunked(3) }
     val accent = com.ikko.aura.ui.components.rememberPlayerAccent()
+    val activePageKey = pageKey ?: LocalLibraryPageKey.current
+    val titleFontSize = com.ikko.aura.ui.components.designSp(34f)
+    val titleLineHeight = com.ikko.aura.ui.components.designSp(42f)
+    val titleStyle = remember(titleFontSize, titleLineHeight) {
+        androidx.compose.ui.text.TextStyle(
+            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily, fontWeight = FontWeight.ExtraBold,
+            fontSize = titleFontSize, lineHeight = titleLineHeight,
+        )
+    }
+    val subFontSize = com.ikko.aura.ui.components.designSp(30f)
+    val subLineHeight = com.ikko.aura.ui.components.designSp(38f)
+    val subStyle = remember(subFontSize, subLineHeight) {
+        androidx.compose.ui.text.TextStyle(
+            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily, fontWeight = FontWeight.SemiBold,
+            fontSize = subFontSize, lineHeight = subLineHeight,
+        )
+    }
 
     LazyColumn(
         state = listState,
@@ -1243,7 +1264,7 @@ internal fun PlaylistsList(
             }
         }
 
-        if (playlists.isEmpty() && !creating) {
+        if (isLoaded && playlists.isEmpty() && !creating) {
             item(key = "no_playlists", contentType = "empty") {
                 Text(
                     text = "Aucune playlist pour le moment",
@@ -1265,19 +1286,11 @@ internal fun PlaylistsList(
                     val titleAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
                     val subAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
                     val tileDensity = androidx.compose.ui.platform.LocalDensity.current
-                    val titleStyle = androidx.compose.ui.text.TextStyle(
-                        fontFamily = com.ikko.aura.ui.theme.AuraFontFamily, fontWeight = FontWeight.ExtraBold,
-                        fontSize = com.ikko.aura.ui.components.designSp(34f), lineHeight = com.ikko.aura.ui.components.designSp(42f),
-                    )
-                    val subStyle = androidx.compose.ui.text.TextStyle(
-                        fontFamily = com.ikko.aura.ui.theme.AuraFontFamily, fontWeight = FontWeight.SemiBold,
-                        fontSize = com.ikko.aura.ui.components.designSp(30f), lineHeight = com.ikko.aura.ui.components.designSp(38f),
-                    )
                     val countText = "${playlist.trackCount} titre${if (playlist.trackCount > 1) "s" else ""}"
                     Column(
                         Modifier
                             .weight(1f)
-                            .heroRipple(heroKey, pageKey = LocalLibraryPageKey.current)
+                            .heroRipple(heroKey, pageKey = activePageKey)
                             .clickable {
                                 if (hero.begin(
                                     key = heroKey,

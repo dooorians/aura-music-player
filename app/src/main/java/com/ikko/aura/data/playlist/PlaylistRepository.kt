@@ -6,12 +6,19 @@ import com.ikko.aura.data.MusicRepository
 import com.ikko.aura.data.model.Track
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
 
 @Immutable
 data class PlaylistSummary(
@@ -56,10 +63,24 @@ class PlaylistRepository @Inject constructor(
     private val ytmLibrary: com.ikko.aura.source.ytm.YtmLibrary,
     private val settingsStore: com.ikko.aura.data.SettingsStore,
 ) {
-    /** One observed query (with its Room relation) for every playlist and its entries, rather than one per playlist. */
-    val playlists: Flow<List<PlaylistSummary>> = playlistDao.observePlaylistsWithEntries()
+    private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val isLoaded = MutableStateFlow(false)
+
+    /** One observed query (with its Room relation) for every playlist and its entries, kept warm for the app lifecycle. */
+    val playlists: StateFlow<List<PlaylistSummary>> = playlistDao.observePlaylistsWithEntries()
         .onStart { ensureFavorites() }
-        .map(::summariesOf)
+        .map { rows ->
+            val summaries = summariesOf(rows)
+            isLoaded.value = true
+            summaries
+        }
+        .stateIn(repositoryScope, SharingStarted.Eagerly, emptyList())
+
+    /** All library tracks keyed by id, cached in background for playlist mosaics without re-scanning. */
+    val tracksById: StateFlow<Map<String, Track>> = musicRepository.tracks
+        .map { tracks -> tracks.associateBy { it.id } }
+        .stateIn(repositoryScope, SharingStarted.Eagerly, emptyMap())
 
     /** The ids of the tracks with a heart. */
     val favoriteTrackIds: Flow<Set<String>> = playlistDao.observeTracksForPlaylist(FAVORITES_PLAYLIST_ID)
@@ -187,7 +208,8 @@ class PlaylistRepository @Inject constructor(
 
     fun playlistCustomArtwork(playlistId: Long): Flow<String?> = settingsStore.playlistCustomArtwork(playlistId)
 
-    val playlistCustomArtworks: Flow<Map<Long, String>> = settingsStore.playlistCustomArtworks
+    val playlistCustomArtworks: StateFlow<Map<Long, String>> = settingsStore.playlistCustomArtworks
+        .stateIn(repositoryScope, SharingStarted.Eagerly, emptyMap())
 
     suspend fun setPlaylistCustomArtwork(playlistId: Long, uri: String?) {
         settingsStore.setPlaylistCustomArtwork(playlistId, uri)

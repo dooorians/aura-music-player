@@ -39,7 +39,7 @@ object SectionHold {
     }
 
     /** Whether a row is about an artist that is now blocked ("Plus de X", "similar to X"): it goes with them, whatever else it holds. */
-    private fun aboutBlockedArtist(s: HomeSection, blocked: Set<String>): Boolean =
+    fun aboutBlockedArtist(s: HomeSection, blocked: Set<String>): Boolean =
         blocked.isNotEmpty() && (s.id.startsWith("artist:") || s.id.startsWith("similar:")) && ArtistNames.key(s.title) in blocked
 
     /**

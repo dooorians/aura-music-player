@@ -149,6 +149,7 @@ private val SETTINGS_PAGE_ROUTES = setOf(
     AuraDestination.TasteProfile.route,
     AuraDestination.LikedArtists.route,
     AuraDestination.BlockedArtists.route,
+    AuraDestination.Playlists.route,
 )
 
 fun isSettingsPageRoute(route: String?): Boolean =

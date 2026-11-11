@@ -21,12 +21,15 @@ class PlaylistsViewModel @Inject constructor(
     val recentIds: StateFlow<List<Long>> = settingsStore.recentPlaylistIds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val isLoaded: StateFlow<Boolean> = playlistRepository.isLoaded
 
     val playlists: StateFlow<List<PlaylistSummary>> = playlistRepository.playlists
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), playlistRepository.playlists.value)
 
     val customArtworks: StateFlow<Map<Long, String>> = playlistRepository.playlistCustomArtworks
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), playlistRepository.playlistCustomArtworks.value)
+
+    val tracksById: StateFlow<Map<String, com.ikko.aura.data.model.Track>> = playlistRepository.tracksById
 
     fun createPlaylist(name: String, customArtworkUri: String? = null) {
         val trimmed = name.trim()

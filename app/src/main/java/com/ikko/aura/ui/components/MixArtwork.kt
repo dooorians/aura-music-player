@@ -45,6 +45,43 @@ fun mixArtworkOf(id: String?): MixArtwork? = when (id) {
     else -> null
 }
 
+/** The modern WebP cover drawable resource for each mix category id. */
+@DrawableRes
+fun mixCoverRes(id: String?): Int? = when (id) {
+    "style" -> R.drawable.mix_cover_style
+    "disc" -> R.drawable.mix_cover_disc
+    "energy" -> R.drawable.mix_cover_energy
+    "fav" -> R.drawable.mix_cover_fav
+    "daily" -> R.drawable.mix_cover_daily
+    "new" -> R.drawable.mix_cover_new
+    "night" -> R.drawable.mix_cover_night
+    "chill" -> R.drawable.mix_cover_chill
+    else -> null
+}
+
+/**
+ * Returns the modern WebP mix cover drawable for a playlist if it matches one of the mix categories.
+ */
+@DrawableRes
+fun mixCoverForPlaylist(id: Long, name: String, autoKey: String? = null): Int? {
+    if (autoKey != null) {
+        mixCoverRes(autoKey)?.let { return it }
+    }
+    if (id == -2L) return mixCoverRes("fav")
+    val lower = name.trim().lowercase()
+    return when {
+        lower.contains("favori") || lower.contains("préféré") || lower.contains("prefere") -> mixCoverRes("fav")
+        lower.contains("nouveaut") || lower.contains("nouveau") || lower.contains("new") -> mixCoverRes("new")
+        lower.contains("du jour") || lower.contains("quotidien") || lower.contains("daily") -> mixCoverRes("daily")
+        lower.contains("découverte") || lower.contains("decouverte") || lower.contains("discovery") || lower.contains("disc") -> mixCoverRes("disc")
+        lower.contains("bouge") || lower.contains("énerg") || lower.contains("energ") -> mixCoverRes("energy")
+        lower.contains("chill") || lower.contains("détente") || lower.contains("detente") -> mixCoverRes("chill")
+        lower.contains("nuit") || lower.contains("night") -> mixCoverRes("night")
+        lower.contains("style") || lower.contains("genre") -> mixCoverRes("style")
+        else -> null
+    }
+}
+
 /**
  * Returns the animated mix artwork for a playlist if it matches one of the 5 categories (by autoKey, id or name).
  */

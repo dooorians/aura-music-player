@@ -141,9 +141,9 @@ fun HomeScreen(
     val recent = remember(state.resumeAlbums) { state.resumeAlbums.take(4) }
     val recentPairs = remember(recent) { recent.chunked(2) }
     val mixes = remember(state.cards) {
-        // "Tes préférés" and "Découvertes"; the first cards there are when one of them has nothing to play.
-        val wanted = listOf("fav", "disc").mapNotNull { id -> state.cards.firstOrNull { it.id == id } }
-        (wanted + state.cards).distinctBy { it.id }.take(2)
+        // The three mixes of the Home row, in the exact requested order: Nouveautés, Mix du jour, Favoris.
+        // If one has nothing to play yet, it is simply absent from state.cards and skipped.
+        MIX_COVER_ORDER.mapNotNull { id -> state.cards.firstOrNull { it.id == id } }
     }
 
     // The covers are decoded ahead at their size, so they are there at once.
@@ -218,36 +218,43 @@ fun HomeScreen(
             if (mixes.isNotEmpty()) {
                 item(key = "mixes_header_and_row", contentType = "mixes") {
                     Spacer(Modifier.height(u * 54f))
+                    val headingFontSize = designSp(46f)
+                    val headingLineHeight = designSp(54f)
+                    val headingLetterSpacing = designSp(46f * -0.02f)
+                    val mixesHeadingStyle = remember(headingFontSize, headingLineHeight, headingLetterSpacing) {
+                        TextStyle(
+                            fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold,
+                            fontSize = headingFontSize, lineHeight = headingLineHeight, letterSpacing = headingLetterSpacing,
+                        )
+                    }
+                    val hero = LocalHero.current
+                    val allKey = com.ikko.aura.navigation.settingsTripKey(com.ikko.aura.navigation.AuraDestination.Playlists.route)
+                    val allAnchor = remember { HeroAnchor() }
                     Row(
-                        Modifier.fillMaxWidth().height(u * 56f).padding(horizontal = u * 40f).heroRipple(),
+                        Modifier.fillMaxWidth().padding(horizontal = u * 40f).heroRipple()
+                            .heroAnchor(allKey, allAnchor)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                if (hero.begin(
+                                        key = allKey, uri = null, cacheKey = null, cover = allAnchor, radiusPx = 0f,
+                                        title = null, sub = null, drawCover = false,
+                                    )
+                                ) navController.navigate(com.ikko.aura.navigation.AuraDestination.Playlists.route) { launchSingleTop = true }
+                            },
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(u * 24f),
                     ) {
                         Text(
-                            "Mixes pour toi", color = Color.White.copy(alpha = 0.62f), maxLines = 1,
-                            style = TextStyle(
-                                fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold,
-                                fontSize = designSp(46f), lineHeight = designSp(54f), letterSpacing = designSp(46f * -0.02f),
-                            ),
+                            "Mixes pour toi", color = Color.White.copy(alpha = 0.62f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = mixesHeadingStyle,
                             modifier = Modifier.weight(1f),
                         )
-                        Box(
-                            modifier = Modifier
-                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                                    navController.navigate(com.ikko.aura.navigation.AuraDestination.Playlists.route)
-                                }
-                                .padding(horizontal = u * 20f, vertical = u * 12f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                "Tout voir", color = Color.White.copy(alpha = 0.62f), maxLines = 1,
-                                style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = designSp(32f), lineHeight = designSp(40f)),
-                            )
-                        }
+                        Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.42f), modifier = Modifier.size(u * 40f))
                     }
                     Spacer(Modifier.height(u * 24f))
-                    Row(Modifier.padding(horizontal = u * 40f), horizontalArrangement = Arrangement.spacedBy(u * 20f)) {
-                        mixes.forEach { card ->
-                            MixBanner(
+                    // Exactly one row of three mixes: tiles of 316 with 26 between them.
+                    Row(Modifier.padding(horizontal = u * 40f), horizontalArrangement = Arrangement.spacedBy(u * 26f)) {
+                        mixes.take(com.ikko.aura.data.home.HomeSections.PER_ROW).forEach { card ->
+                            MixTile(
                                 card = card,
                                 modifier = Modifier.weight(1f),
                                 onOpen = {
@@ -255,10 +262,11 @@ fun HomeScreen(
                                     if (route != null) navController.navigate(route)
                                     else playerViewModel.playQueue(card.content.tracks, card.content.startIndex, context = card.id)
                                 },
-                                onPlay = { playerViewModel.playQueue(card.content.tracks, card.content.startIndex, context = card.id) },
                             )
                         }
-                        if (mixes.size == 1) Spacer(Modifier.weight(1f))
+                        repeat(com.ikko.aura.data.home.HomeSections.PER_ROW - mixes.size.coerceAtMost(com.ikko.aura.data.home.HomeSections.PER_ROW)) {
+                            Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -719,128 +727,113 @@ private fun RecentAlbumRect(
     }
 }
 
+/** The three mixes of the Home row, in the exact requested order: Nouveautés, Mix du jour, Favoris. */
+private val MIX_COVER_ORDER = listOf("new", "daily", "fav")
+
+private fun mixCoverRes(id: String): Int? = when (id) {
+    "style" -> com.ikko.aura.R.drawable.mix_cover_style
+    "disc" -> com.ikko.aura.R.drawable.mix_cover_disc
+    "energy" -> com.ikko.aura.R.drawable.mix_cover_energy
+    "fav" -> com.ikko.aura.R.drawable.mix_cover_fav
+    "daily" -> com.ikko.aura.R.drawable.mix_cover_daily
+    "new" -> com.ikko.aura.R.drawable.mix_cover_new
+    "night" -> com.ikko.aura.R.drawable.mix_cover_night
+    "chill" -> com.ikko.aura.R.drawable.mix_cover_chill
+    else -> null
+}
+
 /**
- * 490 x 296, corners 24: the mix's cover filling it, a dark fall at its foot, its name and line, a play button. It opens
- * its playlist the way the library's playlist tiles do: the name and the line travel to the page, the rest of Home steps
- * back around it and comes back with it.
+ * One mix of the "Mixes pour toi" row: its picture (the name is drawn on it), square, with the corners of every cover. A tap opens the playlist
+ * it is (a trip from the tile, the page rising, the rest of Home stepping back from it and coming back with it) or plays it.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MixBanner(card: ForYouCard, modifier: Modifier, onOpen: () -> Unit, onPlay: () -> Unit) {
+private fun MixTile(card: ForYouCard, modifier: Modifier, onOpen: () -> Unit) {
     val u = designUnit()
     val hero = LocalHero.current
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val shape = RoundedCornerShape(u * 24f)
-    // A mix wears its gradient (see rememberCardArt), never an album's cover: the same picture as its page.
-    // Five of the mixes have an animated artwork (the same, whatever the day); the others wear their gradient.
-    val artwork = com.ikko.aura.ui.components.mixArtworkOf(card.id)
-    val ambienceArt = if (artwork == null) rememberMixArt(card.ambience, card.content.tracks, 512) else null
-    // It plays only while Home is the page on show.
-    val pageMotion = LocalPageMotion.current
-    val homeOnShow by remember(pageMotion) { androidx.compose.runtime.derivedStateOf { (pageMotion?.p ?: 0f) < 0.999f } }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val shape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
     // The playlist's own key, the one its page answers to: "playlist/<id>" is the route of a page that has a trip.
     val route = card.content.openRoute
     val heroKey = route?.takeIf { it.startsWith("playlist/") }?.let { "playlist:" + it.substringAfter("playlist/") }
     val coverAnchor = remember { HeroAnchor() }
     val titleAnchor = remember { HeroAnchor() }
     val subAnchor = remember { HeroAnchor() }
-    val bannerTitleFontSize = designSp(40f)
-    val bannerTitleLineHeight = designSp(48f)
-    val titleStyle = remember(bannerTitleFontSize, bannerTitleLineHeight) {
-        TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = bannerTitleFontSize, lineHeight = bannerTitleLineHeight)
+    val titleFontSize = designSp(38f)
+    val titleLineHeight = designSp(46f)
+    val titleLetterSpacing = designSp(38f * -0.01f)
+    val titleStyle = remember(titleFontSize, titleLineHeight, titleLetterSpacing) {
+        TextStyle(
+            fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
+            fontSize = titleFontSize, lineHeight = titleLineHeight, letterSpacing = titleLetterSpacing,
+        )
     }
-    val bannerSubFontSize = designSp(28f)
-    val bannerSubLineHeight = designSp(34f)
-    val subStyle = remember(bannerSubFontSize, bannerSubLineHeight) {
-        TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = bannerSubFontSize, lineHeight = bannerSubLineHeight)
+    val subFontSize = designSp(30f)
+    val subLineHeight = designSp(38f)
+    val subStyle = remember(subFontSize, subLineHeight) {
+        TextStyle(
+            fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
+            fontSize = subFontSize, lineHeight = subLineHeight,
+        )
     }
-    val line = mixLine(card)
+    val subText = if (card.id == "fav") "Tes favoris" else "Playlist"
+    // The picture is 1600 px square: decoded at a third of that (the tile is about 316), once for the run, shared with Playlists screen.
+    val picture by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = mixCoverRes(card.id)?.let { com.ikko.aura.ui.components.MixCoverCache.get(context, it) },
+        key1 = card.id,
+    ) {
+        val res = mixCoverRes(card.id)
+        if (res != null) {
+            value = com.ikko.aura.ui.components.MixCoverCache.get(context, res)
+        }
+    }
     Box(
         modifier
-            .height(u * 296f)
+            .aspectRatio(1f)
             .heroRipple(heroKey ?: "mix:${card.id}")
+            .then(if (heroKey != null) Modifier.heroAnchor(heroKey, coverAnchor) else Modifier)
             .clip(shape)
             .background(Color(0xFF1A1A20))
             .clickable {
                 if (heroKey == null) onOpen()
                 else if (hero.begin(
-                        key = heroKey,
-                        uri = null,
-                        cacheKey = null,
-                        cover = coverAnchor,
-                        radiusPx = with(density) { (u * 24f).toPx() },
-                        title = titleAnchor to HeroText(card.heading, Rect.Zero, titleStyle, Color.White.copy(alpha = 0.7f), maxLines = 1),
-                        sub = subAnchor to HeroText(line, Rect.Zero, subStyle, Color.White.copy(alpha = 0.78f), maxLines = 1),
+                        key = heroKey, uri = null, cacheKey = null, cover = coverAnchor,
+                        radiusPx = with(density) { 8.dp.toPx() },
+                        title = titleAnchor to HeroText(card.heading, Rect.Zero, titleStyle, Color.Transparent, maxLines = 1),
+                        sub = subAnchor to HeroText(subText, Rect.Zero, subStyle, Color.Transparent, maxLines = 1),
                         drawCover = false,
                         visibleFromY = with(density) { (u * 236f).toPx() },
                     )
                 ) onOpen()
             },
     ) {
-        Box(Modifier.fillMaxSize().then(if (heroKey != null) Modifier.heroAnchor(heroKey, coverAnchor) else Modifier)) {
-            if (artwork != null) com.ikko.aura.ui.components.MixArtworkView(artwork, Modifier.fillMaxSize(), playing = homeOnShow)
-            // Fades in over the dark ground once it is made (the first time only: after that it is kept).
-            else androidx.compose.animation.Crossfade(targetState = ambienceArt, animationSpec = androidx.compose.animation.core.tween(300), label = "mix-art") { art ->
-                if (art != null) {
-                    androidx.compose.foundation.Image(
-                        art.asImageBitmap(), card.heading,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
+        picture?.let { image ->
+            androidx.compose.foundation.Image(
+                image, card.heading, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+            )
         }
-        Box(
+        Column(
             Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(u * 170f)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))),
-        )
-        Column(Modifier.align(Alignment.BottomStart).padding(start = u * 24f, bottom = u * 22f, end = u * 110f)) {
+                .align(Alignment.BottomStart)
+                .padding(start = u * 20f, bottom = u * 20f)
+        ) {
             Text(
-                card.heading, color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                card.heading,
                 style = titleStyle,
+                color = Color.Transparent,
+                maxLines = 1,
                 modifier = if (heroKey != null) Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE) else Modifier,
             )
             Text(
-                line, color = Color.White.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                subText,
                 style = subStyle,
+                color = Color.Transparent,
+                maxLines = 1,
                 modifier = if (heroKey != null) Modifier.heroAnchor(heroKey, subAnchor, HeroState.ROLE_SUB) else Modifier,
             )
         }
-        // The button's touch area is the button: Compose widens any clickable to 48 dp, and this one is smaller (about 30), so the
-        // widened area ran out under the banner's corner and a tap there played instead of opening the playlist.
-        val viewConfiguration = androidx.compose.ui.platform.LocalViewConfiguration.current
-        val exactTouch = remember(viewConfiguration) {
-            object : androidx.compose.ui.platform.ViewConfiguration by viewConfiguration {
-                override val minimumTouchTargetSize = androidx.compose.ui.unit.DpSize.Zero
-            }
-        }
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides exactTouch) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = u * 16f, bottom = u * 16f)
-                    .size(u * 80f)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.26f))
-                    .clickable(onClick = onPlay),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(CupertinoIcons.Play, "Lire ${card.heading}", tint = Color.White, modifier = Modifier.size(u * 32f))
-            }
-        }
     }
-}
-
-/** The banner's line, as the design writes it for its two mixes. */
-private fun mixLine(card: ForYouCard): String = when (card.id) {
-    "fav" -> "Ce que tu aimes"
-    "disc" -> "Une sélection pour toi"
-    "chill" -> "Ambiance calme"
-    "night" -> "Pour finir la journée"
-    else -> card.kicker
 }
 
 private val STATION_PALETTES = listOf(

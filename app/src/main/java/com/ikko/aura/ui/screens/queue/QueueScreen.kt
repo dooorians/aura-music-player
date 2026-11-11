@@ -56,6 +56,15 @@ import com.ikko.aura.ui.components.LocalHero
 import com.ikko.aura.ui.components.heroPageOut
 import com.ikko.aura.ui.components.heroRise
 import com.ikko.aura.ui.components.suppressEdgeBackRipple
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.ikko.aura.ui.components.designSp
+import com.ikko.aura.ui.components.designUnit
+import com.ikko.aura.ui.components.heroRipple
+import com.ikko.aura.ui.theme.AuraFontFamily
 
 @Composable
 fun QueueScreen(
@@ -64,6 +73,19 @@ fun QueueScreen(
 ) {
     val uiState by playerViewModel.uiState.collectAsStateWithLifecycle()
     val hero = LocalHero.current
+    val u = designUnit()
+    val fontSize = designSp(84f)
+    val lineHeight = designSp(96f)
+    val letterSpacing = designSp(84f * -0.03f)
+    val titleStyle = remember(fontSize, lineHeight, letterSpacing) {
+        TextStyle(
+            fontFamily = AuraFontFamily,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = fontSize,
+            lineHeight = lineHeight,
+            letterSpacing = letterSpacing,
+        )
+    }
 
     val sheetCard = com.ikko.aura.LocalSheetCard.current
     androidx.activity.compose.BackHandler(enabled = sheetCard.owner == null || sheetCard.leavingSideways) {
@@ -72,20 +94,31 @@ fun QueueScreen(
     }
 
     MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
-    GradientScreenScaffold(modifier = Modifier.suppressEdgeBackRipple()) {
+    GradientScreenScaffold(
+        applyStatusBarInset = false,
+        modifier = Modifier.suppressEdgeBackRipple(),
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(u * 236f)
+                .padding(top = u * 112f, start = u * 40f, end = u * 40f, bottom = u * 24f),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "File d'attente",
-                style = MaterialTheme.typography.headlineLarge,
-                color = AuraColors.TextPrimary,
-                modifier = Modifier.heroRise(0),
+                color = Color.White,
+                style = titleStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .heroRipple(blend = androidx.compose.ui.graphics.BlendMode.Plus, baseAlpha = { 0.42f })
+                    .heroRise(0),
             )
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(u * 16f),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.heroRise(1),
             ) {
@@ -102,12 +135,12 @@ fun QueueScreen(
                         ).show()
                     },
                     tone = if (autoplay) ButtonTone.Primary else ButtonTone.Neutral,
-                    size = 40.dp,
+                    size = u * 96f,
                 ) {
                     androidx.compose.material3.Icon(
                         com.ikko.aura.ui.theme.CupertinoIcons.Radio,
                         contentDescription = "Lecture automatique de musique similaire : " + if (autoplay) "activée" else "désactivée",
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(u * 44f),
                     )
                 }
                 // Only offered when there is something to clear beyond the track playing.
@@ -125,7 +158,14 @@ fun QueueScreen(
         }
 
         if (uiState.queue.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().heroRise(1).heroPageOut(), contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .heroRise(1)
+                    .heroPageOut(),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
                     text = "Rien en cours de lecture",
                     style = MaterialTheme.typography.bodyLarge,
@@ -143,7 +183,10 @@ fun QueueScreen(
             listState = listState,
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = LocalPlayerPillHeight.current + 12.dp),
             onRowLongClick = menu::show,
-            modifier = Modifier.heroPageOut().listTopBlur(listState),
+            modifier = Modifier
+                .weight(1f)
+                .heroPageOut()
+                .listTopBlur(listState),
             dimPlayed = true,
             animateEntry = true,
         )

@@ -1,5 +1,7 @@
 package com.ikko.aura.ui.screens.settings
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,7 +13,9 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -46,12 +50,63 @@ fun HomeSectionScreen(
     settingsViewModel: SettingsViewModel = hiltViewModel(),
     homeViewModel: HomeWidgetsViewModel = hiltViewModel(),
 ) {
-    val section = remember { HomeSectionAll.section }
-    if (section == null) {
+    val initialSection = remember { HomeSectionAll.section }
+    if (initialSection == null) {
         LaunchedEffect(Unit) { navController.popBackStack() }
         return
     }
-    val items = remember(section) { (section.albums + section.spare).distinctBy { it.key } }
+
+    val refused by homeViewModel.refusedAlbumKeys.collectAsStateWithLifecycle(emptySet())
+    val blockedList by homeViewModel.blockedArtists.collectAsStateWithLifecycle(emptyList())
+    val blocked = remember(blockedList) { blockedList.mapTo(HashSet()) { it.key } }
+
+    val homeState by homeViewModel.homeState.collectAsStateWithLifecycle()
+    val liveSection = remember(homeState.sections, initialSection.id) {
+        homeState.sections.firstOrNull { it.id == initialSection.id }
+    }
+
+    var currentItems by remember(initialSection) {
+        mutableStateOf((initialSection.albums + initialSection.spare).distinctBy { it.key })
+    }
+    val targetCount = remember(initialSection) { currentItems.size }
+
+    // If the entire section is about an artist that gets blocked, leave the page gracefully
+    LaunchedEffect(blocked) {
+        if (com.ikko.aura.data.home.SectionHold.aboutBlockedArtist(initialSection, blocked)) {
+            navController.popBackStack()
+        }
+    }
+
+    // Reconcile items whenever dislikes, blocked artists, or live pools change
+    LaunchedEffect(refused, blocked, liveSection, homeState.rotation) {
+        val kept = currentItems.filterNot { com.ikko.aura.data.home.SectionHold.gone(it, blocked, refused) }
+        val needed = (targetCount - kept.size).coerceAtLeast(0)
+        if (needed > 0) {
+            val pool = homeViewModel.poolFor(initialSection.id)
+            val candidateSource = (liveSection?.let { it.albums + it.spare }.orEmpty() + initialSection.spare + pool)
+                .distinctBy { it.key }
+            val takenKeys = kept.mapTo(HashSet()) { it.key }
+            val replacements = candidateSource.filter { candidate ->
+                candidate.key !in takenKeys && !com.ikko.aura.data.home.SectionHold.gone(candidate, blocked, refused)
+            }.take(needed)
+            val updated = kept + replacements
+            if (updated != currentItems) {
+                currentItems = updated
+            }
+        } else if (kept.size != currentItems.size) {
+            currentItems = kept
+        }
+    }
+
+    // Keep the in-memory section snapshot in sync for back-navigation
+    LaunchedEffect(currentItems) {
+        val baseAlbums = initialSection.albums.size
+        HomeSectionAll.section = initialSection.copy(
+            albums = currentItems.take(baseAlbums),
+            spare = currentItems.drop(baseAlbums),
+        )
+    }
+
     val ui by settingsViewModel.uiState.collectAsStateWithLifecycle()
     // The album grid's layouts; the list has no tile of its own here, it takes two columns.
     val columns = if (ui.albumLayoutMode == AlbumLayoutMode.GRID_3) 3 else 2
@@ -64,7 +119,7 @@ fun HomeSectionScreen(
     val resolveSong: suspend (com.ikko.aura.data.home.SectionAlbum) -> com.ikko.aura.data.model.Track? = remember(homeViewModel) {
         { item -> kotlinx.coroutines.withTimeoutOrNull(8_000L) { homeViewModel.songFor(item.title, item.artist) } }
     }
-    val title = remember(section) { listOfNotNull(section.kicker, section.title).joinToString(" ") }
+    val title = remember(initialSection) { listOfNotNull(initialSection.kicker, initialSection.title).joinToString(" ") }
     GradientScreenScaffold(applyStatusBarInset = false) {
         MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
             Box(Modifier.fillMaxSize()) {
@@ -78,10 +133,16 @@ fun HomeSectionScreen(
                     item(key = "home_section_header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                         Box(Modifier.takeBackPadding(u * 40f)) { SettingsHeader(title) {} }
                     }
-                    itemsIndexed(items, key = { _, it -> it.key }, contentType = { _, _ -> "tile" }) { index, item ->
+                    itemsIndexed(currentItems, key = { _, it -> it.key }, contentType = { _, _ -> "tile" }) { index, item ->
                         SectionTile(
-                            item = item, section = section,
-                            modifier = Modifier.heroRise(index, rows = true),
+                            item = item, section = initialSection,
+                            modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = tween(320, easing = FastOutSlowInEasing),
+                                    placementSpec = tween(380, easing = FastOutSlowInEasing),
+                                    fadeOutSpec = tween(160),
+                                )
+                                .heroRise(index, rows = true),
                             navController = navController, playerViewModel = playerViewModel,
                             resolveRef = resolveRef, onLongPress = { menu.show(it) }, tracksOf = tracksOf,
                             onBlockArtist = homeViewModel::blockArtist,

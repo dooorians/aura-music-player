@@ -1374,6 +1374,7 @@ private fun HeroPanel(
                                     },
                                 ),
                         )
+                        Spacer(Modifier.height(designUnit() * 6f))
                         Text(
                             text = shown?.artist ?: "—",
                             style = MaterialTheme.typography.bodyLarge.copy(
@@ -1393,7 +1394,6 @@ private fun HeroPanel(
                                             .heroAnchor("artist:${shown.artistId}", heroSubAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE, text = shown.artist, fromPlayer = true)
                                     } else Modifier,
                                 )
-                                .padding(top = designUnit() * 6f)
                                 .clip(RoundedCornerShape(6.dp))
                                 .then(
                                     if (shown == null) {

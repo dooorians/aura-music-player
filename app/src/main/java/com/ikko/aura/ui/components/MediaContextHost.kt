@@ -256,6 +256,8 @@ fun MediaContextHost(
                         val page = shown.ref?.let { playerViewModel.streamedAlbumTracks(it) }.orEmpty()
                         playerViewModel.dislikeAlbum(shown.ref, shown.title, shown.artist, (shown.tracks + page).distinctBy { it.id })
                     }
+                } else if (shown is LibraryContextTarget.AlbumTarget) {
+                    playerViewModel.dislikeAlbum(shown.album.remoteId, shown.album.title, shown.album.artist, shown.tracks)
                 } else withTracks(shown) { it.forEach(playerViewModel::dislike) }
             },
             onShare = { shareMedia(context, shown) },
