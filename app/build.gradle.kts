@@ -52,6 +52,7 @@ android {
 
     buildTypes {
         release {
+            applicationIdSuffix = ".debug"
             // Signed with the debug key so a release build can simply be installed on the device
             // for testing — performance can only be judged here (the debug build's Compose
             // instrumentation makes it 5-6x slower and no build flag closes that gap).
