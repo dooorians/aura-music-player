@@ -682,8 +682,19 @@ class HomeWidgetsViewModel @Inject constructor(
                 // to it and there is something; the selection from the library (below) otherwise.
                 val generated = if (recoConsent && com.ikko.aura.reco.RecoKind.ofKey(spec.id) != null) recoItems[spec.id].orEmpty() else emptyList()
                 if (generated.isNotEmpty()) {
-                    val tracks = generated.map { with(com.ikko.aura.reco.RecoItemTracks) { it.toTrack() } }
+                    val tracks = generated.map { with(com.ikko.aura.reco.RecoItemTracks) { it.toTrack() } }.take(MIX_SIZE)
                     val playlistId = aux.autoPlaylistIds[spec.id]
+                    val existingCount = playlistId?.let { id -> playlists.firstOrNull { it.id == id }?.trackCount } ?: 0
+                    if (playlistId == null || existingCount == 0) {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            val id = runCatching {
+                                playlistRepository.replaceAutoPlaylist(spec.id, spec.heading, tracks, System.currentTimeMillis())
+                            }.getOrNull()
+                            if (id != null && auxData.value.autoPlaylistIds[spec.id] != id) {
+                                auxData.value = auxData.value.copy(autoPlaylistIds = auxData.value.autoPlaylistIds + (spec.id to id))
+                            }
+                        }
+                    }
                     val updatedAt = recoStatus[spec.id]?.generatedAtMs ?: 0L
                     val kicker = if (updatedAt > 0) "Mis à jour le " + java.time.Instant.ofEpochMilli(updatedAt)
                         .atZone(java.time.ZoneId.systemDefault())
@@ -727,15 +738,23 @@ class HomeWidgetsViewModel @Inject constructor(
                     }
                     resolved.copy(tracks = tracks)
                 }
-                if (spec.weekly && !content.isEmpty) {
+                if ((spec.weekly || spec.id == "daily") && !content.isEmpty) {
                     val existingId = aux.autoPlaylistIds[spec.id]
-                    if (existingId != null) {
+                    val existingCount = existingId?.let { id -> playlists.firstOrNull { it.id == id }?.trackCount } ?: 0
+                    if (existingId != null && existingCount > 0) {
                         content = content.copy(openRoute = AuraDestination.PlaylistPattern.route(existingId.toString()))
                     } else {
                         val tracksToSave = content.tracks
+                        if (existingId != null) {
+                            content = content.copy(openRoute = AuraDestination.PlaylistPattern.route(existingId.toString()))
+                        }
                         viewModelScope.launch(Dispatchers.IO) {
                             val id = runCatching {
-                                playlistRepository.autoPlaylist(spec.id, spec.heading, System.currentTimeMillis()) { tracksToSave }
+                                if (existingId != null) {
+                                    playlistRepository.replaceAutoPlaylist(spec.id, spec.heading, tracksToSave, System.currentTimeMillis())
+                                } else {
+                                    playlistRepository.autoPlaylist(spec.id, spec.heading, System.currentTimeMillis()) { tracksToSave }
+                                }
                             }.getOrNull()
                             if (id != null && auxData.value.autoPlaylistIds[spec.id] != id) {
                                 auxData.value = auxData.value.copy(autoPlaylistIds = auxData.value.autoPlaylistIds + (spec.id to id))
