@@ -408,7 +408,7 @@ class RecoPipeline(
         const val MAX_SIMILAR_ARTISTS = 40
         const val MAX_HIT_LOOKUPS = 16
         const val MAX_TAG_LOOKUPS = 150
-        const val MAX_FEATURE_LOOKUPS = 200
+        const val MAX_FEATURE_LOOKUPS = 400
         const val FEATURE_BUDGET_MS = 45_000L
     }
 }
