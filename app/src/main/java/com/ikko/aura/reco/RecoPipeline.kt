@@ -171,7 +171,7 @@ class RecoPipeline(
         for (kind in order.filter { it in kinds }) {
             val spec = Ranker.specOf(kind)
             var picks: List<Pick> = emptyList()
-            for (attempt in 0 until 6) {
+            for (attempt in 0 until 15) {
                 currentCoroutineContext().ensureActive()
                 val ctx = ctxBase.copy(hidden = hidden + rejected)
                 val usedNow = HashSet(used)
@@ -404,12 +404,12 @@ class RecoPipeline(
     private companion object {
         /** After an attempt that kept the previous playlist, the next automatic one waits this long. */
         const val RETRY_AFTER_MS = 6L * 60 * 60 * 1000
-        const val MAX_DATE_LOOKUPS = 80
+        const val MAX_DATE_LOOKUPS = 250
         const val MAX_SONG_CHECKS = 120
         const val MAX_SIMILAR_ARTISTS = 40
         const val MAX_HIT_LOOKUPS = 16
         const val MAX_TAG_LOOKUPS = 150
-        const val MAX_FEATURE_LOOKUPS = 400
+        const val MAX_FEATURE_LOOKUPS = 800
         const val FEATURE_BUDGET_MS = 45_000L
     }
 }
