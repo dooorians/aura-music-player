@@ -81,7 +81,7 @@ object QueryPlan {
             .take(14).forEach { s -> out += RecoQuery.SimilarTo(s.title, s.artist, profile.creditAffinity(ArtistNames.split(s.artist)).coerceAtLeast(0.3)) }
         // The recent releases of the artists played the most: asked for by name, as a search for "<artist>" alone answers
         // with their best-known songs, which are rarely their newest.
-        if (RecoKind.NEW in kinds) artists.take(8).forEach { k -> out += RecoQuery.ByArtist(profile.nameOf(k), profile.affinity(k), "new song") }
+        if (RecoKind.NEW in kinds) artists.take(16).forEach { k -> out += RecoQuery.ByArtist(profile.nameOf(k), profile.affinity(k), "new song") }
         if (RecoKind.DISCOVERY in kinds || RecoKind.DAILY in kinds) {
             // Only genres that say something: a tag like "Music" or "Other" is not a taste, and a one-word catch-all asks
             // the source for whatever it ranks first.

@@ -98,7 +98,11 @@ class RecoPipeline(
         val variation = kinds.maxOf { Renewal.variationOf(it, now, zone) }
         // Similar artists from Last.fm and Deezer related graphs: verified and deduplicated
         val similarQueries = runCatching { similarArtistQueries(insight, profile, blocked) }.getOrDefault(emptyList())
-        val queries = similarQueries + QueryPlan.build(profile, kinds, variation, blocked)
+        val (recentQueries, recentDates) = if (RecoKind.NEW in kinds) {
+            runCatching { recentReleaseQueries(profile, blocked, similarQueries, now) }.getOrDefault(emptyList<RecoQuery>() to emptyMap())
+        } else emptyList<RecoQuery>() to emptyMap()
+        val queries = (similarQueries + recentQueries + QueryPlan.build(profile, kinds, variation, blocked))
+            .distinctBy { it.javaClass to it.text.lowercase() }
         val gathered = CandidateGatherer.gather(live, queries)
         if (gathered.candidates.isEmpty()) {
             kinds.forEach { store.keep(it, STATUS_UNAVAILABLE, now) }
@@ -125,7 +129,11 @@ class RecoPipeline(
         val sourcesById = live.associateBy { it.id }
         // What each source said about a song when asked, kept for the whole renewal: a song is looked up once.
         val checked = HashMap<String, Verification>()
-        var pool = withCollabs(CandidateMerger.merge(gathered.candidates, sourceOrder), profile)
+        var pool = withCollabs(CandidateMerger.merge(gathered.candidates, sourceOrder), profile).map { c ->
+            if (c.release.reliability != DateReliability.EXACT) {
+                recentDates[c.identity]?.let { d -> c.copy(release = Release.ofDate(d)) } ?: c
+            } else c
+        }
         insight?.let { i ->
             val before = pool.size
             pool = runCatching { TasteGate(i, profile, store.blockedNames()).apply(pool) }.getOrDefault(pool)
@@ -285,6 +293,63 @@ class RecoPipeline(
             verifiedSimilar += RecoQuery.SimilarArtist(candidateName, seedName, (0.45 + s * 0.2).coerceAtMost(0.8))
         }
         verifiedSimilar
+    }
+
+    /** Recent albums/singles/EPs released in the last [Ranker.NEW_DAYS] days by the listener's top artists and similar artists (via Deezer). */
+    private suspend fun recentReleaseQueries(
+        profile: TasteProfile,
+        blocked: Set<String>,
+        similarQueries: List<RecoQuery>,
+        nowMs: Long,
+    ): Pair<List<RecoQuery>, Map<String, java.time.LocalDate>> = coroutineScope {
+        val auth = authority ?: return@coroutineScope emptyList<RecoQuery>() to emptyMap()
+        val dz = deezerClient ?: return@coroutineScope emptyList<RecoQuery>() to emptyMap()
+        val today = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        val cutoff = today.minusDays(Ranker.NEW_DAYS.toLong())
+        val officialTypes = setOf("album", "single", "ep")
+        val topSeeds = profile.topArtists(24, excluding = blocked).map { k -> profile.nameOf(k) to profile.affinity(k) }
+        val similarSeeds = similarQueries.filterIsInstance<RecoQuery.SimilarArtist>().take(16).map { it.name to it.affinity }
+        val artistsToCheck = (topSeeds + similarSeeds).distinctBy { ArtistNames.key(it.first) }
+        val gate = Semaphore(6)
+        val recentAlbums = withTimeoutOrNull(14_000L) {
+            artistsToCheck.map { (name, aff) ->
+                async {
+                    gate.withPermit {
+                        val dId = auth.resolve(name, profile.genres.keys)?.deezerId ?: return@withPermit emptyList()
+                        runCatching { dz.getArtistAlbums(dId, limit = 100) }.getOrDefault(emptyList())
+                            .mapNotNull { alb ->
+                                if (alb.recordType !in officialTypes) return@mapNotNull null
+                                val d = alb.releaseDate?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: return@mapNotNull null
+                                if (!d.isAfter(cutoff) || d.isAfter(today.plusDays(1))) return@mapNotNull null
+                                Triple(name, aff, alb to d)
+                            }
+                            .sortedByDescending { it.third.second }
+                            .take(2)
+                    }
+                }
+            }.awaitAll().flatten()
+        }.orEmpty().sortedByDescending { it.third.second }.take(36)
+
+        val queries = ArrayList<RecoQuery>()
+        val dates = HashMap<String, java.time.LocalDate>()
+        withTimeoutOrNull(12_000L) {
+            recentAlbums.map { (artistName, aff, albPair) ->
+                async {
+                    gate.withPermit {
+                        val (alb, date) = albPair
+                        val tracks = runCatching { dz.getAlbumTracks(alb.id) }.getOrDefault(emptyList()).take(2)
+                        Triple(artistName, aff, tracks to date)
+                    }
+                }
+            }.awaitAll()
+        }.orEmpty().forEach { (artistName, aff, pair) ->
+            val (tracks, date) = pair
+            for (t in tracks) {
+                queries += RecoQuery.ByArtist(artistName, aff, t.title)
+                dates[TrackIdentity.key(t.title, artistName)] = date
+            }
+        }
+        queries.take(48) to dates
     }
 
     /** The tags of the artists the candidates are by, the ones with the closest tie to the listener first. */
