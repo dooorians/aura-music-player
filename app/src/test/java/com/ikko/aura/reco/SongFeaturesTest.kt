@@ -55,4 +55,39 @@ class SongFeaturesTest {
             assertTrue("${kind.key} accepts $needed", needed >= if (kind == RecoKind.NEW) 5 else 10)
         }
     }
+
+    @Test fun `freqblog bulk parses bpm, audio features and mood tags`() = runBlocking {
+        val client = FreqBlogClient(
+            apiKey = "test-key",
+            post = {
+                FreqBlogAnswer(
+                    200,
+                    """
+                    {
+                      "results": [
+                        {
+                          "track_name": "Uptown Funk",
+                          "artist_name": "Mark Ronson",
+                          "bpm": 116.69,
+                          "loudness_db": -5.2,
+                          "energy": 0.451,
+                          "acousticness": 0.01,
+                          "valence": 0.503,
+                          "danceability": 0.851,
+                          "mood": "energetic"
+                        }
+                      ]
+                    }
+                    """.trimIndent(),
+                )
+            },
+        )
+        val map = client.bulkFeatures(listOf("Uptown Funk" to "Mark Ronson"))
+        val f = map[TrackIdentity.key("Uptown Funk", "Mark Ronson")]
+        assertNotNull(f)
+        assertEquals(116.69, f!!.bpm!!, 1e-6)
+        assertEquals(-5.2, f.loudnessDb!!, 1e-6)
+        assertEquals(0.451, f.feel!!.energy, 1e-6)
+        assertEquals(listOf("energetic"), f.tags)
+    }
 }

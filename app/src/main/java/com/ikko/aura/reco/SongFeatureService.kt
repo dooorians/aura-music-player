@@ -29,6 +29,7 @@ class SongFeatureService @Inject constructor(
     private val deezer: DeezerClient,
     private val lastFm: LastFm,
     private val previews: PreviewAnalyzer,
+    private val freqBlog: FreqBlogClient,
 ) : SongFeatureSource {
 
     override suspend fun featuresOf(songs: List<Candidate>, budgetMs: Long): Map<String, SongFeatures> {
@@ -44,12 +45,33 @@ class SongFeatureService @Inject constructor(
             if (!fresh) todo += c else if (row!!.found) out[c.identity] = row.toFeatures()
         }
         val learned = Collections.synchronizedList(ArrayList<SongFeaturesEntity>())
+        val remaining = ArrayList<Candidate>()
+        val fbResults = withTimeoutOrNull(minOf(budgetMs, 15_000L)) {
+            runCatching { freqBlog.bulkFeatures(todo.map { it.title to it.artist }) }.getOrDefault(emptyMap())
+        }.orEmpty()
+        for (c in todo) {
+            val fb = fbResults[c.identity]
+            if (fb != null && (fb.feel != null || fb.bpm != null)) {
+                val f = SongFeatures(bpm = fb.bpm ?: c.bpm, gainDb = fb.loudnessDb, trackTags = fb.tags, probe = null, feel = fb.feel)
+                out[c.identity] = f
+                val feel = fb.feel
+                learned += SongFeaturesEntity(
+                    c.identity, f.bpm ?: 0.0, f.gainDb, fb.tags.joinToString("\u0000"), true, now,
+                    probed = 2,
+                    feelEnergy = feel?.energy ?: 0.0, feelAcoustic = feel?.acousticness ?: 0.0, feelValence = feel?.valence ?: 0.0,
+                    feelDance = feel?.danceability ?: 0.0, feelLoud = feel?.loudness ?: 0.0, feelTempo = feel?.tempo ?: 0.0,
+                    felt = if (feel != null) 1 else 2,
+                )
+            } else {
+                remaining += c
+            }
+        }
         withTimeoutOrNull(budgetMs) {
             val gate = Semaphore(4)
             // Listening to a preview is the heavy part (download, decode, analysis): two at a time.
             val listening = Semaphore(2)
             coroutineScope {
-                todo.map { c ->
+                remaining.map { c ->
                     async {
                         gate.withPermit {
                             var failed = false

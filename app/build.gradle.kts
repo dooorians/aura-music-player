@@ -45,6 +45,7 @@ android {
         }
         buildConfigField("String", "LASTFM_KEY", "\"${localProps.getProperty("lastfm.apiKey", "").trim()}\"")
         buildConfigField("String", "LASTFM_SECRET", "\"${localProps.getProperty("lastfm.secret", "").trim()}\"")
+        buildConfigField("String", "FREQBLOG_KEY", "\"${localProps.getProperty("freqblog.apiKey", "").trim()}\"")
         buildConfigField("String", "QA_INFO", "\"\"")
 
         vectorDrawables { useSupportLibrary = true }
