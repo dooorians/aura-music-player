@@ -40,13 +40,13 @@ class SongFeatureService @Inject constructor(
         val todo = ArrayList<Candidate>()
         for (c in wanted) {
             val row = kept[c.identity]
-            // A song found before the previews were listened to is looked up again, to hear its preview.
-            val fresh = row != null && now - row.fetchedAt < (if (row.found) FOUND_TTL_MS else MISSING_TTL_MS) && !(row.found && row.probed == 0 && row.felt == 0)
+            // A song cached before audio feel features were fetched is enriched once via FreqBlog.
+            val fresh = row != null && now - row.fetchedAt < (if (row.found) FOUND_TTL_MS else MISSING_TTL_MS) && !(row.found && row.felt == 0)
             if (!fresh) todo += c else if (row.found) out[c.identity] = row.toFeatures()
         }
         val learned = Collections.synchronizedList(ArrayList<SongFeaturesEntity>())
         val remaining = ArrayList<Candidate>()
-        val fbResults = if (todo.isEmpty()) emptyMap() else withTimeoutOrNull(minOf(budgetMs, 15_000L)) {
+        val fbResults = if (todo.isEmpty()) emptyMap() else withTimeoutOrNull(minOf(budgetMs, 35_000L)) {
             runCatching { freqBlog.bulkFeatures(todo.map { it.title to it.artist }) }.getOrDefault(emptyMap())
         }.orEmpty()
         for (c in todo) {
