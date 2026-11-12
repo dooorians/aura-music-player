@@ -40,8 +40,8 @@ class SongFeatureService @Inject constructor(
         val todo = ArrayList<Candidate>()
         for (c in wanted) {
             val row = kept[c.identity]
-            // A song cached before audio feel features were fetched is enriched once via FreqBlog.
-            val fresh = row != null && now - row.fetchedAt < (if (row.found) FOUND_TTL_MS else MISSING_TTL_MS) && !(row.found && row.felt == 0)
+            // A song cached without FreqBlog/audio feel features (felt == 0 or legacy ReccoBeats miss felt == 2) is enriched once via FreqBlog.
+            val fresh = row != null && now - row.fetchedAt < (if (row.found) FOUND_TTL_MS else MISSING_TTL_MS) && !(row.found && (row.felt == 0 || row.felt == 2))
             if (!fresh) todo += c else if (row.found) out[c.identity] = row.toFeatures()
         }
         val learned = Collections.synchronizedList(ArrayList<SongFeaturesEntity>())
@@ -60,7 +60,7 @@ class SongFeatureService @Inject constructor(
                     probed = 2,
                     feelEnergy = feel?.energy ?: 0.0, feelAcoustic = feel?.acousticness ?: 0.0, feelValence = feel?.valence ?: 0.0,
                     feelDance = feel?.danceability ?: 0.0, feelLoud = feel?.loudness ?: 0.0, feelTempo = feel?.tempo ?: 0.0,
-                    felt = if (feel != null) 1 else 2,
+                    felt = if (feel != null) 1 else 3,
                 )
             } else {
                 remaining += c
@@ -96,7 +96,7 @@ class SongFeatureService @Inject constructor(
                                 probeBpm = probe?.bpm ?: 0.0, probeConf = probe?.beatConfidence ?: 0.0, probeRmsDb = probe?.rmsDb ?: 0.0,
                                 probeLow = probe?.lowShare ?: 0.0, probeVar = probe?.variability ?: 0.0, probed = if (probe != null) 1 else 2,
                                 feelEnergy = feel?.energy ?: 0.0, feelAcoustic = feel?.acousticness ?: 0.0, feelValence = feel?.valence ?: 0.0,
-                                feelDance = feel?.danceability ?: 0.0, feelLoud = feel?.loudness ?: 0.0, feelTempo = feel?.tempo ?: 0.0, felt = if (feel != null) 1 else 2,
+                                feelDance = feel?.danceability ?: 0.0, feelLoud = feel?.loudness ?: 0.0, feelTempo = feel?.tempo ?: 0.0, felt = if (feel != null) 1 else 3,
                             )
                         }
                     }
