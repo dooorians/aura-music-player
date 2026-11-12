@@ -56,6 +56,11 @@ class AiPlaylistAssistant(
 /** The library as Room and the media index know it. */
 class RoomAiTrackSource @Inject constructor(
     private val dao: AiPlaylistDao,
+    private val smartDao: com.ikko.aura.reco.SmartDao,
+    private val metaDao: com.ikko.aura.reco.TrackMetaDao,
+    private val localGenres: com.ikko.aura.reco.LocalGenres,
+    private val acoustics: com.ikko.aura.reco.AcousticBridge,
+    private val enricher: com.ikko.aura.reco.LastFmEnricher,
     private val music: MusicRepository,
     private val streamed: com.ikko.aura.source.ytm.YtmLibrary,
     private val recommendations: com.ikko.aura.reco.RecommendationEngine,
@@ -75,11 +80,119 @@ class RoomAiTrackSource @Inject constructor(
         recommendations.items.first().values.flatten().distinctBy { it.trackId }
             .map { with(com.ikko.aura.reco.RecoItemTracks) { it.toTrack() } }
     }.getOrDefault(emptyList())
-    override suspend fun artistGenres(): Map<String, String> = dao.artistGenres().associate { it.artistKey to it.genresJson }
-    override suspend fun rows(query: TrackQuery): List<AiTrackRow> =
-        dao.candidates(query.anyTempo, query.lo, query.hi, query.halfLo, query.halfHi, query.doubleLo, query.doubleHi, query.limit)
+    override suspend fun artistGenres(): Map<String, String> {
+        val out = HashMap<String, LinkedHashSet<String>>()
+        for (row in runCatching { dao.artistGenres() }.getOrDefault(emptyList())) {
+            val arr = runCatching { org.json.JSONArray(row.genresJson) }.getOrNull() ?: continue
+            val set = out.getOrPut(row.artistKey) { LinkedHashSet() }
+            for (i in 0 until arr.length()) {
+                val g = arr.optString(i).trim()
+                if (g.isNotEmpty()) set += g
+            }
+        }
+        for ((key, rawTags) in runCatching { enricher.cachedTagsSnapshot() }.getOrDefault(emptyMap())) {
+            val normalized = rawTags.mapNotNull { com.ikko.aura.reco.GenreNormalizer.normalize(it) }
+                .filterNot { it.lowercase() in com.ikko.aura.reco.TasteGate.NOISE }
+            if (normalized.isNotEmpty()) {
+                val set = out.getOrPut(key) { LinkedHashSet() }
+                set.addAll(normalized)
+            }
+        }
+        val lib = library()
+        var triggered = 0
+        for (t in lib) {
+            if (triggered >= 25) break
+            val pKey = com.ikko.aura.reco.ArtistNames.primaryKey(t.artist)
+            if (pKey.isNotEmpty() && pKey !in out) {
+                triggered++
+                enricher.listened(com.ikko.aura.reco.ArtistNames.primary(t.artist))
+            }
+        }
+        return out.filterValues { it.isNotEmpty() }.mapValues { (_, v) -> org.json.JSONArray(v.toList()).toString() }
+    }
+    override suspend fun rows(query: TrackQuery): List<AiTrackRow> {
+        val lib = library()
+        if (lib.isEmpty()) {
+            return dao.candidates(query.anyTempo, query.lo, query.hi, query.halfLo, query.halfHi, query.doubleLo, query.doubleHi, query.limit)
+        }
+        val tagsById = runCatching { metaDao.allTags() }.getOrDefault(emptyList()).associateBy { it.trackId }
+        val canonById = lib.associate { it.id to com.ikko.aura.reco.TrackIdentity.canonicalKey(it.artist, it.title) }
+        val statsIndex = com.ikko.aura.reco.StatsIndex(runCatching { smartDao.allStats() }.getOrDefault(emptyList()), canonById)
+        val mediaGenres = runCatching { localGenres.byTrackId() }.getOrDefault(emptyMap())
+        val sound = runCatching { acoustics.of(lib.map { it.id }) }.getOrDefault(emptyMap())
+        val artistMap = artistGenres()
+        val blockedArtists = runCatching { smartDao.allArtists() }.getOrDefault(emptyList())
+            .filter { it.isBlocked }.mapTo(HashSet()) { it.artistKey }
+        val featuresByKey = lib.map { com.ikko.aura.reco.TrackIdentity.key(it.title, it.artist) }.distinct()
+            .chunked(400)
+            .flatMap { runCatching { metaDao.songFeatures(it) }.getOrDefault(emptyList()) }
+            .associateBy { it.identity }
+
+        return lib.mapNotNull { t ->
+            val pKey = com.ikko.aura.reco.ArtistNames.primaryKey(t.artist)
+            val stat = statsIndex.of(t.id, canonById[t.id])
+            if (stat?.isDisliked == true || pKey in blockedArtists) return@mapNotNull null
+
+            val tag = tagsById[t.id]
+            val ac = sound[t.id]
+            val feat = featuresByKey[com.ikko.aura.reco.TrackIdentity.key(t.title, t.artist)]
+
+            val rawBpm = tag?.bpm?.takeIf { it > 0.0 }
+                ?: ac?.bpm?.takeIf { it > 0.0 }
+                ?: feat?.bpm?.takeIf { it > 0.0 }
+                ?: feat?.probeBpm?.takeIf { it > 0.0 }
+                ?: feat?.feelTempo?.takeIf { it > 0.0 }
+                ?: 0.0
+            if (!query.admits(rawBpm)) return@mapNotNull null
+
+            val gainDb = tag?.replayGainDb
+                ?: feat?.gainDb
+                ?: ac?.energy?.takeIf { it > 0.0 }?.let { -1.0 - it.coerceIn(0.0, 1.0) * 11.0 }
+                ?: feat?.takeIf { it.felt == 1 && it.feelEnergy > 0.0 }?.let { -1.0 - it.feelEnergy.coerceIn(0.0, 1.0) * 11.0 }
+
+            val ownGenres = LinkedHashSet<String>()
+            tag?.genres?.split('\u0000')?.filter { it.isNotBlank() }?.let { ownGenres.addAll(it) }
+            mediaGenres[t.id]?.takeIf { it.isNotBlank() }?.let { ownGenres.add(it) }
+            feat?.trackTags?.split('\u0000')
+                ?.mapNotNull { com.ikko.aura.reco.GenreNormalizer.normalize(it) }
+                ?.filterNot { it.lowercase() in com.ikko.aura.reco.TasteGate.NOISE }
+                ?.let { ownGenres.addAll(it) }
+
+            val creditKeys = (listOf(pKey) + com.ikko.aura.reco.ArtistNames.split(t.artist).map { com.ikko.aura.reco.ArtistNames.key(it) })
+                .filter { it.isNotEmpty() }.distinct()
+            val artistGenresJson = if (creditKeys.size <= 1) {
+                artistMap[pKey] ?: "[]"
+            } else {
+                val merged = LinkedHashSet<String>()
+                for (ck in creditKeys) {
+                    val json = artistMap[ck] ?: continue
+                    val arr = runCatching { org.json.JSONArray(json) }.getOrNull() ?: continue
+                    for (i in 0 until arr.length()) {
+                        val g = arr.optString(i).trim()
+                        if (g.isNotEmpty()) merged += g
+                    }
+                }
+                if (merged.isEmpty()) "[]" else org.json.JSONArray(merged.toList()).toString()
+            }
+
+            AiTrackRow(
+                trackId = t.id,
+                bpm = rawBpm,
+                tagGenres = ownGenres.joinToString("\u0000"),
+                replayGainDb = gainDb,
+                statGenres = stat?.genres.orEmpty(),
+                artistGenres = artistGenresJson,
+                affinity = stat?.affinityScore ?: 0.0,
+                liked = stat?.isLiked ?: false,
+                playCount = stat?.playCount ?: 0,
+            )
+        }.take(query.limit)
+    }
     override suspend fun refused(): Set<String> = dao.refusedIds().toSet()
-    override suspend fun tagged(): Set<String> = dao.taggedIds().toSet()
+    override suspend fun tagged(): Set<String> {
+        val libIds = library().map { it.id }
+        return if (libIds.isNotEmpty()) (dao.taggedIds() + libIds).toSet() else dao.taggedIds().toSet()
+    }
 }
 
 /** The prompt files, read once from the APK's assets. */

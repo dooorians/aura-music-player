@@ -48,6 +48,10 @@ object GenreNormalizer {
         "reggaeton" to "Reggaeton", "musicaurbana" to "Reggaeton", "singersongwriter" to "Singer-Songwriter",
         "bedroompop" to "Bedroom Pop", "altpop" to "Alternative Pop", "alternativepop" to "Alternative Pop", "altrnb" to "Alternative R&B",
         "alternativernb" to "Alternative R&B", "kindie" to "K-Indie", "khiphop" to "K-Hip-Hop", "krnb" to "K-R&B", "jrock" to "J-Rock",
+        "hyperpop" to "Hyperpop", "glitchcore" to "Hyperpop", "pcMusic" to "Hyperpop", "pcmusic" to "Hyperpop",
+        "instrumental" to "Instrumental", "instrumentale" to "Instrumental", "piano" to "Piano",
+        "ukgarage" to "UK Garage", "2step" to "UK Garage", "amapiano" to "Amapiano", "dancehall" to "Dancehall",
+        "metalcore" to "Metalcore", "deathcore" to "Deathcore", "shoegaze" to "Shoegaze", "emo" to "Emo",
     )
 
     private val YEAR = Regex("^(?:19|20)\\d{2}s?$|^\\d{2}s$")
@@ -92,17 +96,17 @@ object GenreNormalizer {
         "punk" to listOf("punk", "emo", "grunge", "hardcore", "ska"),
         "hip-hop" to listOf("hip-hop", "hip hop", "rap", "trap", "drill", "grime", "boom bap"),
         "rnb" to listOf("r&b", "rnb", "soul", "funk", "motown", "neo-soul", "disco"),
-        "electronic" to listOf("electro", "house", "techno", "trance", "dubstep", "drum and bass", "drum & bass", "idm", "ambient", "downtempo", "trip-hop", "edm", "dance", "synthwave", "garage", "breakbeat", "lo-fi"),
+        "electronic" to listOf("electro", "house", "techno", "trance", "dubstep", "drum and bass", "drum & bass", "idm", "ambient", "downtempo", "trip-hop", "edm", "dance", "synthwave", "garage", "breakbeat", "lo-fi", "hyperpop"),
         "jazz" to listOf("jazz", "bossa", "swing", "bebop"),
         "blues" to listOf("blues", "gospel"),
-        "classical" to listOf("classical", "orchestral", "opera", "baroque", "piano", "symphon"),
+        "classical" to listOf("classical", "orchestral", "opera", "baroque", "piano", "symphon", "instrumental"),
         "folk" to listOf("folk", "country", "bluegrass", "americana", "singer-songwriter", "acoustic"),
         "reggae" to listOf("reggae", "dub", "dancehall"),
         "latin" to listOf("latin", "salsa", "reggaeton", "bachata", "cumbia", "flamenco", "samba"),
         "afro" to listOf("afrobeat", "afropop", "afroswing", "amapiano", "highlife"),
         "chanson" to listOf("chanson", "variété", "variete", "french"),
         "soundtrack" to listOf("soundtrack", "score", "ost"),
-        "pop" to listOf("pop", "k-pop", "j-pop", "c-pop", "dream"),
+        "pop" to listOf("pop", "k-pop", "j-pop", "c-pop", "dream", "hyperpop"),
         "rock" to listOf("rock", "shoegaze", "britpop", "new wave", "post-", "alternative", "indie", "psychedelic", "garage rock", "grunge"),
     )
 

@@ -53,6 +53,7 @@ class LastFmEnricher @Inject constructor(
     private val dao: SmartDao,
     private val lastFm: LastFm,
     private val library: MusicRepository,
+    private val streamed: com.ikko.aura.source.ytm.YtmLibrary,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
@@ -60,9 +61,15 @@ class LastFmEnricher @Inject constructor(
     @Volatile private var bootstrapped = false
     private companion object { const val LIBRARY_ARTISTS = 80 }
 
+    private suspend fun allLibraryTracks(): List<Track> {
+        val local = library.tracks.value
+        val kept = runCatching { streamed.observeKept().first() }.getOrDefault(emptyList())
+        return (local + kept).distinctBy { it.id }
+    }
+
     /** The library's artists under the key everything else is written under (see [ArtistNames.primaryKey]), with a name to ask Last.fm about. */
-    private fun libraryArtistKeys(): Map<String, String> =
-        library.tracks.value.associate { ArtistNames.primaryKey(it.artist) to ArtistNames.primary(it.artist) }
+    private suspend fun libraryArtistKeys(): Map<String, String> =
+        allLibraryTracks().associate { ArtistNames.primaryKey(it.artist) to ArtistNames.primary(it.artist) }
 
     /** Asks Last.fm about an artist heard just now, when what is kept of it is older than 30 days. */
     fun listened(artistName: String) {
@@ -145,7 +152,9 @@ class LastFmEnricher @Inject constructor(
 
     /** The work itself, run by [LibraryEnrichWorker]. Stops at once when the worker is cancelled (constraints lost). */
     suspend fun enrichLibraryNow() {
-        val tracks = library.tracks.first { it.isNotEmpty() }
+        val local = kotlinx.coroutines.withTimeoutOrNull(5_000L) { library.tracks.first { it.isNotEmpty() } } ?: library.tracks.value
+        val kept = runCatching { streamed.observeKept().first() }.getOrDefault(emptyList())
+        val tracks = (local + kept).distinctBy { it.id }
         val names = tracks.groupingBy { ArtistNames.primary(it.artist) }.eachCount()
             .entries.sortedByDescending { it.value }.map { it.key }.filter { !it.startsWith("Artiste inconnu") }.take(LIBRARY_ARTISTS)
         for (name in names) {
@@ -171,7 +180,7 @@ class LastFmEnricher @Inject constructor(
             runCatching {
                 val profile = lastFm.scrobbleProfile() ?: return@launch
                 bootstrapped = true
-                val tracks = library.tracks.value
+                val tracks = allLibraryTracks()
                 if (tracks.isEmpty()) { bootstrapped = false; return@launch }
                 val seeds = ScrobbleMatcher.match(tracks, profile.topTracks, profile.lovedTracks).associateBy { it.trackId }
                 val byId = tracks.associateBy { it.id }

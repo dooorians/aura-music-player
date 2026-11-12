@@ -13,6 +13,7 @@ class FakeTrackSource(
     private val tracks: List<Track>,
     private val rowsById: Map<String, AiTrackRow>,
     private val refused: Set<String> = emptySet(),
+    private val artistGenresMap: Map<String, String> = emptyMap(),
 ) : AiTrackSource {
     val queries = mutableListOf<TrackQuery>()
     override suspend fun library() = tracks
@@ -22,6 +23,7 @@ class FakeTrackSource(
     }
     override suspend fun refused() = refused
     override suspend fun tagged() = rowsById.keys
+    override suspend fun artistGenres() = artistGenresMap
 }
 
 class AiPlaylistGeneratorTest {
@@ -155,5 +157,52 @@ class AiPlaylistGeneratorTest {
         val r = ready(generate(mixed(), PlaylistIntent(targetDurationMinutes = 60)))
         val seq = r.tracks.map { com.ikko.aura.reco.SeqItem(it.id, it.id, ArtistNames.primaryKey(it.artist)) }
         assertTrue(PlaylistSequencer.minArtistGap(seq) >= 2)
+    }
+
+    @Test fun `different prompts produce distinct playlists even when one song per artist has prior plays`() = runTest {
+        val tracks = (0 until 90).map { i ->
+            Track(id = "s$i", title = "Song $i", artist = "Artist ${i % 15}", album = "Album ${i % 15}", artistId = 0, albumId = (i % 15).toLong(), artworkUri = null, contentUri = uri, durationMs = 200_000)
+        }
+        val rows = tracks.mapIndexed { i, t ->
+            val played = i < 15
+            t.id to AiTrackRow(t.id, 0.0, "", null, "", "[]", if (played) 8.0 else 0.0, played, if (played) 5 else 0)
+        }.toMap()
+        val artistStyles = (0 until 15).associate { a ->
+            val g = when (a % 3) { 0 -> "[\"Ambient\",\"Lo-Fi\"]"; 1 -> "[\"Electronic\",\"Synthwave\"]"; else -> "[\"Indie\",\"Folk\"]" }
+            ArtistNames.primaryKey("Artist $a") to g
+        }
+        val src = FakeTrackSource(tracks, rows, artistGenresMap = artistStyles)
+        val gen = AiPlaylistGenerator(src)
+
+        val focusPrompt = "Session Focus — 45 min d'ambient et lo-fi calme pour travailler, sans métal"
+        val nightPrompt = "Night Drive — 1 h de synthwave et électronique, tempo moyen"
+        val chillPrompt = "Matin doux — 40 min d'indie et folk acoustique à tempo lent"
+
+        val rFocus = ready(gen.generate(RequestReader.read(focusPrompt), seed = focusPrompt.lowercase()))
+        val rNight = ready(gen.generate(RequestReader.read(nightPrompt), seed = nightPrompt.lowercase()))
+        val rChill = ready(gen.generate(RequestReader.read(chillPrompt), seed = chillPrompt.lowercase()))
+
+        val focusIds = rFocus.tracks.map { it.id }.toSet()
+        val nightIds = rNight.tracks.map { it.id }.toSet()
+        val chillIds = rChill.tracks.map { it.id }.toSet()
+
+        assertTrue("focus and night should be distinct", (focusIds intersect nightIds).size < focusIds.size / 2)
+        assertTrue("focus and chill should be distinct", (focusIds intersect chillIds).size < focusIds.size / 2)
+        assertTrue("night and chill should be distinct", (nightIds intersect chillIds).size < nightIds.size / 2)
+    }
+
+    @Test fun `different free-text seeds on an untagged library produce distinct selections`() = runTest {
+        val tracks = (0 until 80).map { i ->
+            Track(id = "u$i", title = "Track $i", artist = "Band ${i % 20}", album = "Record ${i % 20}", artistId = 0, albumId = (i % 20).toLong(), artworkUri = null, contentUri = uri, durationMs = 200_000)
+        }
+        val rows = tracks.mapIndexed { i, t ->
+            val played = i < 20
+            t.id to AiTrackRow(t.id, 0.0, "", null, "", "[]", if (played) 6.0 else 0.0, false, if (played) 3 else 0)
+        }.toMap()
+        val gen = AiPlaylistGenerator(FakeTrackSource(tracks, rows))
+        val p1 = ready(gen.generate(PlaylistIntent(mood = "chill", energy = EnergyLevel.LOW), seed = "balade tranquille dimanche matin"))
+        val p2 = ready(gen.generate(PlaylistIntent(mood = "workout", energy = EnergyLevel.HIGH), seed = "entrainement intensif salle de sport"))
+        val overlap = (p1.tracks.map { it.id }.toSet() intersect p2.tracks.map { it.id }.toSet()).size
+        assertTrue("overlap should be well below playlist size, was $overlap", overlap < 22)
     }
 }

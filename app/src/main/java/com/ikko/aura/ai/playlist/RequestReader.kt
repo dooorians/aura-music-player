@@ -52,6 +52,10 @@ object RequestReader {
     /** How far a bound ("135+") reaches: the target sits this far inside it, with the same tolerance. */
     private const val BOUND_SPAN = 15
 
+    private val SLOW_TEMPO_WORDS = listOf("tempo bas", "tempo lent", "rythme lent", "slow tempo", "low tempo")
+    private val FAST_TEMPO_WORDS = listOf("tempo rapide", "tempo eleve", "rythme soutenu", "rythme rapide", "fast tempo", "high tempo", "upbeat tempo")
+    private val MID_TEMPO_WORDS = listOf("tempo moyen", "tempo modere", "medium tempo", "mid tempo", "midtempo")
+
     private fun tempo(text: String): Pair<Int?, Int?> {
         fun ok(v: Int) = v in PlaylistIntentJson.MIN_BPM..PlaylistIntentJson.MAX_BPM
         RANGE.find(text)?.let { m ->
@@ -73,6 +77,9 @@ object RequestReader {
             val v = m.groupValues.drop(1).firstOrNull { it.isNotEmpty() }?.toInt()
             if (v != null && ok(v)) return v to null
         }
+        if (SLOW_TEMPO_WORDS.any { containsWord(text, it) }) return 85 to 20
+        if (FAST_TEMPO_WORDS.any { containsWord(text, it) }) return 140 to 20
+        if (MID_TEMPO_WORDS.any { containsWord(text, it) }) return 110 to 15
         return null to null
     }
 
@@ -104,18 +111,27 @@ object RequestReader {
      */
     private val LEXICON: List<Pair<String, String>> = listOf(
         "musique classique" to "classical", "chanson francaise" to "chanson française", "variete francaise" to "chanson française",
+        "pop francaise" to "french pop", "french pop" to "french pop",
         "rap francais" to "french rap", "rap fr" to "french rap", "french rap" to "french rap",
         "musique de film" to "soundtrack", "bande originale" to "soundtrack", "drum and bass" to "drum & bass", "drum & bass" to "drum & bass",
-        "deep house" to "deep house", "hard rock" to "hard rock", "indie rock" to "indie rock", "lo fi" to "lo-fi", "lo-fi" to "lo-fi",
-        "hip hop" to "hip-hop", "hip-hop" to "hip-hop", "k-pop" to "k-pop", "r&b" to "r&b", "r'n'b" to "r&b",
-        "hiphop" to "hip-hop", "rap" to "hip-hop", "trap" to "trap", "drill" to "drill", "lofi" to "lo-fi", "kpop" to "k-pop", "rnb" to "r&b",
-        "metal" to "metal", "rock" to "rock", "punk" to "punk", "grunge" to "grunge", "indie" to "indie", "pop" to "pop",
+        "deep house" to "deep house", "tech house" to "tech house", "hard rock" to "hard rock", "indie rock" to "indie rock",
+        "alternative rock" to "alternative rock", "alt rock" to "alternative rock",
+        "indie pop" to "indie pop", "dream pop" to "dream pop", "bedroom pop" to "bedroom pop", "dance pop" to "dance-pop", "dance-pop" to "dance-pop",
+        "synth pop" to "synthpop", "synthpop" to "synthpop", "electro pop" to "electropop", "electropop" to "electropop", "hyperpop" to "hyperpop",
+        "post punk" to "post-punk", "post-punk" to "post-punk", "new wave" to "new wave", "uk garage" to "uk garage",
+        "trip hop" to "trip-hop", "trip-hop" to "trip-hop", "neo soul" to "neo-soul", "neo-soul" to "neo-soul",
+        "lo fi" to "lo-fi", "lo-fi" to "lo-fi",
+        "hip hop" to "hip-hop", "hip-hop" to "hip-hop", "k-pop" to "k-pop", "j-pop" to "j-pop", "j-rock" to "j-rock", "r&b" to "r&b", "r'n'b" to "r&b",
+        "hiphop" to "hip-hop", "rap" to "hip-hop", "trap" to "trap", "drill" to "drill", "lofi" to "lo-fi", "kpop" to "k-pop", "jpop" to "j-pop", "jrock" to "j-rock", "rnb" to "r&b",
+        "metalcore" to "metalcore", "metal" to "metal", "rock" to "rock", "punk" to "punk", "grunge" to "grunge", "shoegaze" to "shoegaze", "emo" to "emo",
+        "alternatif" to "alternative", "alternative" to "alternative", "indie" to "indie", "pop" to "pop",
         "jazz" to "jazz", "blues" to "blues", "soul" to "soul", "funk" to "funk", "disco" to "disco", "gospel" to "gospel",
-        "house" to "house", "techno" to "techno", "trance" to "trance", "dubstep" to "dubstep", "dnb" to "drum & bass",
-        "electro" to "electronic", "electronique" to "electronic", "electronic" to "electronic", "edm" to "electronic",
-        "synthwave" to "synthwave", "ambient" to "ambient", "classique" to "classical", "classical" to "classical",
-        "reggaeton" to "reggaeton", "reggae" to "reggae", "latino" to "latin", "latin" to "latin", "salsa" to "salsa",
-        "afrobeats" to "afrobeats", "afrobeat" to "afrobeats", "afro" to "afrobeats", "country" to "country", "folk" to "folk",
+        "house" to "house", "techno" to "techno", "trance" to "trance", "dubstep" to "dubstep", "dnb" to "drum & bass", "jungle" to "jungle",
+        "electro" to "electronic", "electronique" to "electronic", "electronic" to "electronic", "edm" to "electronic", "club" to "dance", "dance" to "dance",
+        "synthwave" to "synthwave", "ambient" to "ambient", "downtempo" to "downtempo", "classique" to "classical", "classical" to "classical",
+        "instrumental" to "instrumental", "instrumentale" to "instrumental", "piano" to "piano",
+        "reggaeton" to "reggaeton", "reggae" to "reggae", "dancehall" to "dancehall", "latino" to "latin", "latin" to "latin", "salsa" to "salsa",
+        "afrobeats" to "afrobeats", "afrobeat" to "afrobeats", "afro" to "afrobeats", "amapiano" to "amapiano", "country" to "country", "folk" to "folk",
         "acoustique" to "acoustic", "acoustic" to "acoustic", "chanson" to "chanson française", "variete" to "chanson française",
         "soundtrack" to "soundtrack", "ost" to "soundtrack", "opera" to "classical", "bossa nova" to "bossa nova",
     )
@@ -141,12 +157,14 @@ object RequestReader {
     }
 
     /** Whether a negation governs the position [at]: one occurs earlier in the same clause. */
-    private fun negated(text: String, at: Int): Boolean {
+    internal fun negated(text: String, at: Int): Boolean {
         val before = text.substring(0, at)
         val clauseStart = CLAUSE_BREAK.findAll(before).lastOrNull()?.range?.last?.plus(1) ?: 0
         val clause = before.substring(clauseStart)
         return NEGATIONS.any { containsWord(clause, it) }
     }
+
+    internal fun findPhrase(text: String, phrase: String): MatchResult? = wordRegex(phrase).find(text)
 
     // --- intensity and atmosphere ------------------------------------------------------------------------------------
 
