@@ -197,7 +197,26 @@ class HomeWidgetsViewModel @Inject constructor(
     private val sectionsSettled = MutableStateFlow(false)
     private var freezeJob: kotlinx.coroutines.Job? = null
 
-    init {
+    /** The carousels as the listener first saw them: what is played meanwhile does not move them (see [refreshCarousels]). */
+    private val frozenCarousels = MutableStateFlow<ForYouUiState?>(initialUiState)
+
+    /** Albums of the sources that were found to open (a page that loads, songs that play): the only ones that may be offered or take a place. */
+    private val opened: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** Albums of the sources that were tapped and had no page, no song to play: not offered again until the next arrangement of Home. */
+    private val unopenable: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    private val preparing = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<Boolean>>()
+    private val spacesRegex = Regex("\\s+")
+    private val NON_WORD_RE = Regex("[^\\p{L}\\p{N}]+")
+
+    /** Whether a renewal is running, and a manual renewal of everything. */
+    val recoRefreshing: StateFlow<Boolean> = recommendations.refreshing
+
+    val profileImageUri: StateFlow<String?> = settingsStore.profileImageUri
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private fun startBackgroundLoad() {
         // Pre-decode the three static "Mixes pour toi" cover WebPs off the UI thread so they draw on the first frame.
         viewModelScope.launch(Dispatchers.Default) {
             listOf("new", "daily", "fav").forEach { id ->
@@ -464,7 +483,7 @@ class HomeWidgetsViewModel @Inject constructor(
         }
     }
 
-    init {
+    private fun startTagEnrichment() {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             com.ikko.aura.startup.FirstFrame.await()
             startupReady.first { it }
@@ -486,9 +505,6 @@ class HomeWidgetsViewModel @Inject constructor(
                 persistPools()
             }
         }
-    }
-
-    init {
         // What Last.fm says of the library's artists is fetched in the background, a few at a time: the style rows are drawn from it.
         enricher.enrichLibrary()
     }
@@ -511,16 +527,6 @@ class HomeWidgetsViewModel @Inject constructor(
         }
     }
 
-    /**
-     * The page of an external album that came with no reference (JioSaavn gives none): found on YouTube Music by its title and
-     * artist, the same record only. Null when that source is off, does not answer or does not have it.
-     */
-    /**
-     * Has the page of a YouTube Music album read before it opens (the client keeps it a few minutes): the page then draws at once,
-     * and the opening animation plays on a page that is there rather than on an empty one that is still loading.
-     */
-    private val preparing = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<Boolean>>()
-
     suspend fun prepareAlbum(ref: String): Boolean {
         if (ref.contains(':')) return true
         // One read at a time for a page, whoever asks (the finger going down on it, then the tap): the second asks wait for the first.
@@ -533,13 +539,8 @@ class HomeWidgetsViewModel @Inject constructor(
         return job.await()
     }
 
-    private val spacesRegex = Regex("\\s+")
-    private val NON_WORD_RE = Regex("[^\\p{L}\\p{N}]+")
-
     suspend fun albumRefFor(title: String, artist: String): String? = albumRefs.find(title, artist)
 
-    /** Albums of the sources that were tapped and had no page, no song to play: not offered again until the next arrangement of Home. */
-    private val unopenable = java.util.Collections.synchronizedSet(HashSet<String>())
     fun markUnopenable(item: com.ikko.aura.data.home.SectionAlbum) { unopenable += item.sameAs }
 
     /**
@@ -557,19 +558,7 @@ class HomeWidgetsViewModel @Inject constructor(
         }.getOrNull()
     }
 
-    init {
-        // Renewals that are due run when the app is opened; and at once when the listener turns the switch on.
-        viewModelScope.launch {
-            recommendations.consent.collect { on -> if (on) recommendations.launchRefreshIfDue() }
-        }
-    }
-
-    /** Whether a renewal is running, and a manual renewal of everything. */
-    val recoRefreshing: StateFlow<Boolean> = recommendations.refreshing
     fun refreshRecommendations() { reshuffleSections(); viewModelScope.launch { recommendations.refreshNow() } }
-
-    val profileImageUri: StateFlow<String?> = settingsStore.profileImageUri
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Crée une nouvelle playlist utilisateur et renvoie son identifiant. */
     fun createUserPlaylist(name: String, onCreated: (Long) -> Unit = {}) {
@@ -910,9 +899,6 @@ class HomeWidgetsViewModel @Inject constructor(
         }
     }
 
-    /** The carousels as the listener first saw them: what is played meanwhile does not move them (see [refreshCarousels]). */
-    private val frozenCarousels = MutableStateFlow<ForYouUiState?>(initialUiState)
-
     private fun persistUiSnapshot(
         resumeAlbums: List<Album>,
         cards: List<ForYouCard>,
@@ -962,9 +948,6 @@ class HomeWidgetsViewModel @Inject constructor(
             }
         }
     }
-
-    /** Albums of the sources that were found to open (a page that loads, songs that play): the only ones that may be offered or take a place. */
-    private val opened = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /** Whether an album may be shown: any tile not found to be unopenable. */
     private fun mayShow(a: com.ikko.aura.data.home.SectionAlbum): Boolean =
@@ -1068,26 +1051,6 @@ class HomeWidgetsViewModel @Inject constructor(
             }
         }
 
-    init { freezeSectionsWhenReady() }
-
-    init {
-        viewModelScope.launch {
-            uiState.collect { live ->
-                if (!live.loaded) return@collect
-                val current = frozenCarousels.value
-                if (current == null || (!current.cards.any { it.content.tracks.isNotEmpty() } && live.cards.isNotEmpty())) {
-                    frozenCarousels.value = if (current != null && current.resumeAlbums.isNotEmpty()) {
-                        live.copy(resumeAlbums = current.resumeAlbums, sections = sectionsHeld.value ?: current.sections)
-                    } else {
-                        live
-                    }
-                } else if (live.sections.size > current.sections.size && sectionsHeld.value == null) {
-                    frozenCarousels.value = live
-                }
-            }
-        }
-    }
-
     /**
      * [uiState] with the Home carousels (the four tabs and their "il y a 2 h") held as they were when last
      * [refreshCarousels]'d: a song played while Home is on screen, or an album opened and left, does not reorder them
@@ -1129,6 +1092,30 @@ class HomeWidgetsViewModel @Inject constructor(
             )
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, initialUiState ?: ForYouUiState())
+
+    init {
+        startBackgroundLoad()
+        startTagEnrichment()
+        freezeSectionsWhenReady()
+        viewModelScope.launch {
+            recommendations.consent.collect { on -> if (on) recommendations.launchRefreshIfDue() }
+        }
+        viewModelScope.launch {
+            uiState.collect { live ->
+                if (!live.loaded) return@collect
+                val current = frozenCarousels.value
+                if (current == null || (!current.cards.any { it.content.tracks.isNotEmpty() } && live.cards.isNotEmpty())) {
+                    frozenCarousels.value = if (current != null && current.resumeAlbums.isNotEmpty()) {
+                        live.copy(resumeAlbums = current.resumeAlbums, sections = sectionsHeld.value ?: current.sections)
+                    } else {
+                        live
+                    }
+                } else if (live.sections.size > current.sections.size && sectionsHeld.value == null) {
+                    frozenCarousels.value = live
+                }
+            }
+        }
+    }
 
     /**
      * Takes the carousels up to date: called when Home is out of sight (another page, the app in the background). "En boucle" is brought up to date
