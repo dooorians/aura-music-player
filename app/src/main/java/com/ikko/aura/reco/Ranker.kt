@@ -162,24 +162,25 @@ object Ranker {
     }
 
     fun specOf(kind: RecoKind) = when (kind) {
-        RecoKind.DAILY -> Spec(target = 40, minimum = 8, maxPerArtist = 1)
-        RecoKind.DISCOVERY -> Spec(target = 40, minimum = 6, maxPerArtist = 2)
-        RecoKind.NEW -> Spec(target = 25, minimum = 4, maxPerArtist = 2, floor = 5)
-        else -> Spec(target = 35, minimum = 6, maxPerArtist = 2)
+        RecoKind.DAILY -> Spec(target = 30, minimum = 8, maxPerArtist = 1)
+        RecoKind.DISCOVERY -> Spec(target = 30, minimum = 6, maxPerArtist = 2)
+        RecoKind.NEW -> Spec(target = 30, minimum = 4, maxPerArtist = 2, floor = 5)
+        else -> Spec(target = 30, minimum = 6, maxPerArtist = 2)
     }
 
     /** A release this recent is "new": a stated release date within [NEW_DAYS] days. */
     const val NEW_DAYS = 120
+    private const val EXTENDED_NEW_DAYS = 365
 
     /**
      * Whether a candidate is a real recent release. Only an exact release date counts. A year alone does not: it cannot
      * tell a new song from an old one on a compilation or a reissue dated this year, and a date that is when a file was
      * uploaded or added to a catalogue is not a release date at all. A source that gives none leaves the song out.
      */
-    fun isRecentRelease(c: Candidate, ctx: RankContext): Boolean {
+    fun isRecentRelease(c: Candidate, ctx: RankContext, maxDays: Int = NEW_DAYS): Boolean {
         val r = c.release
         return r.reliability == DateReliability.EXACT && r.date != null && !r.date.isAfter(ctx.today.plusDays(1)) &&
-            r.date.isAfter(ctx.today.minusDays(NEW_DAYS.toLong()))
+            r.date.isAfter(ctx.today.minusDays(maxDays.toLong()))
     }
 
     private fun recency(c: Candidate, ctx: RankContext): Double = when (c.release.reliability) {
@@ -259,6 +260,51 @@ object Ranker {
         } else {
             chosen += Diversifier.select(scored, spec.target, MMR_LAMBDA, { it.score }, alike, ::admit)
         }
+        // If strict artist/cluster caps left the playlist short of target, relax caps to fill up to target.
+        if (chosen.size < spec.target && kind == RecoKind.NEW) {
+            val chosenIds = chosen.mapTo(HashSet()) { it.c.identity }
+            for (c in pool) {
+                if (c.identity in used || c.identity in chosenIds) continue
+                if (Eligibility.excluded(c, ctx) != null) continue
+                if (scored.any { it.c.identity == c.identity }) continue
+                scoreFor(kind, c, ctx, maxNewDays = EXTENDED_NEW_DAYS)?.let { scored += it }
+            }
+            scored.sortByDescending { it.score }
+        }
+        if (chosen.size < spec.target && scored.size > chosen.size) {
+            val chosenIds = chosen.mapTo(HashSet()) { it.c.identity }
+            val remaining = scored.filter { it.c.identity !in chosenIds }
+            val relaxedClusterCap = clusterCap * 2
+            fun admitRelaxedCluster(s: Scored): Boolean {
+                val primary = s.c.credits.firstOrNull().orEmpty()
+                if ((perArtist[primary] ?: 0) >= spec.maxPerArtist) return false
+                if ((perCluster[s.cluster] ?: 0) >= relaxedClusterCap) return false
+                perArtist.merge(primary, 1, Int::plus)
+                perCluster.merge(s.cluster, 1, Int::plus)
+                return true
+            }
+            fun admitAnyCluster(s: Scored): Boolean {
+                val primary = s.c.credits.firstOrNull().orEmpty()
+                if ((perArtist[primary] ?: 0) >= spec.maxPerArtist) return false
+                perArtist.merge(primary, 1, Int::plus)
+                return true
+            }
+            val pool2 = if (kind == RecoKind.DISCOVERY) {
+                val maxTotalKnown = (spec.target * 3) / 10
+                val currentKnown = chosen.count { knownArtist(it.c) }
+                var knownLeft = (maxTotalKnown - currentKnown).coerceAtLeast(0)
+                remaining.filter { !knownArtist(it.c) } + remaining.filter { knownArtist(it.c) }.filter {
+                    if (knownLeft > 0) { knownLeft--; true } else false
+                }
+            } else remaining
+            val extra = Diversifier.select(pool2, spec.target - chosen.size, MMR_LAMBDA, { it.score }, alike, ::admitRelaxedCluster)
+            chosen += extra
+            extra.forEach { chosenIds += it.c.identity }
+            if (chosen.size < spec.target) {
+                val more = Diversifier.select(pool2.filter { it.c.identity !in chosenIds }, spec.target - chosen.size, MMR_LAMBDA, { it.score }, alike, ::admitAnyCluster)
+                chosen += more
+            }
+        }
         chosen.sortByDescending { it.score }
         val picks = chosen.map { Pick(it.c, it.reason, it.score) }
         // A cold profile cannot fill a playlist honestly: fewer songs than the minimum is left to the caller, which
@@ -277,8 +323,13 @@ object Ranker {
         return "free=${free.size} eligible=${eligible.size} measured=$measured judged=$scored artists=$artists"
     }
 
-    private fun jitter(c: Candidate, ctx: RankContext): Double =
-        ((c.identity.hashCode().toLong() * 31 + ctx.variation).hashCode() and 0xFFFF) / 65535.0 * 0.06
+    private fun jitter(c: Candidate, ctx: RankContext): Double {
+        var z = c.identity.hashCode().toLong() * -0x61c8864680b583ebL + ctx.variation * -0x340d631b7bdddcdbL
+        z = (z xor (z ushr 30)) * -0x40a7b892e31b1a47L
+        z = (z xor (z ushr 27)) * -0x6b2fb644ecceee15L
+        z = z xor (z ushr 31)
+        return ((z ushr 16) and 0xFFFFL) / 65535.0 * 0.06
+    }
 
     private fun historyPenalty(c: Candidate, ctx: RankContext): Double {
         val shown = ctx.history[c.identity] ?: return 0.0
@@ -325,7 +376,7 @@ object Ranker {
         return profile.decades[year / 10 * 10] ?: 0.0
     }
 
-    private fun scoreFor(kind: RecoKind, c: Candidate, ctx: RankContext): Scored? {
+    private fun scoreFor(kind: RecoKind, c: Candidate, ctx: RankContext, maxNewDays: Int = NEW_DAYS): Scored? {
         val profile = ctx.profile
         val credits = c.credits
         val aff = profile.creditAffinity(credits)
@@ -390,7 +441,7 @@ object Ranker {
                 Scored(c, score, tasteReason(), cluster)
             }
             RecoKind.NEW -> {
-                if (!isRecentRelease(c, ctx)) return null
+                if (!isRecentRelease(c, ctx, maxNewDays)) return null
                 if (taste < 0.15) return null
                 val score = 0.5 * taste + 0.35 * recency(c, ctx) + 0.15 * novelty + (base - taste)
                 val reason = if (aff >= 0.25 && bestCredit != null) Reason(ReasonCode.NEW_FROM_ARTIST, profile.nameOf(bestCredit)) else Reason(ReasonCode.NEW_RELEASE)

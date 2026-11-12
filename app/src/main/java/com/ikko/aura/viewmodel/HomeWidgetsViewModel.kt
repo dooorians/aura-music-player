@@ -698,10 +698,34 @@ class HomeWidgetsViewModel @Inject constructor(
                     )
                 }
                 var content = if (spec.pick != null) {
-                    val tracks = spec.pick.invoke(data).take(MIX_SIZE)
+                    val picked = spec.pick.invoke(data).take(MIX_SIZE)
+                    val tracks = if (picked.size < MIX_SIZE && data.allTracks.size > picked.size) {
+                        val seen = picked.mapTo(HashSet()) { it.id }
+                        val extra = data.allTracks.asSequence()
+                            .filter { it.id !in seen }
+                            .sortedBy { HomeWidgetRules.dailyRank(it.id, data.day) }
+                            .take(MIX_SIZE - picked.size)
+                            .toList()
+                        picked + extra
+                    } else {
+                        picked
+                    }
                     WidgetContent(title = spec.heading, subtitle = null, artwork = emptyList(), tracks = tracks, hue = 0f)
                 } else {
-                    HomeWidgetResolver.resolve(HomeWidget(spec.id, spec.kind!!), data)
+                    val resolved = HomeWidgetResolver.resolve(HomeWidget(spec.id, spec.kind!!), data)
+                    val capped = resolved.tracks.take(MIX_SIZE)
+                    val tracks = if (spec.weekly && capped.size < MIX_SIZE && data.allTracks.size > capped.size) {
+                        val seen = capped.mapTo(HashSet()) { it.id }
+                        val extra = data.allTracks.asSequence()
+                            .filter { it.id !in seen }
+                            .sortedBy { HomeWidgetRules.dailyRank(it.id, data.day) }
+                            .take(MIX_SIZE - capped.size)
+                            .toList()
+                        capped + extra
+                    } else {
+                        capped
+                    }
+                    resolved.copy(tracks = tracks)
                 }
                 if (spec.weekly && !content.isEmpty) {
                     val existingId = aux.autoPlaylistIds[spec.id]

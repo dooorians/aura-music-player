@@ -169,13 +169,22 @@ class RecoPipeline(
         val job = currentCoroutineContext()[Job]
         val cancel: () -> Unit = { job?.ensureActive() }
         for (kind in order.filter { it in kinds }) {
+            val spec = Ranker.specOf(kind)
             var picks: List<Pick> = emptyList()
             for (attempt in 0 until 3) {
                 currentCoroutineContext().ensureActive()
                 val ctx = ctxBase.copy(hidden = hidden + rejected)
                 val usedNow = HashSet(used)
                 val selected = withContext(Dispatchers.Default) {
-                    Ranker.select(kind, pool.map { applied(it, checked[it.id]) }, ctx, usedNow)
+                    val primary = Ranker.select(kind, pool.map { applied(it, checked[it.id]) }, ctx, usedNow)
+                    if (primary.size >= spec.target || used.isEmpty()) {
+                        primary
+                    } else {
+                        // Prefer unused tracks across mixes, but top up from already-used tracks when a mix would otherwise fall short of 30.
+                        val takenIds = primary.mapTo(HashSet()) { it.candidate.identity }
+                        val extra = Ranker.select(kind, pool.map { applied(it, checked[it.id]) }, ctx, takenIds)
+                        (primary + extra).take(spec.target)
+                    }
                 }
                 lookUp(selected.map { it.candidate }, sourcesById, checked)
                 val verified = selected.map { p -> p.copy(candidate = applied(p.candidate, checked[p.candidate.id])) }
@@ -191,7 +200,6 @@ class RecoPipeline(
                 rejected += bad.map { it.candidate.identity }
             }
             // A short list is kept short rather than padded; a very short one is not worth replacing the last one with.
-            val spec = Ranker.specOf(kind)
             if (picks.size >= (playlistFloor?.let { maxOf(it, spec.minimum / 2) } ?: spec.acceptable)) {
                 picks.forEach { used += it.candidate.identity }
                 // Chosen best first; heard in the order that flows (see [PlaylistFlow]).
@@ -395,12 +403,12 @@ class RecoPipeline(
     private companion object {
         /** After an attempt that kept the previous playlist, the next automatic one waits this long. */
         const val RETRY_AFTER_MS = 6L * 60 * 60 * 1000
-        const val MAX_DATE_LOOKUPS = 24
+        const val MAX_DATE_LOOKUPS = 80
         const val MAX_SONG_CHECKS = 120
         const val MAX_SIMILAR_ARTISTS = 40
         const val MAX_HIT_LOOKUPS = 16
         const val MAX_TAG_LOOKUPS = 150
-        const val MAX_FEATURE_LOOKUPS = 160
+        const val MAX_FEATURE_LOOKUPS = 360
         const val FEATURE_BUDGET_MS = 240_000L
     }
 }
