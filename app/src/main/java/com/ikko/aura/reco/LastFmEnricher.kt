@@ -102,6 +102,31 @@ class LastFmEnricher @Inject constructor(
     suspend fun tagsOf(name: String): Set<String> =
         lastFm.tags(name).orEmpty().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
 
+    /** Every artist's tags already kept on the device (in [SmartDao] or [LastFm]'s insight cache), read at once without touching the network. */
+    suspend fun cachedTagsSnapshot(): Map<String, Set<String>> {
+        val out = HashMap<String, Set<String>>()
+        for (meta in runCatching { dao.allArtists() }.getOrDefault(emptyList())) {
+            val arr = runCatching { JSONArray(meta.genresJson) }.getOrNull() ?: continue
+            val set = LinkedHashSet<String>()
+            for (i in 0 until arr.length()) {
+                val g = arr.optString(i).trim().lowercase()
+                if (g.isNotEmpty()) set += g
+            }
+            if (set.isNotEmpty()) out[meta.artistKey] = set
+        }
+        for ((rawName, tags) in runCatching { lastFm.cachedTagsMap() }.getOrDefault(emptyMap())) {
+            val key = ArtistNames.key(rawName)
+            val set = tags.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+            if (key.isNotEmpty() && set.isNotEmpty()) {
+                val merged = LinkedHashSet<String>()
+                merged.addAll(set)
+                out[key]?.let { merged.addAll(it) }
+                out[key] = merged
+            }
+        }
+        return out
+    }
+
     @Volatile private var libraryDone = false
 
     /**

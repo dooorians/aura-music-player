@@ -151,7 +151,7 @@ fun HomeScreen(
     val coverPx = with(androidx.compose.ui.platform.LocalDensity.current) { (u * 130f).toPx().toInt() }.coerceAtLeast(1)
     val sectionCoverPx = with(androidx.compose.ui.platform.LocalDensity.current) { (u * 316f).toPx().toInt() }.coerceAtLeast(1)
     LaunchedEffect(recent, state.sections, coverPx, sectionCoverPx) {
-        val gate = kotlinx.coroutines.sync.Semaphore(3)
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
         kotlinx.coroutines.coroutineScope {
             recent.forEach { album ->
                 launch {
@@ -177,6 +177,10 @@ fun HomeScreen(
     }
 
     MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
+        if (!state.loaded) {
+            Box(Modifier.fillMaxSize())
+            return@MediaContextHost
+        }
         val resolveRef: suspend (com.ikko.aura.data.home.SectionAlbum) -> String? = remember(viewModel) {
             { item -> kotlinx.coroutines.withTimeoutOrNull(8_000L) { viewModel.albumRefOf(item) } }
         }

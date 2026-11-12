@@ -128,6 +128,36 @@ class ArtistAuthority(
     private class DeezerPick(val artist: DeezerArtistProfile?)
     private val deezerCache = ConcurrentHashMap<String, DeezerPick>()
 
+    /** The Deezer artist of [name] if already known on the device (pinned, resolved in Room, or in the HTTP disk cache), without touching the network. */
+    suspend fun cachedDeezerArtist(name: String): DeezerArtistProfile? {
+        val clean = name.trim()
+        val key = ArtistNames.key(clean)
+        if (key.isEmpty()) return null
+        deezerCache[key]?.let { return it.artist }
+        identities?.get(key)?.deezerId?.let { id ->
+            val pinned = DeezerArtistProfile(id = id, name = identities.get(key)?.canonicalName ?: clean)
+            deezerCache[key] = DeezerPick(pinned)
+            return pinned
+        }
+        persisted?.let { store -> runCatching { store.get(key, System.currentTimeMillis()) }.getOrNull() }?.let { res ->
+            res.deezerId?.let { id ->
+                val saved = DeezerArtistProfile(id = id, name = res.canonicalName.ifBlank { clean })
+                deezerCache[key] = DeezerPick(saved)
+                return saved
+            }
+        }
+        val found = deezerClient.cachedSearchArtist(clean, limit = 8)
+        if (found.isEmpty()) return null
+        val matching = found.filter {
+            val candKey = ArtistNames.key(it.name)
+            candKey == key || ArtistNames.compatible(candKey, key)
+        }
+        val pool = matching.ifEmpty { found }
+        val exactAccents = pool.filter { it.name.trim().equals(clean, ignoreCase = true) && !hasAccentMismatch(clean, it.name.trim()) }
+        val candidates = exactAccents.ifEmpty { pool }
+        return candidates.maxByOrNull { it.nbFan }?.also { deezerCache[key] = DeezerPick(it) }
+    }
+
     /**
      * The Deezer artist of [name]. Deezer lists namesakes side by side (two "F5ve": a rapper and a pop group, "Yena" the singer and a
      * band); the first answer, or the most followed, is not proof. Among those that carry exactly the name, the one whose most played

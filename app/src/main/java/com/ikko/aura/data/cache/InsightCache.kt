@@ -40,6 +40,16 @@ class InsightCache(
         return decode(row.value)
     }
 
+    /** Every fresh answer kept under [subPrefix], keyed by the suffix after [subPrefix], read in one query. */
+    suspend fun getAll(subPrefix: String): Map<String, List<String>> {
+        ensureReady()
+        val fullPrefix = namespace + subPrefix
+        val now = clock()
+        return runCatching { dao.getByPrefix(fullPrefix) }.getOrDefault(emptyList())
+            .filter { now - it.fetchedAtMs < ttlMs }
+            .associate { it.key.removePrefix(fullPrefix) to decode(it.value) }
+    }
+
     suspend fun put(key: String, values: List<String>) {
         ensureReady()
         runCatching { dao.put(RemoteCacheEntity(namespace + key, encode(values), clock())) }

@@ -100,7 +100,8 @@ data class CardSlot(val id: String, val heading: String, val hidden: Boolean)
  */
 @HiltViewModel
 class HomeWidgetsViewModel @Inject constructor(
-    repository: MusicRepository,
+    @param:dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
+    private val repository: MusicRepository,
     recentlyPlayedTracker: RecentlyPlayedTracker,
     favoritesStore: FavoritesStore,
     private val ytmLibrary: YtmLibrary,
@@ -115,6 +116,7 @@ class HomeWidgetsViewModel @Inject constructor(
     private val enricher: com.ikko.aura.reco.LastFmEnricher,
     private val deezer: com.ikko.aura.data.deezer.DeezerClient,
     private val acoustics: com.ikko.aura.reco.AcousticBridge,
+    private val poolsCache: com.ikko.aura.data.home.HomePoolsCache,
 ) : ViewModel() {
 
     /**
@@ -146,43 +148,245 @@ class HomeWidgetsViewModel @Inject constructor(
     /** Set once every chart has been asked for (found or not), and once the styles of the first artists have been looked up. */
     private val chartsDone = MutableStateFlow(false)
     private val tagsDone = MutableStateFlow(false)
+    private val chosenDone = MutableStateFlow(false)
+
+    /** Artist key → the tags Last.fm gives it, for the artists the sources offer: the rows of themes are drawn from them. */
+    private val externalTags = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
+
+    /** Pre-loaded database state so [uiState]'s combine never blocks on synchronous Room or DataStore reads. */
+    private data class AuxHomeData(
+        val knownStreams: Map<String, Track> = emptyMap(),
+        val listenRows: List<com.ikko.aura.data.home.ListenRow> = emptyList(),
+        val tasteTags: Map<String, Double> = emptyMap(),
+        val autoPlaylistIds: Map<String, Long> = emptyMap(),
+        val slowBpms: Map<String, Double> = emptyMap(),
+    )
+
+    private val auxData = MutableStateFlow(AuxHomeData())
+    private val startupReady = MutableStateFlow(false)
+
+    private val initialUiState: ForYouUiState? = poolsCache.readUiSnapshot()?.let { snap ->
+        if (snap.resumeAlbums.isEmpty() || snap.cards.isEmpty() || snap.sections.isEmpty()) null
+        else ForYouUiState(
+            loaded = true,
+            resumeAlbums = snap.resumeAlbums,
+            cards = snap.cards.map { c ->
+                val amb = runCatching { CardAmbience.valueOf(c.ambience) }.getOrDefault(CardAmbience.entries.first())
+                ForYouCard(
+                    id = c.id,
+                    ambience = amb,
+                    heading = c.heading,
+                    kicker = c.kicker,
+                    artists = c.artists,
+                    content = WidgetContent(
+                        title = c.heading,
+                        subtitle = null,
+                        artwork = emptyList(),
+                        tracks = emptyList(),
+                        openRoute = c.openRoute,
+                        hue = 0f,
+                    ),
+                )
+            },
+            sections = snap.sections,
+        )
+    }
+
+    /** The rows of Home once they have settled (the styles and the charts have come in): kept as they are for the whole session. */
+    private val sectionsHeld = MutableStateFlow<List<com.ikko.aura.data.home.HomeSection>?>(initialUiState?.sections)
+    private val sectionsSettled = MutableStateFlow(false)
+    private var freezeJob: kotlinx.coroutines.Job? = null
 
     init {
+        // Pre-decode the three static "Mixes pour toi" cover WebPs off the UI thread so they draw on the first frame.
+        viewModelScope.launch(Dispatchers.Default) {
+            listOf("new", "daily", "fav").forEach { id ->
+                com.ikko.aura.ui.components.mixCoverRes(id)?.let { res ->
+                    com.ikko.aura.ui.components.MixCoverCache.get(appContext, res)
+                }
+            }
+        }
+
+        // Fast local-only startup pass: load cached pools, tags, library, playlists, and Room tables in parallel so
+        // the entire Home screen (4 recents, 3 mixes, and all section rows) appears together in a single frame.
         viewModelScope.launch(Dispatchers.IO) {
+            val snap = poolsCache.read()
+            albumRefs.seed(snap.albumRefs)
+            opened.addAll(snap.openedKeys)
+            if (snap.chartAlbums.isNotEmpty()) chartAlbums.value = snap.chartAlbums
+            if (snap.chosenAlbums.isNotEmpty()) chosenAlbums.value = snap.chosenAlbums
+            if (snap.externalTags.isNotEmpty()) externalTags.value = snap.externalTags
+
+            kotlinx.coroutines.withTimeoutOrNull(1_200L) {
+                kotlinx.coroutines.coroutineScope {
+                    launch { repository.refresh() }
+                    val scanJob = async {
+                        runCatching { repository.awaitScannedTracks() }.getOrDefault(emptyList())
+                    }
+                    val keptJob = async { runCatching { ytmLibrary.observeKept().first() }.getOrDefault(emptyList()) }
+                    val doneJob = async { runCatching { ytmLibrary.observeDoneKeys().first() }.getOrDefault(emptyList()) }
+                    val playlistsJob = async { runCatching { playlistRepository.isLoaded.first { it } } }
+                    val recoJob = async { runCatching { recommendations.items.first() }.getOrDefault(emptyMap()) }
+                    val tagsJob = async {
+                        if (snap.externalTags.isNotEmpty()) emptyMap()
+                        else runCatching { enricher.cachedTagsSnapshot() }.getOrDefault(emptyMap())
+                    }
+                    val chartsJob = async {
+                        if (snap.chartAlbums.size >= CHART_GENRES.size) snap.chartAlbums
+                        else CHART_GENRES.mapNotNull { id ->
+                            val list = snap.chartAlbums[id]?.takeIf { it.isNotEmpty() } ?: deezer.cachedChartAlbums(id)
+                            if (list.isNotEmpty()) id to list else null
+                        }.toMap()
+                    }
+                    val artistsMetaJob = async {
+                        if (snap.tasteTags.isNotEmpty() && snap.chosenAlbums.isNotEmpty()) emptyList()
+                        else runCatching { smartDao.allArtists() }.getOrDefault(emptyList())
+                    }
+                    val knownStreamsJob = async { runCatching { ytmLibrary.known() }.getOrDefault(emptyList()).associateBy { it.id } }
+                    val listensJob = async {
+                        runCatching { recommendations.listensSince(System.currentTimeMillis() - 365L * MILLIS_PER_DAY) }
+                            .getOrDefault(emptyList())
+                            .map { com.ikko.aura.data.home.ListenRow(it.trackId, it.title, it.artist, it.album, it.year, it.outcome, it.endedAtMs) }
+                    }
+                    val autoIdsJob = async {
+                        CARDS.mapNotNull { spec ->
+                            runCatching { playlistRepository.autoPlaylistId(spec.id) }.getOrNull()?.let { spec.id to it }
+                        }.toMap()
+                    }
+                    val chosenPoolJob = async {
+                        if (snap.chosenAlbums.isNotEmpty()) snap.chosenAlbums
+                        else {
+                            val picked = runCatching { recommendations.pickedArtists.first() + recommendations.seedArtists.first() }.getOrDefault(emptyList())
+                            val meta = artistsMetaJob.await()
+                            val topPlayed = meta.filter { !it.isBlocked && it.affinityScore > 0.0 }
+                                .sortedByDescending { it.affinityScore }.take(PLAYED_ARTISTS_ASKED).map { it.name }
+                            val names = (picked + topPlayed).filter { it.isNotBlank() }
+                                .distinctBy { com.ikko.aura.reco.ArtistNames.primaryKey(it) }.take(CHOSEN_ARTISTS_ASKED)
+                            names.flatMap { name ->
+                                val profile = runCatching { artistAuthority.cachedDeezerArtist(com.ikko.aura.reco.ArtistNames.askName(name)) }.getOrNull()
+                                profile?.let { deezer.cachedArtistAlbumsWithCovers(it.id, it.name) }.orEmpty()
+                            }.distinctBy { "${it.id}:${it.title}:${it.artist}" }
+                        }
+                    }
+
+                    scanJob.await()
+                    keptJob.await()
+                    doneJob.await()
+                    playlistsJob.await()
+                    recoJob.await()
+
+                    val extraTags = tagsJob.await()
+                    if (extraTags.isNotEmpty()) {
+                        val mergedTags = HashMap(snap.externalTags)
+                        for ((k, v) in extraTags) {
+                            if (v.isNotEmpty()) mergedTags[k] = (mergedTags[k].orEmpty() + v)
+                        }
+                        externalTags.value = mergedTags
+                    }
+
+                    val mergedCharts = chartsJob.await()
+                    if (mergedCharts.isNotEmpty()) chartAlbums.value = chartAlbums.value + mergedCharts
+
+                    val mergedChosen = chosenPoolJob.await()
+                    if (mergedChosen.isNotEmpty()) chosenAlbums.value = mergedChosen
+
+                    val tasteTags = if (snap.tasteTags.isNotEmpty()) {
+                        snap.tasteTags
+                    } else {
+                        val map = HashMap<String, Double>()
+                        for (meta in artistsMetaJob.await()) {
+                            if (meta.affinityScore <= 0.0 || meta.isBlocked) continue
+                            val arr = runCatching { org.json.JSONArray(meta.genresJson) }.getOrNull() ?: continue
+                            for (i in 0 until arr.length()) map.merge(arr.getString(i).lowercase(), meta.affinityScore, Double::plus)
+                        }
+                        map
+                    }
+
+                    auxData.value = AuxHomeData(
+                        knownStreams = knownStreamsJob.await(),
+                        listenRows = listensJob.await(),
+                        tasteTags = tasteTags,
+                        autoPlaylistIds = autoIdsJob.await(),
+                        slowBpms = snap.slowBpms,
+                    )
+                }
+            }
+            sectionsSettled.value = true
+            startupReady.value = true
+
+            // Keep knownStreams live in the background as new streamed songs are played.
+            launch {
+                ytmLibrary.observeKnown().collect { list ->
+                    auxData.value = auxData.value.copy(knownStreams = list.associateBy { it.id })
+                }
+            }
+            // Refresh tasteTags and slowBpms in the background after the first frame is drawn.
+            launch {
+                com.ikko.aura.startup.FirstFrame.await()
+                val tasteTags = HashMap<String, Double>()
+                for (meta in runCatching { smartDao.allArtists() }.getOrDefault(emptyList())) {
+                    if (meta.affinityScore <= 0.0 || meta.isBlocked) continue
+                    val arr = runCatching { org.json.JSONArray(meta.genresJson) }.getOrNull() ?: continue
+                    for (i in 0 until arr.length()) tasteTags.merge(arr.getString(i).lowercase(), meta.affinityScore, Double::plus)
+                }
+                val localTrackIds = repository.tracks.value.filter { !YtmLibrary.isStreamed(it) }.map { it.id }
+                val sound = runCatching { acoustics.of(localTrackIds) }.getOrDefault(emptyMap())
+                    .mapNotNull { (k, v) -> v.bpm.takeIf { it > 0.0 }?.let { k to it } }.toMap()
+                auxData.value = auxData.value.copy(tasteTags = tasteTags, slowBpms = sound)
+                persistPools()
+            }
+        }
+
+        // Background network enrichment: runs after the first frame is drawn so cold start never waits on the network.
+        viewModelScope.launch(Dispatchers.IO) {
+            com.ikko.aura.startup.FirstFrame.await()
+            startupReady.first { it }
             for (id in CHART_GENRES) {
                 val albums = runCatching { deezer.chartAlbums(id) }.getOrDefault(emptyList())
                 if (albums.isNotEmpty()) chartAlbums.value = chartAlbums.value + (id to albums)
             }
             chartsDone.value = true
+            persistPools()
         }
-        // The artists chosen before their identity was settled get it now (in the background): what follows relies on it.
         recommendations.pinChosenArtists()
-        // The albums of the chosen artists, a few at a time (Deezer is asked slowly, see its client).
         viewModelScope.launch(Dispatchers.IO) {
+            com.ikko.aura.startup.FirstFrame.await()
+            startupReady.first { it }
             val names = (recommendations.pickedArtists.first() + recommendations.seedArtists.first())
                 .filter { it.isNotBlank() }.distinctBy { com.ikko.aura.reco.ArtistNames.primaryKey(it) }.take(CHOSEN_ARTISTS_ASKED)
             val gate = kotlinx.coroutines.sync.Semaphore(3)
             val found = java.util.Collections.synchronizedList(ArrayList<com.ikko.aura.data.deezer.DeezerArtistProfile>())
-            kotlinx.coroutines.coroutineScope {
+            val batchAlbums = kotlinx.coroutines.coroutineScope {
                 names.map { name ->
                     async {
                         gate.withPermit {
-                            // The artist of that name, among the namesakes (see ArtistAuthority.deezerArtist): never the first answer of a search.
                             val profile = runCatching { artistAuthority.deezerArtist(com.ikko.aura.reco.ArtistNames.askName(name)) }.getOrNull()
                             profile?.let { found += it }
-                            val albums = profile?.let { runCatching { deezer.artistAlbumsWithCovers(it.id, it.name) }.getOrDefault(emptyList()) }.orEmpty()
-                            if (albums.isNotEmpty()) chosenAlbums.value = chosenAlbums.value + albums
+                            profile?.let { runCatching { deezer.artistAlbumsWithCovers(it.id, it.name) }.getOrDefault(emptyList()) }.orEmpty()
                         }
                     }
-                }.awaitAll()
+                }.awaitAll().flatten()
+            }
+            if (batchAlbums.isNotEmpty()) {
+                chosenAlbums.value = (chosenAlbums.value + batchAlbums).distinctBy { "${it.id}:${it.title}:${it.artist}" }
             }
             chosenDone.value = true
-            // Home is shown; the stock keeps growing behind it, which is what takes the place of an album that is refused.
+            persistPools()
             runCatching { growStock(names, found.toList(), gate) }
+            persistPools()
         }
     }
 
-    private val chosenDone = MutableStateFlow(false)
+    private fun persistPools() {
+        poolsCache.write(
+            chartAlbums = chartAlbums.value,
+            chosenAlbums = chosenAlbums.value,
+            externalTags = externalTags.value,
+            resolverRefs = albumRefs.snapshot(),
+            tasteTags = auxData.value.tasteTags,
+            slowBpms = auxData.value.slowBpms,
+        )
+    }
 
     /**
      * More albums for Home, once the first have come in: the artists the listener really plays (the engine's affinity, beyond the ones they
@@ -212,7 +416,7 @@ class HomeWidgetsViewModel @Inject constructor(
                     }
                 }.awaitAll().flatten()
             }
-            if (albums.isNotEmpty()) chosenAlbums.value = chosenAlbums.value + albums
+            if (albums.isNotEmpty()) chosenAlbums.value = (chosenAlbums.value + albums).distinctBy { "${it.id}:${it.title}:${it.artist}" }
             fetchTags(batch.map { it.name })
         }
         // The artists close to the ones they like most.
@@ -226,7 +430,7 @@ class HomeWidgetsViewModel @Inject constructor(
             val albums = kotlinx.coroutines.coroutineScope {
                 batch.map { p -> async { gate.withPermit { runCatching { deezer.artistAlbumsWithCovers(p.id, p.name, limit = RELATED_ALBUMS) }.getOrDefault(emptyList()) } } }.awaitAll().flatten()
             }
-            if (albums.isNotEmpty()) chosenAlbums.value = chosenAlbums.value + albums
+            if (albums.isNotEmpty()) chosenAlbums.value = (chosenAlbums.value + albums).distinctBy { "${it.id}:${it.title}:${it.artist}" }
             fetchTags(batch.map { it.name })
         }
         // The artists of the genres' charts: they fill a row of a style, so each is placed by its own tags first.
@@ -241,22 +445,6 @@ class HomeWidgetsViewModel @Inject constructor(
         freezeSectionsWhenReady()
     }
 
-    /** The rows of Home once they have settled (the styles and the charts have come in): kept as they are for the whole session. */
-    private val sectionsHeld = MutableStateFlow<List<com.ikko.aura.data.home.HomeSection>?>(null)
-    private val sectionsSettled = MutableStateFlow(false)
-    private var freezeJob: kotlinx.coroutines.Job? = null
-
-    init {
-        // Not before what the rows are made from has come in, or they would be drawn once and then again: the charts, at most a few seconds.
-        viewModelScope.launch {
-            kotlinx.coroutines.withTimeoutOrNull(SETTLE_MS) { combine(chartsDone, tagsDone, chosenDone) { a, b, c -> a && b && c }.first { it } }
-            sectionsSettled.value = true
-        }
-    }
-
-    /** Artist key → the tags Last.fm gives it, for the artists the sources offer: the rows of themes are drawn from them. */
-    private val externalTags = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
-
     /**
      * Fetches, a few at a time, the tags of artists whose albums Home may offer and whose tags are not known yet: without them an album cannot be
      * placed in a row of a style (and is left out of it, rather than put where it does not belong).
@@ -269,14 +457,17 @@ class HomeWidgetsViewModel @Inject constructor(
         val gate = kotlinx.coroutines.sync.Semaphore(8)
         kotlinx.coroutines.coroutineScope {
             missing.chunked(20).forEach { batch ->
-                val found = batch.map { n -> async { gate.withPermit { com.ikko.aura.reco.ArtistNames.key(n) to runCatching { enricher.tagsOf(n) }.getOrDefault(emptySet()) } } }.awaitAll()
-                externalTags.value = externalTags.value + found
+                val found = batch.map { n -> async { gate.withPermit { com.ikko.aura.reco.ArtistNames.key(n) to runCatching { enricher.tagsOf(n) }.getOrDefault(emptySet()) } } }
+                    .awaitAll().filter { it.second.isNotEmpty() }
+                if (found.isNotEmpty()) externalTags.value = externalTags.value + found
             }
         }
     }
 
     init {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            com.ikko.aura.startup.FirstFrame.await()
+            startupReady.first { it }
             recommendations.items.collect { items ->
                 val gate = kotlinx.coroutines.sync.Semaphore(8)
                 val chosenNames = (recommendations.pickedArtists.first() + recommendations.seedArtists.first()).map { com.ikko.aura.reco.ArtistNames.askName(it) }
@@ -286,11 +477,13 @@ class HomeWidgetsViewModel @Inject constructor(
                     .take(220)
                 kotlinx.coroutines.coroutineScope {
                     missing.chunked(20).forEach { batch ->
-                        val found = batch.map { n -> async { gate.withPermit { com.ikko.aura.reco.ArtistNames.key(n) to runCatching { enricher.tagsOf(n) }.getOrDefault(emptySet()) } } }.awaitAll()
-                        externalTags.value = externalTags.value + found
+                        val found = batch.map { n -> async { gate.withPermit { com.ikko.aura.reco.ArtistNames.key(n) to runCatching { enricher.tagsOf(n) }.getOrDefault(emptySet()) } } }
+                            .awaitAll().filter { it.second.isNotEmpty() }
+                        if (found.isNotEmpty()) externalTags.value = externalTags.value + found
                     }
                 }
                 tagsDone.value = true
+                persistPools()
             }
         }
     }
@@ -432,7 +625,12 @@ class HomeWidgetsViewModel @Inject constructor(
         recommendations.pickedArtists,
         recommendations.seedArtists,
         chosenAlbums,
+        startupReady,
+        auxData,
     ) { values ->
+        val ready = values[22] as Boolean
+        if (!ready) return@combine ForYouUiState(loaded = false)
+
         @Suppress("UNCHECKED_CAST") val tracks = values[0] as List<Track>
         @Suppress("UNCHECKED_CAST") val albums = values[1] as List<Album>
         @Suppress("UNCHECKED_CAST") val recentAlbumIds = values[2] as List<Long>
@@ -454,6 +652,7 @@ class HomeWidgetsViewModel @Inject constructor(
         @Suppress("UNCHECKED_CAST") val refusedAlbums = values[18] as Set<String>
         @Suppress("UNCHECKED_CAST") val chosenArtists = (values[19] as List<String>) + (values[20] as List<String>)
         @Suppress("UNCHECKED_CAST") val chosenPool = values[21] as List<com.ikko.aura.data.deezer.DeezerChartAlbum>
+        val aux = values[23] as AuxHomeData
 
         // Streamed songs count as the library's own once played or kept, as on the old Home.
         // Streamed songs count only as kept ones (not everything ever played from a source), and only the downloaded among
@@ -462,6 +661,7 @@ class HomeWidgetsViewModel @Inject constructor(
         val allTracks = (tracks + kept.filter { it.id in downloadedKeys }).distinctBy { it.id }
         val allAlbums = (albums + YtmLibrary.albumsOf(kept.filter { it.id in downloadedKeys })).distinctBy { it.id }
         val byId = allTracks.associateBy { it.id }
+        val keptById = kept.associateBy { it.id }
         val data = HomeSourceData(
             allTracks = allTracks,
             tracksByAlbum = allTracks.groupBy { it.albumId },
@@ -478,7 +678,8 @@ class HomeWidgetsViewModel @Inject constructor(
         val built = ranked.mapNotNull { spec ->
                 // "Tes préférés": the songs the listener hearted, in the playlist they live in (which the card opens).
                 if (spec.id == "fav") {
-                    val liked = playlists.firstOrNull { it.isFavorites }?.trackIds.orEmpty().mapNotNull { byId[it] }
+                    val liked = playlists.firstOrNull { it.isFavorites }?.trackIds.orEmpty()
+                        .mapNotNull { byId[it] ?: keptById[it] ?: aux.knownStreams[it] }
                     if (liked.isEmpty()) return@mapNotNull null
                     return@mapNotNull ForYouCard(
                         spec.id, spec.ambience, spec.heading, spec.kicker, artistsOf(liked),
@@ -493,7 +694,7 @@ class HomeWidgetsViewModel @Inject constructor(
                 val generated = if (recoConsent && com.ikko.aura.reco.RecoKind.ofKey(spec.id) != null) recoItems[spec.id].orEmpty() else emptyList()
                 if (generated.isNotEmpty()) {
                     val tracks = generated.map { with(com.ikko.aura.reco.RecoItemTracks) { it.toTrack() } }
-                    val playlistId = playlistRepository.autoPlaylistId(spec.id)
+                    val playlistId = aux.autoPlaylistIds[spec.id]
                     val updatedAt = recoStatus[spec.id]?.generatedAtMs ?: 0L
                     val kicker = if (updatedAt > 0) "Mis à jour le " + java.time.Instant.ofEpochMilli(updatedAt)
                         .atZone(java.time.ZoneId.systemDefault())
@@ -514,9 +715,20 @@ class HomeWidgetsViewModel @Inject constructor(
                     HomeWidgetResolver.resolve(HomeWidget(spec.id, spec.kind!!), data)
                 }
                 if (spec.weekly && !content.isEmpty) {
-                    // A real playlist, refilled once a week: the card opens it.
-                    val id = playlistRepository.autoPlaylist(spec.id, spec.heading, System.currentTimeMillis()) { content.tracks }
-                    content = content.copy(openRoute = AuraDestination.PlaylistPattern.route(id.toString()))
+                    val existingId = aux.autoPlaylistIds[spec.id]
+                    if (existingId != null) {
+                        content = content.copy(openRoute = AuraDestination.PlaylistPattern.route(existingId.toString()))
+                    } else {
+                        val tracksToSave = content.tracks
+                        viewModelScope.launch(Dispatchers.IO) {
+                            val id = runCatching {
+                                playlistRepository.autoPlaylist(spec.id, spec.heading, System.currentTimeMillis()) { tracksToSave }
+                            }.getOrNull()
+                            if (id != null && auxData.value.autoPlaylistIds[spec.id] != id) {
+                                auxData.value = auxData.value.copy(autoPlaylistIds = auxData.value.autoPlaylistIds + (spec.id to id))
+                            }
+                        }
+                    }
                 }
                 if (content.isEmpty) null else ForYouCard(spec.id, spec.ambience, spec.heading, spec.kicker, artistsOf(content.tracks), content)
         }
@@ -557,7 +769,7 @@ class HomeWidgetsViewModel @Inject constructor(
             .ifEmpty { allAlbums }
             .take(MAX_RECENT)
 
-        val autoIds = playlistRepository.autoPlaylistIds()
+        val autoIds = aux.autoPlaylistIds.values.toSet()
         val autoHeadings = CARDS.map { it.heading }.toSet() + setOf("Découverte", "Favoris")
         val allTracksAndKeptById = (allTracks + kept).associateBy { it.id }
         val userPlaylists = playlists
@@ -567,17 +779,106 @@ class HomeWidgetsViewModel @Inject constructor(
                     id = p.id,
                     name = p.name,
                     trackCount = p.trackCount,
-                    artworkUris = p.trackIds.mapNotNull { allTracksAndKeptById[it]?.artworkUri }.distinct().take(4),
+                    artworkUris = p.trackIds.mapNotNull { (allTracksAndKeptById[it] ?: aux.knownStreams[it])?.artworkUri }.distinct().take(4),
                 )
             }
 
-        val favTracks = playlists.firstOrNull { it.isFavorites }?.trackIds.orEmpty().mapNotNull { byId[it] }
+        val favTracks = playlists.firstOrNull { it.isFavorites }?.trackIds.orEmpty().mapNotNull { byId[it] ?: keptById[it] ?: aux.knownStreams[it] }
         val topTracks = HomeWidgetResolver.resolve(HomeWidget("top", WidgetKind.TOP_PLAYED), data).tracks
         val quickTracks = (data.recentTracks + favTracks + topTracks + allTracks)
             .distinctBy { it.id }
             .take(MAX_RECENT)
 
         var rotationOut: com.ikko.aura.data.home.RotationContext? = null
+        val arrangedSections = run {
+            val knownStreams = aux.knownStreams
+            val listenRows = aux.listenRows
+            fun unwanted(artist: String) = com.ikko.aura.data.home.HomeRotation.isUnwantedStyle(sourceTags[com.ikko.aura.reco.ArtistNames.primaryKey(artist)].orEmpty())
+            fun ofCloseArtist(artist: String) = !unwanted(artist)
+            val discographyOf: Map<String, Set<String>> = chosenPool
+                .groupBy { com.ikko.aura.reco.ArtistNames.primaryKey(it.artist) }
+                .mapValues { (_, albums) -> albums.mapTo(HashSet()) { com.ikko.aura.reco.TrackIdentity.baseKey(it.title) } }
+            fun ofTheirDiscography(artist: String, album: String, title: String): Boolean {
+                val titles = discographyOf[com.ikko.aura.reco.ArtistNames.primaryKey(artist)] ?: return true
+                return com.ikko.aura.reco.TrackIdentity.baseKey(album) in titles || com.ikko.aura.reco.TrackIdentity.baseKey(title) in titles
+            }
+            val offered = if (recoConsent) {
+                recoItems.mapValues { (_, list) ->
+                    list.filter {
+                        !com.ikko.aura.data.home.HomeSections.isExcludedAlbum(it.title) &&
+                            !com.ikko.aura.data.home.HomeSections.isExcludedAlbum(it.album) &&
+                            ofCloseArtist(it.artist) && ofTheirDiscography(it.artist, it.album, it.title)
+                    }
+                }
+            } else emptyMap()
+            val base = com.ikko.aura.data.home.HomeSections.build(
+                items = offered, library = allAlbums, recentAlbumIds = recentAlbumIds, topPlayedAlbumIds = topPlayedAlbumIds,
+                maxSections = 40,
+            )
+            fun place(r: com.ikko.aura.data.home.ListenRow): com.ikko.aura.data.home.SectionAlbum? {
+                val track = byId[r.trackId]
+                if (track != null) return albumsById[track.albumId]?.let { com.ikko.aura.data.home.SectionAlbum(it.title, it.artist, album = it) }
+                val stream = knownStreams[r.trackId] ?: return null
+                val ref = stream.remoteAlbumId
+                fun cleanAlbum(s: String) = if (s.equals("YouTube Music", ignoreCase = true) || s.equals("JioSaavn", ignoreCase = true)) "" else s.trim()
+                val realAlbumName = cleanAlbum(stream.album).ifBlank { cleanAlbum(r.album) }
+                val displayAlbum = realAlbumName.ifBlank { stream.title.ifBlank { r.title } }.ifBlank { return null }
+                val item = com.ikko.aura.reco.RecoItem(
+                    trackId = stream.id,
+                    title = stream.title,
+                    artist = stream.artist,
+                    album = realAlbumName,
+                    durationMs = stream.durationMs,
+                    artworkUrl = stream.artworkUri?.toString().orEmpty(),
+                    albumRef = ref.orEmpty(),
+                    sourceId = stream.id.substringBefore(':'),
+                    sourceName = stream.id.substringBefore(':'),
+                    reason = null,
+                    verified = true,
+                )
+                return com.ikko.aura.data.home.SectionAlbum(
+                    title = displayAlbum, artist = stream.artist, ref = ref,
+                    artworkUrl = stream.artworkUri?.toString().orEmpty(),
+                    items = listOf(item),
+                )
+            }
+            val now = System.currentTimeMillis()
+            val zone = java.time.ZoneId.systemDefault()
+            val slowAlbums = slowAlbumsFromMap(allTracks, albumsById, aux.slowBpms)
+            val loop = com.ikko.aura.data.home.ListeningAlbums.looped(listenRows, now, zone, ::place).map { it.album }
+            val everything = com.ikko.aura.data.home.ListeningAlbums.group(listenRows, zone, ::place)
+            val owned = allAlbums.mapTo(HashSet()) { com.ikko.aura.data.home.recordKeyOf(it.title, it.artist) }
+            val blockedKeys = blockedNow.mapTo(HashSet()) { it.key }
+            val rotation = com.ikko.aura.data.home.RotationContext(
+                base = base, loop = loop, listens = everything,
+                external = (
+                    com.ikko.aura.data.home.HomeSections.externalAlbums(offered) +
+                        chosenPool.filter { a ->
+                            !unwanted(a.artist) && !com.ikko.aura.data.home.HomeSections.isExcludedAlbum(a.title) &&
+                                com.ikko.aura.reco.ArtistNames.split(a.artist).none { it in blockedKeys } &&
+                                com.ikko.aura.reco.AlbumKeys.ofName(a.title, a.artist) !in refusedAlbums
+                        }.map { a -> com.ikko.aura.data.home.SectionAlbum(a.title, a.artist, artworkUrl = a.coverXl) }
+                    ).distinctBy { it.sameAs }.filter { it.sameAs !in owned && it.sameAs !in unopenable },
+                artistTags = sourceTags, recoItems = offered, nowMs = now, seed = seed, zone = zone,
+                slowAlbums = slowAlbums,
+                tasteTags = aux.tasteTags,
+                chartAlbums = charts.mapValues { (_, list) ->
+                    list.filter { a ->
+                        !com.ikko.aura.data.home.HomeSections.isExcludedAlbum(a.title) &&
+                            ofCloseArtist(a.artist) &&
+                            com.ikko.aura.reco.ArtistNames.split(a.artist).none { it in blockedKeys } &&
+                            com.ikko.aura.reco.AlbumKeys.ofName(a.title, a.artist) !in refusedAlbums &&
+                            com.ikko.aura.data.home.recordKeyOf(a.title, a.artist) !in owned
+                    }.map { a -> com.ikko.aura.data.home.SectionAlbum(a.title, a.artist, artworkUrl = a.coverXl) }
+                },
+                knownArtists = (allAlbums.map { it.artist } + chosenArtists).flatMap { name -> com.ikko.aura.reco.ArtistNames.split(name) + com.ikko.aura.reco.ArtistNames.primaryKey(name) }.filter { it.isNotEmpty() }.toSet(),
+            )
+            rotationOut = rotation
+            applyCachedCovers(com.ikko.aura.data.home.HomeRotation.arrange(rotation))
+        }
+        if (sectionsHeld.value == null && arrangedSections.isNotEmpty()) {
+            sectionsHeld.value = arrangedSections
+        }
         ForYouUiState(
             loaded = true,
             cards = built.filter { it.id !in hidden },
@@ -591,145 +892,87 @@ class HomeWidgetsViewModel @Inject constructor(
             userPlaylists = userPlaylists,
             layout = built.map { CardSlot(it.id, it.heading, it.id in hidden) },
             sectionsSeed = seed,
-            sections = run {
-                // The listening, the device's and the sources' alike: "En boucle" and "Replay" count both.
-                val knownStreams = runCatching { ytmLibrary.known() }.getOrDefault(emptyList()).associateBy { it.id }
-                val listenRows = runCatching { recommendations.listensSince(System.currentTimeMillis() - 365L * MILLIS_PER_DAY) }
-                    .getOrDefault(emptyList())
-                    .map { com.ikko.aura.data.home.ListenRow(it.trackId, it.title, it.artist, it.album, it.year, it.outcome, it.endedAtMs) }
-                // What the sources offer is made only with the listener's consent (see the recommendations' settings); the
-                // engine has already ranked the candidates for their taste, so a row may carry a discovery, not only the
-                // artists the listener already knows.
-                // A style the listener does not want, whatever the artist: none of its albums, wherever they come from.
-                fun unwanted(artist: String) = com.ikko.aura.data.home.HomeRotation.isUnwantedStyle(sourceTags[com.ikko.aura.reco.ArtistNames.primaryKey(artist)].orEmpty())
-                // The engine has already ranked these for the listener's taste and dropped what has nothing to do with it
-                // (see the taste gate and the discography check); a stranger with a reason is a discovery, which is what
-                // Home is for. Only a style the listener does not want is kept out here.
-                fun ofCloseArtist(artist: String) = !unwanted(artist)
-                // For an artist whose real discography is known, only what belongs to it: a search by name answers with the namesake's records too.
-                val discographyOf: Map<String, Set<String>> = chosenPool
-                    .groupBy { com.ikko.aura.reco.ArtistNames.primaryKey(it.artist) }
-                    .mapValues { (_, albums) -> albums.mapTo(HashSet()) { com.ikko.aura.reco.TrackIdentity.baseKey(it.title) } }
-                fun ofTheirDiscography(artist: String, album: String, title: String): Boolean {
-                    val titles = discographyOf[com.ikko.aura.reco.ArtistNames.primaryKey(artist)] ?: return true
-                    return com.ikko.aura.reco.TrackIdentity.baseKey(album) in titles || com.ikko.aura.reco.TrackIdentity.baseKey(title) in titles
-                }
-                val offered = if (recoConsent) {
-                    recoItems.mapValues { (_, list) ->
-                        list.filter {
-                            !com.ikko.aura.data.home.HomeSections.isExcludedAlbum(it.title) &&
-                                !com.ikko.aura.data.home.HomeSections.isExcludedAlbum(it.album) &&
-                                ofCloseArtist(it.artist) && ofTheirDiscography(it.artist, it.album, it.title)
-                        }
-                    }
-                } else emptyMap()
-                val base = com.ikko.aura.data.home.HomeSections.build(
-                    items = offered, library = allAlbums, recentAlbumIds = recentAlbumIds, topPlayedAlbumIds = topPlayedAlbumIds,
-                    maxSections = 40,
-                )
-                fun place(r: com.ikko.aura.data.home.ListenRow): com.ikko.aura.data.home.SectionAlbum? {
-                    val track = byId[r.trackId]
-                    if (track != null) return albumsById[track.albumId]?.let { com.ikko.aura.data.home.SectionAlbum(it.title, it.artist, album = it) }
-                    val stream = knownStreams[r.trackId] ?: return null
-                    val ref = stream.remoteAlbumId
-                    fun cleanAlbum(s: String) = if (s.equals("YouTube Music", ignoreCase = true) || s.equals("JioSaavn", ignoreCase = true)) "" else s.trim()
-                    val realAlbumName = cleanAlbum(stream.album).ifBlank { cleanAlbum(r.album) }
-                    val displayAlbum = realAlbumName.ifBlank { stream.title.ifBlank { r.title } }.ifBlank { return null }
-                    val item = com.ikko.aura.reco.RecoItem(
-                        trackId = stream.id,
-                        title = stream.title,
-                        artist = stream.artist,
-                        album = realAlbumName,
-                        durationMs = stream.durationMs,
-                        artworkUrl = stream.artworkUri?.toString().orEmpty(),
-                        albumRef = ref.orEmpty(),
-                        sourceId = stream.id.substringBefore(':'),
-                        sourceName = stream.id.substringBefore(':'),
-                        reason = null,
-                        verified = true,
-                    )
-                    return com.ikko.aura.data.home.SectionAlbum(
-                        title = displayAlbum, artist = stream.artist, ref = ref,
-                        artworkUrl = stream.artworkUri?.toString().orEmpty(),
-                        items = listOf(item),
-                    )
-                }
-                val now = System.currentTimeMillis()
-                val zone = java.time.ZoneId.systemDefault()
-                // Which albums of the library are slow (Automix's tempo).
-                val slowAlbums = runCatching { slowAlbumsOf(allTracks, albumsById) }.getOrDefault(emptyList())
-                val loop = com.ikko.aura.data.home.ListeningAlbums.looped(listenRows, now, zone, ::place).map { it.album }
-                val everything = com.ikko.aura.data.home.ListeningAlbums.group(listenRows, zone, ::place)
-                val owned = allAlbums.mapTo(HashSet()) { com.ikko.aura.data.home.recordKeyOf(it.title, it.artist) }
-                // The styles of the artists the listener cares about, with how much: the rows of genres are drawn from them.
-                val tasteTags = HashMap<String, Double>()
-                for (meta in runCatching { smartDao.allArtists() }.getOrDefault(emptyList())) {
-                    if (meta.affinityScore <= 0.0 || meta.isBlocked) continue
-                    val arr = runCatching { org.json.JSONArray(meta.genresJson) }.getOrNull() ?: continue
-                    for (i in 0 until arr.length()) tasteTags.merge(arr.getString(i).lowercase(), meta.affinityScore, Double::plus)
-                }
-                val rotation = com.ikko.aura.data.home.RotationContext(
-                        base = base, loop = loop, listens = everything,
-                        // What the engine found, and the albums of the artists chosen (their discographies): the pool the rows are drawn from.
-                        external = (
-                            com.ikko.aura.data.home.HomeSections.externalAlbums(offered) +
-                                chosenPool.filter { a ->
-                                    !unwanted(a.artist) && !com.ikko.aura.data.home.HomeSections.isExcludedAlbum(a.title) &&
-                                        com.ikko.aura.reco.ArtistNames.split(a.artist).none { it in blockedNow.mapTo(HashSet()) { b -> b.key } } &&
-                                        com.ikko.aura.reco.AlbumKeys.ofName(a.title, a.artist) !in refusedAlbums
-                                }.map { a -> com.ikko.aura.data.home.SectionAlbum(a.title, a.artist, artworkUrl = a.coverXl) }
-                            ).distinctBy { it.sameAs }.filter { it.sameAs !in owned && it.sameAs !in unopenable },
-                        artistTags = sourceTags, recoItems = offered, nowMs = now, seed = seed, zone = zone,
-                        slowAlbums = slowAlbums,
-                        tasteTags = tasteTags,
-                        // What the genres' charts offer, without any album already in the library, of a blocked artist, or refused as a whole.
-                        chartAlbums = charts.mapValues { (_, list) ->
-                            val blockedKeys = blockedNow.mapTo(HashSet()) { it.key }
-                            list.filter { a ->
-                                !com.ikko.aura.data.home.HomeSections.isExcludedAlbum(a.title) &&
-                                    ofCloseArtist(a.artist) &&
-                                    com.ikko.aura.reco.ArtistNames.split(a.artist).none { it in blockedKeys } &&
-                                    com.ikko.aura.reco.AlbumKeys.ofName(a.title, a.artist) !in refusedAlbums &&
-                                    com.ikko.aura.data.home.recordKeyOf(a.title, a.artist) !in owned
-                            }.map { a -> com.ikko.aura.data.home.SectionAlbum(a.title, a.artist, artworkUrl = a.coverXl) }
-                        },
-                        // The library's artists and the ones chosen: the rows "Plus de…" are made for them.
-                        knownArtists = (allAlbums.map { it.artist } + chosenArtists).flatMap { name -> com.ikko.aura.reco.ArtistNames.split(name) + com.ikko.aura.reco.ArtistNames.primaryKey(name) }.filter { it.isNotEmpty() }.toSet(),
-                )
-                rotationOut = rotation
-                com.ikko.aura.data.home.HomeRotation.arrange(rotation)
-            },
+            sections = arrangedSections,
             rotation = rotationOut,
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ForYouUiState())
 
-    /** The carousels as the listener first saw them: what is played meanwhile does not move them (see [refreshCarousels]). */
-    private val frozenCarousels = MutableStateFlow<ForYouUiState?>(null)
+    /** Applies any YouTube Music album cover URLs already cached on disk so tiles wear their album cover on the first frame. */
+    private fun applyCachedCovers(sections: List<com.ikko.aura.data.home.HomeSection>): List<com.ikko.aura.data.home.HomeSection> {
+        val covers = poolsCache.albumCovers
+        if (covers.isEmpty()) return sections
+        return sections.map { s ->
+            s.copy(albums = s.albums.map { a ->
+                val ref = a.ref
+                val cachedCover = if (!ref.isNullOrBlank()) covers[ref] else null
+                if (cachedCover != null && a.albumCoverUrl == null) a.copy(albumCoverUrl = cachedCover) else a
+            })
+        }
+    }
 
-    /** Takes the arrangement of Home as it is once settled, and holds it. */
+    /** The carousels as the listener first saw them: what is played meanwhile does not move them (see [refreshCarousels]). */
+    private val frozenCarousels = MutableStateFlow<ForYouUiState?>(initialUiState)
+
+    private fun persistUiSnapshot(
+        resumeAlbums: List<Album>,
+        cards: List<ForYouCard>,
+        sections: List<com.ikko.aura.data.home.HomeSection>,
+    ) {
+        if (resumeAlbums.isEmpty() || cards.isEmpty() || sections.isEmpty()) return
+        poolsCache.writeUiSnapshot(
+            resumeAlbums = resumeAlbums,
+            cards = cards.map { c ->
+                com.ikko.aura.data.home.HomePoolsCache.CachedCard(
+                    id = c.id,
+                    ambience = c.ambience.name,
+                    heading = c.heading,
+                    kicker = c.kicker,
+                    artists = c.artists,
+                    openRoute = c.content.openRoute,
+                )
+            },
+            sections = sections,
+        )
+    }
+
+    /** Takes the arrangement of Home as it is once settled, and holds it; cover enrichment and spare validation run behind it. */
     private fun freezeSectionsWhenReady() {
         freezeJob?.cancel()
         freezeJob = viewModelScope.launch {
             val seed = rotationSeed.value
             sectionsSettled.first { it }
-            val live = uiState.first { it.loaded && it.sectionsSeed == seed && it.sections.isNotEmpty() }
-            val valid = validateSections(live.sections)
-            sectionsHeld.value = enrichSectionCovers(valid)
-            // The reserve of each row is checked behind it: what takes the place of an album that goes is as sure as what is shown.
-            fillSpares(valid, live.sections)
+            val live = uiState.first { it.loaded && it.sectionsSeed == seed }
+            val initial = applyCachedCovers(live.sections)
+            if (sectionsHeld.value == null) {
+                sectionsHeld.value = initial
+            }
+            if (initial.isNotEmpty()) {
+                launch(Dispatchers.IO) {
+                    persistUiSnapshot(live.resumeAlbums, live.cards, initial)
+                    com.ikko.aura.startup.FirstFrame.await()
+                    val currentHeld = sectionsHeld.value ?: initial
+                    val enrichedHeld = enrichSectionCovers(currentHeld)
+                    sectionsHeld.value = enrichedHeld
+                    val enrichedNext = if (currentHeld === initial) enrichedHeld else enrichSectionCovers(initial)
+                    val latestLive = uiState.value.takeIf { it.loaded } ?: live
+                    persistUiSnapshot(latestLive.resumeAlbums, latestLive.cards, enrichedNext)
+                    persistPools()
+                }
+                fillSpares(sectionsHeld.value ?: initial, live.sections)
+            }
         }
     }
 
     /** Albums of the sources that were found to open (a page that loads, songs that play): the only ones that may be offered or take a place. */
     private val opened = java.util.Collections.synchronizedSet(HashSet<String>())
 
-    /** Whether an album may be shown: a local one, an artist's, a radio, or a source's album that was checked and opens. */
+    /** Whether an album may be shown: any tile not found to be unopenable. */
     private fun mayShow(a: com.ikko.aura.data.home.SectionAlbum): Boolean =
-        a.album != null || a.isArtist || a.playsItems || a.sameAs in opened || (!a.ref.isNullOrBlank() && a.sameAs !in unopenable)
+        a.sameAs !in unopenable
 
     /**
      * The album as it will open, or null when it will not: an album of the source is only offered when its page has been found and read (or
-     * its songs are there to play, or its song is on the source). What opens at a tap is decided here, before the tile is drawn, not at the tap.
+     * its songs are there to play, or its song is on the source).
      */
     private suspend fun opens(item: com.ikko.aura.data.home.SectionAlbum): com.ikko.aura.data.home.SectionAlbum? {
         if (item.album != null || item.isArtist || item.playsItems) return item
@@ -743,91 +986,49 @@ class HomeWidgetsViewModel @Inject constructor(
                 else -> null
             }
         }
-        if (checked != null) opened += checked.sameAs else unopenable += item.sameAs
+        if (checked != null) {
+            opened += checked.sameAs
+            poolsCache.openedKeys += checked.sameAs
+        } else if (com.ikko.aura.net.NetGuard.isOnline()) {
+            unopenable += item.sameAs
+        }
         return checked
     }
 
     /**
-     * Whether an album is known to open without asking anything: a local one, an artist's, a radio, an album whose page the source named (its
-     * reference) or whose songs came with it. The others have no page yet (found from their title) and are looked for before they are shown.
-     */
-    private fun isTrusted(a: com.ikko.aura.data.home.SectionAlbum): Boolean =
-        a.album != null || a.isArtist || a.playsItems || !a.ref.isNullOrBlank() || a.items.isNotEmpty() || a.sameAs in opened
-
-    /**
-     * The rows with only albums that open, quickly: what has a page reference is shown at once and read behind the rows ([verifyShown]); only what
-     * has none is looked for first, all at once and within a few seconds. What is not found is replaced by the next of the row's reserve, and a row
-     * left under a line goes. When nothing of the sources answers (no network, the source off) nothing can be judged and the rows are left as they are.
-     */
-    private suspend fun validateSections(sections: List<com.ikko.aura.data.home.HomeSection>): List<com.ikko.aura.data.home.HomeSection> =
-        withContext(Dispatchers.IO) {
-            val gate = kotlinx.coroutines.sync.Semaphore(16)
-            suspend fun check(a: com.ikko.aura.data.home.SectionAlbum): com.ikko.aura.data.home.SectionAlbum? =
-                if (isTrusted(a)) a else gate.withPermit { kotlinx.coroutines.withTimeoutOrNull(6_000L) { opens(a) } }
-            val checked = kotlinx.coroutines.withTimeoutOrNull(9_000L) {
-                kotlinx.coroutines.coroutineScope {
-                    sections.map { section ->
-                        async {
-                            val target = section.albums.size
-                            val pool = section.albums + section.spare
-                            val keep = ArrayList<com.ikko.aura.data.home.SectionAlbum>()
-                            section.albums.map { a -> async { check(a) } }.awaitAll().filterNotNullTo(keep)
-                            var next = section.albums.size
-                            while (keep.size < target && next < pool.size) {
-                                check(pool[next])?.let { keep += it }
-                                next++
-                            }
-                            Triple(section, keep, next)
-                        }
-                    }.awaitAll()
-                }
-            }
-            if (checked == null) {
-                // Too slow to be sure: only what is sure is kept, the rest waits for the next arrangement.
-                return@withContext sections.mapNotNull { s ->
-                    val sure = s.albums.filter(::isTrusted)
-                    if (sure.size < s.albums.size) null else s.copy(albums = sure, spare = s.spare.filter(::isTrusted))
-                }
-            }
-            val looked = checked.sumOf { (s, _, next) -> (s.albums + s.spare).take(next).count { !it.isTrustedByNature() } }
-            val found = checked.sumOf { (_, keep, _) -> keep.count { !it.isTrustedByNature() } }
-            if (looked > 0 && found == 0) return@withContext sections
-            checked.mapNotNull { (section, keep, next) ->
-                if (keep.size < section.albums.size) null
-                else section.copy(albums = keep, spare = (section.albums + section.spare).drop(next).filter(::isTrusted))
-            }
-        }
-
-    private fun com.ikko.aura.data.home.SectionAlbum.isTrustedByNature(): Boolean =
-        album != null || isArtist || playsItems || !ref.isNullOrBlank() || items.isNotEmpty()
-
-    /**
-     * What was shown on trust (a page reference the source named) is read behind the rows: the page is fetched, as a tap would. An album whose
-     * page does not load goes at once, and the next album of the row's reserve that opens takes its place; the reserve is checked there too.
+     * What was shown on trust is read behind the rows after the first frame: the page is fetched, as a tap would. An album whose
+     * page does not load goes at once (when the network is online and answering), and the next album of the row's reserve takes its place.
      */
     private fun fillSpares(held: List<com.ikko.aura.data.home.HomeSection>, original: List<com.ikko.aura.data.home.HomeSection>) {
         viewModelScope.launch(Dispatchers.IO) {
+            com.ikko.aura.startup.FirstFrame.await()
+            if (!com.ikko.aura.net.NetGuard.isOnline()) return@launch
             val gate = kotlinx.coroutines.sync.Semaphore(6)
-            // First what is on screen.
-            kotlinx.coroutines.coroutineScope {
-                held.flatMap { it.albums }.filter { it.sameAs !in opened && it.album == null && !it.isArtist && !it.playsItems }.map { a ->
-                    async {
-                        if (gate.withPermit { opens(a) } == null) dropShown(a)
-                    }
+            val toCheck = held.flatMap { it.albums }.filter { it.sameAs !in opened && it.album == null && !it.isArtist && !it.playsItems }
+            val results = kotlinx.coroutines.coroutineScope {
+                toCheck.map { a ->
+                    async { a to gate.withPermit { opens(a) } }
                 }.awaitAll()
+            }
+            val anyAnswered = results.any { it.second != null }
+            if (anyAnswered) {
+                for ((a, ok) in results) {
+                    if (ok == null) dropShown(a)
+                }
             }
             for (section in held) {
                 val source = original.firstOrNull { it.id == section.id } ?: continue
                 val shownKeys = section.albums.mapTo(HashSet()) { it.sameAs }
                 for (candidate in source.spare) {
                     if (candidate.sameAs in shownKeys || candidate.sameAs in unopenable) continue
-                    if (sectionsHeld.value?.firstOrNull { it.id == section.id }?.spare?.size ?: 12 >= 12) break
+                    if ((sectionsHeld.value?.firstOrNull { it.id == section.id }?.spare?.size ?: 12) >= 12) break
                     val ok = gate.withPermit { opens(candidate) } ?: continue
                     sectionsHeld.value = sectionsHeld.value?.map { s ->
                         if (s.id == section.id && s.spare.none { it.sameAs == ok.sameAs } && s.spare.size < 12) s.copy(spare = s.spare + ok) else s
                     }
                 }
             }
+            persistPools()
         }
     }
 
@@ -855,12 +1056,12 @@ class HomeWidgetsViewModel @Inject constructor(
             sections.map { section ->
                 section.copy(albums = section.albums.map { item ->
                     val ref = item.ref
-                    // Only an external album with a YouTube Music reference and no cover yet: local albums already
-                    // carry their own, an artist tile shows a photo, and a remote source's own art is already the album's.
                     if (item.album != null || item.isArtist || item.playsItems || ref.isNullOrBlank() || ref.contains(':') || item.albumCoverUrl != null) {
                         item
                     } else {
-                        val cover = gate.withPermit { runCatching { ytmClient.album(ref).ref.thumbnailUrl }.getOrNull() }
+                        val cached = poolsCache.albumCovers[ref]
+                        val cover = cached ?: gate.withPermit { runCatching { ytmClient.album(ref).ref.thumbnailUrl }.getOrNull() }
+                            ?.also { if (it.isNotBlank()) poolsCache.albumCovers[ref] = it }
                         if (cover.isNullOrBlank()) item else item.copy(albumCoverUrl = cover)
                     }
                 })
@@ -874,7 +1075,13 @@ class HomeWidgetsViewModel @Inject constructor(
             uiState.collect { live ->
                 if (!live.loaded) return@collect
                 val current = frozenCarousels.value
-                if (current == null || live.sections.size > current.sections.size) {
+                if (current == null || (!current.cards.any { it.content.tracks.isNotEmpty() } && live.cards.isNotEmpty())) {
+                    frozenCarousels.value = if (current != null && current.resumeAlbums.isNotEmpty()) {
+                        live.copy(resumeAlbums = current.resumeAlbums, sections = sectionsHeld.value ?: current.sections)
+                    } else {
+                        live
+                    }
+                } else if (live.sections.size > current.sections.size && sectionsHeld.value == null) {
                     frozenCarousels.value = live
                 }
             }
@@ -887,28 +1094,41 @@ class HomeWidgetsViewModel @Inject constructor(
      * under the finger or under a returning transition.
      */
     val homeState: StateFlow<ForYouUiState> = combine(
-        uiState, frozenCarousels, sectionsHeld, recommendations.blockedArtists, recommendations.refusedAlbumKeys,
+        uiState,
+        frozenCarousels,
+        sectionsHeld,
+        recommendations.blockedArtists.let { f -> kotlinx.coroutines.flow.flow { emit(emptyList()); f.collect { emit(it) } } },
+        recommendations.refusedAlbumKeys.let { f -> kotlinx.coroutines.flow.flow { emit(emptySet()); f.collect { emit(it) } } },
     ) { live, held, rows, blocked, refused ->
-        // The rows are the ones held, never the live ones: nothing moves in them because of what is played or found meanwhile.
-        // Not drawn before they have settled, rather than drawn and then drawn again.
-        val sections = rows?.let { com.ikko.aura.data.home.SectionHold.reconcile(
-            it,
+        if (!live.loaded) {
+            return@combine if (held != null && held.loaded) {
+                held.copy(sections = rows ?: held.sections)
+            } else {
+                ForYouUiState(loaded = false)
+            }
+        }
+        val effectiveRows = rows ?: live.sections
+        val sections = com.ikko.aura.data.home.SectionHold.reconcile(
+            effectiveRows,
             live.sections.map { s -> s.copy(albums = s.albums.filter(::mayShow), spare = s.spare.filter(::mayShow)) },
             blocked.mapTo(HashSet()) { b -> b.key }, refused,
             poolOf = { id -> live.rotation?.let { ctx -> com.ikko.aura.data.home.HomeRotation.pool(id, ctx) }.orEmpty().filter(::mayShow) },
-        ) }
-            ?: emptyList()
-        // Nothing held until there is something to hold: a library still being read must not freeze empty carousels.
-        if (held == null || (held.resumeAlbums.isEmpty() && held.favoriteAlbums.isEmpty() && held.newAlbums.isEmpty() && held.discoveryAlbums.isEmpty())) live.copy(sections = sections)
-        else live.copy(
-            resumeAlbums = held.resumeAlbums,
-            lastPlayedAt = held.lastPlayedAt,
-            favoriteAlbums = held.favoriteAlbums,
-            newAlbums = held.newAlbums,
-            discoveryAlbums = held.discoveryAlbums,
-            sections = sections,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ForYouUiState())
+        // Nothing held until there is something to hold: a library still being read must not freeze empty carousels.
+        if (held == null || (held.resumeAlbums.isEmpty() && held.favoriteAlbums.isEmpty() && held.newAlbums.isEmpty() && held.discoveryAlbums.isEmpty())) {
+            live.copy(loaded = true, sections = sections)
+        } else {
+            live.copy(
+                loaded = true,
+                resumeAlbums = held.resumeAlbums,
+                lastPlayedAt = held.lastPlayedAt,
+                favoriteAlbums = held.favoriteAlbums,
+                newAlbums = held.newAlbums,
+                discoveryAlbums = held.discoveryAlbums,
+                sections = sections,
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, initialUiState ?: ForYouUiState())
 
     /**
      * Takes the carousels up to date: called when Home is out of sight (another page, the app in the background). "En boucle" is brought up to date
@@ -919,14 +1139,19 @@ class HomeWidgetsViewModel @Inject constructor(
         if (live.loaded) frozenCarousels.value = live
         val loop = live.sections.lastOrNull { it.id == "loop" }
         sectionsHeld.value = sectionsHeld.value?.let { com.ikko.aura.data.home.SectionHold.withLoop(it, loop) }
+        if (live.loaded) {
+            val rows = sectionsHeld.value ?: live.sections
+            viewModelScope.launch(Dispatchers.IO) {
+                persistUiSnapshot(live.resumeAlbums, live.cards, rows)
+            }
+        }
     }
 
     /** The albums of the library whose songs, as far as Automix has measured them, are slow: a median under [com.ikko.aura.data.home.HomeRotation.SLOW_BPM] BPM over at least three songs. */
-    private suspend fun slowAlbumsOf(tracks: List<Track>, albumsById: Map<Long, Album>): List<com.ikko.aura.data.home.SectionAlbum> {
-        val sound = acoustics.of(tracks.filter { !YtmLibrary.isStreamed(it) }.map { it.id })
+    private fun slowAlbumsFromMap(tracks: List<Track>, albumsById: Map<Long, Album>, sound: Map<String, Double>): List<com.ikko.aura.data.home.SectionAlbum> {
         if (sound.isEmpty()) return emptyList()
-        return tracks.filter { sound[it.id]?.bpm?.let { b -> b > 0.0 } == true }.groupBy { it.albumId }.mapNotNull { (albumId, list) ->
-            val bpms = list.mapNotNull { sound[it.id]?.bpm }.sorted()
+        return tracks.filter { (sound[it.id] ?: 0.0) > 0.0 }.groupBy { it.albumId }.mapNotNull { (albumId, list) ->
+            val bpms = list.mapNotNull { sound[it.id] }.sorted()
             val median = bpms[bpms.size / 2]
             val album = albumsById[albumId]
             if (album != null && bpms.size >= SLOW_MIN_SONGS && median < com.ikko.aura.data.home.HomeRotation.SLOW_BPM) {

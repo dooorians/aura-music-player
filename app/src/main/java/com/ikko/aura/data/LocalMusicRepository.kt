@@ -23,6 +23,8 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,16 +50,24 @@ class LocalMusicRepository @Inject constructor(
     private val _tracks = MutableStateFlow<List<Track>>(emptyList())
     /** Songs saved from streaming sources: in the library like any other title, but not part of any album or artist. */
     private val _saved = MutableStateFlow<List<Track>>(emptyList())
+    private val _savedLoaded = MutableStateFlow(false)
 
     /** Held back until the first scan has landed, so that "the library has loaded" still means the device's files. */
     private val _scanned = MutableStateFlow(false)
 
-    override val tracks: StateFlow<List<Track>> = combine(_tracks, _saved, _scanned) { local, saved, scanned ->
-        if (scanned) local + saved else emptyList()
+    override val tracks: StateFlow<List<Track>> = combine(_tracks, _saved, _scanned, _savedLoaded) { local, saved, scanned, savedLoaded ->
+        if (scanned && savedLoaded) local + saved else emptyList()
     }.stateIn(repositoryScope, SharingStarted.Eagerly, emptyList())
 
     init {
         repositoryScope.launch {
+            ytmLibrary.observeKept().collect {
+                _saved.value = it
+                _savedLoaded.value = true
+            }
+        }
+        repositoryScope.launch {
+            com.ikko.aura.startup.FirstFrame.await()
             runCatching { ytmLibrary.prune() }
             // Once: the links made before the album matching was made strict.
             runCatching {
@@ -67,19 +77,21 @@ class LocalMusicRepository @Inject constructor(
                     done.edit().putBoolean("stale_links_purged_v1", true).apply()
                 }
             }
-            ytmLibrary.observeKept().collect { _saved.value = it }
         }
         // The JioSaavn songs kept with no album get theirs, off the main path: the library lists them under it from then on.
-        repositoryScope.launch { runCatching { jioSaavnAlbums.linkMissing() } }
+        repositoryScope.launch {
+            com.ikko.aura.startup.FirstFrame.await()
+            runCatching { jioSaavnAlbums.linkMissing() }
+        }
     }
 
-    override val albums: StateFlow<List<Album>> = _tracks
-        .map(::groupAlbums)
-        .stateIn(repositoryScope, SharingStarted.Eagerly, emptyList())
+    override val albums: StateFlow<List<Album>> = combine(_tracks, _scanned) { local, scanned ->
+        if (scanned) groupAlbums(local) else emptyList()
+    }.stateIn(repositoryScope, SharingStarted.Eagerly, emptyList())
 
-    override val artists: StateFlow<List<Artist>> = _tracks
-        .map(::groupArtists)
-        .stateIn(repositoryScope, SharingStarted.Eagerly, emptyList())
+    override val artists: StateFlow<List<Artist>> = combine(_tracks, _scanned) { local, scanned ->
+        if (scanned) groupArtists(local) else emptyList()
+    }.stateIn(repositoryScope, SharingStarted.Eagerly, emptyList())
 
     private val _isScanning = MutableStateFlow(false)
     override val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
@@ -107,8 +119,13 @@ class LocalMusicRepository @Inject constructor(
         if (_isScanning.value || (hasScanned && !forceRescan)) return
         _isScanning.value = true
         try {
-            val scan = withContext(Dispatchers.IO) { keyed(queryMediaStore()) }
-            val cached = withContext(Dispatchers.IO) { propertiesCache.read() }
+            val (scan, cached) = withContext(Dispatchers.IO) {
+                coroutineScope {
+                    val scanDeferred = async { keyed(queryMediaStore()) }
+                    val cacheDeferred = async { propertiesCache.read() }
+                    scanDeferred.await() to cacheDeferred.await()
+                }
+            }
             // Everything already measured goes in straight away, so the library is complete from its
             // first emission and only new or changed files are left for the extractor.
             // Off the main thread: refresh() is launched from a ViewModel, and grouping, folding every album and artist name
@@ -119,7 +136,6 @@ class LocalMusicRepository @Inject constructor(
                         ?.let { track.withProperties(it.properties) }
                         ?: track
                 }.also { initial ->
-                    _tracks.value = initial
                     // Which file's picture is each device album's cover: chosen here, once, for everything that draws it.
                     com.ikko.aura.util.AlbumCovers.publish(
                         initial.map {
@@ -131,16 +147,20 @@ class LocalMusicRepository @Inject constructor(
                             )
                         },
                     )
+                    _tracks.value = initial
+                    _scanned.value = true
                 }
             }
-            _scanned.value = true
             // Only now: a scan that failed (no permission yet, a provider error) leaves the library to be tried again.
             hasScanned = true
             // The covers found missing are looked for again: a file may have been given one since.
             com.ikko.aura.util.AbsentCovers.clear()
             // The files' own tags (identifiers, ReplayGain, every genre, tempo), read once in the background, and again
             // for a file whose modification date or size moved since the last scan (its tags may have been edited).
-            tagScanner.scan(initial, changedSinceLastScan(cached.mapValues { it.value.stamp }, scan.stamps))
+            repositoryScope.launch(Dispatchers.IO) {
+                com.ikko.aura.startup.FirstFrame.await()
+                tagScanner.scan(initial, changedSinceLastScan(cached.mapValues { it.value.stamp }, scan.stamps))
+            }
             enrichAudioProperties(initial, scan.stamps, cached)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

@@ -24,6 +24,9 @@ interface RemoteCacheDao {
     @Query("SELECT * FROM remote_cache WHERE `key` = :key")
     suspend fun get(key: String): RemoteCacheEntity?
 
+    @Query("SELECT * FROM remote_cache WHERE substr(`key`, 1, length(:prefix)) = :prefix")
+    suspend fun getByPrefix(prefix: String): List<RemoteCacheEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(row: RemoteCacheEntity)
 

@@ -29,6 +29,12 @@ class AlbumRefResolver internal constructor(
         foundRefs.clear()
     }
 
+    fun seed(entries: Map<String, String>) {
+        foundRefs.putAll(entries)
+    }
+
+    fun snapshot(): Map<String, String> = HashMap(foundRefs)
+
     /**
      * [loose]: when the exact album is not listed, the same record under another edition ("Album" for "Album (Deluxe Edition)", and the
      * reverse) by the same artist is taken, the nearest edition first. For a tile that must open somewhere (a recommendation); never for the

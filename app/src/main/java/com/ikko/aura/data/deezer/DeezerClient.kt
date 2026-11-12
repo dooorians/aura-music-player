@@ -115,6 +115,43 @@ class DeezerClient(
         }
     }
 
+    /** Any kept copy of [urlString] on disk, whatever its age: used to dress Home at once on cold start while fresh answers are fetched behind it. */
+    private fun cachedBody(urlString: String): String? =
+        if (httpGet == null) com.ikko.aura.net.NetGuard.cache?.get(urlString)?.body else null
+
+    fun cachedSearchArtist(name: String, limit: Int = 10): List<DeezerArtistProfile> {
+        val clean = name.trim()
+        if (clean.isEmpty()) return emptyList()
+        val key = clean.lowercase()
+        searchCache[key]?.let { return it }
+        val q = runCatching { URLEncoder.encode(clean, "UTF-8") }.getOrNull() ?: return emptyList()
+        val text = cachedBody("$BASE_URL/search/artist?q=$q&limit=$limit") ?: return emptyList()
+        return parseArtistSearch(text).also { if (it.isNotEmpty()) searchCache[key] = it }
+    }
+
+    private fun parseArtistSearch(text: String): List<DeezerArtistProfile> = runCatching {
+        val json = JSONObject(text)
+        val data = json.optJSONArray("data") ?: JSONArray()
+        val result = ArrayList<DeezerArtistProfile>(data.length())
+        for (i in 0 until data.length()) {
+            val item = data.getJSONObject(i)
+            val id = item.optLong("id")
+            val aName = item.optString("name")
+            if (id <= 0 || aName.isBlank()) continue
+            val pic = item.optString("picture_xl").ifEmpty {
+                item.optString("picture_big").ifEmpty { item.optString("picture_medium") }
+            }.takeIf { it.isNotBlank() && !it.contains("/artist//") }
+            result += DeezerArtistProfile(
+                id = id,
+                name = aName,
+                nbFan = item.optInt("nb_fan", 0),
+                pictureXl = pic,
+                tracklistUrl = item.optString("tracklist").takeIf { it.isNotBlank() },
+            )
+        }
+        result
+    }.getOrDefault(emptyList())
+
     suspend fun searchArtist(name: String, limit: Int = 10): List<DeezerArtistProfile> {
         val clean = name.trim()
         if (clean.isEmpty()) return emptyList()
@@ -125,50 +162,38 @@ class DeezerClient(
             val q = URLEncoder.encode(clean, "UTF-8")
             val url = "$BASE_URL/search/artist?q=$q&limit=$limit"
             val text = fetch(url)
-            val json = JSONObject(text)
-            val data = json.optJSONArray("data") ?: JSONArray()
-            val result = ArrayList<DeezerArtistProfile>(data.length())
-
-            for (i in 0 until data.length()) {
-                val item = data.getJSONObject(i)
-                val id = item.optLong("id")
-                val aName = item.optString("name")
-                if (id <= 0 || aName.isBlank()) continue
-
-                val pic = item.optString("picture_xl").ifEmpty {
-                    item.optString("picture_big").ifEmpty { item.optString("picture_medium") }
-                }.takeIf { it.isNotBlank() && !it.contains("/artist//") }
-
-                result += DeezerArtistProfile(
-                    id = id,
-                    name = aName,
-                    nbFan = item.optInt("nb_fan", 0),
-                    pictureXl = pic,
-                    tracklistUrl = item.optString("tracklist").takeIf { it.isNotBlank() },
-                )
-            }
-            result.also { searchCache[key] = it }
+            parseArtistSearch(text).also { searchCache[key] = it }
         }.getOrDefault(emptyList())
     }
+
+    fun cachedChartAlbums(genreId: Int, limit: Int = 40): List<DeezerChartAlbum> {
+        chartCache[genreId]?.let { return it }
+        val text = cachedBody("$BASE_URL/chart/$genreId/albums?limit=$limit") ?: return emptyList()
+        return parseChartAlbums(text).also { if (it.isNotEmpty()) chartCache[genreId] = it }
+    }
+
+    private fun parseChartAlbums(text: String): List<DeezerChartAlbum> = runCatching {
+        val json = JSONObject(text)
+        val data = json.optJSONArray("data") ?: JSONArray()
+        val out = ArrayList<DeezerChartAlbum>(data.length())
+        for (i in 0 until data.length()) {
+            val item = data.getJSONObject(i)
+            val id = item.optLong("id")
+            val title = item.optString("title")
+            val artist = item.optJSONObject("artist")?.optString("name").orEmpty()
+            val cover = item.optString("cover_xl").ifEmpty { item.optString("cover_big") }
+            if (id <= 0 || title.isBlank() || artist.isBlank() || cover.isBlank() || item.optString("record_type") == "compile") continue
+            out += DeezerChartAlbum(id, title, artist, cover)
+        }
+        out
+    }.getOrDefault(emptyList())
 
     /** The albums most listened to in a Deezer genre (152 is rock, 116 rap, 129 jazz…), with their covers; empty when it does not answer. */
     suspend fun chartAlbums(genreId: Int, limit: Int = 40): List<DeezerChartAlbum> {
         chartCache[genreId]?.let { return it }
         return runCatching {
-            val json = JSONObject(fetch("$BASE_URL/chart/$genreId/albums?limit=$limit"))
-            val data = json.optJSONArray("data") ?: JSONArray()
-            val out = ArrayList<DeezerChartAlbum>(data.length())
-            for (i in 0 until data.length()) {
-                val item = data.getJSONObject(i)
-                val id = item.optLong("id")
-                val title = item.optString("title")
-                val artist = item.optJSONObject("artist")?.optString("name").orEmpty()
-                val cover = item.optString("cover_xl").ifEmpty { item.optString("cover_big") }
-                // A compilation is not an artist's album: it would carry no artist to speak of.
-                if (id <= 0 || title.isBlank() || artist.isBlank() || cover.isBlank() || item.optString("record_type") == "compile") continue
-                out += DeezerChartAlbum(id, title, artist, cover)
-            }
-            out.also { if (it.isNotEmpty()) chartCache[genreId] = it }
+            parseChartAlbums(fetch("$BASE_URL/chart/$genreId/albums?limit=$limit"))
+                .also { if (it.isNotEmpty()) chartCache[genreId] = it }
         }.getOrDefault(emptyList())
     }
 
@@ -224,24 +249,36 @@ class DeezerClient(
         }.getOrDefault(emptyList())
     }
 
+    fun cachedArtistAlbumsWithCovers(artistId: Long, artistName: String, limit: Int = 24): List<DeezerChartAlbum> {
+        if (artistId <= 0) return emptyList()
+        coveredAlbumsCache[artistId]?.let { return it }
+        val text = cachedBody("$BASE_URL/artist/$artistId/albums?limit=$limit") ?: return emptyList()
+        return parseArtistAlbumsWithCovers(text, artistName).also { if (it.isNotEmpty()) coveredAlbumsCache[artistId] = it }
+    }
+
+    private fun parseArtistAlbumsWithCovers(text: String, artistName: String): List<DeezerChartAlbum> = runCatching {
+        val json = JSONObject(text)
+        val data = json.optJSONArray("data") ?: JSONArray()
+        val out = ArrayList<Pair<String, DeezerChartAlbum>>(data.length())
+        for (i in 0 until data.length()) {
+            val item = data.getJSONObject(i)
+            val id = item.optLong("id")
+            val title = item.optString("title")
+            val cover = item.optString("cover_xl").ifEmpty { item.optString("cover_big") }
+            val type = item.optString("record_type", "album")
+            if (id <= 0 || title.isBlank() || cover.isBlank() || (type != "album" && type != "ep")) continue
+            out += item.optString("release_date") to DeezerChartAlbum(id, title, artistName, cover)
+        }
+        out.sortedByDescending { it.first }.map { it.second }
+    }.getOrDefault(emptyList())
+
     /** An artist's albums and EPs, each with its cover (no compilation, no single), the most recent first; empty when Deezer does not answer. */
     suspend fun artistAlbumsWithCovers(artistId: Long, artistName: String, limit: Int = 24): List<DeezerChartAlbum> {
         if (artistId <= 0) return emptyList()
         coveredAlbumsCache[artistId]?.let { return it }
         return runCatching {
-            val json = JSONObject(fetch("$BASE_URL/artist/$artistId/albums?limit=$limit"))
-            val data = json.optJSONArray("data") ?: JSONArray()
-            val out = ArrayList<Pair<String, DeezerChartAlbum>>(data.length())
-            for (i in 0 until data.length()) {
-                val item = data.getJSONObject(i)
-                val id = item.optLong("id")
-                val title = item.optString("title")
-                val cover = item.optString("cover_xl").ifEmpty { item.optString("cover_big") }
-                val type = item.optString("record_type", "album")
-                if (id <= 0 || title.isBlank() || cover.isBlank() || (type != "album" && type != "ep")) continue
-                out += item.optString("release_date") to DeezerChartAlbum(id, title, artistName, cover)
-            }
-            out.sortedByDescending { it.first }.map { it.second }.also { if (it.isNotEmpty()) coveredAlbumsCache[artistId] = it }
+            parseArtistAlbumsWithCovers(fetch("$BASE_URL/artist/$artistId/albums?limit=$limit"), artistName)
+                .also { if (it.isNotEmpty()) coveredAlbumsCache[artistId] = it }
         }.getOrDefault(emptyList())
     }
 

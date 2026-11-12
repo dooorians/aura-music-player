@@ -145,6 +145,9 @@ class LastFm @Inject constructor(
             .take(5)
     }
 
+    /** Every artist's tags already kept on the device, read in one database query for instant Home startup. */
+    suspend fun cachedTagsMap(): Map<String, List<String>> = insights.getAll("tags_v2:")
+
     /** What listeners called this very song ("chill", "dance", "night"): kept two weeks like the artist's. */
     override suspend fun trackTags(title: String, artist: String): List<String>? =
         cached("trktags_v1", com.ikko.aura.reco.ArtistNames.askName(artist) + " - " + title.trim()) {
