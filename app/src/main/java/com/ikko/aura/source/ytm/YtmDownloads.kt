@@ -43,6 +43,7 @@ class YtmDownloads @Inject constructor(
     private val client: YtmClient,
     private val library: YtmLibrary,
     private val remote: com.ikko.aura.source.remote.RemoteSources,
+    private val jioSaavn: com.ikko.aura.source.jiosaavn.JioSaavnClient,
 ) {
     private val running = MutableStateFlow<Map<String, Float>>(emptyMap())
 
@@ -100,6 +101,8 @@ class YtmDownloads @Inject constructor(
     /** Picks the queue up again after the process was killed in the middle of it. */
     suspend fun resume() {
         dao.requeueInterrupted()
+        val failedSaavn = dao.all().filter { it.state == DownloadState.FAILED.name && it.key.startsWith("jiosaavn:") }.map { it.key }
+        if (failedSaavn.isNotEmpty()) dao.requeueFailed(failedSaavn, System.currentTimeMillis())
         if (dao.pendingCount() > 0) start()
     }
 
@@ -140,10 +143,28 @@ class YtmDownloads @Inject constructor(
 
     private suspend fun titleOf(key: String): String = library.known().firstOrNull { it.id == key }?.title.orEmpty()
 
+    private data class ResolvedStream(val url: String, val mime: String?, val fallbackUrl: String? = null)
+
     /** Where to fetch [key] from, and its file type if the source already says it. */
-    private fun resolve(key: String): Pair<String, String?> =
-        if (key.startsWith("${YTM.value}:")) client.stream(key.substringAfter(':')).let { it.url to it.mimeType }
-        else remote.streamFor(key) to null
+    private suspend fun resolve(key: String): ResolvedStream = when {
+        key.startsWith("${YTM.value}:") ->
+            client.stream(key.substringAfter(':')).let { ResolvedStream(it.url, it.mimeType) }
+        key.startsWith("jiosaavn:") -> {
+            val stream = jioSaavn.getStreamUrl(key.substringAfter(':'))
+                ?: throw IOException("No JioSaavn stream for $key")
+            ResolvedStream(stream.url, jioSaavnMime(stream.url), stream.fallbackUrl)
+        }
+        else -> ResolvedStream(remote.streamFor(key), null)
+    }
+
+    private fun jioSaavnMime(url: String): String {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        return when {
+            path.endsWith(".mp3") -> "audio/mpeg"
+            path.endsWith(".aac") -> "audio/aac"
+            else -> "audio/mp4"
+        }
+    }
 
     /** A name for the song's file that no source's id can break. */
     private fun stem(key: String) = key.replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -164,13 +185,21 @@ class YtmDownloads @Inject constructor(
         val key = row.key
         var attempts = 0
         while (true) {
-            val (url, knownMime) = resolve(key)
+            val resolved = resolve(key)
             val part = File(directory, "${stem(key)}.part")
             dao.upsert(row.copy(state = DownloadState.DOWNLOADING.name, updatedAt = System.currentTimeMillis()))
             try {
-                val fetched = fetch(url, part, key)
+                val (usedUrl, fetched) = try {
+                    resolved.url to fetch(resolved.url, part, key)
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    val fallback = resolved.fallbackUrl?.takeIf { it.isNotBlank() } ?: throw e
+                    part.delete()
+                    fallback to fetch(fallback, part, key)
+                }
                 if (dao.get(key) == null) { part.delete(); return true } // removed meanwhile
-                val mime = knownMime ?: fetched.contentType ?: "audio/mpeg"
+                val resolvedMime = if (key.startsWith("jiosaavn:")) jioSaavnMime(usedUrl) else resolved.mime
+                val mime = resolvedMime ?: fetched.contentType?.takeIf { it.startsWith("audio/", ignoreCase = true) } ?: "audio/mpeg"
                 val target = File(directory, "${stem(key)}.${extensionFor(mime)}")
                 if (!part.renameTo(target)) throw IOException("cannot rename")
                 dao.upsert(row.copy(state = DownloadState.DONE.name, filePath = target.absolutePath, mime = mime, bytes = target.length(), totalBytes = fetched.total, updatedAt = System.currentTimeMillis()))

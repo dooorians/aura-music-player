@@ -153,28 +153,7 @@ class SearchViewModel @Inject constructor(
                     jioSaavnJob = launch {
                         try {
                             val tracks = withContext(Dispatchers.IO) {
-                                jioSaavnClient.searchSongsOrThrow(q).map { res ->
-                                    val artistName = res.moreInfo.artistMap.primaryArtists.joinToString(", ") { it.name }.ifBlank { "Unknown Artist" }
-                                    val durationMillis = res.moreInfo.duration.toLongOrNull()?.times(1000) ?: 0L
-                                    val thumbnail = res.image.replace(Regex("150x150|50x50"), "500x500").replace(Regex("^http://"), "https://")
-                                    Track(
-                                        id = "jiosaavn:${res.id}",
-                                        title = res.title,
-                                        artist = artistName,
-                                        album = res.moreInfo.album.ifBlank { "" },
-                                        artistId = 0L,
-                                        albumId = com.ikko.aura.source.jiosaavn.jioSaavnAlbumId(res.moreInfo.album_id, res.id),
-                                        artworkUri = android.net.Uri.parse(thumbnail),
-                                        contentUri = android.net.Uri.Builder().scheme("jiosaavn").authority(res.id).build(),
-                                        durationMs = durationMillis,
-                                        trackNumber = 0,
-                                        year = 0,
-                                        format = com.ikko.aura.data.model.AudioFormat.UNKNOWN,
-                                        bitrateKbps = 320,
-                                        sampleRateHz = 44100,
-                                        bitDepth = 16
-                                    )
-                                }
+                                jioSaavnClient.searchSongsOrThrow(q).map(com.ikko.aura.source.jiosaavn.JioSaavnTracks::trackOf)
                             }
                             jioSaavnSearch.value = RemoteSection("jiosaavn", "JioSaavn", loading = false, songs = tracks)
                         } catch (e: kotlin.coroutines.cancellation.CancellationException) {

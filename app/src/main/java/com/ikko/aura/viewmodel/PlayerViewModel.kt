@@ -175,12 +175,25 @@ class PlayerViewModel @Inject constructor(
             if (ref.contains(':')) {
                 val source = ref.substringBefore(':')
                 val id = ref.substringAfter(':')
-                val client = remoteSources.client(source) ?: return@runCatching emptyList<Track>()
-                val page = client.album(id)
-                page.songs.map { song ->
-                    com.ikko.aura.source.remote.RemoteTracks.trackOf(
-                        source, song.copy(albumId = id, album = page.album.title.ifEmpty { song.album }), client,
-                    )
+                if (source == "jiosaavn") {
+                    val raw = jioSaavnClient.albumDetails(id) ?: return@runCatching emptyList<Track>()
+                    val title = com.ikko.aura.source.jiosaavn.JioSaavnTracks.unescape(raw.title)
+                    raw.songs.mapIndexed { index, song ->
+                        com.ikko.aura.source.jiosaavn.JioSaavnTracks.trackOf(song).copy(
+                            album = title,
+                            remoteAlbumId = ref,
+                            albumId = com.ikko.aura.source.jiosaavn.jioSaavnAlbumId(id, song.id),
+                            trackNumber = index + 1,
+                        )
+                    }
+                } else {
+                    val client = remoteSources.client(source) ?: return@runCatching emptyList<Track>()
+                    val page = client.album(id)
+                    page.songs.map { song ->
+                        com.ikko.aura.source.remote.RemoteTracks.trackOf(
+                            source, song.copy(albumId = id, album = page.album.title.ifEmpty { song.album }), client,
+                        )
+                    }
                 }
             } else {
                 ytmClient.album(ref).songs.map(com.ikko.aura.source.ytm.YtmLibrary::trackOf)
