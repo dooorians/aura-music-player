@@ -57,24 +57,33 @@ class SongFeaturesTest {
     }
 
     @Test fun `freqblog bulk parses bpm, audio features and mood tags`() = runBlocking {
+        var sentBody = ""
         val client = FreqBlogClient(
             apiKey = "test-key",
-            post = {
+            post = { body ->
+                sentBody = body
                 FreqBlogAnswer(
                     200,
                     """
                     {
                       "results": [
                         {
-                          "track_name": "Uptown Funk",
-                          "artist_name": "Mark Ronson",
-                          "bpm": 116.69,
-                          "loudness_db": -5.2,
-                          "energy": 0.451,
-                          "acousticness": 0.01,
-                          "valence": 0.503,
-                          "danceability": 0.851,
-                          "mood": "energetic"
+                          "track": "Uptown Funk",
+                          "artist": "Mark Ronson",
+                          "found": true,
+                          "result": {
+                            "track_name": "Uptown Funk",
+                            "artist_name": "Mark Ronson",
+                            "bpm": 116.69,
+                            "loudness_db": -5.2,
+                            "energy": 0.451,
+                            "acousticness": 0.01,
+                            "valence": 0.503,
+                            "danceability": 0.851,
+                            "mood": "energetic",
+                            "mood_vector": {"party": 0.91, "sad": 0.05},
+                            "genre": "funk"
+                          }
                         }
                       ]
                     }
@@ -83,11 +92,12 @@ class SongFeaturesTest {
             },
         )
         val map = client.bulkFeatures(listOf("Uptown Funk" to "Mark Ronson"))
+        assertTrue(sentBody.trim().startsWith("["))
         val f = map[TrackIdentity.key("Uptown Funk", "Mark Ronson")]
         assertNotNull(f)
         assertEquals(116.69, f!!.bpm!!, 1e-6)
         assertEquals(-5.2, f.loudnessDb!!, 1e-6)
         assertEquals(0.451, f.feel!!.energy, 1e-6)
-        assertEquals(listOf("energetic"), f.tags)
+        assertTrue(f.tags.containsAll(listOf("energetic", "funk", "party")))
     }
 }

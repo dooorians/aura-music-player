@@ -42,15 +42,10 @@ class FreqBlogClient(
         val send: suspend (String) -> FreqBlogAnswer = post ?: { network(it) }
         for (batch in unique.chunked(BATCH_SIZE)) {
             if (clock() < pausedUntil) break
-            val payload = JSONObject().apply {
-                put(
-                    "tracks",
-                    JSONArray().apply {
-                        for ((title, artist) in batch) {
-                            put(JSONObject().put("track", title).put("artist", artist))
-                        }
-                    },
-                )
+            val payload = JSONArray().apply {
+                for ((title, artist) in batch) {
+                    put(JSONObject().put("track", title).put("artist", artist))
+                }
             }.toString()
             val answer = runCatching { send(payload) }.getOrNull() ?: continue
             if (answer.status == 429) {
@@ -106,10 +101,16 @@ class FreqBlogClient(
             val out = HashMap<String, FreqBlogFeatures>()
             for (i in 0 until array.length()) {
                 val obj = array.optJSONObject(i) ?: continue
-                if (obj.has("error") && !obj.has("bpm") && !obj.has("energy")) continue
-                val features = parseItem(obj) ?: continue
-                val tName = obj.optString("track_name").ifBlank { obj.optString("track") }
-                val aName = obj.optString("artist_name").ifBlank { obj.optString("artist") }
+                if (obj.has("found") && !obj.optBoolean("found", false)) continue
+                val item = obj.optJSONObject("result") ?: obj
+                if (item.has("error") && !item.has("bpm") && !item.has("energy")) continue
+                val features = parseItem(item) ?: continue
+                val tName = obj.optString("track")
+                    .ifBlank { item.optString("track_name") }
+                    .ifBlank { item.optString("track") }
+                val aName = obj.optString("artist")
+                    .ifBlank { item.optString("artist_name") }
+                    .ifBlank { item.optString("artist") }
                 val keyFromItem = if (tName.isNotBlank() && aName.isNotBlank()) TrackIdentity.key(tName, aName) else ""
                 val key = when {
                     keyFromItem in batchKeySet -> keyFromItem
@@ -140,8 +141,15 @@ class FreqBlogClient(
                 )
             } else null
             val tags = ArrayList<String>()
-            j.optString("mood").trim().lowercase().takeIf { it.isNotEmpty() }?.let { tags += it }
-            j.optString("genre").trim().lowercase().takeIf { it.isNotEmpty() }?.let { tags += it }
+            j.optString("mood").trim().lowercase().takeIf { it.isNotEmpty() && it != "null" }?.let { tags += it }
+            j.optString("genre").trim().lowercase().takeIf { it.isNotEmpty() && it != "null" }?.let { tags += it }
+            j.optJSONObject("mood_vector")?.let { mv ->
+                val keys = mv.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    if (mv.optDouble(k, 0.0) >= 0.35) tags += k.trim().lowercase()
+                }
+            }
             j.optJSONArray("genres")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     arr.optString(i).trim().lowercase().takeIf { it.isNotEmpty() }?.let { tags += it }

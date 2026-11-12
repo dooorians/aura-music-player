@@ -171,7 +171,7 @@ class RecoPipeline(
         for (kind in order.filter { it in kinds }) {
             val spec = Ranker.specOf(kind)
             var picks: List<Pick> = emptyList()
-            for (attempt in 0 until 3) {
+            for (attempt in 0 until 6) {
                 currentCoroutineContext().ensureActive()
                 val ctx = ctxBase.copy(hidden = hidden + rejected)
                 val usedNow = HashSet(used)
@@ -353,7 +353,8 @@ class RecoPipeline(
                 val resolved = authority.resolve(primaryArtist, ctx.profile.genres.keys)
                 val identified = resolved != null && (resolved.deezerId != null || !resolved.mbid.isNullOrBlank())
                 if (resolved != null && identified) {
-                    val isOfficial = verifier.isOfficialTrackAndRelease(resolved, c.title, c.album)
+                    val isOfficial = verifier.isOfficialTrackAndRelease(resolved, c.title, c.album) ||
+                        (c.confirmedSong && c.album.isNotBlank() && verifier.isOfficialAlbum(resolved, c.album))
                     if (!isOfficial) {
                         log("Excluded non-official candidate: ${c.artist} - ${c.title} on [${c.album}]")
                         return false
