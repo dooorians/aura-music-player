@@ -46,6 +46,7 @@ internal class GlassMenuOverlay private constructor(
   private var backCallback: Any? = null
   private var animationScale = 1f
   private var startupFrames = 0
+  private var finishing = 0
 
   init {
     setWillNotDraw(false)
@@ -242,6 +243,7 @@ internal class GlassMenuOverlay private constructor(
   }
 
   private fun finishSession(notify: Boolean) {
+    finishing = 0
     val active = session ?: return
     active.release()
     session = null
@@ -276,8 +278,21 @@ internal class GlassMenuOverlay private constructor(
     }
     val active = session
     if (active != null) {
-      val speed = active.anchor.config.speed
-      if (active.tick(seconds * speed)) finishSession(notify = false) else running = running || active.needsFrame
+      if (finishing > 0) {
+        // The glass is back in its button and the button is being drawn again under it: the bead stays a couple of frames over it (it is the
+        // button's own picture), so there is no frame with neither.
+        finishing--
+        if (finishing == 0) finishSession(notify = false) else running = true
+      } else {
+        val speed = active.anchor.config.speed
+        if (active.tick(seconds * speed)) {
+          active.anchor.onSessionFinished()
+          finishing = LingerFrames
+          running = true
+        } else {
+          running = running || active.needsFrame
+        }
+      }
     }
     invalidate()
     if (running) {
@@ -369,6 +384,7 @@ internal class GlassMenuOverlay private constructor(
     private const val MinimumRefreshRate = 30f
     private const val MaxSkippedFrames = 2.5f
     private const val StartupFrames = 4
+    private const val LingerFrames = 2
 
     private val overlays = WeakHashMap<ViewGroup, GlassMenuOverlay>()
 

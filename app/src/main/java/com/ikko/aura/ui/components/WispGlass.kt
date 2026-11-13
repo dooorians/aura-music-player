@@ -15,6 +15,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -85,7 +87,15 @@ class WispJelly internal constructor(private val scope: CoroutineScope) {
     private var startY = 0f
     private var pressedAt = 0L
 
+    /**
+     * Drawn at rest whatever the springs say, from the moment it is set (a state read by the drawing, not a coroutine that runs a frame later): the
+     * button a menu photographs as it opens. Cleared by the next press.
+     */
+    var atRest by androidx.compose.runtime.mutableStateOf(false)
+        private set
+
     fun down(at: Offset) {
+        atRest = false
         lastPressed = java.lang.ref.WeakReference(this)
         startX = at.x
         startY = at.y
@@ -112,6 +122,7 @@ class WispJelly internal constructor(private val scope: CoroutineScope) {
 
     /** Back to rest at once: no swell, no light (the button a menu photographs as it opens must be the button at rest). */
     fun rest() {
+        atRest = true
         scope.launch {
             press.snapTo(0f)
             glow.snapTo(0f)
@@ -152,6 +163,13 @@ fun rememberWispJelly(): WispJelly {
 private fun androidx.compose.ui.graphics.GraphicsLayerScope.deform(jelly: WispJelly, density: Density) {
     val w = size.width.coerceAtLeast(1f)
     val h = size.height.coerceAtLeast(1f)
+    if (jelly.atRest) {
+        scaleX = 1f
+        scaleY = 1f
+        translationX = 0f
+        translationY = 0f
+        return
+    }
     val press = jelly.press.value
     val dx = jelly.dragX.value
     val dy = jelly.dragY.value
@@ -261,7 +279,7 @@ fun Modifier.wispGlass(
                 val innerAmount = min(extent * .5f, 60f) * d
                 val outerHeight = max(16f, extent * .2f) * d
                 val outerAmount = max(16f, extent * .25f) * d
-                val glow = jelly?.glow?.value?.coerceIn(0f, 1f) ?: 0f
+                val glow = if (jelly == null || jelly.atRest) 0f else jelly.glow.value.coerceIn(0f, 1f)
                 val lx = jelly?.lightX?.value ?: (w / 2f)
                 val ly = jelly?.lightY?.value ?: (h / 2f)
                 runtimeShaderEffect("WispGlass", WispGlassShader, "content") {

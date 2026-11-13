@@ -96,6 +96,11 @@ class GlassMenuState internal constructor(private val context: Context) {
 
     private var triggerIsGlass = true
 
+    private companion object {
+        /** Frames drawn at rest before the button is photographed. */
+        const val RestFrames = 4
+    }
+
     fun open() {
         if (isOpen || visible || items.isEmpty() || anchor == Rect.Zero) return
         val root = context.activity()?.window?.decorView as? ViewGroup ?: return
@@ -130,13 +135,17 @@ class GlassMenuState internal constructor(private val context: Context) {
             return
         }
         val area = android.graphics.Rect(a.rect.left.toInt(), a.rect.top.toInt(), a.rect.left.toInt() + w, a.rect.top.toInt() + h)
-        // The press has lit and swollen the button: it is put back to rest, and photographed two frames later, once it is drawn so. The bead goes
-        // back into a button at rest; a picture of the pressed one stayed lighter than the button it then gave way to.
+        // The press has lit and swollen the button: it is drawn at rest from now on (at once: a state its drawing reads), and photographed once three
+        // frames have been drawn so. The bead goes back into a button at rest; a picture taken too soon kept the pressed button's lighter tint, and
+        // the real button, at rest, was darker when it took its place.
         WispJelly.restLastPressed()
         val choreographer = android.view.Choreographer.getInstance()
-        choreographer.postFrameCallback {
-            choreographer.postFrameCallback {
-                if (!isOpen) return@postFrameCallback
+        fun afterFrames(n: Int, then: () -> Unit) {
+            if (n == 0) then() else choreographer.postFrameCallback { afterFrames(n - 1, then) }
+        }
+        afterFrames(RestFrames) {
+            run {
+                if (!isOpen) return@run
                 android.view.PixelCopy.request(window, area, shot, { result ->
                     if (!isOpen) return@request
                     if (result == android.view.PixelCopy.SUCCESS) a.picture = shot
