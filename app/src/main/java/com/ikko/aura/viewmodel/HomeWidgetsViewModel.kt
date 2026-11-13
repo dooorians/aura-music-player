@@ -205,6 +205,27 @@ class HomeWidgetsViewModel @Inject constructor(
     private val opened: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /** Albums of the sources that were tapped and had no page, no song to play: not offered again until the next arrangement of Home. */
+    /** Card id -> the day its playlist was last looked at: [keepAutoPlaylist] asks the repository once a day, not at every emission. */
+    private val autoPlaylistAsked = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * Keeps the playlist of a card the library fills (not the recommendations): made if it is missing, filled again from [tracks] when
+     * [periodMs] has passed since its last fill ([PlaylistRepository.autoPlaylist] decides), and its id given to the state.
+     */
+    private fun keepAutoPlaylist(key: String, name: String, tracks: List<Track>, periodMs: Long, day: Long) {
+        if (tracks.isEmpty() || autoPlaylistAsked.put(key, day) == day) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val id = runCatching {
+                playlistRepository.autoPlaylist(key, name, System.currentTimeMillis(), periodMs) { tracks }
+            }.getOrNull()
+            if (id == null) {
+                autoPlaylistAsked.remove(key)
+            } else if (auxData.value.autoPlaylistIds[key] != id) {
+                auxData.value = auxData.value.copy(autoPlaylistIds = auxData.value.autoPlaylistIds + (key to id))
+            }
+        }
+    }
+
     private val unopenable: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet<String>())
 
     private val preparing = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<Boolean>>()
@@ -711,6 +732,7 @@ class HomeWidgetsViewModel @Inject constructor(
             albumPlays = plays.associate { it.albumId to it.playCount },
             playlists = playlists,
             day = System.currentTimeMillis() / MILLIS_PER_DAY,
+            bpm = aux.slowBpms,
         )
         val albumsById = allAlbums.associateBy { it.id }
         val ranked = CARDS.sortedBy { spec -> order.indexOf(spec.id).let { if (it < 0) Int.MAX_VALUE else it } }
@@ -758,58 +780,35 @@ class HomeWidgetsViewModel @Inject constructor(
                         ),
                     )
                 }
+                // What the card says it is, and nothing else: a short list is left short rather than filled with songs drawn at random,
+                // which made "Nuit" or "Les plus écoutés" anything at all.
                 var content = if (spec.pick != null) {
                     val picked = spec.pick.invoke(data).take(MIX_SIZE)
-                    val tracks = if (picked.size < MIX_SIZE && data.allTracks.size > picked.size) {
-                        val seen = picked.mapTo(HashSet()) { it.id }
-                        val extra = data.allTracks.asSequence()
-                            .filter { it.id !in seen }
-                            .sortedBy { HomeWidgetRules.dailyRank(it.id, data.day) }
-                            .take(MIX_SIZE - picked.size)
-                            .toList()
-                        picked + extra
-                    } else {
-                        picked
-                    }
-                    WidgetContent(title = spec.heading, subtitle = null, artwork = emptyList(), tracks = tracks, hue = 0f)
+                    WidgetContent(title = spec.heading, subtitle = null, artwork = emptyList(), tracks = picked, hue = 0f)
                 } else {
                     val resolved = HomeWidgetResolver.resolve(HomeWidget(spec.id, spec.kind!!), data)
-                    val capped = resolved.tracks.take(MIX_SIZE)
-                    val tracks = if (spec.weekly && capped.size < MIX_SIZE && data.allTracks.size > capped.size) {
-                        val seen = capped.mapTo(HashSet()) { it.id }
-                        val extra = data.allTracks.asSequence()
-                            .filter { it.id !in seen }
-                            .sortedBy { HomeWidgetRules.dailyRank(it.id, data.day) }
-                            .take(MIX_SIZE - capped.size)
-                            .toList()
-                        capped + extra
-                    } else {
-                        capped
-                    }
-                    resolved.copy(tracks = tracks)
+                    resolved.copy(tracks = resolved.tracks.take(MIX_SIZE))
                 }
                 if ((spec.weekly || spec.id == "daily") && !content.isEmpty) {
                     val existingId = aux.autoPlaylistIds[spec.id]
-                    val existingCount = existingId?.let { id -> playlists.firstOrNull { it.id == id }?.trackCount } ?: 0
-                    if (existingId != null && existingCount > 0) {
+                    val existing = existingId?.let { id -> playlists.firstOrNull { it.id == id } }
+                    // The card shows the playlist it opens: the songs of the day's pick were shown, and a playlist written once, weeks
+                    // before, was opened. The playlist is filled again from the pick when its period is over (a day for the daily mix, a
+                    // week for the others), and the card follows it.
+                    val fresh = content.tracks
+                    if (existing != null && existing.trackCount > 0) {
+                        val saved = existing.trackIds.mapNotNull { byId[it] ?: keptById[it] ?: aux.knownStreams[it] }
+                        content = content.copy(
+                            tracks = saved.ifEmpty { fresh }.take(MIX_SIZE),
+                            openRoute = AuraDestination.PlaylistPattern.route(existing.id.toString()),
+                        )
+                    } else if (existingId != null) {
                         content = content.copy(openRoute = AuraDestination.PlaylistPattern.route(existingId.toString()))
-                    } else {
-                        val tracksToSave = content.tracks
-                        if (existingId != null) {
-                            content = content.copy(openRoute = AuraDestination.PlaylistPattern.route(existingId.toString()))
-                        }
-                        viewModelScope.launch(Dispatchers.IO) {
-                            val id = runCatching {
-                                if (existingId != null) {
-                                    playlistRepository.replaceAutoPlaylist(spec.id, spec.heading, tracksToSave, System.currentTimeMillis())
-                                } else {
-                                    playlistRepository.autoPlaylist(spec.id, spec.heading, System.currentTimeMillis()) { tracksToSave }
-                                }
-                            }.getOrNull()
-                            if (id != null && auxData.value.autoPlaylistIds[spec.id] != id) {
-                                auxData.value = auxData.value.copy(autoPlaylistIds = auxData.value.autoPlaylistIds + (spec.id to id))
-                            }
-                        }
+                    }
+                    // A playlist the recommendations make is theirs: the library's pick never writes over it, even while it is empty.
+                    val recoOwned = recoConsent && com.ikko.aura.reco.RecoKind.ofKey(spec.id) != null
+                    if (!recoOwned || existing == null) {
+                        keepAutoPlaylist(spec.id, spec.heading, fresh, if (spec.id == "daily") MILLIS_PER_DAY else 7L * MILLIS_PER_DAY, data.day)
                     }
                 }
                 if (content.isEmpty) null else ForYouCard(spec.id, spec.ambience, spec.heading, spec.kicker, artistsOf(content.tracks), content)
@@ -1304,8 +1303,6 @@ class HomeWidgetsViewModel @Inject constructor(
         const val MILLIS_PER_DAY = 24L * 60 * 60 * 1000
         const val MAX_RECENT = 12
         const val MIX_SIZE = 30
-        const val FOUR_MIN_MS = 4L * 60_000L
-        const val THREE_MIN_MS = 3L * 60_000L
         // The six moods of the design, in its order, then the three the app already had.
         val CARDS = listOf(
             Spec("fav", WidgetKind.FAVORITE_ALBUMS, CardAmbience.FAVORIS, "Tes préférés", "Ce que tu aimes"),
@@ -1314,19 +1311,14 @@ class HomeWidgetsViewModel @Inject constructor(
                 d.allTracks.filter { (d.albumPlays[it.albumId] ?: 0) == 0 && it.albumId !in d.recentAlbumIds }
                     .sortedBy { HomeWidgetRules.dailyRank(it.id, d.day) }
             },
-            Spec("new", null, CardAmbience.NOUVEAUTES, "Nouveautés", "Fait pour toi", weekly = true) { d ->
-                d.allTracks.filter { it.year > 0 }.sortedWith(compareByDescending<Track> { it.year }.thenBy { HomeWidgetRules.dailyRank(it.id, d.day) })
-            },
-            // Chosen from what the files say (their length), not from guesses about how they sound.
-            Spec("energy", null, CardAmbience.ENERGIE, "Ça bouge !", "Ambiance du moment", weekly = true) { d ->
-                d.allTracks.filter { it.durationMs in 1L until THREE_MIN_MS }.sortedBy { HomeWidgetRules.dailyRank(it.id, d.day) }
-            },
-            Spec("chill", null, CardAmbience.CHILL, "Chill", "Ambiance du moment", weekly = true) { d ->
-                d.allTracks.filter { it.durationMs in THREE_MIN_MS until FOUR_MIN_MS }.sortedBy { HomeWidgetRules.dailyRank(it.id, d.day) }
-            },
-            Spec("night", null, CardAmbience.NUIT, "Nuit", "Ambiance du moment", weekly = true) { d ->
-                d.allTracks.filter { it.durationMs >= FOUR_MIN_MS }.sortedBy { HomeWidgetRules.dailyRank(it.id, d.day) }
-            },
+            // Without the recommendations: what came out this year or the last, then what was added to the library last. Not the songs
+            // with the highest year, which could be ten years old.
+            Spec("new", null, CardAmbience.NOUVEAUTES, "Nouveautés", "Fait pour toi", weekly = true) { d -> HomeWidgetRules.newOfLibrary(d, java.time.LocalDate.now().year) },
+            // Chosen on the tempo Automix measured (or the tags state), never on the length: a four-minute song is not a night song. A song
+            // not measured yet is in none of them, and too few measured leave the card out rather than fill it at random.
+            Spec("energy", null, CardAmbience.ENERGIE, "Ça bouge !", "Ambiance du moment", weekly = true) { d -> HomeWidgetRules.byTempo(d, HomeWidgetRules.Tempo.ENERGY) },
+            Spec("chill", null, CardAmbience.CHILL, "Chill", "Ambiance du moment", weekly = true) { d -> HomeWidgetRules.byTempo(d, HomeWidgetRules.Tempo.CHILL) },
+            Spec("night", null, CardAmbience.NUIT, "Nuit", "Ambiance du moment", weekly = true) { d -> HomeWidgetRules.byTempo(d, HomeWidgetRules.Tempo.NIGHT) },
             Spec("top", WidgetKind.TOP_PLAYED, CardAmbience.ENERGIE, "Les plus écoutés", "Ce que tu écoutes le plus", weekly = true),
             Spec("daily", WidgetKind.DAILY_MIX, CardAmbience.NUIT, "Mix du jour", "Ambiance du moment"),
             Spec("style", WidgetKind.FOR_YOU, CardAmbience.FAVORIS, "Dans ton style", "D'après tes écoutes", weekly = true),

@@ -48,10 +48,43 @@ data class HomeSourceData(
     val playlistTracks: Map<Long, List<Track>> = emptyMap(),
     /** Whole days since the epoch: what the daily selections rotate on. */
     val day: Long = 0L,
+    /** Song id -> its tempo, as Automix measured it (or its tags state it): what the ambiances are chosen on. Songs not measured are not in it. */
+    val bpm: Map<String, Double> = emptyMap(),
 )
 
 /** The rules that need no Android types, apart from the resolver so they can be checked on their own. */
 object HomeWidgetRules {
+    /** The tempos the library's own ambiances are drawn on, when the recommendations have not made them. */
+    enum class Tempo(val min: Double, val below: Double) {
+        ENERGY(118.0, Double.MAX_VALUE),
+        CHILL(88.0, 108.0),
+        NIGHT(1.0, 88.0),
+    }
+
+    /** Fewer songs than this of an ambiance and its card is left out: it would not be one. */
+    const val MOOD_MIN_SONGS = 8
+
+    /**
+     * The library's songs of a [tempo], in the day's order, on the tempo Automix measured (or the tags state), never on the length: a
+     * four-minute song is not a night song. A song not measured yet is in none of them, and too few leave the card out rather than fill it.
+     */
+    fun byTempo(d: HomeSourceData, tempo: Tempo): List<Track> {
+        val songs = d.allTracks.filter { t -> d.bpm[t.id]?.let { it >= tempo.min && it < tempo.below } == true }
+        return if (songs.size < MOOD_MIN_SONGS) emptyList() else songs.sortedBy { dailyRank(it.id, d.day) }
+    }
+
+    /**
+     * "Nouveautés" without the recommendations: what came out in [year] or the year before, newest first, then the songs added to the
+     * library last. Not the songs with the highest year, which could be ten years old.
+     */
+    fun newOfLibrary(d: HomeSourceData, year: Int): List<Track> {
+        val recent = d.allTracks.filter { it.year >= year - 1 }
+            .sortedWith(compareByDescending<Track> { it.year }.thenByDescending { it.addedAtSec })
+        val seen = recent.mapTo(HashSet()) { it.id }
+        val added = d.allTracks.filter { it.addedAtSec > 0 && it.id !in seen }.sortedByDescending { it.addedAtSec }
+        return recent + added
+    }
+
     /** Songs in a queue a widget hands to the player: enough to listen to, small enough to start at once. */
     const val MAX_QUEUE = 100
     const val MAX_ART = 4

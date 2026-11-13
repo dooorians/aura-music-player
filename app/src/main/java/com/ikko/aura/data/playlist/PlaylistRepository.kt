@@ -127,10 +127,10 @@ class PlaylistRepository @Inject constructor(
      * listener's plays do to the list is not written into it, so the playlist is the same all week. [tracks] is only
      * read when a fill is due. Made again, at once, if it was deleted.
      */
-    suspend fun autoPlaylist(key: String, name: String, nowMs: Long, tracks: () -> List<Track>): Long {
+    suspend fun autoPlaylist(key: String, name: String, nowMs: Long, periodMs: Long = AUTO_PLAYLIST_PERIOD_MS, tracks: () -> List<Track>): Long {
         val known = settingsStore.autoPlaylist(key)
         val alive = known != null && playlistDao.playlistExists(known.first) > 0
-        if (known != null && alive && nowMs - known.second < AUTO_PLAYLIST_PERIOD_MS) return known.first
+        if (known != null && alive && nowMs - known.second < periodMs) return known.first
         val id = if (alive) known!!.first else createPlaylist(name)
         val list = tracks()
         // An empty pick (nothing played yet) leaves the old list rather than emptying a playlist the user may use.
