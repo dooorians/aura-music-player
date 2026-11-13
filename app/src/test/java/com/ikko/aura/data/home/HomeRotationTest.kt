@@ -337,4 +337,41 @@ class HomeRotationTest {
         assertTrue(HomeRotation.isUnwantedStyle(listOf("vocal jazz")))
         assertFalse(HomeRotation.isUnwantedStyle(listOf("rock", "pop")))
     }
+
+    @Test fun `spares of non-artist rows never repeat an artist already in the row`() {
+        val dupedAlbums = (1..6).flatMap { i ->
+            listOf(
+                SectionAlbum("Album A$i", "PopStar $i", ref = "a$i", artworkUrl = "https://a/$i"),
+                SectionAlbum("Album B$i", "PopStar $i", ref = "b$i", artworkUrl = "https://b/$i"),
+            )
+        }
+        val tags = (1..6).associate { ArtistNames.key("PopStar $it") to setOf("pop", "synthpop") }
+        val rows = (1L..40L).flatMap { HomeRotation.arrange(popContext(it, tags, dupedAlbums)) }
+            .filter { !it.id.startsWith("artist:") && it.id != "loop" }
+        assertTrue(rows.any { it.id == "tag:pop" })
+        rows.forEach { s ->
+            val keys = (s.albums + s.spare).filter { !it.playsItems }.map { ArtistNames.primaryKey(it.artist) }
+            assertEquals("row ${s.id} repeated an artist in albums+spare: $keys", keys.size, keys.toSet().size)
+        }
+    }
+
+    @Test fun `related artists mix into style rows alongside known artists across seeds`() {
+        val known = (1..4).map { "Known$it" }
+        val related = (1..6).map { "Rel$it" }
+        val albums = (known + related).mapIndexed { i, a -> SectionAlbum("Disc $i", a, ref = "d$i", artworkUrl = "https://d/$i") }
+        val tags = (known + related).associate { ArtistNames.key(it) to setOf("rock", "indie rock") }
+        val rows = (1L..40L).flatMap { seed ->
+            HomeRotation.arrange(
+                RotationContext(
+                    base = emptyList(), loop = emptyList(), listens = emptyList(),
+                    external = albums, artistTags = tags, recoItems = emptyMap(),
+                    nowMs = now, seed = seed, zone = ZoneId.of("UTC"),
+                    knownArtists = known.mapTo(HashSet()) { ArtistNames.key(it) },
+                    relatedArtists = related.mapTo(HashSet()) { ArtistNames.key(it) },
+                ),
+            )
+        }.filter { it.id == "tag:rock" }
+        assertTrue(rows.isNotEmpty())
+        assertTrue(rows.any { r -> r.albums.any { it.artist.startsWith("Rel") } })
+    }
 }

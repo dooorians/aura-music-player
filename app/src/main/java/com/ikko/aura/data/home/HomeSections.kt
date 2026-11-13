@@ -141,14 +141,36 @@ object HomeSections {
 
         // A row holds only what its title says: "similar to X" the albums found as close to X, "Nouvelles sorties" what has just come
         // out. A row that has fewer than a line of them is not made, rather than completed with albums that have nothing to do with it.
+        fun artistKeysOf(a: SectionAlbum): Set<String> =
+            if (a.isArtist || a.playsItems) emptySet()
+            else (
+                com.ikko.aura.reco.ArtistNames.split(a.artist) +
+                    com.ikko.aura.reco.ArtistNames.primaryKey(a.artist) +
+                    com.ikko.aura.reco.ArtistNames.featuredIn(a.title)
+                ).filter { it.isNotEmpty() }.toSet()
+
         fun add(id: String, kicker: String?, title: String, from: List<SectionAlbum>) {
             if (out.size >= maxSections || title.isBlank()) return
-            val found = from.filter { it.key !in used && it.sameAs !in usedNames }.distinctBy { it.sameAs }
+            val allFound = from.filter { it.key !in used && it.sameAs !in usedNames }.distinctBy { it.sameAs }
+            // Outside single-artist rows ("Plus de ..."), keep at most one album per artist whenever enough artists exist.
+            val distinctArtists = if (id.startsWith("artist:")) allFound else {
+                val seenArtists = HashSet<String>()
+                allFound.filter { a ->
+                    val keys = artistKeysOf(a)
+                    if (keys.any { it in seenArtists }) false
+                    else {
+                        seenArtists += keys
+                        true
+                    }
+                }
+            }
+            val found = if (distinctArtists.size >= MIN_ALBUMS) distinctArtists else allFound
             // Whole lines of three: a short last line would hang there.
             val albums = found.take(MAX_ALBUMS).let { it.take(it.size / PER_ROW * PER_ROW) }
             if (albums.size < MIN_ALBUMS) return
             albums.forEach { used += it.key; usedNames += it.sameAs }
-            out += HomeSection(id, kicker, title, albums, spare = found.drop(albums.size).take(SPARE))
+            val spare = if (distinctArtists.size >= MIN_ALBUMS || id.startsWith("artist:")) found.drop(albums.size).take(SPARE) else emptyList()
+            out += HomeSection(id, kicker, title, albums, spare = spare)
         }
         // 1. What has just come out, by the artists played or close to the taste.
         add(

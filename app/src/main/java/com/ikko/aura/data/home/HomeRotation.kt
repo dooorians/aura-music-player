@@ -31,6 +31,8 @@ class RotationContext(
     val chartAlbums: Map<Int, List<SectionAlbum>> = emptyMap(),
     /** Albums of the device's own library whose analysed songs are slow (under [HomeRotation.SLOW_BPM] BPM): what "Au ralenti" shows. */
     val slowAlbums: List<SectionAlbum> = emptyList(),
+    /** Keys (see [ArtistNames.key]) of related artists discovered for the listener: ranked alongside known artists so discoveries surface in style rows. */
+    val relatedArtists: Set<String> = emptySet(),
 )
 
 /**
@@ -128,11 +130,11 @@ object HomeRotation {
 
     private const val MARK = "\u0001a:"
 
-    /** The artists a tile stands for: none for a radio or a mood (they mix several), the name for an artist, else its credits. */
-    private fun rowArtists(a: SectionAlbum): Set<String> = when {
+    /** The artists a tile stands for: none for a radio or a mood (they mix several), the name for an artist, else its credits and featured title artists. */
+    internal fun rowArtists(a: SectionAlbum): Set<String> = when {
         a.isArtist -> setOf(ArtistNames.key(a.title))
         a.playsItems -> emptySet()
-        else -> creditKeys(a)
+        else -> (creditKeys(a) + ArtistNames.featuredIn(a.title)).filter { it.isNotEmpty() }.toSet()
     }
 
     /** Not shown yet, and by no artist that is already shown in any row. */
@@ -192,8 +194,8 @@ object HomeRotation {
             out += a
             if (out.size >= SPARE) break
         }
-        // Not enough artists to fill the page of the row: more albums of the artists already in it complete it (twelve are asked for).
-        if (out.size < SPARE) {
+        // Outside single-artist rows ("Plus de ..."), never pad the reserve with extra albums from artists already present.
+        if (sameArtist && out.size < SPARE) {
             for (a in source) {
                 if (!free(a, used) || a.key in shown || out.any { it.sameAs == a.sameAs } || picked.any { it.sameAs == a.sameAs }) continue
                 out += a
@@ -407,24 +409,36 @@ object HomeRotation {
     private fun belongs(allowed: Set<String>?, tags: Set<String>, unknownOk: Boolean = false): Boolean =
         com.ikko.aura.reco.StyleFit.belongs(allowed, tags, unknownOk)
 
-    /** How much of the listener's own taste an album carries: an artist they own or play first, then what the engine found for the artists they play, and the loosest last. */
+    /** How much of the listener's own taste an album carries: an artist they own/play or a close related artist, then looser explorations. */
     private fun tie(a: SectionAlbum, c: RotationContext): Double {
-        if (creditKeys(a).any { it in c.knownArtists }) return 1.0
-        return a.items.mapNotNull { it.reason?.code }.maxOfOrNull { code ->
+        val credits = creditKeys(a)
+        if (credits.any { it in c.knownArtists }) return 1.0
+        val fromItems = a.items.mapNotNull { it.reason?.code }.maxOfOrNull { code ->
             when (code) {
                 ReasonCode.LISTENED_ARTIST -> 1.0
                 ReasonCode.COLLAB, ReasonCode.LIBRARY_ARTIST, ReasonCode.NEW_FROM_ARTIST -> 0.9
-                ReasonCode.RELATED_TO -> 0.8
+                ReasonCode.RELATED_TO -> 0.85
                 ReasonCode.EXPLORATION -> 0.5
                 else -> 0.3
             }
-        } ?: 0.3
+        }
+        if (fromItems != null && fromItems > 0.3) return fromItems
+        if (credits.any { it in c.relatedArtists }) return 0.85
+        return fromItems ?: 0.3
     }
 
-    /** The albums best first: those the style is central to and the listener's taste is close to, then the others, a draw by [key] among equals so that two days do not show the same row. */
+    /** The albums best first: strong style fit + close taste (known or related) share the top tier and rotate by [key] across seeds. */
     private fun ranked(albums: List<SectionAlbum>, c: RotationContext, key: String, fitOf: (SectionAlbum) -> Double): List<SectionAlbum> =
         albums.sortedWith(
-            compareByDescending<SectionAlbum> { ((0.5 * tie(it, c) + 0.5 * fitOf(it)) * 5).toInt() }.thenBy { hash(c.seed, key + it.key) },
+            compareByDescending<SectionAlbum> {
+                val score = 0.5 * tie(it, c) + 0.5 * fitOf(it)
+                when {
+                    score >= 0.90 -> 3
+                    score >= 0.72 -> 2
+                    score >= 0.55 -> 1
+                    else -> 0
+                }
+            }.thenBy { hash(c.seed, key + it.key) },
         )
 
     private fun artistKey(artist: String) = ArtistNames.primaryKey(artist)

@@ -118,4 +118,14 @@ class SectionHoldTest {
         val out = SectionHold.reconcile(rows, emptyList(), setOf(ArtistNames.key("Same")), emptySet()) { listOf(album(30), album(31)) }
         assertEquals(listOf("Album 2", "Album 3", "Album 31"), out.first { it.id == "a" }.albums.map { it.title })
     }
+
+    @Test fun `reconcile never fills a refused slot with a second album of an artist already shown on the row`() {
+        val withDupSpare = HomeSection(
+            "tag:pop", null, "Pop",
+            listOf(album(1, "KeepA"), album(2, "BadB"), album(3, "KeepC")),
+            spare = listOf(album(20, "KeepA"), album(21, "FreshD")),
+        )
+        val out = SectionHold.reconcile(listOf(withDupSpare), emptyList(), emptySet(), setOf(AlbumKeys.ofRef("r2")))
+        assertEquals(listOf("Album 1", "Album 3", "Album 21"), out.single().albums.map { it.title })
+    }
 }

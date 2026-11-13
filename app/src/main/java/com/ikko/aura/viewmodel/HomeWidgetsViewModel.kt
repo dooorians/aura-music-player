@@ -160,6 +160,7 @@ class HomeWidgetsViewModel @Inject constructor(
         val tasteTags: Map<String, Double> = emptyMap(),
         val autoPlaylistIds: Map<String, Long> = emptyMap(),
         val slowBpms: Map<String, Double> = emptyMap(),
+        val relatedArtistKeys: Set<String> = emptySet(),
     )
 
     private val auxData = MutableStateFlow(AuxHomeData())
@@ -192,8 +193,8 @@ class HomeWidgetsViewModel @Inject constructor(
         )
     }
 
-    /** The rows of Home once they have settled (the styles and the charts have come in): kept as they are for the whole session. */
-    private val sectionsHeld = MutableStateFlow<List<com.ikko.aura.data.home.HomeSection>?>(initialUiState?.sections)
+    /** The rows of Home once they have settled for this session; starts null so frame 0 shows [initialUiState] and startup arranges fresh rows with [rotationSeed]. */
+    private val sectionsHeld = MutableStateFlow<List<com.ikko.aura.data.home.HomeSection>?>(null)
     private val sectionsSettled = MutableStateFlow(false)
     private var freezeJob: kotlinx.coroutines.Job? = null
 
@@ -417,11 +418,17 @@ class HomeWidgetsViewModel @Inject constructor(
         chosen: List<com.ikko.aura.data.deezer.DeezerArtistProfile>,
         gate: kotlinx.coroutines.sync.Semaphore,
     ) {
+        val seed = rotationSeed.value
         val blocked = recommendations.blockedArtists.first().mapTo(HashSet()) { it.key }
         val done = asked.mapTo(HashSet()) { com.ikko.aura.reco.ArtistNames.primaryKey(it) }
-        val played = runCatching { smartDao.allArtists() }.getOrDefault(emptyList())
+        val allPlayed = runCatching { smartDao.allArtists() }.getOrDefault(emptyList())
             .filter { !it.isBlocked && it.affinityScore > 0.0 && it.artistKey !in done && it.artistKey !in blocked }
-            .sortedByDescending { it.affinityScore }.take(PLAYED_ARTISTS_ASKED)
+            .sortedByDescending { it.affinityScore }
+        // Keep core anchors plus a session-rotated slice across the wider listening history so every launch surfaces new artists.
+        val played = (
+            allPlayed.take(PLAYED_ANCHORS) +
+                allPlayed.drop(PLAYED_ANCHORS).sortedBy { ((it.artistKey.hashCode().toLong() * 2_654_435_761L) xor seed).hashCode() }
+            ).take(PLAYED_ARTISTS_ASKED)
         val playedProfiles = java.util.Collections.synchronizedList(ArrayList<com.ikko.aura.data.deezer.DeezerArtistProfile>())
         played.chunked(STOCK_BATCH).forEach { batch ->
             val albums = kotlinx.coroutines.coroutineScope {
@@ -435,21 +442,30 @@ class HomeWidgetsViewModel @Inject constructor(
                     }
                 }.awaitAll().flatten()
             }
-            if (albums.isNotEmpty()) chosenAlbums.value = (chosenAlbums.value + albums).distinctBy { "${it.id}:${it.title}:${it.artist}" }
+            if (albums.isNotEmpty()) chosenAlbums.value = (albums + chosenAlbums.value).distinctBy { "${it.id}:${it.title}:${it.artist}" }.take(MAX_CHOSEN_ALBUMS)
             fetchTags(batch.map { it.name })
         }
-        // The artists close to the ones they like most.
-        val seeds = (chosen + playedProfiles).distinctBy { it.id }.sortedByDescending { it.nbFan }.take(RELATED_FROM)
-        val known = (done + played.map { it.artistKey } + blocked).toHashSet()
+        // The artists close to the listener's tastes: rotate seeds beyond only the highest-fan artists.
+        val allProfiles = (chosen + playedProfiles).distinctBy { it.id }
+        val seeds = (
+            allProfiles.take(RELATED_ANCHORS) +
+                allProfiles.drop(RELATED_ANCHORS).sortedBy { ((it.id * 2_654_435_761L) xor seed).hashCode() }
+            ).take(RELATED_FROM)
+        val known = (done + allPlayed.map { it.artistKey } + blocked).toHashSet()
         val related = seeds.flatMap { s -> runCatching { gate.withPermit { deezer.getRelatedArtists(s.id, RELATED_PER_ARTIST) } }.getOrDefault(emptyList()) }
             .distinctBy { it.id }
             .filter { com.ikko.aura.reco.ArtistNames.primaryKey(it.name).let { k -> k.isNotEmpty() && k !in known } }
+            .sortedBy { ((it.id * 2_654_435_761L) xor seed).hashCode() }
             .take(RELATED_ARTISTS_ASKED)
+        if (related.isNotEmpty()) {
+            val relKeys = related.mapTo(HashSet()) { com.ikko.aura.reco.ArtistNames.primaryKey(it.name) }
+            auxData.value = auxData.value.copy(relatedArtistKeys = auxData.value.relatedArtistKeys + relKeys)
+        }
         related.chunked(STOCK_BATCH).forEach { batch ->
             val albums = kotlinx.coroutines.coroutineScope {
                 batch.map { p -> async { gate.withPermit { runCatching { deezer.artistAlbumsWithCovers(p.id, p.name, limit = RELATED_ALBUMS) }.getOrDefault(emptyList()) } } }.awaitAll().flatten()
             }
-            if (albums.isNotEmpty()) chosenAlbums.value = (chosenAlbums.value + albums).distinctBy { "${it.id}:${it.title}:${it.artist}" }
+            if (albums.isNotEmpty()) chosenAlbums.value = (albums + chosenAlbums.value).distinctBy { "${it.id}:${it.title}:${it.artist}" }.take(MAX_CHOSEN_ALBUMS)
             fetchTags(batch.map { it.name })
         }
         // The artists of the genres' charts: they fill a row of a style, so each is placed by its own tags first.
@@ -839,7 +855,8 @@ class HomeWidgetsViewModel @Inject constructor(
                     list.filter {
                         !com.ikko.aura.data.home.HomeSections.isExcludedAlbum(it.title) &&
                             !com.ikko.aura.data.home.HomeSections.isExcludedAlbum(it.album) &&
-                            ofCloseArtist(it.artist) && ofTheirDiscography(it.artist, it.album, it.title)
+                            ofCloseArtist(it.artist) &&
+                            (it.verified || it.reason?.code == com.ikko.aura.reco.ReasonCode.NEW_FROM_ARTIST || it.reason?.code == com.ikko.aura.reco.ReasonCode.NEW_RELEASE || ofTheirDiscography(it.artist, it.album, it.title))
                     }
                 }
             } else emptyMap()
@@ -904,6 +921,12 @@ class HomeWidgetsViewModel @Inject constructor(
                     }.map { a -> com.ikko.aura.data.home.SectionAlbum(a.title, a.artist, artworkUrl = a.coverXl) }
                 },
                 knownArtists = (allAlbums.map { it.artist } + chosenArtists).flatMap { name -> com.ikko.aura.reco.ArtistNames.split(name) + com.ikko.aura.reco.ArtistNames.primaryKey(name) }.filter { it.isNotEmpty() }.toSet(),
+                relatedArtists = (
+                    aux.relatedArtistKeys +
+                        offered.values.flatten()
+                            .filter { it.reason?.code == com.ikko.aura.reco.ReasonCode.RELATED_TO }
+                            .flatMap { com.ikko.aura.reco.ArtistNames.split(it.artist) + com.ikko.aura.reco.ArtistNames.primaryKey(it.artist) }
+                    ).filter { it.isNotEmpty() }.toSet(),
             )
             rotationOut = rotation
             applyCachedCovers(com.ikko.aura.data.home.HomeRotation.arrange(rotation))
@@ -1058,12 +1081,17 @@ class HomeWidgetsViewModel @Inject constructor(
         }
     }
 
-    /** A shown album that does not open goes: the first of the row's reserve takes its place, or the row goes when it has none. */
+    /** A shown album that does not open goes: the first of the row's reserve takes its place (without repeating an artist on the row), or the row goes when it has none. */
     private fun dropShown(bad: com.ikko.aura.data.home.SectionAlbum) {
         sectionsHeld.value = sectionsHeld.value?.mapNotNull { s ->
             if (s.albums.none { it.sameAs == bad.sameAs }) return@mapNotNull s
             val kept = s.albums.filter { it.sameAs != bad.sameAs }
-            val next = s.spare.firstOrNull { mayShow(it) && kept.none { k -> k.sameAs == it.sameAs } }
+            val sameArtistAllowed = s.id.startsWith("artist:")
+            val keptArtists = if (sameArtistAllowed) emptySet() else kept.flatMapTo(HashSet()) { com.ikko.aura.data.home.HomeRotation.rowArtists(it) }
+            val next = s.spare.firstOrNull { cand ->
+                mayShow(cand) && kept.none { k -> k.sameAs == cand.sameAs } &&
+                    (sameArtistAllowed || com.ikko.aura.data.home.HomeRotation.rowArtists(cand).none { it in keptArtists })
+            }
             when {
                 next != null -> s.copy(albums = kept + next, spare = s.spare.filter { it.sameAs != next.sameAs })
                 else -> null
@@ -1260,12 +1288,15 @@ private val CHART_GENRES = listOf(132, 152, 116, 106, 113, 169, 464, 144, 466, 9
 /** How many of the chosen artists have their albums looked up. */
 private const val CHOSEN_ARTISTS_ASKED = 48
 
-/** The artists the listener plays beyond the chosen ones, how many of the ones they like most are asked for their neighbours, how many each gives, how many neighbours in all, how many albums of each. */
-private const val PLAYED_ARTISTS_ASKED = 40
-private const val RELATED_FROM = 14
-private const val RELATED_PER_ARTIST = 12
-private const val RELATED_ARTISTS_ASKED = 60
+/** The artists the listener plays beyond the chosen ones, how many anchors and rotated neighbours are asked. */
+private const val PLAYED_ANCHORS = 16
+private const val PLAYED_ARTISTS_ASKED = 44
+private const val RELATED_ANCHORS = 5
+private const val RELATED_FROM = 20
+private const val RELATED_PER_ARTIST = 15
+private const val RELATED_ARTISTS_ASKED = 90
 private const val RELATED_ALBUMS = 12
+private const val MAX_CHOSEN_ALBUMS = 1_200
 
 /** Artists whose albums are loaded together before Home is drawn again. */
 private const val STOCK_BATCH = 8

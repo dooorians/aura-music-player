@@ -62,13 +62,27 @@ object SectionHold {
             if (s.albums.none { gone(it, blocked, refused) }) return@mapNotNull s
             if (aboutBlockedArtist(s, blocked)) return@mapNotNull null
             val kept = s.albums.filterNot { gone(it, blocked, refused) }
+            val sameArtistAllowed = s.id.startsWith("artist:")
+            val rowArtists = if (sameArtistAllowed) mutableSetOf() else kept.flatMapTo(HashSet()) { HomeRotation.rowArtists(it) }
+            val chosen = ArrayList<SectionAlbum>()
+            fun collect(from: List<SectionAlbum>) {
+                val needed = HomeSections.PER_ROW - kept.size - chosen.size
+                if (needed <= 0) return
+                for (c in from) {
+                    if (gone(c, blocked, refused) || c.key in taken) continue
+                    if (kept.any { it.key == c.key } || chosen.any { it.key == c.key }) continue
+                    val art = if (sameArtistAllowed) emptySet() else HomeRotation.rowArtists(c)
+                    if (!sameArtistAllowed && art.any { it in rowArtists }) continue
+                    chosen += c
+                    rowArtists += art
+                    if (kept.size + chosen.size >= HomeSections.PER_ROW) break
+                }
+            }
             // What takes its place: the same row in the arrangement of the moment, an album not yet shown anywhere.
-            fun candidates(from: List<SectionAlbum>) = from.distinctBy { it.key }
-                .filter { !gone(it, blocked, refused) && it.key !in taken && kept.none { k -> k.key == it.key } }
-            var more = candidates(live.firstOrNull { it.id == s.id }?.let { it.albums + it.spare }.orEmpty() + s.spare)
+            collect(live.firstOrNull { it.id == s.id }?.let { it.albums + it.spare }.orEmpty() + s.spare)
             // The reserve has not enough: the row's theme is asked again from the whole pool.
-            if (kept.size + more.size < HomeSections.PER_ROW) more = candidates(more + poolOf(s.id))
-            val row = (kept + more).take(HomeSections.PER_ROW)
+            if (kept.size + chosen.size < HomeSections.PER_ROW) collect(poolOf(s.id))
+            val row = (kept + chosen).take(HomeSections.PER_ROW)
             if (row.isEmpty()) null
             else s.copy(albums = row, spare = s.spare.filter { sp -> row.none { it.key == sp.key } }).also { r -> r.albums.forEach { taken += it.key } }
         }

@@ -119,4 +119,20 @@ class HomeSectionsTest {
         val withoutAlbum = SectionAlbum("T", "A", artworkUrl = "http://song-thumb")
         assertEquals("http://song-thumb", withoutAlbum.effectiveCover())
     }
+
+    @Test fun nonArtistRowsDoNotRepeatTheSameArtistWhenDistinctArtistsExist() {
+        val items = mapOf(
+            "new" to listOf(
+                item("n1", "Single 1", "ArtistA", ReasonCode.NEW_RELEASE, ""),
+                item("n2", "Single 2", "ArtistA", ReasonCode.NEW_RELEASE, ""),
+                item("n3", "Single 3", "ArtistA", ReasonCode.NEW_RELEASE, ""),
+                item("n4", "Ep B", "ArtistB", ReasonCode.NEW_RELEASE, ""),
+                item("n5", "Lp C", "ArtistC", ReasonCode.NEW_RELEASE, ""),
+                item("n6", "Single D", "ArtistD", ReasonCode.NEW_RELEASE, ""),
+            ),
+        )
+        val row = HomeSections.build(items, emptyList(), emptyList(), emptyList()).first { it.id == "new" }
+        val artists = (row.albums + row.spare).map { it.artist }
+        assertEquals(artists.size, artists.toSet().size)
+    }
 }

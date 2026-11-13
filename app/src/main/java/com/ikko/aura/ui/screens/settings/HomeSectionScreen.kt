@@ -86,9 +86,17 @@ fun HomeSectionScreen(
             val candidateSource = (liveSection?.let { it.albums + it.spare }.orEmpty() + initialSection.spare + pool)
                 .distinctBy { it.key }
             val takenKeys = kept.mapTo(HashSet()) { it.key }
-            val replacements = candidateSource.filter { candidate ->
-                candidate.key !in takenKeys && !com.ikko.aura.data.home.SectionHold.gone(candidate, blocked, refused)
-            }.take(needed)
+            val sameArtistAllowed = initialSection.id.startsWith("artist:")
+            val seenArtists = if (sameArtistAllowed) mutableSetOf() else kept.flatMapTo(HashSet()) { com.ikko.aura.data.home.HomeRotation.rowArtists(it) }
+            val replacements = ArrayList<com.ikko.aura.data.home.SectionAlbum>(needed)
+            for (candidate in candidateSource) {
+                if (replacements.size >= needed) break
+                if (candidate.key in takenKeys || com.ikko.aura.data.home.SectionHold.gone(candidate, blocked, refused)) continue
+                val art = if (sameArtistAllowed) emptySet() else com.ikko.aura.data.home.HomeRotation.rowArtists(candidate)
+                if (!sameArtistAllowed && art.any { it in seenArtists }) continue
+                replacements += candidate
+                seenArtists += art
+            }
             val updated = kept + replacements
             if (updated != currentItems) {
                 currentItems = updated
