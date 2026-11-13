@@ -202,7 +202,7 @@ class DiscographyVerifier @Inject constructor(
         const val TTL_MS = 30L * 24 * 60 * 60 * 1000
         val OFFICIAL_RECORD_TYPES = setOf("album", "single", "ep", "compile")
         val OFFICIAL_MB_TYPES = setOf("Album", "Single", "EP")
-        const val MAX_ALBUM_TRACKS_FETCHED = 20
+        const val MAX_ALBUM_TRACKS_FETCHED = 40
         val GENERIC_ALBUM_NAMES = setOf(
             "single",
             "singles",

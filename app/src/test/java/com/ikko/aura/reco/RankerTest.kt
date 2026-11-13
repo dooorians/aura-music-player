@@ -244,6 +244,20 @@ class RankerTest {
             provenance = listOf(Provenance(ProvKind.MOOD_QUERY, "chill", 0.0, Mood.CHILL)),
         )
         assertTrue(select(RecoKind.CHILL, listOf(farmed)).isEmpty())
+
+        val genreMatched = candidate(
+            "Midnight Velvet", "Indie Stranger",
+            provenance = listOf(Provenance(ProvKind.MOOD_QUERY, "indie chill", 0.0, Mood.CHILL)),
+        )
+        val indieProfile = profileOf(
+            listen("Liked 1", "Liked Artist"),
+            library = listOf(LibraryEntry("Local 1", "Liked Artist", genre = "indie pop")),
+        )
+        val matchedCtx = ctx(indieProfile).copy(
+            artistTags = mapOf(ArtistNames.key("Indie Stranger") to listOf("indie pop", "chillwave")),
+            songFeatures = mapOf(genreMatched.identity to CALM),
+        )
+        assertEquals(listOf("Midnight Velvet"), Ranker.select(RecoKind.CHILL, listOf(genreMatched), matchedCtx, HashSet()).map { it.candidate.title })
     }
 
     @Test fun `video clips are not songs`() {

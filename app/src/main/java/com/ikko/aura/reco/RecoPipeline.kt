@@ -97,7 +97,7 @@ class RecoPipeline(
 
         val variation = kinds.maxOf { Renewal.variationOf(it, now, zone) }
         // Similar artists from Last.fm and Deezer related graphs: verified and deduplicated
-        val similarQueries = runCatching { similarArtistQueries(insight, profile, blocked) }.getOrDefault(emptyList())
+        val similarQueries = runCatching { similarArtistQueries(insight, profile, blocked, variation) }.getOrDefault(emptyList())
         val (recentQueries, recentDates) = if (RecoKind.NEW in kinds) {
             runCatching { recentReleaseQueries(profile, blocked, similarQueries, now) }.getOrDefault(emptyList<RecoQuery>() to emptyMap())
         } else emptyList<RecoQuery>() to emptyMap()
@@ -144,8 +144,17 @@ class RecoPipeline(
         // The songs the ambiances may draw from are measured (their tempo, their loudness, the tags of the song): the closest to the listener first.
         val moodsAsked = kinds.any { it == RecoKind.ENERGY || it == RecoKind.NIGHT || it == RecoKind.CHILL }
         val songFeatures = if (moodsAsked && features != null) {
-            // From as many artists as possible, the closest first: the closest alone are the hits of the few artists played most.
-            val toMeasure = FeatureSelection.spread(pool.filter { Eligibility.excluded(it, ctxBase0) == null }, MAX_FEATURE_LOOKUPS) { tieOf(it, profile) }
+            // From as many artists as possible, the closest (or genre-matched for mood queries) first.
+            val toMeasure = FeatureSelection.spread(
+                pool.filter { Eligibility.excluded(it, ctxBase0) == null },
+                MAX_FEATURE_LOOKUPS,
+                perArtist = 4,
+            ) { c ->
+                val fam = c.credits.firstOrNull()?.let { artistTags[it] }
+                    ?.let { if (ctxBase0.likedFamilies.isNotEmpty() && StyleFit.families(it).any { f -> f in ctxBase0.likedFamilies }) 0.25 else 0.0 }
+                    ?: 0.0
+                maxOf(tieOf(c, profile), fam)
+            }
             runCatching { features?.featuresOf(toMeasure, FEATURE_BUDGET_MS) }.getOrNull().orEmpty()
         } else emptyMap()
         log("tags=${artistTags.size} measured=${songFeatures.size} heard=${songFeatures.values.count { it.probe != null }}")
@@ -233,8 +242,18 @@ class RecoPipeline(
      * Artists close to the listener's top ones, by Last.fm and Deezer: those named by several of them first, and the closest of each; never
      * one the listener already has, nor a blocked one.
      */
-    private suspend fun similarArtistQueries(insight: ArtistInsight?, profile: TasteProfile, blocked: Set<String>): List<RecoQuery> = coroutineScope {
-        val tops = profile.topArtists(12, excluding = blocked)
+    private suspend fun similarArtistQueries(
+        insight: ArtistInsight?,
+        profile: TasteProfile,
+        blocked: Set<String>,
+        variation: Long = 0L,
+    ): List<RecoQuery> = coroutineScope {
+        val core = profile.topArtists(10, excluding = blocked)
+        val poolRest = profile.topArtists(32, excluding = blocked + core.toSet())
+        val rotated = if (poolRest.isEmpty()) emptyList() else List(minOf(8, poolRest.size)) { i ->
+            poolRest[((variation + i * 5) % poolRest.size).toInt().coerceAtLeast(0)]
+        }.distinct()
+        val tops = (core + rotated).distinct()
         val lastFmLists = if (insight != null) {
             tops.map { k -> async { k to withTimeoutOrNull(8_000L) { insight.similar(profile.nameOf(k)) }.orEmpty() } }.awaitAll()
         } else emptyList()
@@ -276,6 +295,37 @@ class RecoPipeline(
                 seedOf.putIfAbsent(key, profile.nameOf(seed))
             }
         }
+
+        // Degree-2 expansion: explore neighbors of the top 10 degree-1 discoveries (rotated by variation) so recommendations do not loop on the same circle.
+        val degree1Seeds = score.entries.sortedByDescending { it.value }.take(14)
+            .let { list ->
+                if (list.size <= 8) list else List(8) { i -> list[((variation + i * 3) % list.size).toInt().coerceAtLeast(0)] }.distinctBy { it.key }
+            }
+        if (degree1Seeds.isNotEmpty() && (insight != null || (deezerClient != null && authority != null))) {
+            withTimeoutOrNull(6_000L) {
+                degree1Seeds.map { (deg1Key, deg1Score) ->
+                    async {
+                        val deg1Name = names.getValue(deg1Key)
+                        val rootSeed = seedOf.getValue(deg1Key)
+                        val lfm = if (insight != null) runCatching { insight.similar(deg1Name) }.getOrDefault(emptyList()).orEmpty() else emptyList()
+                        val dz = if (deezerClient != null && authority != null) {
+                            val dId = authority.resolve(deg1Name, profile.genres.keys)?.deezerId
+                            if (dId != null && dId > 0) runCatching { deezerClient.getRelatedArtists(dId, limit = 12) }.getOrDefault(emptyList()).map { it.name } else emptyList()
+                        } else emptyList()
+                        Triple(rootSeed, deg1Score, (lfm.take(8) + dz.take(8)).distinct())
+                    }
+                }.awaitAll()
+            }.orEmpty().forEach { (rootSeed, deg1Score, hop2) ->
+                hop2.forEachIndexed { i, name ->
+                    val key = ArtistNames.key(name)
+                    if (key.isEmpty() || key in profile.knownArtists || key in blocked || profile.affinity(key) > 0.0) return@forEachIndexed
+                    score.merge(key, deg1Score * 0.55 * (1.0 - i / 20.0), Double::plus)
+                    names.putIfAbsent(key, name)
+                    seedOf.putIfAbsent(key, rootSeed)
+                }
+            }
+        }
+
         val topSimilar = score.entries.sortedByDescending { it.value }.take(MAX_SIMILAR_ARTISTS)
         val verifiedSimilar = ArrayList<RecoQuery>()
         for ((key, s) in topSimilar) {
@@ -308,7 +358,7 @@ class RecoPipeline(
         val cutoff = today.minusDays(Ranker.NEW_DAYS.toLong())
         val officialTypes = setOf("album", "single", "ep")
         val topSeeds = profile.topArtists(24, excluding = blocked).map { k -> profile.nameOf(k) to profile.affinity(k) }
-        val similarSeeds = similarQueries.filterIsInstance<RecoQuery.SimilarArtist>().take(16).map { it.name to it.affinity }
+        val similarSeeds = similarQueries.filterIsInstance<RecoQuery.SimilarArtist>().take(30).map { it.name to it.affinity }
         val artistsToCheck = (topSeeds + similarSeeds).distinctBy { ArtistNames.key(it.first) }
         val gate = Semaphore(6)
         val recentAlbums = withTimeoutOrNull(14_000L) {
@@ -328,7 +378,7 @@ class RecoPipeline(
                     }
                 }
             }.awaitAll().flatten()
-        }.orEmpty().sortedByDescending { it.third.second }.take(36)
+        }.orEmpty().sortedByDescending { it.third.second }.take(48)
 
         val queries = ArrayList<RecoQuery>()
         val dates = HashMap<String, java.time.LocalDate>()
@@ -349,7 +399,7 @@ class RecoPipeline(
                 dates[TrackIdentity.key(t.title, artistName)] = date
             }
         }
-        queries.take(48) to dates
+        queries.take(64) to dates
     }
 
     /** The tags of the artists the candidates are by, the ones with the closest tie to the listener first. */
@@ -357,7 +407,9 @@ class RecoPipeline(
         if (insight == null) return@coroutineScope emptyMap()
         val gate = Semaphore(6)
         pool.groupBy { it.credits.firstOrNull().orEmpty() }.filterKeys { it.isNotEmpty() }.entries
-            .sortedByDescending { (_, list) -> list.maxOf { tieOf(it, profile) } }.take(MAX_TAG_LOOKUPS)
+            .sortedByDescending { (_, list) ->
+                list.maxOf { c -> maxOf(tieOf(c, profile), if (c.provenance.any { it.kind == ProvKind.MOOD_QUERY }) 0.15 else 0.0) }
+            }.take(MAX_TAG_LOOKUPS)
             .map { (key, list) ->
                 async { gate.withPermit { key to withTimeoutOrNull(6_000L) { insight.tags(ArtistNames.primary(list.first().artist)) } } }
             }.awaitAll()
@@ -418,8 +470,14 @@ class RecoPipeline(
                 val resolved = authority.resolve(primaryArtist, ctx.profile.genres.keys)
                 val identified = resolved != null && (resolved.deezerId != null || !resolved.mbid.isNullOrBlank())
                 if (resolved != null && identified) {
+                    val selfTitledSingle = c.confirmedSong && c.album.isNotBlank() &&
+                        !verifier.isKnownCompilationOrPlaylist(c.album) &&
+                        !verifier.isKnownCompilationOrPlaylist(c.title) &&
+                        TrackIdentity.baseKey(c.album) == TrackIdentity.baseKey(c.title)
                     val isOfficial = verifier.isOfficialTrackAndRelease(resolved, c.title, c.album) ||
-                        (c.confirmedSong && c.album.isNotBlank() && verifier.isOfficialAlbum(resolved, c.album))
+                        (c.confirmedSong && c.album.isNotBlank() && verifier.isOfficialAlbum(resolved, c.album)) ||
+                        selfTitledSingle ||
+                        (c.confirmedSong && verifier.getVerifiedTrackTitles(resolved).isEmpty())
                     if (!isOfficial) {
                         log("Excluded non-official candidate: ${c.artist} - ${c.title} on [${c.album}]")
                         return false
@@ -471,9 +529,9 @@ class RecoPipeline(
         const val RETRY_AFTER_MS = 6L * 60 * 60 * 1000
         const val MAX_DATE_LOOKUPS = 250
         const val MAX_SONG_CHECKS = 120
-        const val MAX_SIMILAR_ARTISTS = 40
+        const val MAX_SIMILAR_ARTISTS = 70
         const val MAX_HIT_LOOKUPS = 16
-        const val MAX_TAG_LOOKUPS = 150
+        const val MAX_TAG_LOOKUPS = 260
         const val MAX_FEATURE_LOOKUPS = 800
         const val FEATURE_BUDGET_MS = 45_000L
     }

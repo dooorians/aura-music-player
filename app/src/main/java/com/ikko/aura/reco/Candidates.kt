@@ -70,8 +70,8 @@ object QueryPlan {
     fun build(profile: TasteProfile, kinds: Set<RecoKind>, variation: Long, blocked: Set<String>): List<RecoQuery> {
         val out = ArrayList<RecoQuery>()
         val artists = profile.topArtists(24, excluding = blocked)
-        val extra = profile.topArtists(30, excluding = blocked + artists.toSet()).drop(3)
-            .let { rest -> if (rest.isEmpty()) emptyList() else List(minOf(16, rest.size)) { i -> rest[((variation + i * 7) % rest.size).toInt().coerceAtLeast(0)] } }.distinct()
+        val extra = profile.topArtists(36, excluding = blocked + artists.toSet()).drop(3)
+            .let { rest -> if (rest.isEmpty()) emptyList() else List(minOf(22, rest.size)) { i -> rest[((variation + i * 7) % rest.size).toInt().coerceAtLeast(0)] } }.distinct()
         (artists + extra).forEach { k -> out += RecoQuery.ByArtist(profile.nameOf(k), profile.affinity(k)) }
         // Songs that say the most about the taste, at most two per artist: "similar to" asked of six songs by one artist
         // is one question asked six times.
@@ -82,16 +82,24 @@ object QueryPlan {
         // The recent releases of the artists played the most: asked for by name, as a search for "<artist>" alone answers
         // with their best-known songs, which are rarely their newest.
         if (RecoKind.NEW in kinds) artists.take(16).forEach { k -> out += RecoQuery.ByArtist(profile.nameOf(k), profile.affinity(k), "new song") }
+        val topGenres = profile.genres.entries
+            .filter { it.value >= 0.10 && it.key.lowercase().trim() !in GENERIC_GENRES }
+            .sortedByDescending { it.value }
+            .map { it.key }
         if (RecoKind.DISCOVERY in kinds || RecoKind.DAILY in kinds) {
             // Only genres that say something: a tag like "Music" or "Other" is not a taste, and a one-word catch-all asks
             // the source for whatever it ranks first.
-            profile.genres.entries.filter { it.value >= 0.12 && it.key.lowercase().trim() !in GENERIC_GENRES }
-                .sortedByDescending { it.value }.take(2).forEach { out += RecoQuery.ByGenre(it.key, it.value) }
+            topGenres.take(3).forEach { out += RecoQuery.ByGenre(it, profile.genres[it] ?: 0.2) }
         }
+        val moodCue = mapOf(Mood.CHILL to "chill", Mood.NIGHT to "late night", Mood.ENERGY to "upbeat")
         for ((mood, kind) in listOf(Mood.CHILL to RecoKind.CHILL, Mood.NIGHT to RecoKind.NIGHT, Mood.ENERGY to RecoKind.ENERGY)) {
             if (kind !in kinds) continue
             val terms = MOOD_TERMS.getValue(mood)
             repeat(2) { i -> out += RecoQuery.ByMood(terms[((variation + i) % terms.size).toInt().coerceAtLeast(0)], mood) }
+            if (topGenres.isNotEmpty()) {
+                val g = topGenres[(variation.toInt().coerceAtLeast(0) + mood.ordinal) % topGenres.size]
+                out += RecoQuery.ByMood("$g ${moodCue.getValue(mood)}", mood)
+            }
         }
         return out.distinctBy { it.javaClass to it.text.lowercase() }
     }

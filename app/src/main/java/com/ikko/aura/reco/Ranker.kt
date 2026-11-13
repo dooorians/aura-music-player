@@ -454,10 +454,11 @@ object Ranker {
                 val features = ctx.songFeatures[c.identity] ?: c.bpm?.let { SongFeatures(bpm = it) }
                 val artistTags = c.credits.firstOrNull()?.let { ctx.artistTags[it] }.orEmpty()
                 val verdict = MoodJudge.verdict(mood, features, artistTags, c.title, ctx.moodPool) ?: return null
-                // The ambience decides what goes in, but only among songs with a tie to the listener: a query for "chill"
-                // answers with whatever its source ranks first, and that is not the listener's music.
-                if (taste < MOOD_MIN_TASTE) return null
-                val score = 0.55 * verdict + 0.45 * taste + (base - taste)
+                // Known artist-tag family match gives genre+mood discoveries a genuine taste tie, while untagged farmed uploads remain excluded.
+                val familyTie = if (ctx.likedFamilies.isNotEmpty() && artistTags.isNotEmpty() && StyleFit.families(artistTags).any { it in ctx.likedFamilies }) 0.25 else 0.0
+                val effectiveTaste = max(taste, familyTie)
+                if (effectiveTaste < MOOD_MIN_TASTE) return null
+                val score = 0.55 * verdict + 0.45 * effectiveTaste + (base - taste)
                 val code = when (mood) { Mood.CHILL -> ReasonCode.CALM; Mood.NIGHT -> ReasonCode.NIGHT; Mood.ENERGY -> ReasonCode.ENERGETIC }
                 Scored(c, score, Reason(code), cluster)
             }
