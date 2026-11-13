@@ -47,6 +47,7 @@ class HomePoolsCache @Inject constructor(
         val openedKeys: Set<String> = emptySet(),
         val tasteTags: Map<String, Double> = emptyMap(),
         val slowBpms: Map<String, Double> = emptyMap(),
+        val relatedArtistKeys: Set<String> = emptySet(),
     )
 
     private val file by lazy { File(context.filesDir, "home_pools_v1.json") }
@@ -134,7 +135,14 @@ class HomePoolsCache @Inject constructor(
                         if (v > 0.0) bpms[k] = v
                     }
                 }
-                Snapshot(charts, chosen, tags, refs, covers, opened, taste, bpms)
+                val related = HashSet<String>()
+                root.optJSONArray("related")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        val v = arr.optString(i)
+                        if (v.isNotEmpty()) related += v
+                    }
+                }
+                Snapshot(charts, chosen, tags, refs, covers, opened, taste, bpms, related)
             }.getOrDefault(Snapshot())
             albumRefs.putAll(snap.albumRefs)
             albumCovers.putAll(snap.albumCovers)
@@ -151,6 +159,7 @@ class HomePoolsCache @Inject constructor(
         resolverRefs: Map<String, String>,
         tasteTags: Map<String, Double> = emptyMap(),
         slowBpms: Map<String, Double> = emptyMap(),
+        relatedArtistKeys: Set<String> = emptySet(),
     ) {
         synchronized(lock) {
             runCatching {
@@ -161,7 +170,7 @@ class HomePoolsCache @Inject constructor(
                     if (list.isNotEmpty()) chartsObj.put(genreId.toString(), encodeAlbums(list.take(40)))
                 }
                 root.put("charts", chartsObj)
-                root.put("chosen", encodeAlbums(chosenAlbums.distinctBy { "${it.id}:${it.title}:${it.artist}" }.take(600)))
+                root.put("chosen", encodeAlbums(chosenAlbums.distinctBy { "${it.id}:${it.title}:${it.artist}" }.take(1200)))
                 val tagsObj = JSONObject()
                 for ((k, set) in externalTags) {
                     if (k.isNotEmpty() && set.isNotEmpty()) tagsObj.put(k, JSONArray(set.take(10)))
@@ -188,6 +197,7 @@ class HomePoolsCache @Inject constructor(
                     if (k.isNotEmpty() && v > 0.0) bpmsObj.put(k, v)
                 }
                 root.put("bpms", bpmsObj)
+                root.put("related", JSONArray(relatedArtistKeys.filter { it.isNotEmpty() }.take(1000)))
 
                 val part = File(file.parentFile, file.name + ".part")
                 part.writeText(root.toString())
@@ -204,6 +214,7 @@ class HomePoolsCache @Inject constructor(
                     openedKeys = HashSet(openedKeys),
                     tasteTags = tasteTags,
                     slowBpms = slowBpms,
+                    relatedArtistKeys = relatedArtistKeys,
                 )
             }
         }

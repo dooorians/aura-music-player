@@ -427,7 +427,21 @@ object HomeRotation {
         return fromItems ?: 0.3
     }
 
-    /** The albums best first: strong style fit + close taste (known or related) share the top tier and rotate by [key] across seeds. */
+    /** Discovery rows (`scene:*`, `family:*`, `tag:*`, `mood:*`, `decade`, `tastemix`): place new/unknown artists ahead of already-known ones. */
+    private fun discoveryRanked(albums: List<SectionAlbum>, c: RotationContext, key: String, fitOf: (SectionAlbum) -> Double): List<SectionAlbum> =
+        albums.sortedWith(
+            compareByDescending<SectionAlbum> {
+                val isKnown = creditKeys(it).any { k -> k in c.knownArtists }
+                val tier = when {
+                    !isKnown && tie(it, c) >= 0.8 -> 3
+                    !isKnown -> 2
+                    else -> 0
+                }
+                tier * 10 + (fitOf(it) * 3).toInt()
+            }.thenBy { hash(c.seed, key + it.key) },
+        )
+
+    /** The albums best first (used for rows like "En concert" where known artists come first), rotating equals by [key]. */
     private fun ranked(albums: List<SectionAlbum>, c: RotationContext, key: String, fitOf: (SectionAlbum) -> Double): List<SectionAlbum> =
         albums.sortedWith(
             compareByDescending<SectionAlbum> {
@@ -487,11 +501,11 @@ object HomeRotation {
             }
         }
         list += Candidate("fav_artists", "fav_artists", "artist") { used -> favoriteArtistsOnline(c, used, albumsByCredit) }
-        // The scenes of the countries: the artists whose tags say where they come from, wherever in their tags it is said.
+        // The scenes of the countries: discover new artists whose tags say where they come from before falling back to known ones.
         for (s in SCENES) {
             list += Candidate("scene:${s.id}", s.group, "scene") { used ->
                 val albums = c.external.filter { a -> a.album == null && sceneOf(tagsOfAlbum(a, c))?.id == s.id }
-                row("scene:${s.id}", s.title, ranked(albums, c, "scene:${s.id}") { 1.0 }, used, c.seed, "scene:${s.id}", shuffle = false)
+                row("scene:${s.id}", s.title, discoveryRanked(albums, c, "scene:${s.id}") { 1.0 }, used, c.seed, "scene:${s.id}", shuffle = false)
             }
         }
         // The concerts of the artists the listener knows first, then of the ones who could please them (the pool is drawn from their taste: the artists
@@ -505,34 +519,32 @@ object HomeRotation {
             row("tempo:slow", "Au ralenti", c.slowAlbums, used, c.seed, "tempo:slow", shuffle = true, kicker = "Moins de ${SLOW_BPM.toInt()} BPM")
         }
         list += Candidate("radios", "radios", "reco") { used -> radios(c, used) }
-        // The themes: albums of the sources whose artist's sound the tags place in them.
+        // The themes: albums of new/discovered artists first whose artist's sound the tags place in them.
         for (f in FAMILIES) {
             list += Candidate("family:${f.id}", "family:${f.id}", "style") { used ->
                 val albums = c.external.filter { it.album == null && tagsOfAlbum(it, c).let { tags -> matches(f, tags) && belongs(f.allowed, tags) } }
                 val title = f.titles[(hash(c.seed, f.id) % f.titles.size).toInt()]
                 row(
-                    "family:${f.id}", title, ranked(albums, c, f.id) { fit(tagsOfAlbum(it, c), f.tags, f.not) }, used, c.seed, f.id,
+                    "family:${f.id}", title, discoveryRanked(albums, c, f.id) { fit(tagsOfAlbum(it, c), f.tags, f.not) }, used, c.seed, f.id,
                     shuffle = false, subtitle = f.subtitle,
                 )
             }
         }
-        // The rows of genres: the great ones, and the styles that the listener's own artists carry, all made by the tags.
+        // The rows of genres: new/discovered artists first, then known ones, then the genre's chart.
         for (g in genres(c)) {
             list += Candidate("tag:${g.id}", "tag:${g.id}", "genre", favored = g.favored) { used ->
                 val tagged = c.external.filter { it.album == null && tagsOfAlbum(it, c).let { tags -> matchesGenre(g, tags) && belongs(g.allowed, tags) } }
-                // The albums of the listener's own artists in that style first; the genre's chart makes up the row when there are too few.
-                // The genre's chart is Deezer's: its albums are of that genre by Deezer's say, which puts a pop record in the rock chart. Only the artists whose own tags agree stay.
                 val charted = g.chart?.let { c.chartAlbums[it] }.orEmpty().filter { belongs(g.allowed, tagsOfAlbum(it, c), unknownOk = c.artistTags.isEmpty()) }
-                val own = ranked(tagged, c, "tag:${g.id}") { fit(tagsOfAlbum(it, c), g.tags, g.not) }
+                val own = discoveryRanked(tagged, c, "tag:${g.id}") { fit(tagsOfAlbum(it, c), g.tags, g.not) }
                 val chart = charted.sortedBy { hash(c.seed, "tag:${g.id}" + it.key) }
                 row("tag:${g.id}", g.title, own + chart, used, c.seed, "tag:${g.id}", shuffle = false)
             }
         }
-        // The moods, from what the engine found of the listener's own artists: calm, night, energy, whatever the hour.
+        // The moods: surface new/discovered artists matching the mood first.
         for ((kind, title) in listOf("chill" to "Pour se détendre", "night" to "Pour la nuit", "energy" to "Pour bouger")) {
             list += Candidate("mood:$kind", "mood:$kind", "time") { used ->
                 val found = HomeSections.externalAlbums(mapOf(kind to c.recoItems[kind].orEmpty())).filter { it.album == null }
-                row("mood:$kind", title, found, used, c.seed, "mood$kind", shuffle = true)
+                row("mood:$kind", title, discoveryRanked(found, c, "mood:$kind") { 1.0 }, used, c.seed, "mood$kind", shuffle = false)
             }
         }
         // Time and rediscovery rows, strictly from online sources.
@@ -631,18 +643,18 @@ object HomeRotation {
         }
         val allDecades = (fromListens.keys + fromTags.keys).distinct()
         val byDecade = allDecades.associateWith { d ->
-            (fromListens[d].orEmpty() + fromTags[d].orEmpty()).distinctBy { it.sameAs }
+            discoveryRanked((fromTags[d].orEmpty() + fromListens[d].orEmpty()).distinctBy { it.sameAs }, c, "decade:$d") { 1.0 }
         }.filterValues { it.size >= ROW }
         if (byDecade.isEmpty()) return null
         val decade = byDecade.keys.sorted().let { it[(hash(c.seed, "decade") % it.size).toInt()] }
-        return row("decade:$decade", "Années $decade", byDecade.getValue(decade), used, c.seed, "decade$decade", shuffle = true)
+        return row("decade:$decade", "Années $decade", byDecade.getValue(decade), used, c.seed, "decade$decade", shuffle = false)
     }
 
-    /** What the engine found for the listener's own taste ("Dans ton style", the day's mix), as albums. */
+    /** What the engine found for the listener's own taste ("Dans ton style", the day's mix), as albums, preferring new artists. */
     private fun tasteMix(c: RotationContext, used: Set<String>): HomeSection? {
         val found = HomeSections.externalAlbums(mapOf("mix" to (c.recoItems["style"].orEmpty() + c.recoItems["daily"].orEmpty())))
             .filter { it.album == null }
-        return row("tastemix", "Dans ton style", found, used, c.seed, "tastemix", shuffle = true, kicker = "Sélection sur mesure")
+        return row("tastemix", "Dans ton style", discoveryRanked(found, c, "tastemix") { 1.0 }, used, c.seed, "tastemix", shuffle = false, kicker = "Sélection sur mesure")
     }
 
     /** The row of the hour, made of the songs the sources found for that mood: energy to start the day, calm to focus, night to end it. */

@@ -355,7 +355,7 @@ class HomeRotationTest {
         }
     }
 
-    @Test fun `related artists mix into style rows alongside known artists across seeds`() {
+    @Test fun `related and unknown artists come before known artists in discovery rows`() {
         val known = (1..4).map { "Known$it" }
         val related = (1..6).map { "Rel$it" }
         val albums = (known + related).mapIndexed { i, a -> SectionAlbum("Disc $i", a, ref = "d$i", artworkUrl = "https://d/$i") }
@@ -372,6 +372,28 @@ class HomeRotationTest {
             )
         }.filter { it.id == "tag:rock" }
         assertTrue(rows.isNotEmpty())
-        assertTrue(rows.any { r -> r.albums.any { it.artist.startsWith("Rel") } })
+        rows.forEach { r -> assertTrue("expected only new artists in discovery row: ${r.albums.map { it.artist }}", r.albums.all { it.artist.startsWith("Rel") }) }
+    }
+
+    @Test fun `scene rows recommend new artists instead of already known ones`() {
+        val knownJp = (1..4).map { "KnownJp$it" }
+        val newJp = (1..4).map { "NewJp$it" }
+        val albums = (knownJp + newJp).mapIndexed { i, a -> SectionAlbum("Jp $i", a, ref = "jp$i", artworkUrl = "https://jp/$i") }
+        val tags = (knownJp + newJp).associate { ArtistNames.key(it) to setOf("japanese", "j-pop") }
+        val rows = (1L..60L).flatMap { seed ->
+            HomeRotation.arrange(
+                RotationContext(
+                    base = emptyList(), loop = emptyList(), listens = emptyList(),
+                    external = albums, artistTags = tags, recoItems = emptyMap(),
+                    nowMs = now, seed = seed, zone = ZoneId.of("UTC"),
+                    knownArtists = knownJp.mapTo(HashSet()) { ArtistNames.key(it) },
+                    relatedArtists = newJp.take(2).mapTo(HashSet()) { ArtistNames.key(it) },
+                ),
+            )
+        }.filter { it.id == "scene:jp" }
+        assertTrue(rows.isNotEmpty())
+        rows.forEach { r ->
+            assertTrue("scene:jp picked known artist: ${r.albums.map { it.artist }}", r.albums.all { it.artist.startsWith("NewJp") })
+        }
     }
 }

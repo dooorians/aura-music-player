@@ -328,6 +328,7 @@ class HomeWidgetsViewModel @Inject constructor(
                         tasteTags = tasteTags,
                         autoPlaylistIds = autoIdsJob.await(),
                         slowBpms = snap.slowBpms,
+                        relatedArtistKeys = snap.relatedArtistKeys,
                     )
                 }
             }
@@ -405,6 +406,7 @@ class HomeWidgetsViewModel @Inject constructor(
             resolverRefs = albumRefs.snapshot(),
             tasteTags = auxData.value.tasteTags,
             slowBpms = auxData.value.slowBpms,
+            relatedArtistKeys = auxData.value.relatedArtistKeys,
         )
     }
 
@@ -421,14 +423,36 @@ class HomeWidgetsViewModel @Inject constructor(
         val seed = rotationSeed.value
         val blocked = recommendations.blockedArtists.first().mapTo(HashSet()) { it.key }
         val done = asked.mapTo(HashSet()) { com.ikko.aura.reco.ArtistNames.primaryKey(it) }
-        val allPlayed = runCatching { smartDao.allArtists() }.getOrDefault(emptyList())
-            .filter { !it.isBlocked && it.affinityScore > 0.0 && it.artistKey !in done && it.artistKey !in blocked }
+        val allMeta = runCatching { smartDao.allArtists() }.getOrDefault(emptyList())
+            .filter { !it.isBlocked && it.affinityScore > 0.0 && it.artistKey !in blocked }
             .sortedByDescending { it.affinityScore }
-        // Keep core anchors plus a session-rotated slice across the wider listening history so every launch surfaces new artists.
+        val primaryTagOf = HashMap<String, String>()
+        val tagSetOf = HashMap<String, Set<String>>()
+        for (m in allMeta) {
+            val arr = runCatching { org.json.JSONArray(m.genresJson) }.getOrNull() ?: continue
+            val tags = LinkedHashSet<String>()
+            for (i in 0 until arr.length()) arr.optString(i).trim().lowercase().takeIf { it.isNotEmpty() }?.let { tags += it }
+            if (tags.isNotEmpty()) {
+                tagSetOf[m.artistKey] = tags
+                primaryTagOf[m.artistKey] = tags.first()
+            }
+        }
+        val allPlayed = allMeta.filter { it.artistKey !in done }
+        // Guarantee at least one played artist per distinct tag/scene before rotating the rest of the played pool.
+        val tagDiverse = ArrayList<com.ikko.aura.reco.ArtistMetaEntity>()
+        val seenPrimaryTags = HashSet<String>()
+        for (m in allPlayed) {
+            val tag = primaryTagOf[m.artistKey] ?: continue
+            if (seenPrimaryTags.add(tag)) tagDiverse += m
+            if (tagDiverse.size >= PLAYED_DIVERSE_CAP) break
+        }
+        val diverseKeys = tagDiverse.mapTo(HashSet()) { it.artistKey }
         val played = (
             allPlayed.take(PLAYED_ANCHORS) +
-                allPlayed.drop(PLAYED_ANCHORS).sortedBy { ((it.artistKey.hashCode().toLong() * 2_654_435_761L) xor seed).hashCode() }
-            ).take(PLAYED_ARTISTS_ASKED)
+                tagDiverse +
+                allPlayed.drop(PLAYED_ANCHORS).filter { it.artistKey !in diverseKeys }
+                    .sortedBy { ((it.artistKey.hashCode().toLong() * 2_654_435_761L) xor seed).hashCode() }
+            ).distinctBy { it.artistKey }.take(PLAYED_ARTISTS_ASKED)
         val playedProfiles = java.util.Collections.synchronizedList(ArrayList<com.ikko.aura.data.deezer.DeezerArtistProfile>())
         played.chunked(STOCK_BATCH).forEach { batch ->
             val albums = kotlinx.coroutines.coroutineScope {
@@ -445,12 +469,22 @@ class HomeWidgetsViewModel @Inject constructor(
             if (albums.isNotEmpty()) chosenAlbums.value = (albums + chosenAlbums.value).distinctBy { "${it.id}:${it.title}:${it.artist}" }.take(MAX_CHOSEN_ALBUMS)
             fetchTags(batch.map { it.name })
         }
-        // The artists close to the listener's tastes: rotate seeds beyond only the highest-fan artists.
+        // Ensure related-artist expansion covers every distinct scene/style the listener likes, plus rotated seeds.
         val allProfiles = (chosen + playedProfiles).distinctBy { it.id }
+        val sceneCoveredSeeds = ArrayList<com.ikko.aura.data.deezer.DeezerArtistProfile>()
+        val coveredTags = HashSet<String>()
+        for (p in allProfiles.sortedBy { ((it.id * 2_654_435_761L) xor seed).hashCode() }) {
+            val pKey = com.ikko.aura.reco.ArtistNames.primaryKey(p.name)
+            val tags = externalTags.value[pKey].orEmpty() + tagSetOf[pKey].orEmpty()
+            val primary = tags.firstOrNull { !com.ikko.aura.reco.GenreNormalizer.isGeneric(it) } ?: continue
+            if (coveredTags.add(primary)) sceneCoveredSeeds += p
+            if (sceneCoveredSeeds.size >= RELATED_DIVERSE_CAP) break
+        }
         val seeds = (
             allProfiles.take(RELATED_ANCHORS) +
+                sceneCoveredSeeds +
                 allProfiles.drop(RELATED_ANCHORS).sortedBy { ((it.id * 2_654_435_761L) xor seed).hashCode() }
-            ).take(RELATED_FROM)
+            ).distinctBy { it.id }.take(RELATED_FROM)
         val known = (done + allPlayed.map { it.artistKey } + blocked).toHashSet()
         val related = seeds.flatMap { s -> runCatching { gate.withPermit { deezer.getRelatedArtists(s.id, RELATED_PER_ARTIST) } }.getOrDefault(emptyList()) }
             .distinctBy { it.id }
@@ -896,7 +930,19 @@ class HomeWidgetsViewModel @Inject constructor(
             val slowAlbums = slowAlbumsFromMap(allTracks, albumsById, aux.slowBpms)
             val loop = com.ikko.aura.data.home.ListeningAlbums.looped(listenRows, now, zone, ::place).map { it.album }
             val everything = com.ikko.aura.data.home.ListeningAlbums.group(listenRows, zone, ::place)
-            val owned = allAlbums.mapTo(HashSet()) { com.ikko.aura.data.home.recordKeyOf(it.title, it.artist) }
+            val owned = HashSet<String>().apply {
+                allAlbums.forEach { add(com.ikko.aura.data.home.recordKeyOf(it.title, it.artist)) }
+                listenRows.forEach { r ->
+                    if (r.album.isNotBlank()) add(com.ikko.aura.data.home.recordKeyOf(r.album, r.artist))
+                    if (r.title.isNotBlank()) add(com.ikko.aura.data.home.recordKeyOf(r.title, r.artist))
+                }
+                kept.forEach { t ->
+                    if (t.album.isNotBlank()) add(com.ikko.aura.data.home.recordKeyOf(t.album, t.artist))
+                }
+                knownStreams.values.forEach { t ->
+                    if (t.album.isNotBlank()) add(com.ikko.aura.data.home.recordKeyOf(t.album, t.artist))
+                }
+            }
             val blockedKeys = blockedNow.mapTo(HashSet()) { it.key }
             val rotation = com.ikko.aura.data.home.RotationContext(
                 base = base, loop = loop, listens = everything,
@@ -920,7 +966,13 @@ class HomeWidgetsViewModel @Inject constructor(
                             com.ikko.aura.data.home.recordKeyOf(a.title, a.artist) !in owned
                     }.map { a -> com.ikko.aura.data.home.SectionAlbum(a.title, a.artist, artworkUrl = a.coverXl) }
                 },
-                knownArtists = (allAlbums.map { it.artist } + chosenArtists).flatMap { name -> com.ikko.aura.reco.ArtistNames.split(name) + com.ikko.aura.reco.ArtistNames.primaryKey(name) }.filter { it.isNotEmpty() }.toSet(),
+                knownArtists = (
+                    allAlbums.map { it.artist } +
+                        chosenArtists +
+                        listenRows.map { it.artist } +
+                        kept.map { it.artist } +
+                        knownStreams.values.map { it.artist }
+                    ).flatMap { name -> com.ikko.aura.reco.ArtistNames.split(name) + com.ikko.aura.reco.ArtistNames.primaryKey(name) }.filter { it.isNotEmpty() }.toSet(),
                 relatedArtists = (
                     aux.relatedArtistKeys +
                         offered.values.flatten()
@@ -1289,10 +1341,12 @@ private val CHART_GENRES = listOf(132, 152, 116, 106, 113, 169, 464, 144, 466, 9
 private const val CHOSEN_ARTISTS_ASKED = 48
 
 /** The artists the listener plays beyond the chosen ones, how many anchors and rotated neighbours are asked. */
-private const val PLAYED_ANCHORS = 16
+private const val PLAYED_ANCHORS = 14
+private const val PLAYED_DIVERSE_CAP = 14
 private const val PLAYED_ARTISTS_ASKED = 44
 private const val RELATED_ANCHORS = 5
-private const val RELATED_FROM = 20
+private const val RELATED_DIVERSE_CAP = 10
+private const val RELATED_FROM = 24
 private const val RELATED_PER_ARTIST = 15
 private const val RELATED_ARTISTS_ASKED = 90
 private const val RELATED_ALBUMS = 12
