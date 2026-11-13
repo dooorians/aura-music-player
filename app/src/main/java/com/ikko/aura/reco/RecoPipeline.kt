@@ -187,10 +187,13 @@ class RecoPipeline(
         val cancel: () -> Unit = { job?.ensureActive() }
         for (kind in order.filter { it in kinds }) {
             val spec = Ranker.specOf(kind)
+            // Ties are broken by the playlist's own cadence: the day for the daily mix, the week for the others. The renewal's shared value
+            // was the largest of them (the day), which made a weekly playlist renewed with the daily one change its ties every day.
+            val ctxKind = ctxBase.copy(variation = Renewal.variationOf(kind, now, zone))
             var picks: List<Pick> = emptyList()
             for (attempt in 0 until 15) {
                 currentCoroutineContext().ensureActive()
-                val ctx = ctxBase.copy(hidden = hidden + rejected)
+                val ctx = ctxKind.copy(hidden = hidden + rejected)
                 val usedNow = HashSet(used)
                 val selected = withContext(Dispatchers.Default) {
                     val primary = Ranker.select(kind, pool.map { applied(it, checked[it.id]) }, ctx, usedNow)
@@ -222,14 +225,14 @@ class RecoPipeline(
                 picks.forEach { used += it.candidate.identity }
                 // Chosen best first; heard in the order that flows (see [PlaylistFlow]).
                 val ordered = withContext(Dispatchers.Default) {
-                    try { PlaylistFlow.sequence(kind, picks, ctxBase, cancel) } catch (e: CancellationException) { throw e } catch (e: Exception) { picks }
+                    try { PlaylistFlow.sequence(kind, picks, ctxKind, cancel) } catch (e: CancellationException) { throw e } catch (e: Exception) { picks }
                 }
                 store.commit(kind, ordered, now)
                 updated += kind
             } else {
                 // What the list was short of, kept with the status (the screen reads its beginning) and in the log.
                 val why = withContext(Dispatchers.Default) {
-                    runCatching { Ranker.funnel(kind, pool.map { applied(it, checked[it.id]) }, ctxBase.copy(hidden = hidden + rejected), used) }.getOrDefault("?")
+                    runCatching { Ranker.funnel(kind, pool.map { applied(it, checked[it.id]) }, ctxKind.copy(hidden = hidden + rejected), used) }.getOrDefault("?")
                 }
                 log("${kind.key} short: ${picks.size} of ${spec.acceptable} ($why)")
                 store.keep(kind, "kept|${picks.size}/${spec.acceptable} $why", now)
