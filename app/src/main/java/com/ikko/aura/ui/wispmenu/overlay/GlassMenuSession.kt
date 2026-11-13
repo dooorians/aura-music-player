@@ -70,6 +70,7 @@ internal class GlassMenuSession(
 
   var expanded = true
     private set
+
   val needsFrame: Boolean
     get() = animating || !plateAlpha.isSettled || !plateTop.isSettled || !plateHeight.isSettled ||
       !jelly.isSettled
@@ -178,6 +179,7 @@ internal class GlassMenuSession(
 
   fun draw(canvas: Canvas, backdrop: RenderNode, limits: Rect) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    anchor.captureContent()
     val frame = motion.frame
     liveBounds(shown)
     state.incoming.set(shown)

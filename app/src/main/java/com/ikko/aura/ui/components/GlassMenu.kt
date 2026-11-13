@@ -59,7 +59,10 @@ class GlassMenuState internal constructor(private val context: Context) {
     var isOpen: Boolean by mutableStateOf(false)
         private set
 
-    /** The button empties as the glass leaves it (the glass is then what was the button), and is there again when the glass is back. */
+    /**
+     * The button is hidden for as long as the menu is out: the bead of glass carries its picture (taken as the menu opens) and, going back into it,
+     * is the same picture as the button, which takes its place again then.
+     */
     val buttonAlpha: Float get() = if (visible) 0f else 1f
 
     internal var items: List<GlassMenuItemRecord> = emptyList()
@@ -82,10 +85,12 @@ class GlassMenuState internal constructor(private val context: Context) {
     }
 
     fun open() {
-        if (visible || items.isEmpty() || anchor == Rect.Zero) return
+        if (isOpen || visible || items.isEmpty() || anchor == Rect.Zero) return
         val root = context.activity()?.window?.decorView as? ViewGroup ?: return
         val a = wisp ?: WispMenuAnchor(context).also { wisp = it }
         a.rect.set(anchor.left, anchor.top, anchor.right, anchor.bottom)
+        a.resetCapture()
+        a.onFirstFrame = { visible = true }
         a.menuWidth = widthDp
         a.alignment = if (alignStart) "start" else "auto"
         a.items = items
@@ -98,26 +103,34 @@ class GlassMenuState internal constructor(private val context: Context) {
         val overlay = GlassMenuOverlay.obtain(root)
         a.overlay = overlay
         overlay.register(a)
-        visible = true
         isOpen = true
-        // The glass looks through a picture of the window taken now: the menu starts as soon as it is there (a frame or two).
+        // The button is photographed as it is (a frame or two), so the glass can carry it as its own content while the menu is out.
         val window = context.activity()?.window
-        val picture = if (window != null && root.width > 0 && root.height > 0) {
-            runCatching { android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888) }.getOrNull()
+        val w = a.rect.width().toInt()
+        val h = a.rect.height().toInt()
+        val shot = if (window != null && w > 0 && h > 0) {
+            runCatching { android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888) }.getOrNull()
         } else null
-        if (window == null || picture == null) {
+        a.picture = null
+        if (window == null || shot == null) {
             overlay.open(a, null)
             return
         }
-        android.view.PixelCopy.request(window, picture, { result ->
-            if (!visible) return@request
-            overlay.useSnapshot(if (result == android.view.PixelCopy.SUCCESS) picture else null)
+        val area = android.graphics.Rect(a.rect.left.toInt(), a.rect.top.toInt(), a.rect.left.toInt() + w, a.rect.top.toInt() + h)
+        android.view.PixelCopy.request(window, area, shot, { result ->
+            if (!isOpen) return@request
+            if (result == android.view.PixelCopy.SUCCESS) a.picture = shot
             overlay.open(a, null)
         }, android.os.Handler(android.os.Looper.getMainLooper()))
     }
 
+    /** The button moved (a page scrolled, a layout changed): the menu opens from, and goes back into, where it is now. */
+    internal fun anchorMoved() {
+        wisp?.rect?.set(anchor.left, anchor.top, anchor.right, anchor.bottom)
+    }
+
     fun close() {
-        if (!visible) return
+        if (!isOpen) return
         wisp?.overlay?.requestClose()
     }
 }
@@ -135,7 +148,10 @@ fun rememberGlassMenuState(): GlassMenuState {
 fun Modifier.glassMenuAnchor(state: GlassMenuState): Modifier = this
     .onGloballyPositioned {
         val bounds = it.boundsInWindow()
-        if (bounds != state.anchor) state.anchor = bounds
+        if (bounds != state.anchor) {
+            state.anchor = bounds
+            state.anchorMoved()
+        }
     }
     .graphicsLayer { alpha = state.buttonAlpha }
 

@@ -46,17 +46,6 @@ internal class GlassMenuOverlay private constructor(
   private var backCallback: Any? = null
   private var animationScale = 1f
   private var startupFrames = 0
-  private var recordedFrames = 0
-  private var snapshot: android.graphics.Bitmap? = null
-  private var snapshotFresh = false
-
-  /** The window as it was when the menu opened: what the glass looks through. */
-  fun useSnapshot(bitmap: android.graphics.Bitmap?) {
-    snapshot = bitmap
-    snapshotFresh = bitmap != null
-    invalidate()
-  }
-  private var recordedAt = 0L
 
   init {
     setWillNotDraw(false)
@@ -140,20 +129,7 @@ internal class GlassMenuOverlay private constructor(
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
   private fun drawGlass(canvas: Canvas, active: GlassMenuSession?) {
     val node = backdrop ?: return
-    val now = android.os.SystemClock.uptimeMillis()
-    if (active == null) recordedFrames = 0
-    val picture = snapshot
-    if (picture != null) {
-      // The picture of the window taken as the menu opened: replaying the page itself at every frame (its covers, its blurs) was what made it slow.
-      if (snapshotFresh) {
-        snapshotFresh = false
-        node.setPosition(limits)
-        val recording = node.beginRecording(width, height)
-        recording.drawBitmap(picture, null, Rect(0, 0, width, height), null)
-        node.endRecording()
-      }
-    } else if (recordedFrames == 0 || recordedFrames == RerecordAfterFrames || now - recordedAt >= RerecordEveryMs) {
-      // No picture (it could not be taken): the page behind a menu hardly moves, it is recorded as the menu opens, again once its trigger has gone, then twice a second.
+    run {
       node.setPosition(limits)
       val recording = node.beginRecording(width, height)
       recording.drawColor(if (anchors.firstOrNull()?.isDark() != false) Color.BLACK else Color.WHITE)
@@ -165,9 +141,7 @@ internal class GlassMenuOverlay private constructor(
         ) child.draw(recording)
       }
       node.endRecording()
-      recordedAt = now
     }
-    if (active != null) recordedFrames++
 
     for (anchor in anchors) {
       if (anchor !== active?.anchor && anchor.drawsGlass) drawRestingAnchor(canvas, node, anchor)
@@ -274,7 +248,6 @@ internal class GlassMenuOverlay private constructor(
     releaseInput()
     if (notify && active.expanded) active.anchor.notifyOpenChange(false)
     active.anchor.onSessionFinished()
-    snapshot = null
     unregister(active.anchor)
     invalidate()
   }
@@ -396,8 +369,6 @@ internal class GlassMenuOverlay private constructor(
     private const val MinimumRefreshRate = 30f
     private const val MaxSkippedFrames = 2.5f
     private const val StartupFrames = 4
-    private const val RerecordAfterFrames = 4
-    private const val RerecordEveryMs = 500L
 
     private val overlays = WeakHashMap<ViewGroup, GlassMenuOverlay>()
 

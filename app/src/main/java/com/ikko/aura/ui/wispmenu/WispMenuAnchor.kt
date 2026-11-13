@@ -51,6 +51,8 @@ internal class WispMenuAnchor(private val context: Context) {
   var onSelect: (GlassMenuItemRecord, Int) -> Unit = { _, _ -> }
   var onOpenChange: (Boolean) -> Unit = {}
   var onFinished: () -> Unit = {}
+  /** Called when the menu has drawn its first frame: the button can go, the bead is on it. */
+  var onFirstFrame: () -> Unit = {}
 
   private var glassRenderer: Any? = null
   private var contentNode: Any? = null
@@ -62,11 +64,43 @@ internal class WispMenuAnchor(private val context: Context) {
 
   fun cornerRadiusPx(bounds: RectF): Float = min(bounds.width(), bounds.height()) / 2f
 
-  /** The glyph inside the glass of the trigger is not copied into it: the lobe is a bead of glass, as the button's glyph goes with the button. */
+  private var captured = false
+  private val cut = android.graphics.Path()
+
+  /** The button as the window showed it when the menu opened (its glass and its glyph), a picture that stays as it was: see [captureContent]. */
+  var picture: android.graphics.Bitmap? = null
+
+  /**
+   * Puts the picture of the button into the trigger's content, once, when the menu first draws: this is what the repository calls the content of the
+   * trigger, which shrinks into the bead as the menu opens and fills it again as the menu goes back. The button itself is hidden for as long as the menu
+   * is out (so the glass never looks through it), and at the end the bead and the button are the same picture.
+   */
+  fun captureContent() {
+    if (captured) return
+    captured = true
+    onFirstFrame()
+  }
+
+  fun resetCapture() {
+    captured = false
+  }
+
+  /** The trigger's content, recorded afresh at each call as the repository does (a node kept from one frame to the next was found without its list). */
   fun recordContent(): RenderNode {
+    val w = width.coerceAtLeast(1)
+    val h = height.coerceAtLeast(1)
     val node = contentNode as? RenderNode ?: RenderNode("WispMenu.trigger").also { contentNode = it }
-    node.setPosition(0, 0, width.coerceAtLeast(1), height.coerceAtLeast(1))
-    node.beginRecording(width.coerceAtLeast(1), height.coerceAtLeast(1)).also { node.endRecording() }
+    node.setPosition(0, 0, w, h)
+    val recording = node.beginRecording(w, h)
+    val shot = picture
+    if (shot != null) {
+      val radius = min(w, h) / 2f
+      cut.reset()
+      cut.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, android.graphics.Path.Direction.CW)
+      recording.clipPath(cut)
+      recording.drawBitmap(shot, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), null)
+    }
+    node.endRecording()
     return node
   }
 

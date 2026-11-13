@@ -177,7 +177,9 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     material.setFloatUniform("lensAmount", min(state.lensAmount, -innerAmount) * refraction)
     material.setFloatUniform("outerHeight", outerHeight)
     material.setFloatUniform("outerAmount", -outerAmount * refraction)
-    material.setFloatUniform("keyThreshold", if (state.dark) .2588f else -.2756f)
+    // The thin stroke the repository draws just outside the edge is made of the blurred backdrop: over a page with grain or a photograph (not the flat
+    // grey of its demo) it read as slivers and steps along the contour. Off (a threshold no normal reaches): the edge is the rim and its glow.
+    material.setFloatUniform("keyThreshold", 1f)
     material.setFloatUniform("highlightAlpha", 1f)
     material.setFloatUniform("rimAlpha", ((if (state.dark) RimAlphaDark else RimAlphaLight) * mix(trigger.rim, config.rim)).coerceIn(0f, 1f))
     material.setFloatUniform("surfaceOpacity", state.surfaceOpacity)
