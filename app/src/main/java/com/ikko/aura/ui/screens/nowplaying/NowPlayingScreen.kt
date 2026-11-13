@@ -1713,7 +1713,7 @@ private fun PlayerRoundButton(
     val u = designUnit()
     Box(modifier = modifier.size(u * 112f), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onClick, backdrop = LocalAuraBackdrop.current),
+            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onClick, flat = true),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription, tint = rememberPlayerAccent(), modifier = Modifier.size(u * 44f))
@@ -1742,13 +1742,13 @@ private fun PlayerToolbar(
         horizontalArrangement = Arrangement.spacedBy(u * 16f),
     ) {
         Box(
-            Modifier.glassMenuAnchor(moreMenu).size(u * 96f).wispGlassButton(CircleShape, onClick = { moreMenu.open() }, backdrop = LocalAuraBackdrop.current),
+            Modifier.glassMenuAnchor(moreMenu).size(u * 96f).wispGlassButton(CircleShape, onClick = { moreMenu.open() }, flat = true),
             contentAlignment = Alignment.Center,
         ) {
             Icon(CupertinoIcons.MoreVertical, "Plus d'options", tint = accent, modifier = Modifier.size(u * 44f))
         }
         Box(
-            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onFavoriteToggle, backdrop = LocalAuraBackdrop.current),
+            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onFavoriteToggle, flat = true),
             contentAlignment = Alignment.Center,
         ) {
             FillableIcon(

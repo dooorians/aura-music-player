@@ -194,6 +194,9 @@ private class Recipe(val saturation: Float, val black: Float, val white: Float, 
 private val ControlDark = Recipe(1.3f, .125f, 1.125f, .4f, 0f)
 private val ControlLight = Recipe(1.2f, .4f, 1.03f, 0f, .2f)
 
+/** What a glass button shows where its backdrop has nothing recorded: the page's dark. */
+private val GROUND = Color(0xFF1A1517)
+
 private const val LIGHT_RADIUS_DP = 38f
 private const val LIGHT_LIFT = .055f
 private const val LIGHT_POOL = .07f
@@ -213,6 +216,9 @@ fun Modifier.wispGlass(
     dark: Boolean = true,
     tint: Color? = null,
     tintAlpha: Float = 0f,
+    /** No backdrop: a translucent fill ([flatFill]) the page shows through, and the rim and the light over it. For where nothing is recorded. */
+    flat: Boolean = false,
+    flatFill: Color = Color.Black.copy(alpha = 0.26f),
 ): Modifier {
     if (LocalAuraBatterySaver.current || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return this.glassSurface(shape)
     val density = LocalDensity.current
@@ -258,6 +264,9 @@ fun Modifier.wispGlass(
                     setFloatUniform("press", lx, ly, LIGHT_RADIUS_DP * d, LIGHT_POOL * glow)
                     setFloatUniform("pressLift", LIGHT_LIFT * glow)
                     setFloatUniform("rimLift", LIGHT_RIM_LIFT * glow)
+                    setFloatUniform("ground", GROUND.red, GROUND.green, GROUND.blue, 1f)
+                    setFloatUniform("flatMode", if (flat) 1f else 0f)
+                    setFloatUniform("flatFill", flatFill.red, flatFill.green, flatFill.blue, flatFill.alpha)
                 }
             },
             highlight = null,
@@ -275,6 +284,7 @@ fun Modifier.wispGlassButton(
     onClick: () -> Unit,
     enabled: Boolean = true,
     backdrop: Backdrop = LocalWispBackdrop.current ?: LocalAuraBackdrop.current,
+    flat: Boolean = false,
 ): Modifier {
     val jelly = rememberWispJelly()
     return this
@@ -282,7 +292,7 @@ fun Modifier.wispGlassButton(
             role = Role.Button
             onClick { if (enabled) { onClick(); true } else false }
         }
-        .wispGlass(shape, jelly, backdrop)
+        .wispGlass(shape, jelly, backdrop, flat = flat)
         .wispGlassTouch(jelly, enabled, onClick)
 }
 
@@ -415,6 +425,11 @@ uniform float surfaceOpacity;
 uniform float4 press;
 uniform float pressLift;
 uniform float rimLift;
+// What stands in for a backdrop that has nothing recorded (it is transparent there), and the translucent mode: no sampling at all, a fill the
+// page shows through, the lit rim and the light on top (the player, whose cover is drawn behind its buttons and recorded nowhere).
+uniform float4 ground;
+uniform float flatMode;
+uniform float4 flatFill;
 """ + SdfFunctions + EdgeFunctions + """
 float glassDisplacement(float signedDistance, float inverseHeight, float signedAmount) {
     float u = clamp(-signedDistance * inverseHeight, 0.0, 1.0);
@@ -422,7 +437,8 @@ float glassDisplacement(float signedDistance, float inverseHeight, float signedA
 }
 float3 glassSample(float2 coord) {
     half4 color = content.eval(clamp(coord, float2(0.5), sampleExtent - float2(0.5)));
-    return float3(color.rgb) / max(float(color.a), 0.000001);
+    float a = clamp(float(color.a), 0.0, 1.0);
+    return mix(ground.rgb, float3(color.rgb) / max(a, 0.000001), a);
 }
 float3 glassFace(float3 sampled) {
     float3 color = sampled;
@@ -469,11 +485,11 @@ half4 main(float2 coord) {
         }
     }
 
-    float4 covered = float4(glassFace(filtered), 1.0) * coverage;
+    float4 covered = (flatMode > 0.5 ? float4(flatFill.rgb * flatFill.a, flatFill.a) : float4(glassFace(filtered), 1.0)) * coverage;
     covered.rgb *= 1.0 - ring;
     covered.a = covered.a * (1.0 - ring) + ring;
 
-    if (key > .000001 && covered.a < 1.0) {
+    if (flatMode < 0.5 && key > .000001 && covered.a < 1.0) {
         float3 corrected = min(glassFace(original), original);
         covered.rgb += (1.0 - covered.a) * mix(original, corrected, key);
         covered.a = mix(covered.a, 1.0, key);
@@ -496,7 +512,7 @@ half4 main(float2 coord) {
     }
     if (mask > 0.0) {
         float3 actual = covered.rgb + (1.0 - covered.a) * original;
-        float3 light = clamp(glassVibrant(actual), float3(-.75), float3(1.2));
+        float3 light = flatMode > 0.5 ? float3(.34) : clamp(glassVibrant(actual), float3(-.75), float3(1.2));
         covered = float4(light * mask + covered.rgb * (1.0 - mask), mask + covered.a * (1.0 - mask));
         covered.rgb += (rimLift * (.45 + .55 * pool)) * strip;
     }
