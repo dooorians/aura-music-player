@@ -30,8 +30,18 @@ class DiscographyVerifier @Inject constructor(
     private val bpmCache = ConcurrentHashMap<String, Map<String, Double>>()
 
     /** Loads the discography once per artist: from the store when fresh, else rebuilt and stored. */
+    /**
+     * What an artist's discography is kept under: their catalogue ids when known, their name's key otherwise. The name's key alone mixed up
+     * namesakes ("Jäde" and "JADE"): the second one checked got the first one's songs.
+     */
+    private fun storeKey(artist: DisambiguatedArtist): String = when {
+        artist.deezerId != null && artist.deezerId > 0 -> "dz:${artist.deezerId}"
+        !artist.mbid.isNullOrBlank() -> "mb:${artist.mbid}"
+        else -> artist.canonicalKey
+    }
+
     private suspend fun ensureLoaded(artist: DisambiguatedArtist) {
-        val key = artist.canonicalKey
+        val key = storeKey(artist)
         if (key.isEmpty() || verifiedTracksCache.containsKey(key)) return
         val stored = store.get(key)
         if (stored != null && System.currentTimeMillis() - stored.fetchedAtMs < TTL_MS) {
@@ -101,20 +111,26 @@ class DiscographyVerifier @Inject constructor(
 
     suspend fun getVerifiedTrackTitles(artist: DisambiguatedArtist): Set<String> {
         ensureLoaded(artist)
-        return verifiedTracksCache[artist.canonicalKey].orEmpty()
+        return verifiedTracksCache[storeKey(artist)].orEmpty()
     }
 
     suspend fun getVerifiedAlbumTitles(artist: DisambiguatedArtist): Set<String> {
         ensureLoaded(artist)
-        return verifiedAlbumsCache[artist.canonicalKey].orEmpty()
+        return verifiedAlbumsCache[storeKey(artist)].orEmpty()
     }
 
     /** The tempo a catalogue states for [title], when one does; null means none. */
     suspend fun bpmOf(artist: DisambiguatedArtist, title: String): Double? {
         ensureLoaded(artist)
-        val map = bpmCache[artist.canonicalKey] ?: return null
+        val map = bpmCache[storeKey(artist)] ?: return null
         return map[TrackIdentity.titleKey(title)] ?: map[TrackIdentity.baseKey(title)]
     }
+
+    /**
+     * Whether what is known of [artist]'s catalogue is enough to turn a song away for not being in it. A handful of titles is a wrong or
+     * truncated profile (a namesake, a failed fetch), not a discography: a song is then left to the other checks rather than refused.
+     */
+    suspend fun knowsEnough(artist: DisambiguatedArtist): Boolean = getVerifiedTrackTitles(artist).size >= MIN_TRUSTED_TRACKS
 
     suspend fun isOfficialTrack(artist: DisambiguatedArtist, trackTitle: String): Boolean {
         val clean = trackTitle.trim()
@@ -203,6 +219,8 @@ class DiscographyVerifier @Inject constructor(
         val OFFICIAL_RECORD_TYPES = setOf("album", "single", "ep", "compile")
         val OFFICIAL_MB_TYPES = setOf("Album", "Single", "EP")
         const val MAX_ALBUM_TRACKS_FETCHED = 40
+        /** Below this many known titles, a catalogue is not trusted to say a song is not the artist's (see [knowsEnough]). */
+        const val MIN_TRUSTED_TRACKS = 12
         val GENERIC_ALBUM_NAMES = setOf(
             "single",
             "singles",

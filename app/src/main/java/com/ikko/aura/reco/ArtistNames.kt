@@ -36,7 +36,7 @@ object ArtistNames {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return ""
         KEY_CACHE[trimmed]?.let { return it }
-        var s = Normalizer.normalize(trimmed, Normalizer.Form.NFKD).replace(DIACRITICS, "")
+        var s = Normalizer.normalize(HtmlText.decode(trimmed), Normalizer.Form.NFKD).replace(DIACRITICS, "")
         s = s.replace('$', 's')
         s = s.lowercase().replace(TOPIC, "")
         s = s.replace(PUNCT, "").replace(SPACES, " ").trim()

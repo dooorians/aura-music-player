@@ -23,7 +23,7 @@ object TrackIdentity {
 
     /** The title as compared: no accents, case, noise words, "(feat. …)" or "- Remastered 2011", single spaces. */
     fun titleKey(title: String): String {
-        var s = Normalizer.normalize(title, Normalizer.Form.NFKD).replace(DIACRITICS, "").lowercase()
+        var s = Normalizer.normalize(HtmlText.decode(title), Normalizer.Form.NFKD).replace(DIACRITICS, "").lowercase()
         // A bracketed part that is only noise ("(feat. B)", "(Remastered)") goes; one that says something ("(Live)") stays.
         s = BRACKETED.replace(s) { m -> if (NOISE.containsMatchIn(m.value) && !MEANINGFUL.containsMatchIn(m.value)) "" else m.value }
         s = SUFFIX_DASH.replace(s) { m -> if (NOISE.containsMatchIn(m.groupValues[1]) && !MEANINGFUL.containsMatchIn(m.groupValues[1])) "" else m.value }
@@ -39,7 +39,7 @@ object TrackIdentity {
      * Used to tell a remix, a live cut or an acoustic take of a song the listener has from a song they do not.
      */
     fun baseKey(title: String): String {
-        var s = Normalizer.normalize(title, Normalizer.Form.NFKD).replace(DIACRITICS, "").lowercase()
+        var s = Normalizer.normalize(HtmlText.decode(title), Normalizer.Form.NFKD).replace(DIACRITICS, "").lowercase()
         s = BRACKETED.replace(s, " ")
         s = SUFFIX_DASH.replace(s, "")
         s = NOISE.replace(s, " ")

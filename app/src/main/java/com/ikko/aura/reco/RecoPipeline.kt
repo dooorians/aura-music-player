@@ -477,7 +477,8 @@ class RecoPipeline(
                     val isOfficial = verifier.isOfficialTrackAndRelease(resolved, c.title, c.album) ||
                         (c.confirmedSong && c.album.isNotBlank() && verifier.isOfficialAlbum(resolved, c.album)) ||
                         selfTitledSingle ||
-                        (c.confirmedSong && verifier.getVerifiedTrackTitles(resolved).isEmpty())
+                        // A catalogue that knows a handful of titles (a namesake's, a truncated one) cannot say a song is not the artist's.
+                        (c.confirmedSong && !verifier.knowsEnough(resolved))
                     if (!isOfficial) {
                         log("Excluded non-official candidate: ${c.artist} - ${c.title} on [${c.album}]")
                         return false

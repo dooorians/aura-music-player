@@ -59,12 +59,14 @@ class ArtistAuthority(
         if (clean.isEmpty()) return null
         val key = ArtistNames.key(clean)
         if (key.isEmpty()) return null
+        // "Jäde" and "JADE" share a key once the accents are gone: what is kept is kept under the name with its accents.
+        val lookup = lookupKey(clean)
 
-        cache[key]?.let { return it }
-        // The artist the listener chose, settled then: not guessed again.
-        identities?.get(key)?.let { cache[key] = it; return it }
+        cache[lookup]?.let { return it }
+        // The artist the listener chose, settled then: not guessed again (unless the name asked for is spelt with other accents).
+        identities?.get(key)?.takeIf { !hasAccentMismatch(clean, it.canonicalName) }?.let { cache[lookup] = it; return it }
         // Resolved before, in a previous launch: no need to ask MusicBrainz again.
-        persisted?.let { store -> runCatching { store.get(key, System.currentTimeMillis()) }.getOrNull() }?.let { cache[key] = it; return it }
+        persisted?.let { store -> runCatching { store.get(lookup, System.currentTimeMillis()) }.getOrNull() }?.let { cache[lookup] = it; return it }
 
         // 1. Gather external signals: Last.fm MBID and top tags
         val lastFmMbid = runCatching { lastFmMbidProvider?.invoke(clean) }.getOrNull()
@@ -101,8 +103,8 @@ class ArtistAuthority(
             disambiguation = bestMb?.disambiguation,
         )
 
-        cache[key] = resolved
-        persisted?.let { store -> runCatching { store.put(key, resolved, System.currentTimeMillis()) } }
+        cache[lookup] = resolved
+        persisted?.let { store -> runCatching { store.put(lookup, resolved, System.currentTimeMillis()) } }
         return resolved
     }
 
@@ -114,8 +116,8 @@ class ArtistAuthority(
         val key = ArtistNames.key(name.trim())
         if (key.isEmpty()) return null
         identities?.remove(key)
-        cache.remove(key)
-        deezerCache.remove(key)
+        cache.remove(lookupKey(name.trim()))
+        deezerCache.remove(lookupKey(name.trim()))
         val resolved = resolve(name, listenerContextTags) ?: return null
         if (resolved.deezerId == null && resolved.mbid.isNullOrBlank()) return null
         identities?.put(key, resolved)
@@ -133,16 +135,17 @@ class ArtistAuthority(
         val clean = name.trim()
         val key = ArtistNames.key(clean)
         if (key.isEmpty()) return null
-        deezerCache[key]?.let { return it.artist }
-        identities?.get(key)?.deezerId?.let { id ->
+        val lookup = lookupKey(clean)
+        deezerCache[lookup]?.let { return it.artist }
+        identities?.get(key)?.takeIf { !hasAccentMismatch(clean, it.canonicalName) }?.deezerId?.let { id ->
             val pinned = DeezerArtistProfile(id = id, name = identities.get(key)?.canonicalName ?: clean)
-            deezerCache[key] = DeezerPick(pinned)
+            deezerCache[lookup] = DeezerPick(pinned)
             return pinned
         }
-        persisted?.let { store -> runCatching { store.get(key, System.currentTimeMillis()) }.getOrNull() }?.let { res ->
+        persisted?.let { store -> runCatching { store.get(lookup, System.currentTimeMillis()) }.getOrNull() }?.let { res ->
             res.deezerId?.let { id ->
                 val saved = DeezerArtistProfile(id = id, name = res.canonicalName.ifBlank { clean })
-                deezerCache[key] = DeezerPick(saved)
+                deezerCache[lookup] = DeezerPick(saved)
                 return saved
             }
         }
@@ -155,7 +158,7 @@ class ArtistAuthority(
         val pool = matching.ifEmpty { found }
         val exactAccents = pool.filter { it.name.trim().equals(clean, ignoreCase = true) && !hasAccentMismatch(clean, it.name.trim()) }
         val candidates = exactAccents.ifEmpty { pool }
-        return candidates.maxByOrNull { it.nbFan }?.also { deezerCache[key] = DeezerPick(it) }
+        return candidates.maxByOrNull { it.nbFan }?.also { deezerCache[lookup] = DeezerPick(it) }
     }
 
     /**
@@ -168,10 +171,11 @@ class ArtistAuthority(
         val clean = name.trim()
         val key = ArtistNames.key(clean)
         if (key.isEmpty()) return null
-        deezerCache[key]?.let { return it.artist }
-        identities?.get(key)?.deezerId?.let { id ->
+        val lookup = lookupKey(clean)
+        deezerCache[lookup]?.let { return it.artist }
+        identities?.get(key)?.takeIf { !hasAccentMismatch(clean, it.canonicalName) }?.deezerId?.let { id ->
             val pinned = DeezerArtistProfile(id = id, name = identities.get(key)?.canonicalName ?: clean)
-            deezerCache[key] = DeezerPick(pinned)
+            deezerCache[lookup] = DeezerPick(pinned)
             return pinned
         }
         val found = runCatching { deezerClient.searchArtist(clean, limit = 8) }.getOrDefault(emptyList())
@@ -194,7 +198,7 @@ class ArtistAuthority(
             }.maxByOrNull { it.second }?.first
         } else candidates.maxByOrNull { it.nbFan }
         // An answer that did not come (no network, a quota) is not kept: the next ask tries again.
-        if (found.isNotEmpty()) deezerCache[key] = DeezerPick(best)
+        if (found.isNotEmpty()) deezerCache[lookup] = DeezerPick(best)
         return best
     }
 
@@ -216,6 +220,8 @@ class ArtistAuthority(
         val candKey = ArtistNames.key(cand.name)
         if (candKey == key) {
             score += 50
+            // Same letters, other accents ("Jade" for "Jäde"): another artist, most likely.
+            if (hasAccentMismatch(rawName, cand.name)) score -= 40
         } else if (cand.aliases.any { ArtistNames.key(it) == key }) {
             score += 40
         } else if (ArtistNames.compatible(candKey, key)) {
@@ -255,6 +261,18 @@ class ArtistAuthority(
     companion object {
         /** The most the listener's context may add to a candidate: less than the gap between a catalogue's best match and its runner-up. */
         const val CONTEXT_CAP = 10
+
+        /**
+         * The key what is learnt of [name] is kept under: [ArtistNames.key], plus the accents the name carries, when it carries any. Two artists
+         * the key alone confuses ("Jäde", the French rapper; "JADE", the American group) are then two entries; a name without accents keeps
+         * its plain key, so nothing kept before is lost.
+         */
+        fun lookupKey(name: String): String {
+            val key = ArtistNames.key(name)
+            val marks = java.text.Normalizer.normalize(name.trim(), java.text.Normalizer.Form.NFD)
+                .filter { Character.getType(it) == Character.NON_SPACING_MARK.toInt() }
+            return if (marks.isEmpty()) key else "$key|" + marks.map { it.code.toString(16) }.joinToString(".")
+        }
 
         fun hasAccentMismatch(s1: String, s2: String): Boolean {
             val n1 = java.text.Normalizer.normalize(s1.trim(), java.text.Normalizer.Form.NFD)
