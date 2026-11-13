@@ -89,13 +89,14 @@ internal class WispMenuAnchor(private val context: Context) {
   }
 
   /** The trigger's content, recorded afresh at each call as the repository does (a node kept from one frame to the next was found without its list). */
-  fun recordContent(goingBack: Boolean = false): RenderNode {
+  fun recordContent(@Suppress("UNUSED_PARAMETER") goingBack: Boolean = false): RenderNode {
     val w = width.coerceAtLeast(1)
     val h = height.coerceAtLeast(1)
     val node = contentNode as? RenderNode ?: RenderNode("WispMenu.trigger").also { contentNode = it }
     node.setPosition(0, 0, w, h)
     val recording = node.beginRecording(w, h)
-    val shot = if (goingBack) restPicture ?: picture else picture
+    // The button at rest both ways: the bead leaving it and the bead going back into it have the button's own tint, not the press's.
+    val shot = restPicture ?: picture
     if (shot != null) {
       val radius = min(w, h) / 2f
       cut.reset()
