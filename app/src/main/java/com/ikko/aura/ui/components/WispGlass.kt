@@ -86,6 +86,7 @@ class WispJelly internal constructor(private val scope: CoroutineScope) {
     private var pressedAt = 0L
 
     fun down(at: Offset) {
+        lastPressed = java.lang.ref.WeakReference(this)
         startX = at.x
         startY = at.y
         pressedAt = System.currentTimeMillis()
@@ -107,6 +108,26 @@ class WispJelly internal constructor(private val scope: CoroutineScope) {
         scope.launch { dragY.animateTo(at.y - startY, DragFollow) }
         scope.launch { lightX.animateTo(at.x, LightFollow) }
         scope.launch { lightY.animateTo(at.y, LightFollow) }
+    }
+
+    /** Back to rest at once: no swell, no light (the button a menu photographs as it opens must be the button at rest). */
+    fun rest() {
+        scope.launch {
+            press.snapTo(0f)
+            glow.snapTo(0f)
+            dragX.snapTo(0f)
+            dragY.snapTo(0f)
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var lastPressed: java.lang.ref.WeakReference<WispJelly>? = null
+
+        /** Puts the glass button pressed last back to rest: the one that opened a menu, as the menu opens. */
+        fun restLastPressed() {
+            lastPressed?.get()?.rest()
+        }
     }
 
     fun release() {

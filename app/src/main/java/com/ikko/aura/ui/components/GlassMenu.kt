@@ -117,11 +117,20 @@ class GlassMenuState internal constructor(private val context: Context) {
             return
         }
         val area = android.graphics.Rect(a.rect.left.toInt(), a.rect.top.toInt(), a.rect.left.toInt() + w, a.rect.top.toInt() + h)
-        android.view.PixelCopy.request(window, area, shot, { result ->
-            if (!isOpen) return@request
-            if (result == android.view.PixelCopy.SUCCESS) a.picture = shot
-            overlay.open(a, null)
-        }, android.os.Handler(android.os.Looper.getMainLooper()))
+        // The press has lit and swollen the button: it is put back to rest, and photographed two frames later, once it is drawn so. The bead goes
+        // back into a button at rest; a picture of the pressed one stayed lighter than the button it then gave way to.
+        WispJelly.restLastPressed()
+        val choreographer = android.view.Choreographer.getInstance()
+        choreographer.postFrameCallback {
+            choreographer.postFrameCallback {
+                if (!isOpen) return@postFrameCallback
+                android.view.PixelCopy.request(window, area, shot, { result ->
+                    if (!isOpen) return@request
+                    if (result == android.view.PixelCopy.SUCCESS) a.picture = shot
+                    overlay.open(a, null)
+                }, android.os.Handler(android.os.Looper.getMainLooper()))
+            }
+        }
     }
 
     /** The button moved (a page scrolled, a layout changed): the menu opens from, and goes back into, where it is now. */
