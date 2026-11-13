@@ -92,9 +92,7 @@ fun CommonHeader(
                 .offset(x = u * 832f, y = u * 112f)
                 .heroRipple(baseAlpha = groupAlpha, shiftX = shiftX, withFirst = true)
                 .size(u * 96f)
-                .glassSurface(CircleShape)
-                .clip(CircleShape)
-                .clickable(enabled = enabled, onClick = onSearch),
+                .wispGlassButton(CircleShape, onClick = onSearch, enabled = enabled),
             contentAlignment = Alignment.Center,
         ) {
             Icon(CupertinoIcons.Search, "Rechercher", tint = ink, modifier = Modifier.size(u * 44f))

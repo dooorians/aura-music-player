@@ -1,5 +1,6 @@
 package com.ikko.aura.ui.screens.nowplaying
 
+import com.ikko.aura.ui.components.wispGlassButton
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.AuroraRenderer
 import com.ikko.aura.ui.components.neutralArt
@@ -1710,14 +1711,11 @@ private fun PlayerRoundButton(
     // The same dark glass as the pages' round buttons (search, sort, shuffle), in a 112 design px touch area.
     @Suppress("UNUSED_PARAMETER") val unusedSide = left
     val u = designUnit()
-    Box(
-        modifier = modifier
-            .size(u * 112f)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(u * 96f).glassSurface(CircleShape).clip(CircleShape), contentAlignment = Alignment.Center) {
+    Box(modifier = modifier.size(u * 112f), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onClick, backdrop = LocalAuraBackdrop.current),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(icon, contentDescription, tint = rememberPlayerAccent(), modifier = Modifier.size(u * 44f))
         }
     }
@@ -1744,13 +1742,13 @@ private fun PlayerToolbar(
         horizontalArrangement = Arrangement.spacedBy(u * 16f),
     ) {
         Box(
-            Modifier.glassMenuAnchor(moreMenu).size(u * 96f).glassSurface(CircleShape).clip(CircleShape).clickable { moreMenu.open() },
+            Modifier.glassMenuAnchor(moreMenu).size(u * 96f).wispGlassButton(CircleShape, onClick = { moreMenu.open() }, backdrop = LocalAuraBackdrop.current),
             contentAlignment = Alignment.Center,
         ) {
             Icon(CupertinoIcons.MoreVertical, "Plus d'options", tint = accent, modifier = Modifier.size(u * 44f))
         }
         Box(
-            Modifier.size(u * 96f).glassSurface(CircleShape).clip(CircleShape).clickable(onClick = onFavoriteToggle),
+            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onFavoriteToggle, backdrop = LocalAuraBackdrop.current),
             contentAlignment = Alignment.Center,
         ) {
             FillableIcon(

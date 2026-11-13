@@ -1,5 +1,6 @@
 package com.ikko.aura.ui.screens.playlist
 
+import com.ikko.aura.ui.components.wispGlassButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -192,9 +193,7 @@ fun PlaylistsOverviewScreen(
                         Box(
                             Modifier
                                 .size(u * 96f)
-                                .glassSurface(CircleShape)
-                                .clip(CircleShape)
-                                .clickable { openDeck() },
+                                .wispGlassButton(CircleShape, onClick = { openDeck() }),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -209,9 +208,7 @@ fun PlaylistsOverviewScreen(
                     Box(
                         Modifier
                             .size(u * 96f)
-                            .glassSurface(CircleShape)
-                            .clip(CircleShape)
-                            .clickable(onClick = searchOpener),
+                            .wispGlassButton(CircleShape, onClick = searchOpener),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -225,9 +222,7 @@ fun PlaylistsOverviewScreen(
                     Box(
                         Modifier
                             .size(u * 96f)
-                            .glassSurface(CircleShape)
-                            .clip(CircleShape)
-                            .clickable { creatingPlaylist = true },
+                            .wispGlassButton(CircleShape, onClick = { creatingPlaylist = true }),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(

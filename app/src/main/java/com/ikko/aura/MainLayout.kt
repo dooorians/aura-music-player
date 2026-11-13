@@ -718,6 +718,9 @@ fun MainLayout() {
     val selectedFilter by capsuleViewModel.selection.filter.collectAsStateWithLifecycle()
     // Records only the artwork backdrop, not the page on top of it — see LocalAuraBackdrop.
     val glassBackdrop = rememberLayerBackdrop()
+    // What the glass buttons of the pages look through: the page's own mesh, and none of what is drawn on it.
+    val wispBackdrop = rememberLayerBackdrop()
+    val wispRecordedAt = remember { longArrayOf(0L) }
     val playerViewModel: PlayerViewModel = hiltViewModel()
     val lyricsViewModel: com.ikko.aura.viewmodel.LyricsViewModel = hiltViewModel()
     // Makes the player's ground ahead of time, so its opening has nothing to build.
@@ -939,6 +942,7 @@ fun MainLayout() {
             com.ikko.aura.ui.theme.LocalAmoledBackgroundEnabled provides amoledBackgroundEnabled,
             LocalPlayerPillHeight provides reservedPillHeight,
             LocalAuraBackdrop provides glassBackdrop,
+            com.ikko.aura.ui.components.LocalWispBackdrop provides wispBackdrop,
             LocalSearchOpener provides ::openSearch,
             com.ikko.aura.ui.theme.LocalWispDeckOpener provides ::openDeck,
             com.ikko.aura.ui.components.LocalHero provides hero,
@@ -1124,7 +1128,16 @@ fun MainLayout() {
                 ),
         ) {
         if (albumAuroraVisible && miniPlayerGlass) {
-            com.ikko.aura.ui.components.EctoMesh(meshPalette, drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes)
+            com.ikko.aura.ui.components.EctoMesh(
+                meshPalette,
+                // The mesh drifts a little at every frame; the glass buttons look through a picture of it that is taken once a second at most
+                // (what they bend is a slow colour field, which a second old is as good as live). Recording it at every frame cost the page its smoothness.
+                modifier = Modifier.layerBackdrop(wispBackdrop, enabledProvider = {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (now - wispRecordedAt[0] >= 1000L) { wispRecordedAt[0] = now; true } else false
+                }),
+                drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes,
+            )
         }
         Column(
             modifier = Modifier

@@ -1,5 +1,6 @@
 package com.ikko.aura.ui.screens.settings
 
+import com.ikko.aura.ui.components.wispGlassButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -138,8 +139,7 @@ private fun ArtistRow(entry: ArtistEntry, removeLabel: String, onRemove: () -> U
             style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = designSp(40f), lineHeight = designSp(48f)),
         )
         Box(
-            Modifier.size(u * 88f).glassSurface(CircleShape).clip(CircleShape)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onRemove),
+            Modifier.size(u * 88f).wispGlassButton(CircleShape, onClick = onRemove),
             contentAlignment = Alignment.Center,
         ) { Icon(CupertinoIcons.Close, removeLabel, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(u * 38f)) }
     }

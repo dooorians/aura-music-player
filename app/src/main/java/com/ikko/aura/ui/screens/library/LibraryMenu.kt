@@ -1,5 +1,6 @@
 package com.ikko.aura.ui.screens.library
 
+import com.ikko.aura.ui.components.wispGlassButton
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -289,9 +290,7 @@ internal fun GlassCircle(
     Box(
         modifier
             .size(size)
-            .glassSurface(CircleShape, pressed)
-            .clip(CircleShape)
-            .clickable(interactionSource = source, indication = null, onClick = onClick),
+            .wispGlassButton(CircleShape, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -372,9 +371,7 @@ internal fun LibraryPageHeader(
                 Box(
                     Modifier
                         .size(u * 96f)
-                        .glassSurface(CircleShape)
-                        .clip(CircleShape)
-                        .clickable(onClick = onAi),
+                        .wispGlassButton(CircleShape, onClick = onAi),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(CupertinoIcons.AutoAwesome, contentDescription = "Composer une playlist avec l'IA", tint = Color.White, modifier = Modifier.size(u * 44f))
@@ -385,9 +382,7 @@ internal fun LibraryPageHeader(
             Box(
                 Modifier
                     .size(u * 96f)
-                    .glassSurface(CircleShape)
-                    .clip(CircleShape)
-                    .clickable(onClick = onSearch),
+                    .wispGlassButton(CircleShape, onClick = onSearch),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(CupertinoIcons.Search, contentDescription = "Rechercher", tint = Color.White, modifier = Modifier.size(u * 44f))
@@ -398,9 +393,7 @@ internal fun LibraryPageHeader(
                 Box(
                     Modifier
                         .size(u * 96f)
-                        .glassSurface(CircleShape)
-                        .clip(CircleShape)
-                        .clickable(onClick = onCreate),
+                        .wispGlassButton(CircleShape, onClick = onCreate),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(CupertinoIcons.Add, contentDescription = "Nouvelle playlist", tint = Color.White, modifier = Modifier.size(u * 46f))
@@ -410,9 +403,7 @@ internal fun LibraryPageHeader(
                 Box(
                     Modifier
                         .size(u * 96f)
-                        .glassSurface(CircleShape)
-                        .clip(CircleShape)
-                        .clickable(onClick = onShuffle),
+                        .wispGlassButton(CircleShape, onClick = onShuffle),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(CupertinoIcons.Shuffle, contentDescription = "Lecture aléatoire", tint = Color.White, modifier = Modifier.size(u * 44f))
@@ -422,10 +413,8 @@ internal fun LibraryPageHeader(
                 Box(
                     Modifier
                         .size(u * 96f)
-                        .glassSurface(CircleShape)
-                        .clip(CircleShape)
                         .glassMenuAnchor(sortMenu)
-                        .clickable(onClick = sortMenu::open),
+                        .wispGlassButton(CircleShape, onClick = sortMenu::open),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(CupertinoIcons.Sort, contentDescription = "Trier", tint = Color.White, modifier = Modifier.size(u * 42f))

@@ -1,0 +1,505 @@
+/*
+ * The glass button of Wisp: a port, to Compose and to this app's backdrop, of the glass control of rit3zh/expo-glass-custom-menu
+ * (MIT, "An attempt at recreating iOS Liquid Glass menu on Android"). What comes from there: the material shader (the signed-distance
+ * field of the rounded shape, the lens that bends what is behind it, the colour grading of the glass face, the lit rim, the pool of light
+ * under the finger) and the springs of the "jelly" (the swell on press, the lean towards a dragging finger, the light that follows).
+ * What is left behind: the menu that morphs out of the control, and the Expo/React Native shell around it.
+ */
+package com.ikko.aura.ui.components
+
+import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
+import com.ikko.aura.ui.components.backdrop.Backdrop
+import com.ikko.aura.ui.theme.LocalAuraBatterySaver
+import com.ikko.aura.ui.components.backdrop.drawBackdrop
+import com.ikko.aura.ui.components.backdrop.effects.blur
+import com.ikko.aura.ui.components.backdrop.effects.runtimeShaderEffect
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.tanh
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** What a Wisp glass button looks through. Null: [LocalAuraBackdrop], the player's. */
+val LocalWispBackdrop = compositionLocalOf<Backdrop?> { null }
+
+// ---- the jelly: the springs of a glass control (GlassJelly.kt, GlassSpring.kt of the repository) ----
+
+/** A spring as the repository gives it: a damping ratio and a response (the period of the free oscillation, in seconds). */
+private fun jellySpring(dampingRatio: Float, response: Float) =
+    spring<Float>(dampingRatio = dampingRatio, stiffness = ((2.0 * PI / response) * (2.0 * PI / response)).toFloat(), visibilityThreshold = 0.002f)
+
+private val JellySpring = jellySpring(.5f, .45f)
+private val DragFollow = jellySpring(.65f, .18f)
+private val LightFollow = jellySpring(.8f, .16f)
+private val GlowIn = jellySpring(1f, .1f)
+private val GlowOut = jellySpring(1f, .5f)
+
+/** A tap shorter than this still shows the whole swell: it is held for this long before it is let go. */
+private const val MIN_HOLD_MS = 90L
+
+/** How far a control swells, in dp, and how much a dragging finger leans it (ControlLift and DragLean of the repository). */
+private const val CONTROL_LIFT_DP = 4f
+private const val DRAG_LEAN = .05f
+
+/**
+ * Where a glass control is in its press: [press] is the swell, [glow] how lit the glass is, ([dragX], [dragY]) how far the finger has gone
+ * from where it landed, ([lightX], [lightY]) the pool of light, which follows the finger.
+ */
+@Stable
+class WispJelly internal constructor(private val scope: CoroutineScope) {
+    val press = Animatable(0f)
+    val glow = Animatable(0f)
+    val dragX = Animatable(0f)
+    val dragY = Animatable(0f)
+    val lightX = Animatable(0f)
+    val lightY = Animatable(0f)
+    private var startX = 0f
+    private var startY = 0f
+    private var pressedAt = 0L
+
+    fun down(at: Offset) {
+        startX = at.x
+        startY = at.y
+        pressedAt = System.currentTimeMillis()
+        scope.launch {
+            if (glow.value < .02f) {
+                lightX.snapTo(at.x)
+                lightY.snapTo(at.y)
+            } else {
+                launch { lightX.animateTo(at.x, LightFollow) }
+                launch { lightY.animateTo(at.y, LightFollow) }
+            }
+        }
+        scope.launch { press.animateTo(1f, JellySpring) }
+        scope.launch { glow.animateTo(1f, GlowIn) }
+    }
+
+    fun move(at: Offset) {
+        scope.launch { dragX.animateTo(at.x - startX, DragFollow) }
+        scope.launch { dragY.animateTo(at.y - startY, DragFollow) }
+        scope.launch { lightX.animateTo(at.x, LightFollow) }
+        scope.launch { lightY.animateTo(at.y, LightFollow) }
+    }
+
+    fun release() {
+        val held = System.currentTimeMillis() - pressedAt
+        scope.launch {
+            if (held < MIN_HOLD_MS) delay(MIN_HOLD_MS - held)
+            launch { press.animateTo(0f, JellySpring) }
+            launch { glow.animateTo(0f, GlowOut) }
+            launch { dragX.animateTo(0f, JellySpring) }
+            launch { dragY.animateTo(0f, JellySpring) }
+        }
+    }
+}
+
+@Composable
+fun rememberWispJelly(): WispJelly {
+    val scope = rememberCoroutineScope()
+    return remember(scope) { WispJelly(scope) }
+}
+
+/** The control's swell and lean (GlassJelly.deformControl): it grows, stretches towards a dragging finger, and leans a little with it. */
+private fun androidx.compose.ui.graphics.GraphicsLayerScope.deform(jelly: WispJelly, density: Density) {
+    val w = size.width.coerceAtLeast(1f)
+    val h = size.height.coerceAtLeast(1f)
+    val press = jelly.press.value
+    val dx = jelly.dragX.value
+    val dy = jelly.dragY.value
+    val lift = CONTROL_LIFT_DP * density.density
+    val scale = 1f + press * lift / h
+    val longest = max(w, h)
+    val shortest = min(w, h)
+    val angle = atan2(dy, dx)
+    val stretch = lift / h
+    scaleX = scale + stretch * abs(cos(angle) * dx / longest) * min(w / h, 1f)
+    scaleY = scale + stretch * abs(sin(angle) * dy / longest) * min(h / w, 1f)
+    translationX = shortest * tanh(DRAG_LEAN * dx / shortest)
+    translationY = shortest * tanh(DRAG_LEAN * dy / shortest)
+}
+
+// ---- the touch ----
+
+/**
+ * The touch of a glass control: down starts the swell and the light, a move leans it, up lets it go and calls [onClick] when the finger
+ * is still on the control. A touch a parent takes (a list that scrolls) lets it go quietly.
+ */
+fun Modifier.wispGlassTouch(jelly: WispJelly, enabled: Boolean = true, onClick: () -> Unit): Modifier =
+    if (!enabled) this else this.pointerInput(jelly) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            jelly.down(down.position)
+            var inside = true
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null) {
+                    jelly.release()
+                    return@awaitEachGesture
+                }
+                if (change.changedToUpIgnoreConsumed()) {
+                    jelly.release()
+                    if (inside) {
+                        change.consume()
+                        onClick()
+                    }
+                    return@awaitEachGesture
+                }
+                if (change.isConsumed) {
+                    jelly.release()
+                    return@awaitEachGesture
+                }
+                val p = change.position
+                inside = p.x in -TOUCH_MARGIN..(size.width + TOUCH_MARGIN) && p.y in -TOUCH_MARGIN..(size.height + TOUCH_MARGIN)
+                jelly.move(p)
+            }
+        }
+    }
+
+private const val TOUCH_MARGIN = 24f
+
+// ---- the glass ----
+
+/** The repository's recipes for a control's face, dark and light (GlassRecipe.kt). */
+private class Recipe(val saturation: Float, val black: Float, val white: Float, val rollOff: Float, val fillAlpha: Float)
+
+private val ControlDark = Recipe(1.3f, .125f, 1.125f, .4f, 0f)
+private val ControlLight = Recipe(1.2f, .4f, 1.03f, 0f, .2f)
+
+private const val LIGHT_RADIUS_DP = 38f
+private const val LIGHT_LIFT = .055f
+private const val LIGHT_POOL = .07f
+private const val LIGHT_RIM_LIFT = .3f
+
+/**
+ * Draws this composable as the glass of the repository's control, over [backdrop]: the field of its rounded shape, the lens that bends what is
+ * behind its edge, the face graded as the repository grades it, the lit rim, and (while [jelly] is pressed) the pool of light under the finger.
+ *
+ * [shape] must be a [CornerBasedShape]. Under the battery saver, and before Android 13 (the shader needs it), the flat [glassSurface] is drawn.
+ */
+@Composable
+fun Modifier.wispGlass(
+    shape: CornerBasedShape,
+    jelly: WispJelly? = null,
+    backdrop: Backdrop = LocalWispBackdrop.current ?: LocalAuraBackdrop.current,
+    dark: Boolean = true,
+    tint: Color? = null,
+    tintAlpha: Float = 0f,
+): Modifier {
+    if (LocalAuraBatterySaver.current || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return this.glassSurface(shape)
+    val density = LocalDensity.current
+    val d = density.density
+    return this
+        .then(if (jelly != null) Modifier.graphicsLayer { deform(jelly, density) } else Modifier)
+        .drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                // The repository blurs a control's backdrop by 1 dp, then runs the material over it.
+                blur(1f * d)
+                val w = size.width
+                val h = size.height
+                val radius = min(shape.topStart.toPx(size, density), min(w, h) / 2f)
+                val recipe = if (dark) ControlDark else ControlLight
+                val extent = min(w, h) / d
+                val innerHeight = min(extent * .25f, 20f) * d
+                val innerAmount = min(extent * .5f, 60f) * d
+                val outerHeight = max(16f, extent * .2f) * d
+                val outerAmount = max(16f, extent * .25f) * d
+                val glow = jelly?.glow?.value?.coerceIn(0f, 1f) ?: 0f
+                val lx = jelly?.lightX?.value ?: (w / 2f)
+                val ly = jelly?.lightY?.value ?: (h / 2f)
+                runtimeShaderEffect("WispGlass", WispGlassShader, "content") {
+                    setFloatUniform("nodeOrigin", -padding, -padding)
+                    setFloatUniform("sampleExtent", w + 2f * padding, h + 2f * padding)
+                    setFloatUniform("density", d)
+                    setFloatUniform("center", w / 2f, h / 2f)
+                    setFloatUniform("halfSize", w / 2f, h / 2f)
+                    setFloatUniform("cornerRadii", radius, radius)
+                    setFloatUniform("face", recipe.saturation, recipe.black, recipe.white, recipe.rollOff)
+                    setFloatUniform("faceFill", 1f, 1f, 1f, recipe.fillAlpha)
+                    setFloatUniform("tint", tint?.red ?: .042f, tint?.green ?: .042f, tint?.blue ?: .042f, tintAlpha)
+                    setFloatUniform("lensHeight", innerHeight)
+                    setFloatUniform("lensAmount", -innerAmount)
+                    setFloatUniform("outerHeight", outerHeight)
+                    setFloatUniform("outerAmount", -outerAmount)
+                    setFloatUniform("keyThreshold", if (dark) .2588f else -.2756f)
+                    setFloatUniform("highlightAlpha", 1f)
+                    setFloatUniform("rimAlpha", if (dark) 1f else .55f)
+                    setFloatUniform("surfaceOpacity", 1f)
+                    setFloatUniform("press", lx, ly, LIGHT_RADIUS_DP * d, LIGHT_POOL * glow)
+                    setFloatUniform("pressLift", LIGHT_LIFT * glow)
+                    setFloatUniform("rimLift", LIGHT_RIM_LIFT * glow)
+                }
+            },
+            highlight = null,
+            shadow = null,
+        )
+}
+
+/**
+ * A glass button: the glass of the repository, its swell and light, the touch, and the semantics of a button. Put the glyph inside it; give
+ * it a size. [onClick] is called when the finger is let go on it.
+ */
+@Composable
+fun Modifier.wispGlassButton(
+    shape: CornerBasedShape,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    backdrop: Backdrop = LocalWispBackdrop.current ?: LocalAuraBackdrop.current,
+): Modifier {
+    val jelly = rememberWispJelly()
+    return this
+        .semantics(mergeDescendants = true) {
+            role = Role.Button
+            onClick { if (enabled) { onClick(); true } else false }
+        }
+        .wispGlass(shape, jelly, backdrop)
+        .wispGlassTouch(jelly, enabled, onClick)
+}
+
+// ---- the shader: GlassShaders.kt of the repository, for a lone control (no second shape to merge into, no smoothed field) ----
+
+private const val SdfFunctions = """
+float2 nativeGlassSafeNormal(float2 v) {
+    return v / max(length(v), 0.000001);
+}
+float3 nativeGlassRoundedField(float2 point, float2 halfExtent, float2 radii, float normalMix) {
+    if (min(abs(radii.x), abs(radii.y)) <= 0.000001) {
+        float2 edge = abs(point) - halfExtent;
+        float2 signs = float2(point.x < 0.0 ? -1.0 : 1.0, point.y < 0.0 ? -1.0 : 1.0);
+        float2 normal = signs * (edge.x > edge.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
+        float2 oval = nativeGlassSafeNormal(float2(point.x, point.y * halfExtent.x / max(halfExtent.y, 0.000001)));
+        return float3(max(edge.x, edge.y), nativeGlassSafeNormal(mix(normal, oval, normalMix)));
+    }
+    float2 r = max(abs(radii), float2(0.001));
+    float radius = min(r.x, r.y);
+    float2 inverseAxis = radius / r;
+    float2 local = point * inverseAxis;
+    float2 extent = halfExtent * inverseAxis;
+    float expandedRadius = radius * 1.5286649465560913;
+    float2 curvature = clamp(2.8915570351735034 -
+        1.4457785175867517 * (extent * 2.0) / expandedRadius, 0.0, 1.0);
+    float baseRadius = mix(expandedRadius, radius, max(curvature.x, curvature.y));
+    float2 edge = abs(local) - extent;
+    float2 circle = edge + baseRadius;
+    float interior = min(max(circle.x, circle.y), 0.0);
+    float2 z = max((edge + expandedRadius) / expandedRadius, 0.0);
+    float largest = max(z.x, z.y);
+    float t = largest > 0.0 ? clamp(min(z.x, z.y) / largest, 0.0, 1.0) : 0.0;
+    float d = length(z);
+    float polynomial = ((((-0.926054 * t + 3.15601) * t - 3.64122) * t +
+        1.26803) * t + 0.268531) * t * t;
+    float raw = d + 1.0 - 1.0 / (1.0 - polynomial * clamp(d, 0.0, 1.0));
+    float alternate = 0.3458344340324402 +
+        0.6541655659675598 * length(max(1.5286649465560913 * z - 0.528665, 0.0));
+    float weight = clamp((z.y > z.x ? 1.0 : -1.0) * (t - 1.0) + 0.5, 0.0, 1.0);
+    float corrected = mix(mix(raw, alternate, curvature.x), mix(raw, alternate, curvature.y), weight);
+    float distance = interior + expandedRadius * (corrected - 1.0);
+    float2 positiveNormal = nativeGlassSafeNormal(max(circle, 0.0));
+    if (positiveNormal.x + positiveNormal.y <= 0.0)
+        positiveNormal = circle.x > circle.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
+    float2 normal = positiveNormal * float2(local.x < 0.0 ? -1.0 : 1.0, local.y < 0.0 ? -1.0 : 1.0);
+    float2 oval = nativeGlassSafeNormal(float2(local.x, local.y * extent.x / max(extent.y, 0.000001)));
+    normal = nativeGlassSafeNormal(mix(normal, oval, normalMix));
+    return float3(distance, normal * inverseAxis);
+}
+uniform float2 center;
+uniform float2 halfSize;
+uniform float2 cornerRadii;
+float3 liquidFieldGradient(float2 point) {
+    return nativeGlassRoundedField(point - center, halfSize, cornerRadii, 0.5);
+}
+"""
+
+private const val EdgeFunctions = """
+float nativeGaussianTail(float value) {
+    float x = clamp(value, -2.0, 2.0);
+    float q = x * x;
+    return (((0.00295448 * q - 0.03445430) * q + 0.168213) * q - 0.560546) * x + 0.5;
+}
+float nativeHighlightStrip(float depth, float height, float curvature, float aa) {
+    float u = clamp(depth / max(height, 0.000001), 0.0, 1.0);
+    float profile = mix(u < 1.0 ? 1.0 : 0.0, 1.0 - u, curvature);
+    return profile * clamp(depth / aa + 0.5, 0.0, 1.0)
+        * clamp((height - depth) / aa + 0.5, 0.0, 1.0);
+}
+float nativeHighlightAngular(float alignment, float threshold) {
+    return clamp((alignment - threshold) / max(1.0 - threshold, 0.000001), 0.0, 1.0);
+}
+float nativeHighlightBias(float coverage, float bias) {
+    return coverage / max(1.0 + bias * (1.0 - coverage), 0.000001);
+}
+float nativeGlassShapeCoverage(float3 field) {
+    float aa = max(abs(field.y) + abs(field.z), 0.0001);
+    return clamp(.5 - field.x / aa, 0.0, 1.0);
+}
+float nativeGlassStrokeKeyFill(float3 field, float density, float threshold) {
+    float aa = max(abs(field.y) + abs(field.z), .0001);
+    float coverage = nativeGlassShapeCoverage(field);
+    float height = .5333333333333333 * density;
+    float strip = (1.0 - coverage) * clamp((height - field.x) / aa + .5, 0.0, 1.0);
+    float key = strip * nativeHighlightAngular(field.y, threshold);
+    float fill = strip * nativeHighlightAngular(-field.y, threshold);
+    return nativeHighlightBias(key, .5) + nativeHighlightBias(fill, .5);
+}
+float nativeGlassRingCoverage(float shiftedDistance, float coverage, float density) {
+    float a = shiftedDistance / (5.0 * density) * .7071067811865476;
+    float b = (shiftedDistance + 4.0 * density) / (5.0 * density) * .7071067811865476;
+    return clamp(nativeGaussianTail(a) - nativeGaussianTail(b), 0.0, 1.0) * .06 * coverage;
+}
+float nativeCasdfHighlightCoverage(float signedDistance, float2 gradient,
+    float height, float angle, float curvature) {
+    float depth = -signedDistance;
+    if (depth < -5.0) return 0.0;
+    float2 normal = normalize(gradient);
+    float aa = max(abs(normal.x) + abs(normal.y), 0.0001);
+    float alignment = dot(normal, float2(sin(angle), -cos(angle)));
+    float direct = nativeHighlightStrip(depth, height, curvature, aa);
+    float diffuse = nativeHighlightStrip(depth, height * 8.0, 1.0, aa);
+    float spread = cos(1.3962634015954636);
+    float diffuseSpread = cos(1.3962634015954636 * 0.65);
+    float key = direct * nativeHighlightAngular(alignment, spread);
+    float fill = direct * nativeHighlightAngular(-alignment, spread);
+    float diffuseKey = diffuse * nativeHighlightAngular(alignment, diffuseSpread);
+    float diffuseFill = diffuse * nativeHighlightAngular(-alignment, diffuseSpread);
+    return key + fill + nativeHighlightBias(diffuseKey, 11.333333333333334)
+        + nativeHighlightBias(diffuseFill, 11.333333333333334);
+}
+"""
+
+private const val WispGlassShader = """
+uniform shader content;
+uniform float2 nodeOrigin;
+uniform float2 sampleExtent;
+uniform float density;
+uniform float lensHeight;
+uniform float lensAmount;
+uniform float outerHeight;
+uniform float outerAmount;
+uniform float4 face;
+uniform float4 faceFill;
+uniform float4 tint;
+uniform float keyThreshold;
+uniform float highlightAlpha;
+uniform float rimAlpha;
+uniform float surfaceOpacity;
+uniform float4 press;
+uniform float pressLift;
+uniform float rimLift;
+""" + SdfFunctions + EdgeFunctions + """
+float glassDisplacement(float signedDistance, float inverseHeight, float signedAmount) {
+    float u = clamp(-signedDistance * inverseHeight, 0.0, 1.0);
+    return signedAmount * (1.0 - clamp(sqrt(u * (2.0 - u)), 0.0, 1.0));
+}
+float3 glassSample(float2 coord) {
+    half4 color = content.eval(clamp(coord, float2(0.5), sampleExtent - float2(0.5)));
+    return float3(color.rgb) / max(float(color.a), 0.000001);
+}
+float3 glassFace(float3 sampled) {
+    float3 color = sampled;
+    float luminance = dot(color, float3(.2126, .7152, .0722));
+    if (face.w > 0.0) {
+        float gain = clamp(1.0 - luminance * face.w, 0.0, 1.0);
+        color = mix(float3(luminance * gain), color * gain, 1.0 + .3 * (1.0 - gain));
+        luminance = dot(color, float3(.2126, .7152, .0722));
+    }
+    color = (luminance * (face.z - face.y) + face.y) + (color - luminance) * face.x;
+    color = mix(color, faceFill.rgb, faceFill.a);
+    return mix(color, tint.rgb, tint.a);
+}
+float3 glassVibrant(float3 c) {
+    return float3(
+        dot(float3(1.1201999187, -.1894000024, -.0189999994), c),
+        dot(float3(-.0562999994, .9870999455, -.0190999992), c),
+        dot(float3(-.0562999994, -.1893000007, 1.1574000120), c)) + .1471000016;
+}
+half4 main(float2 coord) {
+    float2 p = coord + nodeOrigin;
+    float3 field = liquidFieldGradient(p);
+    float depth = -field.x;
+    float coverage = nativeGlassShapeCoverage(field);
+    float key = depth < 2.0 ? nativeGlassStrokeKeyFill(field, density, keyThreshold) : 0.0;
+    float ring = 0.0;
+    if (depth < 22.0 * density) {
+        float shifted = liquidFieldGradient(p - float2(0.0, 8.0 * density)).x;
+        ring = nativeGlassRingCoverage(shifted, coverage, density);
+    }
+    if (coverage <= 0.0 && key <= .000001) return half4(0.0);
+
+    float3 original = glassSample(coord);
+    float3 filtered = original;
+    if (coverage > 0.0) {
+        float2 grad = field.yz;
+        if (lensHeight > 0.0 && depth < lensHeight) {
+            filtered = glassSample(coord + glassDisplacement(field.x, 1.0 / lensHeight, lensAmount) * grad);
+        }
+        float weight = clamp((field.x + density) / density, 0.0, 1.0) * .6;
+        if (outerHeight > 0.0 && weight > 0.0) {
+            float3 outer = glassSample(coord + glassDisplacement(field.x, 1.0 / outerHeight, outerAmount) * grad);
+            filtered = mix(filtered, outer, weight);
+        }
+    }
+
+    float4 covered = float4(glassFace(filtered), 1.0) * coverage;
+    covered.rgb *= 1.0 - ring;
+    covered.a = covered.a * (1.0 - ring) + ring;
+
+    if (key > .000001 && covered.a < 1.0) {
+        float3 corrected = min(glassFace(original), original);
+        covered.rgb += (1.0 - covered.a) * mix(original, corrected, key);
+        covered.a = mix(covered.a, 1.0, key);
+    }
+
+    float pool = 0.0;
+    if (coverage > 0.0 && (press.w > 0.0 || pressLift > 0.0)) {
+        float2 v = p - press.xy;
+        pool = exp(-dot(v, v) / (2.0 * press.z * press.z));
+        covered.rgb += (pressLift + pool * press.w) * coverage * covered.a;
+    }
+
+    float mask = 0.0;
+    float aa = max(abs(field.y) + abs(field.z), .0001);
+    float strip = 0.0;
+    if (depth < 9.0 * density) {
+        strip = nativeHighlightStrip(depth, density, .75, aa);
+        float directional = nativeCasdfHighlightCoverage(field.x, field.yz, density, 0.0, .75) * highlightAlpha;
+        mask = clamp(max(directional, strip * rimAlpha), 0.0, 1.0);
+    }
+    if (mask > 0.0) {
+        float3 actual = covered.rgb + (1.0 - covered.a) * original;
+        float3 light = clamp(glassVibrant(actual), float3(-.75), float3(1.2));
+        covered = float4(light * mask + covered.rgb * (1.0 - mask), mask + covered.a * (1.0 - mask));
+        covered.rgb += (rimLift * (.45 + .55 * pool)) * strip;
+    }
+    return half4(covered * surfaceOpacity);
+}
+"""

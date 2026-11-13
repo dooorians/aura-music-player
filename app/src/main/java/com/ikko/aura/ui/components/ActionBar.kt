@@ -181,9 +181,7 @@ fun GlassCircle(onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
         modifier = Modifier
             .size(u * BUTTON_U * LocalButtonScale.current)
-            .glassSurface(CircleShape)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .wispGlassButton(CircleShape, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
