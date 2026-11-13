@@ -198,9 +198,10 @@ class RecoPipeline(
                         primary
                     } else {
                         // Prefer unused tracks across mixes, but top up from already-used tracks when a mix would otherwise fall short of 30.
+                        // The first pass counts against the limits per artist and per seed: the completion does not start them again.
                         val takenIds = primary.mapTo(HashSet()) { it.candidate.identity }
-                        val extra = Ranker.select(kind, pool.map { applied(it, checked[it.id]) }, ctx, takenIds)
-                        (primary + extra).take(spec.target)
+                        val extra = Ranker.select(kind, pool.map { applied(it, checked[it.id]) }, ctx, takenIds, already = primary)
+                        (primary + extra).sortedByDescending { it.score }.take(spec.target)
                     }
                 }
                 lookUp(selected.map { it.candidate }, sourcesById, checked)

@@ -219,13 +219,17 @@ object Ranker {
     /**
      * The songs of [kind] chosen from [pool] (already merged), in order. [used] holds the identities taken by playlists
      * chosen before this one in the same renewal, so the seven are not copies; the picks are added to it.
+     *
+     * [already] are songs this playlist holds already (a first pass, completed by this one): they count against the limits per artist
+     * and per seed as if chosen here, so a completion cannot give an artist two more songs; only the new picks are returned.
      */
-    fun select(kind: RecoKind, pool: List<Candidate>, ctx: RankContext, used: MutableSet<String>): List<Pick> {
+    fun select(kind: RecoKind, pool: List<Candidate>, ctx: RankContext, used: MutableSet<String>, already: List<Pick> = emptyList()): List<Pick> {
         val spec = specOf(kind)
         val profile = ctx.profile
+        val held = already.mapTo(HashSet()) { it.candidate.identity }
         val scored = ArrayList<Scored>()
         for (c in pool) {
-            if (c.identity in used) continue
+            if (c.identity in used || c.identity in held) continue
             if (Eligibility.excluded(c, ctx) != null) continue
             scoreFor(kind, c, ctx)?.let { scored += it }
         }
@@ -233,6 +237,11 @@ object Ranker {
 
         val perArtist = HashMap<String, Int>()
         val perCluster = HashMap<String, Int>()
+        for (p in already) {
+            perArtist.merge(p.candidate.credits.firstOrNull().orEmpty(), 1, Int::plus)
+            scoreFor(kind, p.candidate, ctx)?.let { perCluster.merge(it.cluster, 1, Int::plus) }
+        }
+        val room = (spec.target - already.size).coerceAtLeast(0)
         val clusterCap = if (kind == RecoKind.DAILY) 4 else 6
         fun knownArtist(c: Candidate) = c.credits.any { it in profile.knownArtists || ctx.local.hasArtist(it) }
         fun admit(s: Scored): Boolean {
@@ -254,14 +263,14 @@ object Ranker {
             // A discovery is mostly artists the listener does not know: those are taken first, and the ones they do
             // know are a minority of the list (30 %), however few strangers there are.
             val strangers = scored.filter { !knownArtist(it.c) }
-            chosen += Diversifier.select(strangers, spec.target, MMR_LAMBDA, { it.score }, alike, ::admit)
-            val allowedKnown = minOf((chosen.size * 3) / 7, spec.target - chosen.size)
+            chosen += Diversifier.select(strangers, room, MMR_LAMBDA, { it.score }, alike, ::admit)
+            val allowedKnown = minOf((chosen.size * 3) / 7, room - chosen.size)
             chosen += Diversifier.select(scored.filter { knownArtist(it.c) }, allowedKnown, MMR_LAMBDA, { it.score }, alike, ::admit)
         } else {
-            chosen += Diversifier.select(scored, spec.target, MMR_LAMBDA, { it.score }, alike, ::admit)
+            chosen += Diversifier.select(scored, room, MMR_LAMBDA, { it.score }, alike, ::admit)
         }
         // If strict artist/cluster caps left the playlist short of target, relax caps to fill up to target.
-        if (chosen.size < spec.target && kind == RecoKind.NEW) {
+        if (chosen.size < room && kind == RecoKind.NEW) {
             val chosenIds = chosen.mapTo(HashSet()) { it.c.identity }
             for (c in pool) {
                 if (c.identity in used || c.identity in chosenIds) continue
@@ -271,7 +280,7 @@ object Ranker {
             }
             scored.sortByDescending { it.score }
         }
-        if (chosen.size < spec.target && scored.size > chosen.size) {
+        if (chosen.size < room && scored.size > chosen.size) {
             val chosenIds = chosen.mapTo(HashSet()) { it.c.identity }
             val remaining = scored.filter { it.c.identity !in chosenIds }
             val relaxedClusterCap = clusterCap * 2
@@ -291,17 +300,17 @@ object Ranker {
             }
             val pool2 = if (kind == RecoKind.DISCOVERY) {
                 val maxTotalKnown = (spec.target * 3) / 10
-                val currentKnown = chosen.count { knownArtist(it.c) }
+                val currentKnown = chosen.count { knownArtist(it.c) } + already.count { knownArtist(it.candidate) }
                 var knownLeft = (maxTotalKnown - currentKnown).coerceAtLeast(0)
                 remaining.filter { !knownArtist(it.c) } + remaining.filter { knownArtist(it.c) }.filter {
                     if (knownLeft > 0) { knownLeft--; true } else false
                 }
             } else remaining
-            val extra = Diversifier.select(pool2, spec.target - chosen.size, MMR_LAMBDA, { it.score }, alike, ::admitRelaxedCluster)
+            val extra = Diversifier.select(pool2, room - chosen.size, MMR_LAMBDA, { it.score }, alike, ::admitRelaxedCluster)
             chosen += extra
             extra.forEach { chosenIds += it.c.identity }
-            if (chosen.size < spec.target) {
-                val more = Diversifier.select(pool2.filter { it.c.identity !in chosenIds }, spec.target - chosen.size, MMR_LAMBDA, { it.score }, alike, ::admitAnyCluster)
+            if (chosen.size < room) {
+                val more = Diversifier.select(pool2.filter { it.c.identity !in chosenIds }, room - chosen.size, MMR_LAMBDA, { it.score }, alike, ::admitAnyCluster)
                 chosen += more
             }
         }

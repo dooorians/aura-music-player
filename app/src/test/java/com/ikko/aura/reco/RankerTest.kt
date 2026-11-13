@@ -69,6 +69,17 @@ class RankerTest {
         assertEquals(listOf("Good"), select(RecoKind.STYLE, pool).map { it.candidate.title })
     }
 
+    @Test fun `a completion keeps the limit of songs per artist the first pass reached`() {
+        val pool = (0 until 6).map { candidate("Liked Song $it", "Liked Artist") } + (0 until 6).map { candidate("Other Song $it", "Other Artist") }
+        val first = select(RecoKind.STYLE, pool)
+        assertEquals(2, first.count { it.candidate.artist == "Liked Artist" })
+        // The completion runs against what is held: no artist gets a third song from it.
+        val more = Ranker.select(RecoKind.STYLE, pool, ctx(profile), first.mapTo(HashSet()) { it.candidate.identity }, already = first)
+        val all = first + more
+        assertTrue(all.groupBy { it.candidate.artist }.values.all { it.size <= 2 })
+        assertTrue(more.none { m -> first.any { it.candidate.identity == m.candidate.identity } })
+    }
+
     // --- the playlists differ ---
 
     @Test fun `discovery prefers unknown artists and style prefers the liked ones`() {
