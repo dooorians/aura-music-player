@@ -70,6 +70,9 @@ internal class WispMenuAnchor(private val context: Context) {
   /** The button as the window showed it when the menu opened (its glass and its glyph), a picture that stays as it was: see [captureContent]. */
   var picture: android.graphics.Bitmap? = null
 
+  /** The button at rest (taken as the finger touched it, before the press lit it): what the bead carries back into it. */
+  var restPicture: android.graphics.Bitmap? = null
+
   /**
    * Puts the picture of the button into the trigger's content, once, when the menu first draws: this is what the repository calls the content of the
    * trigger, which shrinks into the bead as the menu opens and fills it again as the menu goes back. The button itself is hidden for as long as the menu
@@ -86,13 +89,13 @@ internal class WispMenuAnchor(private val context: Context) {
   }
 
   /** The trigger's content, recorded afresh at each call as the repository does (a node kept from one frame to the next was found without its list). */
-  fun recordContent(): RenderNode {
+  fun recordContent(goingBack: Boolean = false): RenderNode {
     val w = width.coerceAtLeast(1)
     val h = height.coerceAtLeast(1)
     val node = contentNode as? RenderNode ?: RenderNode("WispMenu.trigger").also { contentNode = it }
     node.setPosition(0, 0, w, h)
     val recording = node.beginRecording(w, h)
-    val shot = picture
+    val shot = if (goingBack) restPicture ?: picture else picture
     if (shot != null) {
       val radius = min(w, h) / 2f
       cut.reset()

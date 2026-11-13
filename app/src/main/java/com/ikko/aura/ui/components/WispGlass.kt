@@ -88,7 +88,6 @@ class WispJelly internal constructor(private val scope: CoroutineScope) {
     private var pressedAt = 0L
 
     fun down(at: Offset) {
-        lastPressed = java.lang.ref.WeakReference(this)
         startX = at.x
         startY = at.y
         pressedAt = System.currentTimeMillis()
@@ -110,32 +109,6 @@ class WispJelly internal constructor(private val scope: CoroutineScope) {
         scope.launch { dragY.animateTo(at.y - startY, DragFollow) }
         scope.launch { lightX.animateTo(at.x, LightFollow) }
         scope.launch { lightY.animateTo(at.y, LightFollow) }
-    }
-
-    /** Where the press is now (its swell and its light): what a menu's photograph of the button shows. */
-    fun pressState(): FloatArray = floatArrayOf(press.value, glow.value)
-
-    /**
-     * The button comes back from a menu as it was photographed (lit and swollen as the press left it, as the bead it takes over from), then lets
-     * the press go as after any press: it relaxes smoothly instead of the bead giving way to a button already at rest.
-     */
-    fun comeBack(state: FloatArray) {
-        scope.launch {
-            press.snapTo(state[0])
-            glow.snapTo(state[1])
-            dragX.snapTo(0f)
-            dragY.snapTo(0f)
-            launch { press.animateTo(0f, JellySpring) }
-            launch { glow.animateTo(0f, GlowOut) }
-        }
-    }
-
-    companion object {
-        @Volatile
-        private var lastPressed: java.lang.ref.WeakReference<WispJelly>? = null
-
-        /** The glass button pressed last: the one that opened a menu, as the menu opens. */
-        fun lastPressedJelly(): WispJelly? = lastPressed?.get()
     }
 
     fun release() {

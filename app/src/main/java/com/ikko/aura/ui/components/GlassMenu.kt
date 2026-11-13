@@ -19,6 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -96,6 +98,35 @@ class GlassMenuState internal constructor(private val context: Context) {
 
     private var triggerIsGlass = true
 
+    private var restShot: android.graphics.Bitmap? = null
+    private var restShotAt = 0L
+
+    /**
+     * The finger has just touched the button: the frame on screen still shows it at rest (the press is drawn from the next one), so it is
+     * photographed now, for the way back.
+     */
+    internal fun touched() {
+        if (isOpen || visible || anchor == Rect.Zero) return
+        val window = context.activity()?.window ?: return
+        val w = anchor.width.toInt()
+        val h = anchor.height.toInt()
+        if (w <= 0 || h <= 0) return
+        val shot = runCatching { android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888) }.getOrNull() ?: return
+        val area = android.graphics.Rect(anchor.left.toInt(), anchor.top.toInt(), anchor.left.toInt() + w, anchor.top.toInt() + h)
+        val at = android.os.SystemClock.uptimeMillis()
+        android.view.PixelCopy.request(window, area, shot, { result ->
+            if (result == android.view.PixelCopy.SUCCESS) {
+                restShot = shot
+                restShotAt = at
+            }
+        }, android.os.Handler(android.os.Looper.getMainLooper()))
+    }
+
+    private companion object {
+        /** A photograph at rest older than this is not the button any more (the page may have changed). */
+        const val RestShotFreshMs = 3_000L
+    }
+
     fun open() {
         if (isOpen || visible || items.isEmpty() || anchor == Rect.Zero) return
         val root = context.activity()?.window?.decorView as? ViewGroup ?: return
@@ -109,11 +140,7 @@ class GlassMenuState internal constructor(private val context: Context) {
         a.items = items
         a.onSelect = { item, _ -> item.onSelect() }
         a.onOpenChange = { isOpen = it }
-        // The button that opened the menu, and how pressed it was when it was photographed: it comes back as the bead shows it.
-        val jelly = if (a.glass) WispJelly.lastPressedJelly() else null
-        var shotPress: FloatArray? = null
         a.onFinished = {
-            shotPress?.let { jelly?.comeBack(it) }
             visible = false
             isOpen = false
         }
@@ -134,9 +161,9 @@ class GlassMenuState internal constructor(private val context: Context) {
             return
         }
         val area = android.graphics.Rect(a.rect.left.toInt(), a.rect.top.toInt(), a.rect.left.toInt() + w, a.rect.top.toInt() + h)
-        // The button is photographed as it is, lit by the press; it will come back in that state and relax (see onFinished). Its press is read now:
-        // the photograph is of the frame already drawn, and the light still rises while the copy is made.
-        shotPress = jelly?.pressState()
+        // The button is photographed as it is now, lit by the press: the bead it becomes as the menu opens. The way back carries the photograph taken
+        // as the finger touched it, at rest (see touched): the button the bead then gives way to has let the press go by then.
+        a.restPicture = restShot?.takeIf { android.os.SystemClock.uptimeMillis() - restShotAt < RestShotFreshMs }
         android.view.PixelCopy.request(window, area, shot, { result ->
             if (!isOpen) return@request
             if (result == android.view.PixelCopy.SUCCESS) a.picture = shot
@@ -174,6 +201,15 @@ fun Modifier.glassMenuAnchor(state: GlassMenuState): Modifier = this
         }
     }
     .graphicsLayer { alpha = state.buttonAlpha }
+    // A finger landing on the button (seen before the button itself takes it): the button is photographed at rest, for the way back.
+    .pointerInput(state) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                if (event.changes.any { it.changedToDownIgnoreConsumed() }) state.touched()
+            }
+        }
+    }
 
 // ---- the rows a screen declares ----
 

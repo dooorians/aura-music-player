@@ -219,7 +219,7 @@ internal class GlassMenuSession(
     val morphBlur = anchor.config.morphBlur
     rows.setRenderEffect(blur(frame.contentBlur * morphBlur / max(min(rows.scaleX, rows.scaleY), MinimumRowsScale)))
 
-    val trigger = anchor.recordContent()
+    val trigger = anchor.recordContent(goingBack = !expanded)
     val lobe = state.source
     val sourceZoom = frame.sourceZoom
     val triggerWidth = max(anchor.width, 1)
