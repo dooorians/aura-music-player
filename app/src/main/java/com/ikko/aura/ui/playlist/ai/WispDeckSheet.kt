@@ -113,7 +113,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /*
- * Opal Deck, the playlist assistant, as the design draws it (1080 px wide, in design units, see designUnit): a sheet that comes up from 104 units under
+ * Wisp Deck, the playlist assistant, as the design draws it (1080 px wide, in design units, see designUnit): a sheet that comes up from 104 units under
  * the top, rounded 56 at the top, over the page that draws back (the page is scaled and darkened by MainLayout, see its deck pull). The sheet's ground is the
  * app's own (the mesh of the pages, in the page's colours); its controls are the glass of the other pages' round buttons (black at 55 %).
  *
@@ -176,7 +176,7 @@ private const val LISTENING_CONTEXT = "ai-playlist"
  * [drag] how far it has been dragged down (as a fraction of its height: the page behind follows).
  */
 @Composable
-fun OpalDeckOverlay(
+fun WispDeckOverlay(
     pull: () -> Float,
     openness: () -> Float,
     drag: MutableFloatState,
@@ -239,7 +239,7 @@ fun OpalDeckOverlay(
                     .graphicsLayer { translationY = size.height * (1f - pull()) + dragPx }
                     .clip(RoundedCornerShape(topStart = u * 56f, topEnd = u * 56f))
                     .pointerInput(Unit) { detectTapGestures { focus.clearFocus() } }
-                    .semantics { paneTitle = "Opal Deck" },
+                    .semantics { paneTitle = "Wisp Deck" },
             ) {
                 // The ground of the app, in the page's colours, for the sheet.
                 EctoMesh(palette, Modifier.fillMaxSize(), drifting = false)
@@ -320,7 +320,7 @@ private fun ColumnScope.DeckContent(
         }
         Row(Modifier.fillMaxWidth().height(u * 96f).then(rise(0)), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Opal Deck", color = Color.White.copy(alpha = 0.55f), fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold,
+                "Wisp Deck", color = Color.White.copy(alpha = 0.55f), fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold,
                 fontSize = designSp(76f), lineHeight = designSp(88f), letterSpacing = designSp(76f * -0.02f), modifier = Modifier.weight(1f), maxLines = 1,
             )
             Box(

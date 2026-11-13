@@ -889,7 +889,7 @@ fun MainLayout() {
 
     BackHandler(enabled = searchOpen) { closeSearch() }
 
-    // Opal Deck, the playlist assistant: a sheet over the page, which draws back (smaller, rounded, darker) as the sheet comes up. [deckPull] is how
+    // Wisp Deck, the playlist assistant: a sheet over the page, which draws back (smaller, rounded, darker) as the sheet comes up. [deckPull] is how
     // far up the sheet is, [deckDrag] how far it has been pulled down (as a share of its height); the page follows both.
     var deckVisible by rememberSaveable { mutableStateOf(false) }
     val deckPull = remember { Animatable(if (deckVisible) 1f else 0f) }
@@ -940,7 +940,7 @@ fun MainLayout() {
             LocalPlayerPillHeight provides reservedPillHeight,
             LocalAuraBackdrop provides glassBackdrop,
             LocalSearchOpener provides ::openSearch,
-            com.ikko.aura.ui.theme.LocalOpalDeckOpener provides ::openDeck,
+            com.ikko.aura.ui.theme.LocalWispDeckOpener provides ::openDeck,
             com.ikko.aura.ui.components.LocalHero provides hero,
             LocalPageTheme provides pageTheme,
             com.ikko.aura.ui.theme.LocalCoverColors provides coverColors,
@@ -1130,7 +1130,7 @@ fun MainLayout() {
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    // Opal Deck over it: the page draws back, as the design has it (scaled to 92 % from its top middle, 28 down, corners of 52).
+                    // Wisp Deck over it: the page draws back, as the design has it (scaled to 92 % from its top middle, 28 down, corners of 52).
                     val d = deckOpenness()
                     if (d > 0f) {
                         val unit = size.width / 1080f
@@ -1762,9 +1762,9 @@ fun MainLayout() {
                     )
                 }
             }
-            // Opal Deck, over everything: the page is drawn back (see the deck's pull above), the sheet comes up from the foot.
+            // Wisp Deck, over everything: the page is drawn back (see the deck's pull above), the sheet comes up from the foot.
             if (deckVisible) {
-                com.ikko.aura.ui.playlist.ai.OpalDeckOverlay(
+                com.ikko.aura.ui.playlist.ai.WispDeckOverlay(
                     pull = { deckPull.value },
                     openness = { deckOpenness() },
                     drag = deckDrag,

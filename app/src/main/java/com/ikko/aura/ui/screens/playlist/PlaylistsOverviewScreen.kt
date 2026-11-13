@@ -76,8 +76,8 @@ fun PlaylistsOverviewScreen(
     val tracksById by playlistsViewModel.tracksById.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var creatingPlaylist by remember { mutableStateOf(false) }
-    val deckReady by playlistsViewModel.opalDeckReady.collectAsStateWithLifecycle()
-    val openDeck = com.ikko.aura.ui.theme.LocalOpalDeckOpener.current
+    val deckReady by playlistsViewModel.wispDeckReady.collectAsStateWithLifecycle()
+    val openDeck = com.ikko.aura.ui.theme.LocalWispDeckOpener.current
     val searchOpener = LocalSearchOpener.current
     val scope = rememberCoroutineScope()
     val headerVisible = remember { androidx.compose.animation.core.Animatable(1f) }
@@ -187,7 +187,7 @@ fun PlaylistsOverviewScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(u * 16f),
                 ) {
-                    // Opal Deck, the playlist assistant: only when it is on in the settings and its model is on the phone.
+                    // Wisp Deck, the playlist assistant: only when it is on in the settings and its model is on the phone.
                     if (deckReady) {
                         Box(
                             Modifier
@@ -199,7 +199,7 @@ fun PlaylistsOverviewScreen(
                         ) {
                             Icon(
                                 CupertinoIcons.AutoAwesome,
-                                contentDescription = "Opal Deck",
+                                contentDescription = "Wisp Deck",
                                 tint = Color.White,
                                 modifier = Modifier.size(u * 44f),
                             )

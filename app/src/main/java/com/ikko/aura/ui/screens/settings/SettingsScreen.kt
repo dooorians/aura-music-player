@@ -80,7 +80,7 @@ private enum class SettingsPage(val title: String) {
     LIBRARY("Bibliothèque"),
     SOURCES("Sources"),
     RECOMMENDATIONS("Recommandations"),
-    OPAL_DECK("Opal Deck"),
+    WISP_DECK("Wisp Deck"),
     PROFILE("Profil"),
     ABOUT("À propos"),
 }
@@ -167,7 +167,7 @@ private fun SettingsHub(settingsViewModel: SettingsViewModel, navController: Nav
     val firstName by settingsViewModel.profileFirstName.collectAsStateWithLifecycle()
     val reco: com.ikko.aura.viewmodel.RecoSettingsViewModel = hiltViewModel()
     val recoOn by reco.consent.collectAsStateWithLifecycle()
-    val deckVm: OpalDeckSettingsViewModel = hiltViewModel()
+    val deckVm: WispDeckSettingsViewModel = hiltViewModel()
     val deckOn by deckVm.deck.enabled.collectAsStateWithLifecycle()
     val palette = LocalEctoPalette.current
     fun on(b: Boolean) = if (b) "activé" else "désactivé"
@@ -185,7 +185,7 @@ private fun SettingsHub(settingsViewModel: SettingsViewModel, navController: Nav
                         "Albums : ${uiState.albumLayoutMode.label.lowercase()} · titres : ${uiState.trackLayoutMode.label.lowercase()}"
                     SettingsPage.SOURCES -> CupertinoIcons.PlaylistMusic to "YouTube Music ${on(uiState.ytmEnabled)}"
                     SettingsPage.RECOMMENDATIONS -> CupertinoIcons.AutoAwesome to "Personnalisées : ${on(recoOn)}"
-                    SettingsPage.OPAL_DECK -> CupertinoIcons.AutoAwesome to "Playlists composées à partir d'une phrase : ${on(deckOn)}"
+                    SettingsPage.WISP_DECK -> CupertinoIcons.AutoAwesome to "Playlists composées à partir d'une phrase : ${on(deckOn)}"
                     SettingsPage.PROFILE -> CupertinoIcons.Person to firstName.ifBlank { "Ton prénom et ta photo" }
                     SettingsPage.ABOUT -> CupertinoIcons.Gear to "Version ${BuildConfig.VERSION_NAME}"
                 }
@@ -210,7 +210,7 @@ private fun SettingsPageContent(page: SettingsPage, vm: SettingsViewModel, navCo
             SettingsPage.LIBRARY -> LibraryPage(vm)
             SettingsPage.SOURCES -> SourcesPage(vm, navController)
             SettingsPage.RECOMMENDATIONS -> RecommendationsPage(navController)
-            SettingsPage.OPAL_DECK -> OpalDeckPage()
+            SettingsPage.WISP_DECK -> WispDeckPage()
             SettingsPage.PROFILE -> ProfilePage(vm)
             SettingsPage.ABOUT -> AboutPage()
         }

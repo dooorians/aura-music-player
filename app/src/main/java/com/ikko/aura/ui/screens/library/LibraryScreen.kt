@@ -306,8 +306,8 @@ fun LibraryScreen(
     var closing by remember { mutableStateOf(false) }
     val containerOrigin = remember { arrayOf(Offset.Zero) }
     var creatingPlaylist by remember { mutableStateOf(false) }
-    val deckReady by playlistsViewModel.opalDeckReady.collectAsStateWithLifecycle()
-    val openDeck = com.ikko.aura.ui.theme.LocalOpalDeckOpener.current
+    val deckReady by playlistsViewModel.wispDeckReady.collectAsStateWithLifecycle()
+    val openDeck = com.ikko.aura.ui.theme.LocalWispDeckOpener.current
     fun ms(v: Int) = if (reduceMotion) (v * 0.2f).toInt().coerceAtLeast(1) else v
 
     // Where each row of the menu is, for a page asked for from elsewhere (Home's "Tout voir") to open from its row.

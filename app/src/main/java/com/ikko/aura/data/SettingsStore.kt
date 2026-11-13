@@ -54,7 +54,8 @@ class SettingsStore @Inject constructor(
     private val smoothSkipKey = booleanPreferencesKey("smooth_skip")
     private val smoothSkipSecondsKey = intPreferencesKey("smooth_skip_seconds")
     private val ytmKey = booleanPreferencesKey("ytm_enabled")
-    private val opalDeckKey = booleanPreferencesKey("opal_deck_enabled")
+    // The stored name is the first one the assistant had: renamed, it would forget whether it was on.
+    private val wispDeckKey = booleanPreferencesKey("opal_deck_enabled")
     private val trimSilenceKey = booleanPreferencesKey("trimSilenceEnabled")
     private val profileImageUriKey = stringPreferencesKey("profile_image_uri")
     private val profileFirstNameKey = stringPreferencesKey("profile_first_name")
@@ -203,8 +204,8 @@ class SettingsStore @Inject constructor(
      */
     val ytmEnabled = setting { prefs -> prefs[ytmKey] ?: false }
 
-    /** Opal Deck (the playlist assistant): off until the listener turns it on in the settings, which is also what fetches its model. */
-    val opalDeckEnabled = setting { prefs -> prefs[opalDeckKey] ?: false }
+    /** Wisp Deck (the playlist assistant): off until the listener turns it on in the settings, which is also what fetches its model. */
+    val wispDeckEnabled = setting { prefs -> prefs[wispDeckKey] ?: false }
 
     private val searchRecentsKey = stringPreferencesKey("search_recents")
 
@@ -226,8 +227,8 @@ class SettingsStore @Inject constructor(
         context.settingsDataStore.edit { it.remove(searchRecentsKey) }
     }
 
-    suspend fun setOpalDeckEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { it[opalDeckKey] = enabled }
+    suspend fun setWispDeckEnabled(enabled: Boolean) {
+        context.settingsDataStore.edit { it[wispDeckKey] = enabled }
     }
 
     suspend fun setYtmEnabled(enabled: Boolean) {

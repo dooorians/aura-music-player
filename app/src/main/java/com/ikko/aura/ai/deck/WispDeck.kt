@@ -20,11 +20,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Opal Deck, the playlist assistant: off by default. Turning it on in the settings fetches its model (the download goes on whatever page the listener is on)
+ * Wisp Deck, the playlist assistant: off by default. Turning it on in the settings fetches its model (the download goes on whatever page the listener is on)
  * and, once the model is there, the assistant's button appears on the Playlists. Turning it off takes the button away at once and deletes the model.
  */
 @Singleton
-class OpalDeck @Inject constructor(
+class WispDeck @Inject constructor(
     private val settings: SettingsStore,
     private val models: SlmModelStore,
 ) {
@@ -32,7 +32,7 @@ class OpalDeck @Inject constructor(
     private var download: Job? = null
 
     /** What the switch says. */
-    val enabled: StateFlow<Boolean> = settings.opalDeckEnabled.stateIn(scope, SharingStarted.Eagerly, false)
+    val enabled: StateFlow<Boolean> = settings.wispDeckEnabled.stateIn(scope, SharingStarted.Eagerly, false)
 
     val model: StateFlow<SlmModelState> = models.state
 
@@ -54,7 +54,7 @@ class OpalDeck @Inject constructor(
 
     /** Turns it on and starts fetching the model. */
     fun enable() {
-        scope.launch { settings.setOpalDeckEnabled(true) }
+        scope.launch { settings.setWispDeckEnabled(true) }
         fetch()
     }
 
@@ -69,7 +69,7 @@ class OpalDeck @Inject constructor(
         download?.cancel()
         download = null
         scope.launch {
-            settings.setOpalDeckEnabled(false)
+            settings.setWispDeckEnabled(false)
             models.delete()
         }
     }

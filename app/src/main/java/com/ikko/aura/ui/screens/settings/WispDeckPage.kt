@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.ikko.aura.ai.deck.OpalDeck
+import com.ikko.aura.ai.deck.WispDeck
 import com.ikko.aura.ai.slm.SlmModelState
 import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
@@ -36,11 +36,11 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 
 @HiltViewModel
-class OpalDeckSettingsViewModel @Inject constructor(val deck: OpalDeck) : ViewModel()
+class WispDeckSettingsViewModel @Inject constructor(val deck: WispDeck) : ViewModel()
 
-/** The Opal Deck page of the settings: the switch (which also fetches the model), and where the model stands. */
+/** The Wisp Deck page of the settings: the switch (which also fetches the model), and where the model stands. */
 @Composable
-internal fun OpalDeckPage(vm: OpalDeckSettingsViewModel = hiltViewModel()) {
+internal fun WispDeckPage(vm: WispDeckSettingsViewModel = hiltViewModel()) {
     val deck = vm.deck
     val enabled by deck.enabled.collectAsStateWithLifecycle()
     val model by deck.model.collectAsStateWithLifecycle()
@@ -50,13 +50,13 @@ internal fun OpalDeckPage(vm: OpalDeckSettingsViewModel = hiltViewModel()) {
     SettingsGroup(
         title = "Assistant",
         footer = when {
-            engine == false -> "Le moteur local n'est pas disponible sur cet appareil : Opal Deck ne peut pas être activé."
+            engine == false -> "Le moteur local n'est pas disponible sur cet appareil : Wisp Deck ne peut pas être activé."
             enabled -> "Une icône apparaît dans Playlists. Tout est calculé sur ton téléphone, sans interrompre la musique."
             else -> "Désactivé : l'icône n'est pas dans Playlists. L'activer télécharge le modèle (${deck.modelSizeMb} Mo), une seule fois."
         },
     ) {
         SettingsSwitchRow(
-            title = "Opal Deck",
+            title = "Wisp Deck",
             summary = "Compose une playlist à partir d'une phrase",
             detail = "Décris une ambiance ou un tempo : la playlist est composée avec ta bibliothèque, par un petit modèle qui tourne sur ton téléphone. " +
                 "Le désactiver supprime le modèle et libère sa place.",
