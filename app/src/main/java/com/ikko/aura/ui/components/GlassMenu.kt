@@ -1,105 +1,52 @@
 package com.ikko.aura.ui.components
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.AbstractApplier
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Composition
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.ReusableComposeNode
+import androidx.compose.runtime.rememberCompositionContext
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.util.lerp
-import com.ikko.aura.ui.theme.CupertinoIcons
-import com.ikko.aura.ui.theme.LibraryTypography
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
+import com.ikko.aura.ui.wispmenu.WispMenuAnchor
+import com.ikko.aura.ui.wispmenu.overlay.GlassMenuOverlay
+import com.ikko.aura.ui.wispmenu.records.GlassMenuItemRecord
 
 /*
- * A menu that grows out of the glass button that opened it, as iOS 26's do — read off a screen recording of the
- * Control Center, frame by frame:
- *
- *  - the button swells under the finger (see GlassPress.kt), and as the finger lifts it empties: the button
- *    fades out and a bead of glass is left where it was;
- *  - the bead stretches into the menu in about a third of a second, one spring with a little overshoot. It is
- *    the same piece of glass the whole way, never a button replaced by a panel: its corners go from a circle to
- *    the menu's, and while it travels the lens bends what is behind it hard — a bulging droplet — and lets go as
- *    it settles into flat glass;
- *  - the menu's rows are not scaled with it: they are already at their final size, and the moving edge of the
- *    glass reveals them. They come out of a blur (soft, then sharp) and fade in as they are uncovered;
- *  - closing is the same thing backwards: the rows blur out, the glass pulls back into a bead, and the button
- *    comes back out of it.
+ * The menu of the app is the menu of rit3zh/expo-glass-custom-menu, ported as it is (see ui/wispmenu): the button turns into a bead of glass that
+ * stretches into the menu, which a finger can scrub and choose from. This file is the bridge from the app's screens to it: a screen declares its
+ * rows as it always did ([DesignMenu] and its rows, [GlassMenu] and its items), and a [GlassMenuState] opens and closes the menu from the button.
  */
 
-private const val MAX_PROGRESS = 1.25f
-private val OpenSpring = spring<Float>(dampingRatio = 0.68f, stiffness = 300f)
-private val CloseSpring = spring<Float>(dampingRatio = 0.92f, stiffness = 450f)
-
-/** How hard the lens bends the backdrop at the very start of the morph, as a multiple of the resting glass. */
-private const val EXTRA_REFRACTION = 1.8f
-
-/** Where the rows start to appear and how much of the travel it takes for them to be fully there. */
-private const val REVEAL_START = 0.2f
-private const val REVEAL_SPAN = 0.55f
-
-/** The rows' blur at the instant they start to appear. */
-private val REVEAL_BLUR = 14.dp
+private tailrec fun Context.activity(): ComponentActivity? = when (this) {
+    is ComponentActivity -> this
+    is ContextWrapper -> baseContext.activity()
+    else -> null
+}
 
 /**
- * One menu's state: how far the glass has travelled from the button to the menu ([progress], 0 to 1 and a little
- * past it while the spring overshoots), where the button is, and whether the menu is open.
+ * One menu's state: where its button is, the rows its screen declared, and whether the menu is out. The menu itself is drawn by a layer over the whole
+ * window (the repository's overlay); this only asks it to open and close.
  */
 @Stable
-class GlassMenuState internal constructor(private val scope: CoroutineScope) {
-    val progress = Animatable(0f).apply { updateBounds(0f, MAX_PROGRESS) }
-
+class GlassMenuState internal constructor(private val context: Context) {
     /** The button's rectangle in the window, kept up to date by [glassMenuAnchor]. */
     var anchor: Rect by mutableStateOf(Rect.Zero)
         internal set
@@ -112,167 +59,154 @@ class GlassMenuState internal constructor(private val scope: CoroutineScope) {
     var isOpen: Boolean by mutableStateOf(false)
         private set
 
-    /** The button empties as the glass leaves it and fills again as the glass comes back. */
-    val buttonAlpha: Float
-        get() {
-            val t = (progress.value / 0.3f).coerceIn(0f, 1f)
-            return 1f - t * t * (3f - 2f * t)
+    /** The button empties as the glass leaves it (the glass is then what was the button), and is there again when the glass is back. */
+    val buttonAlpha: Float get() = if (visible) 0f else 1f
+
+    internal var items: List<GlassMenuItemRecord> = emptyList()
+    internal var widthDp: Float? = null
+    internal var alignStart: Boolean = false
+    private var wisp: WispMenuAnchor? = null
+
+    /** The rows, as the screen declares them now: given to the open menu only when they have changed (a new list would put the finger's highlight out). */
+    internal fun declare(rows: List<GlassMenuItemRecord>, width: Float?, start: Boolean) {
+        widthDp = width
+        alignStart = start
+        val same = rows.size == items.size && rows.indices.all { i ->
+            val a = rows[i]
+            val b = items[i]
+            a.title == b.title && a.subtitle == b.subtitle && a.checked == b.checked && a.disabled == b.disabled &&
+                a.destructive == b.destructive && a.separator == b.separator && a.heading == b.heading && a.iconShape === b.iconShape
         }
+        items = rows
+        if (!same) wisp?.takeIf { visible }?.items = rows
+    }
 
     fun open() {
-        if (isOpen || anchor == Rect.Zero) return
-        isOpen = true
+        if (visible || items.isEmpty() || anchor == Rect.Zero) return
+        val root = context.activity()?.window?.decorView as? ViewGroup ?: return
+        val a = wisp ?: WispMenuAnchor(context).also { wisp = it }
+        a.rect.set(anchor.left, anchor.top, anchor.right, anchor.bottom)
+        a.menuWidth = widthDp
+        a.alignment = if (alignStart) "start" else "auto"
+        a.items = items
+        a.onSelect = { item, _ -> item.onSelect() }
+        a.onOpenChange = { isOpen = it }
+        a.onFinished = {
+            visible = false
+            isOpen = false
+        }
+        val overlay = GlassMenuOverlay.obtain(root)
+        a.overlay = overlay
+        overlay.register(a)
         visible = true
-        scope.launch { progress.animateTo(1f, OpenSpring) }
+        isOpen = true
+        // The glass looks through a picture of the window taken now: the menu starts as soon as it is there (a frame or two).
+        val window = context.activity()?.window
+        val picture = if (window != null && root.width > 0 && root.height > 0) {
+            runCatching { android.graphics.Bitmap.createBitmap(root.width, root.height, android.graphics.Bitmap.Config.ARGB_8888) }.getOrNull()
+        } else null
+        if (window == null || picture == null) {
+            overlay.open(a, null)
+            return
+        }
+        android.view.PixelCopy.request(window, picture, { result ->
+            if (!visible) return@request
+            overlay.useSnapshot(if (result == android.view.PixelCopy.SUCCESS) picture else null)
+            overlay.open(a, null)
+        }, android.os.Handler(android.os.Looper.getMainLooper()))
     }
 
     fun close() {
-        if (!isOpen) return
-        isOpen = false
-        scope.launch {
-            progress.animateTo(0f, CloseSpring)
-            // Not if it was opened again in the meantime: that animation is the one that counts.
-            if (!isOpen) visible = false
-        }
+        if (!visible) return
+        wisp?.overlay?.requestClose()
     }
 }
 
 @Composable
 fun rememberGlassMenuState(): GlassMenuState {
-    val scope = rememberCoroutineScope()
-    return remember(scope) { GlassMenuState(scope) }
+    val context = LocalContext.current
+    return remember(context) { GlassMenuState(context) }
 }
 
 /**
- * Marks the button a [GlassMenu] grows out of: it tells the menu where the button is, and it lets the button
- * empty while the menu is out, since the glass is then what was the button.
+ * Marks the button a menu grows out of: it tells the menu where the button is, and it lets the button empty while the menu is out, since the glass
+ * is then what was the button.
  */
 fun Modifier.glassMenuAnchor(state: GlassMenuState): Modifier = this
     .onGloballyPositioned {
         val bounds = it.boundsInWindow()
         if (bounds != state.anchor) state.anchor = bounds
     }
+    .graphicsLayer { alpha = state.buttonAlpha }
+
+// ---- the rows a screen declares ----
+
+/** A row's place in the tree the rows are composed into (not a layout: the menu is drawn by the window's overlay). */
+internal class MenuRowNode(var record: GlassMenuItemRecord? = null) {
+    val children = ArrayList<MenuRowNode>()
+}
+
+private class MenuRowsApplier(root: MenuRowNode, private val ended: () -> Unit) : AbstractApplier<MenuRowNode>(root) {
+    override fun insertTopDown(index: Int, instance: MenuRowNode) { current.children.add(index, instance) }
+    override fun insertBottomUp(index: Int, instance: MenuRowNode) {}
+    override fun remove(index: Int, count: Int) { repeat(count) { current.children.removeAt(index) } }
+    override fun move(from: Int, to: Int, count: Int) {
+        val moved = (0 until count).map { current.children.removeAt(from) }
+        current.children.addAll(if (to > from) to - count else to, moved)
+    }
+    override fun onClear() { root.children.clear() }
+    override fun onEndChanges() { ended() }
+}
+
+/** A row of the menu. Only in [WispMenuRows]' own composition. */
+@Composable
+internal fun MenuRowMarker(record: GlassMenuItemRecord) {
+    ReusableComposeNode<MenuRowNode, MenuRowsApplier>(
+        factory = { MenuRowNode() },
+        update = { set(record) { this.record = it } },
+    )
+}
+
+/** The glyph of a row, as the filled shape the menu draws. */
+@Composable
+internal fun rememberRowShape(icon: ImageVector?): android.graphics.Path? = remember(icon) { icon?.toFilledPath() }
 
 /**
- * What the rows are cut to while the glass travels: the glass's own outline, expressed in the rows' box. That box is
- * as wide as the menu and as tall as its rows, and the glass grows out of its right edge and its top, from the
- * button's size to the whole box — so at any [progress] it is a rounded rectangle of that size, pinned to the
- * top right. A data class, so that the layer sees a new shape (and recuts its clip) whenever the progress moves.
+ * Takes the rows declared by [content] and gives them to [state]. It has no layout and draws nothing: the rows are composed into a tree of their own
+ * (a screen's state read inside them recomposes them alone), and the menu is the window's overlay.
  */
-private data class MorphClip(
-    val buttonWidth: Float,
-    val buttonHeight: Float,
-    val progress: Float,
-    val corner: Float,
-) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val w = lerp(buttonWidth, size.width, progress).coerceAtLeast(1f)
-        val h = lerp(buttonHeight, size.height, progress).coerceAtLeast(1f)
-        val r = lerp(buttonHeight / 2f, corner, progress).coerceIn(0f, minOf(w, h) / 2f)
-        return Outline.Rounded(
-            RoundRect(left = size.width - w, top = 0f, right = size.width, bottom = h, cornerRadius = CornerRadius(r)),
-        )
+@Composable
+internal fun WispMenuRows(state: GlassMenuState, width: Dp?, alignStart: Boolean, content: @Composable () -> Unit) {
+    val parent = rememberCompositionContext()
+    val widthDp = width?.value
+    val root = remember { MenuRowNode() }
+    val latest = rememberUpdatedState(Triple(state, widthDp, alignStart))
+    val composition = remember(parent) {
+        Composition(MenuRowsApplier(root) {
+            val (s, w, start) = latest.value
+            s.declare(root.children.mapNotNull { it.record }, w, start)
+        }, parent)
     }
+    composition.setContent(content)
+    DisposableEffect(composition) { onDispose { composition.dispose() } }
 }
 
 /**
- * The menu itself. Lay it over the whole screen, above the content: it draws nothing while it is closed. A touch
- * anywhere outside the menu closes it, and so does Back. [content] holds the rows — see [GlassMenuItem] — and the
- * menu is [width] wide and as tall as they are, its right edge on the button's.
+ * The menu. [content] holds the rows ([GlassMenuItem]): it takes no room, the menu is drawn over the window when [state] opens it, [width] wide
+ * (at least the repository's 250 dp), its right edge on its button's.
  */
 @Composable
 fun GlassMenu(
     state: GlassMenuState,
     modifier: Modifier = Modifier,
     width: Dp = 240.dp,
-    cornerRadius: Dp = 22.dp,
-    content: @Composable ColumnScope.() -> Unit,
+    @Suppress("UNUSED_PARAMETER") cornerRadius: Dp = 22.dp,
+    content: @Composable () -> Unit,
 ) {
-    if (!state.visible) return
-    BackHandler(enabled = state.isOpen) { state.close() }
-
-    val density = LocalDensity.current
-    val widthPx = with(density) { width.roundToPx() }
-    val cornerPx = with(density) { cornerRadius.toPx() }
-    val marginPx = with(density) { 12.dp.roundToPx() }
-    val blurPx = with(density) { REVEAL_BLUR.toPx() }
-    var origin by remember { mutableStateOf(Offset.Zero) }
-
-    // The glass's corners follow the travel: a circle at the button, the menu's own radius when it arrives.
-    val glassShape = remember(state, cornerPx) {
-        {
-            val buttonRadius = state.anchor.height / 2f
-            RoundedCornerShape(lerp(buttonRadius, cornerPx, state.progress.value).coerceAtLeast(0f))
-        }
-    }
-    val refraction = remember(state) {
-        { 1f + EXTRA_REFRACTION * (1f - state.progress.value.coerceIn(0f, 1f)) }
-    }
-
-    Layout(
-        content = {
-            // Its own node, with no content: the glass redraws when the surface moves, never because of a row.
-            Spacer(Modifier.graphicsLayer { }.liquidGlassMorphing(shape = glassShape, refraction = refraction, tintAlpha = 0.72f))
-            // The rows, at their final size. A touch on the panel that no row takes is not a touch outside it.
-            Column(Modifier.padding(vertical = 6.dp).pointerInput(Unit) { detectTapGestures { } }) { content() }
-        },
-        modifier = modifier
-            .fillMaxSize()
-            .drawBehind { drawRect(Color.Black.copy(alpha = 0.22f * state.progress.value.coerceIn(0f, 1f))) }
-            .onGloballyPositioned {
-                val position = it.positionInWindow()
-                if (position != origin) origin = position
-            }
-            .pointerInput(state) { detectTapGestures { state.close() } },
-    ) { measurables, constraints ->
-        val glass = measurables[0]
-        val body = measurables[1]
-        val p = state.progress.value
-
-        val button = state.anchor.translate(-origin.x, -origin.y)
-        val bodyPlaceable = body.measure(Constraints.fixedWidth(widthPx))
-        val menuHeight = bodyPlaceable.height
-
-        // Where the menu ends up: its right edge on the button's, its top on the button's, kept clear of the screen's edges.
-        val finalLeft = (button.right.roundToInt() - widthPx).coerceAtLeast(marginPx)
-        val finalTop = button.top.roundToInt()
-            .coerceAtMost(constraints.maxHeight - menuHeight - marginPx)
-            .coerceAtLeast(marginPx)
-
-        val left = lerp(button.left, finalLeft.toFloat(), p)
-        val top = lerp(button.top, finalTop.toFloat(), p)
-        val right = lerp(button.right, (finalLeft + widthPx).toFloat(), p)
-        val bottom = lerp(button.bottom, (finalTop + menuHeight).toFloat(), p)
-        val w = (right - left).roundToInt().coerceAtLeast(1)
-        val h = (bottom - top).roundToInt().coerceAtLeast(1)
-
-        val glassPlaceable = glass.measure(Constraints.fixed(w, h))
-        layout(constraints.maxWidth, constraints.maxHeight) {
-            glassPlaceable.place(left.roundToInt(), top.roundToInt())
-            // Pinned to the glass's right edge, whatever the glass's width: the glass uncovers the rows, it does
-            // not squeeze them. They come out of a blur and fade in as they are uncovered.
-            bodyPlaceable.placeWithLayer(right.roundToInt() - widthPx, top.roundToInt()) {
-                val q = state.progress.value
-                clip = true
-                this.shape = MorphClip(button.width, button.height, q, cornerPx)
-                val reveal = ((q - REVEAL_START) / REVEAL_SPAN).coerceIn(0f, 1f)
-                val eased = reveal * reveal * (3f - 2f * reveal)
-                alpha = eased
-                val scale = 0.94f + 0.06f * eased
-                scaleX = scale
-                scaleY = scale
-                transformOrigin = TransformOrigin(1f, 0f)
-                val radius = (1f - eased) * blurPx
-                renderEffect = if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Decal) else null
-            }
-        }
-    }
+    WispMenuRows(state, width, alignStart = false, content = content)
 }
 
-/**
- * A row of a [GlassMenu]. The one marked [selected] carries a check; a finger on a row lights a pill of glass under
- * it, and lifting it runs [onClick].
- */
+/** A row of a [GlassMenu]. The one marked [selected] carries a check. */
 @Composable
 fun GlassMenuItem(
     label: String,
@@ -280,46 +214,5 @@ fun GlassMenuItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val accent = com.ikko.aura.ui.components.rememberPlayerAccent()
-    // As drawn: the chosen row is on a faint lit bed, in the accent and heavier, with its check at the end; the others
-    // are plain, and a finger lights the row.
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 5.dp)
-            .clip(GlassMenuItemShape)
-            .background(
-                when {
-                    pressed -> Color.White.copy(alpha = 0.16f)
-                    selected -> Color.White.copy(alpha = 0.10f)
-                    else -> Color.Transparent
-                },
-            )
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
-            .height(42.dp)
-            .padding(horizontal = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            fontSize = 15.sp,
-            lineHeight = 18.sp,
-            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.ExtraBold else androidx.compose.ui.text.font.FontWeight.Bold,
-            color = if (selected) accent else Color.White,
-            modifier = Modifier.weight(1f),
-            maxLines = 1,
-        )
-        if (selected) {
-            Icon(
-                CupertinoIcons.Check,
-                contentDescription = "Tri actuel",
-                modifier = Modifier.size(18.dp),
-                tint = accent,
-            )
-        }
-    }
+    MenuRowMarker(remember(label, selected, onClick) { GlassMenuItemRecord(id = label, title = label, checked = selected, onSelect = onClick) })
 }
-
-private val GlassMenuItemShape = RoundedCornerShape(18.dp)

@@ -529,7 +529,13 @@ fun NowPlayingScreen(
     val playerTint = remember(uiState.albumTheme.solid) {
         androidx.compose.ui.graphics.lerp(uiState.albumTheme.solid, Color.Black, 0.5f).copy(alpha = 0.34f)
     }
-    CompositionLocalProvider(LocalGlassSettle provides settle, LocalPlayerGlassTint provides playerTint, LocalGroundPicture provides groundPicture) {
+    // What the glass buttons of the player look through: the cover's own picture (the ground), at the place of each button. The player records no
+    // layer of the page behind it; the picture it draws is what there is.
+    val groundBackdrop = remember(groundPicture) { GroundBackdrop(groundPicture) }
+    CompositionLocalProvider(
+        LocalGlassSettle provides settle, LocalPlayerGlassTint provides playerTint, LocalGroundPicture provides groundPicture,
+        com.ikko.aura.ui.components.LocalWispBackdrop provides groundBackdrop,
+    ) {
     Box(
         Modifier
             .fillMaxSize()
@@ -1132,6 +1138,21 @@ private fun GroundLayer(picture: GroundPicture) {
 @androidx.compose.runtime.Immutable
 private class GroundPicture(val baked: androidx.compose.ui.graphics.ImageBitmap)
 
+/** The player's ground picture as a backdrop: drawn at the window's origin, so a glass surface looks through the piece of it that is behind it. */
+private class GroundBackdrop(private val picture: androidx.compose.runtime.State<GroundPicture?>) : com.ikko.aura.ui.components.backdrop.Backdrop {
+    override val isCoordinatesDependent: Boolean = true
+
+    override fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBackdrop(
+        density: androidx.compose.ui.unit.Density,
+        coordinates: androidx.compose.ui.layout.LayoutCoordinates?,
+        layerBlock: (androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit)?,
+    ) {
+        val image = picture.value?.baked ?: return
+        val at = coordinates?.takeIf { it.isAttached }?.positionInWindow() ?: return
+        drawImage(image, topLeft = androidx.compose.ui.geometry.Offset(-at.x, -at.y))
+    }
+}
+
 private suspend fun loadGround(context: android.content.Context, track: Track, width: Int, height: Int): GroundPicture? {
     val key = track.albumId.toString()
     groundCache.get(key)?.let { return it }
@@ -1713,7 +1734,7 @@ private fun PlayerRoundButton(
     val u = designUnit()
     Box(modifier = modifier.size(u * 112f), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onClick, flat = true),
+            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription, tint = rememberPlayerAccent(), modifier = Modifier.size(u * 44f))
@@ -1742,13 +1763,13 @@ private fun PlayerToolbar(
         horizontalArrangement = Arrangement.spacedBy(u * 16f),
     ) {
         Box(
-            Modifier.glassMenuAnchor(moreMenu).size(u * 96f).wispGlassButton(CircleShape, onClick = { moreMenu.open() }, flat = true),
+            Modifier.glassMenuAnchor(moreMenu).size(u * 96f).wispGlassButton(CircleShape, onClick = { moreMenu.open() }),
             contentAlignment = Alignment.Center,
         ) {
             Icon(CupertinoIcons.MoreVertical, "Plus d'options", tint = accent, modifier = Modifier.size(u * 44f))
         }
         Box(
-            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onFavoriteToggle, flat = true),
+            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onFavoriteToggle),
             contentAlignment = Alignment.Center,
         ) {
             FillableIcon(

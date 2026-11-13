@@ -146,9 +146,7 @@ fun AuraIconGroup(
         Row(
             modifier = modifier
                 .glassPressLayer(press)
-                .clip(CircleShape)
-                .drawBehind { drawRect(NeutralFill) }
-                .glassEdge(CircleShape)
+                .wispGlass(CircleShape)
                 .glassPressGlow(press, strength = GLASS_PRESS_GLOW * 0.4f),
             verticalAlignment = Alignment.CenterVertically,
             content = content,
@@ -256,8 +254,8 @@ private fun TileSurface(
                         if (tint != null) drawRect(tint().copy(alpha = TINT_ALPHA))
                     }
                 } else {
-                    // The design's frosted button (see Frosted.kt): its gradient, rim and light line over a blur of the background.
-                    Modifier.frosted(shape as androidx.compose.foundation.shape.CornerBasedShape)
+                    // The glass of the repository's buttons (see WispGlass.kt), as every button of the app.
+                    Modifier.wispGlass(shape as androidx.compose.foundation.shape.CornerBasedShape)
                 },
             )
             .then(if (tone == ButtonTone.Primary) Modifier.glassEdge(shape) else Modifier)

@@ -224,7 +224,7 @@ private fun SourceSwitch(
     Box(
         modifier = Modifier
             .height(u * BUTTON_U * LocalButtonScale.current)
-            .glassSurface(CircleShape)
+            .wispGlass(CircleShape)
             .clip(CircleShape)
             .onGloballyPositioned { origin = it.positionInRoot().x },
     ) {

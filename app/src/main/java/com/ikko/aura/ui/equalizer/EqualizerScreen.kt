@@ -105,7 +105,7 @@ fun EqualizerScreen(
                     summary = ui.profileName ?: "Personnalisé",
                     onClick = presetMenu::open,
                     trailing = {
-                        Box(Modifier.glassMenuAnchor(presetMenu).graphicsLayer { alpha = presetMenu.buttonAlpha }) {
+                        Box(Modifier.glassMenuAnchor(presetMenu)) {
                             ChevronTrailing()
                         }
                     },

@@ -103,9 +103,7 @@ fun CommonHeader(
                 .heroRipple(baseAlpha = groupAlpha, shiftX = shiftX, withFirst = true)
                 .size(u * 96f)
                 .then(if (profileAnchor != null && profileTripKey != null) Modifier.heroAnchor(profileTripKey, profileAnchor) else Modifier)
-                .clip(CircleShape)
-                .background(Color(0xFF1F1F27))
-                .clickable(enabled = enabled, onClick = onProfile),
+                .wispGlassButton(CircleShape, onClick = onProfile, enabled = enabled),
             contentAlignment = Alignment.Center,
         ) {
             if (profileUri != null) {

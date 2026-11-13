@@ -1,5 +1,6 @@
 package com.ikko.aura.ui.screens.taste
 
+import com.ikko.aura.ui.components.wispGlass
 import com.ikko.aura.ui.screens.settings.rememberSettingsPageKey
 import com.ikko.aura.ui.screens.settings.settingsPageTitle
 import com.ikko.aura.ui.screens.settings.settingsPageBody
@@ -310,7 +311,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, modifier: Modi
     val u = designUnit()
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     Row(
-        modifier.fillMaxWidth().height(u * 104f).glassSurface(CircleShape).clip(CircleShape).padding(horizontal = u * 34f),
+        modifier.fillMaxWidth().height(u * 104f).wispGlass(CircleShape).clip(CircleShape).padding(horizontal = u * 34f),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(u * 20f),
     ) {
