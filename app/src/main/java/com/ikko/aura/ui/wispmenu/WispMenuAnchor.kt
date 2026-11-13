@@ -41,7 +41,7 @@ internal class WispMenuAnchor(private val context: Context) {
   var alignment = "auto"
 
   /** The trigger's glass is drawn by the menu while it is open (the lobe the menu grows from); at rest Compose draws it. */
-  val glass = true
+  var glass = true
   val drawsGlass = false
   val isShown = true
   val width get() = rect.width().toInt()

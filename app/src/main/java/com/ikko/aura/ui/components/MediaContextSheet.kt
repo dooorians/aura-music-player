@@ -139,235 +139,110 @@ fun MediaContextSheet(
     origin: androidx.compose.ui.geometry.Offset? = null,
     onDownloadAll: (() -> Unit)? = null,
 ) {
-    val scope = rememberCoroutineScope()
-    var boxPos by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    var menuCenter by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { progress.animateTo(1f, tween(210)) }
-    // The menu goes out the way it came before whatever was asked takes over.
-    fun close(then: () -> Unit = {}) {
-        scope.launch {
-            progress.animateTo(0f, tween(140))
-            onDismiss()
-            then()
+    // The glass menu of the app (see GlassMenu.kt), grown out of the place that was pressed: the rows are declared below, the window's overlay
+    // draws it. It closes itself when a row is chosen, a touch lands outside it or Back is pressed; the sheet is gone when its glass is.
+    val menu = rememberGlassMenuState()
+    var opened by remember { mutableStateOf(false) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    LaunchedEffect(Unit) {
+        // A frame for the rows to be declared, then out of the press (the middle of the screen when there was none).
+        androidx.compose.runtime.withFrameNanos { }
+        val at = origin ?: with(density) {
+            androidx.compose.ui.geometry.Offset(configuration.screenWidthDp.dp.toPx() / 2f, configuration.screenHeightDp.dp.toPx() / 2f)
         }
+        val r = with(density) { 22.dp.toPx() }
+        menu.openAt(androidx.compose.ui.geometry.Rect(at.x - r, at.y - r, at.x + r, at.y + r))
+        opened = true
     }
-    /** An action that ends the menu. */
-    fun act(run: () -> Unit): () -> Unit = { run(); close() }
+    LaunchedEffect(opened, menu.isOpen, menu.visible) {
+        if (opened && !menu.isOpen && !menu.visible) onDismiss()
+    }
+    /** An action of the menu: the menu closes itself once a row is chosen. */
+    fun act(run: () -> Unit): () -> Unit = run
 
-    val base = menuBase()
-    fun surfaceOf(shade: Float): Color {
-        val c = base.toArgb()
-        return Color(
-            android.graphics.Color.rgb(
-                (android.graphics.Color.red(c) * shade).roundToInt(),
-                (android.graphics.Color.green(c) * shade).roundToInt(),
-                (android.graphics.Color.blue(c) * shade).roundToInt(),
-            ),
-        )
-    }
-    val panelSurface = remember(base) { surfaceOf(0.30f) }
-    val cardSurface = remember(base) { surfaceOf(0.22f) }
-    val corner = PanelShape
     val track = (target as? LibraryContextTarget.TrackTarget)?.track
     val album = (target as? LibraryContextTarget.AlbumTarget)?.album
     val remote = target as? LibraryContextTarget.RemoteAlbumTarget
-    val isAlbum = album != null || remote != null
 
-    Dialog(
-        onDismissRequest = { close() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-        SideEffect {
-            window?.setWindowAnimations(0)
-            window?.setDimAmount(0f)
-        }
-        Box(
-            Modifier
-                .fillMaxSize()
-                // The scrim's fade is read while drawing: the menu's 210 ms entrance (and its 140 ms exit) redraws this
-                // one rectangle, instead of recomposing the whole menu, every row of it, on each of its frames.
-                .drawBehind { drawRect(Color.Black.copy(alpha = 0.58f * progress.value)) }
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { close() }
-                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.navigationBars))
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            // A plain Box, not BoxWithConstraints: the menu is composed with the dialog rather than subcomposed in its first
-            // layout pass, and the panel's cap (what heightIn(max = maxHeight) did) is the height this box is allowed.
-            val panelMaxPx = remember { IntArray(1) }
-            Box(
-                (if (origin != null) Modifier.fillMaxSize().onGloballyPositioned { boxPos = it.positionInWindow() } else Modifier)
-                    .layout { m, c ->
-                        panelMaxPx[0] = c.maxHeight
-                        val p = m.measure(c)
-                        layout(p.width, p.height) { p.place(0, 0) }
-                    },
-            ) {
-                Column(
-                    Modifier
-                        .then(
-                            if (origin == null) Modifier
-                            else Modifier.layout { m, c ->
-                                // The menu sits where the press was: the cover over the item, the list under it, kept on screen.
-                                val p = m.measure(c.copy(minWidth = 0, minHeight = 0))
-                                val x = (origin.x - boxPos.x - MenuWidth.toPx() / 2f).coerceIn(0f, (c.maxWidth - p.width).coerceAtLeast(0).toFloat())
-                                val y = (origin.y - boxPos.y - 40.dp.toPx()).coerceIn(0f, (c.maxHeight - p.height).coerceAtLeast(0).toFloat())
-                                layout(c.maxWidth, c.maxHeight) { p.place(x.roundToInt(), y.roundToInt()) }
-                            },
-                        )
-                        .width(MenuWidth)
-                        .onGloballyPositioned { menuCenter = it.positionInWindow() + androidx.compose.ui.geometry.Offset(it.size.width / 2f, it.size.height / 2f) }
-                        .graphicsLayer {
-                            val p = progress.value
-                            val from = origin
-                            if (from != null && menuCenter != androidx.compose.ui.geometry.Offset.Zero) {
-                                // Out of the pressed item, to its place.
-                                transformOrigin = TransformOrigin.Center
-                                translationX = (from.x - menuCenter.x) * (1f - p)
-                                translationY = (from.y - menuCenter.y) * (1f - p)
-                                val sc = 0.35f + 0.65f * p
-                                scaleX = sc
-                                scaleY = sc
-                            } else {
-                                transformOrigin = TransformOrigin(0.1f, 0.5f)
-                                val sc = 0.9f + 0.1f * p
-                                scaleX = sc
-                                scaleY = sc
-                            }
-                            alpha = (p / 0.55f).coerceIn(0f, 1f)
-                        },
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    // The actions.
-                    val scroll = rememberScrollState()
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .layout { m, c ->
-                                val cap = panelMaxPx[0].coerceIn(c.minHeight, c.maxHeight)
-                                val p = m.measure(c.copy(maxHeight = cap))
-                                layout(p.width, p.height) { p.place(0, 0) }
-                            }
-                            .clip(corner)
-                            .background(panelSurface)
-                            .border(BorderStroke(0.6.dp, Color.White.copy(alpha = 0.18f)), corner)
-                            .drawBehind { drawRect(Color.White.copy(alpha = 0.12f), size = Size(size.width, 0.8.dp.toPx())) }
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            .drawWithCache {
-                                // The ends fade where there is more to scroll to. Kept with DstIn by a gradient running
-                                // from 1 - top to 1 over the edge (and the same at the foot), which is taking away with
-                                // DstOut a fixed ramp from 1 to 0 drawn at the strength `top`: the same pixels, with the
-                                // two ramps made once per size instead of a brush on every frame of the scroll.
-                                val edge = 28.dp.toPx().coerceAtMost(size.height / 3f)
-                                val topRamp = Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = 0f, endY = edge)
-                                val bottomRamp = Brush.verticalGradient(
-                                    0f to Color.Transparent, 1f to Color.Black, startY = size.height - edge, endY = size.height,
-                                )
-                                onDrawWithContent {
-                                    drawContent()
-                                    val top = (scroll.value / edge).coerceIn(0f, 1f)
-                                    val bottom = ((scroll.maxValue - scroll.value) / edge).coerceIn(0f, 1f)
-                                    if (top > 0f) {
-                                        drawRect(topRamp, size = Size(size.width, edge), alpha = top, blendMode = BlendMode.DstOut)
-                                    }
-                                    if (bottom > 0f) {
-                                        drawRect(
-                                            bottomRamp, topLeft = Offset(0f, size.height - edge), size = Size(size.width, edge),
-                                            alpha = bottom, blendMode = BlendMode.DstOut,
-                                        )
-                                    }
-                                }
-                            }
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }
-                            .verticalScroll(scroll)
-                            .padding(4.8.dp),
-                    ) {
-                        if (track != null) {
-                            Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp)) {
-                                QuickAction(if (liked) CupertinoIcons.StarFilled else CupertinoIcons.Star, "J'aime", Modifier.weight(1f), act(onToggleLike))
-                                QuickAction(CupertinoIcons.Close, "Je n'aime pas", Modifier.weight(1f), act(onDislike))
-                                QuickAction(CupertinoIcons.Share, "Partager", Modifier.weight(1f), act(onShare))
-                            }
-                            DesignMenuDivider()
-                            DesignMenuRow("Ajouter à la playlist", onAddToPlaylist, CupertinoIcons.PlaylistAdd)
-                            DesignMenuDivider()
-                            DesignMenuRow("Lire ensuite", act(onPlayNext), CupertinoIcons.Play)
-                            DesignMenuRow("Ajouter à la file d'attente", act(onAddToQueue), CupertinoIcons.Queue)
-                            DesignMenuRow("Lancer la radio", act(onRadio), CupertinoIcons.Radio)
-                            if (streamed) {
-                                when (download?.state) {
-                                    DownloadState.DONE -> Unit
-                                    DownloadState.QUEUED, DownloadState.DOWNLOADING -> Unit
-                                    else -> DesignMenuRow("Télécharger", act(onDownload), CupertinoIcons.ArrowDownCircle)
-                                }
-                            }
-                            DesignMenuDivider()
-                            if (!inAlbumPage && (!streamed || streamedHasAlbum)) DesignMenuRow("Ouvrir l'album", act(onOpenAlbum), CupertinoIcons.Album, subtitle = track.album.ifBlank { null })
-                            DesignMenuRow("Ouvrir l'artiste", act(onOpenArtist), CupertinoIcons.Person, subtitle = track.artist.ifBlank { null })
-                            DesignMenuRow("Informations sur le titre", act(onInfo), CupertinoIcons.Info)
-                            if (streamed) {
-                                DesignMenuDivider()
-                                val downloaded = download?.state == DownloadState.DONE
-                                if (downloaded) {
-                                    DesignMenuRow("Supprimer le titre et son téléchargement", act(onRemoveDownload), CupertinoIcons.Delete, danger = true)
-                                } else if (keptInLibrary) {
-                                    DesignMenuRow("Retirer de la bibliothèque", act(onToggleKeep), CupertinoIcons.Delete, danger = true)
-                                } else {
-                                    DesignMenuRow("Ajouter à la bibliothèque", act(onToggleKeep), CupertinoIcons.Add)
-                                }
-                            } else {
-                                DesignMenuDivider()
-                                DesignMenuRow("Supprimer le fichier", onDelete, CupertinoIcons.Delete, danger = true)
-                            }
-                        } else if (album != null) {
-                            DesignMenuRow("Lecture", act(onPlay), CupertinoIcons.Play)
-                            DesignMenuRow("Aléatoire", act(onShuffle), CupertinoIcons.Shuffle)
-                            DesignMenuDivider()
-                            DesignMenuRow("Lire ensuite", act(onPlayNext), CupertinoIcons.Queue)
-                            DesignMenuRow("Ajouter à la file d'attente", act(onAddToQueue), CupertinoIcons.Queue)
-                            DesignMenuRow("Ajouter à une playlist", onAddToPlaylist, CupertinoIcons.PlaylistAdd)
-                            DesignMenuRow("Lancer la radio", act(onRadio), CupertinoIcons.Radio)
-                            if (onDownloadAll != null) DesignMenuRow("Tout télécharger", act(onDownloadAll), CupertinoIcons.ArrowDownCircle)
-                            DesignMenuDivider()
-                            if (!inAlbumPage) DesignMenuRow("Ouvrir l'album", act(onOpenAlbum), CupertinoIcons.Album)
-                            DesignMenuRow("Ouvrir l'artiste", act(onOpenArtist), CupertinoIcons.Person, subtitle = album.artist.ifBlank { null })
-                            if (albumFavorite != null) {
-                                DesignMenuRow(
-                                    if (albumFavorite) "Retirer des favoris" else "Ajouter aux favoris", act(onToggleAlbumFavorite),
-                                    if (albumFavorite) CupertinoIcons.StarFilled else CupertinoIcons.Star,
-                                )
-                            }
-                            DesignMenuRow("Partager", act(onShare), CupertinoIcons.Share)
-                            DesignMenuDivider()
-                            DesignMenuRow(
-                                if (streamedAlbum) "Supprimer les téléchargements" else "Supprimer l'album",
-                                onDelete, CupertinoIcons.Delete, danger = true,
-                            )
-                        } else if (remote != null) {
-                            // Not in the library: what the listener thinks of it feeds the recommendations.
-                            Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp)) {
-                                QuickAction(if (liked) CupertinoIcons.StarFilled else CupertinoIcons.Star, "J'aime", Modifier.weight(1f), act(onToggleLike))
-                                QuickAction(CupertinoIcons.Close, "Je n'aime pas", Modifier.weight(1f), act(onDislike))
-                                QuickAction(CupertinoIcons.Share, "Partager", Modifier.weight(1f), act(onShare))
-                            }
-                            DesignMenuDivider()
-                            DesignMenuRow("Lecture", act(onPlay), CupertinoIcons.Play)
-                            DesignMenuRow("Aléatoire", act(onShuffle), CupertinoIcons.Shuffle)
-                            DesignMenuDivider()
-                            DesignMenuRow("Lire ensuite", act(onPlayNext), CupertinoIcons.Queue)
-                            DesignMenuRow("Ajouter à la file d'attente", act(onAddToQueue), CupertinoIcons.Queue)
-                            DesignMenuRow("Ajouter à une playlist", onAddToPlaylist, CupertinoIcons.PlaylistAdd)
-                            DesignMenuRow("Lancer la radio", act(onRadio), CupertinoIcons.Radio)
-                            if (onDownloadAll != null) DesignMenuRow("Tout télécharger", act(onDownloadAll), CupertinoIcons.ArrowDownCircle)
-                            DesignMenuDivider()
-                            if (!inAlbumPage && remote.ref != null) DesignMenuRow("Ouvrir l'album", act(onOpenAlbum), CupertinoIcons.Album)
-                            DesignMenuRow("Ouvrir l'artiste", act(onOpenArtist), CupertinoIcons.Person, subtitle = remote.artist.ifBlank { null })
-                        }
-                    }
+    DesignMenu(state = menu, width = MenuWidth, shade = 0f) {
+        if (track != null) {
+            // The three quick answers of a song, as the first rows.
+            DesignMenuRow(if (liked) "Je n'aime plus" else "J'aime", act(onToggleLike), if (liked) CupertinoIcons.StarFilled else CupertinoIcons.Star)
+            DesignMenuRow("Je n'aime pas", act(onDislike), CupertinoIcons.Close)
+            DesignMenuRow("Partager", act(onShare), CupertinoIcons.Share)
+            DesignMenuDivider()
+            DesignMenuRow("Ajouter à la playlist", onAddToPlaylist, CupertinoIcons.PlaylistAdd)
+            DesignMenuDivider()
+            DesignMenuRow("Lire ensuite", act(onPlayNext), CupertinoIcons.Play)
+            DesignMenuRow("Ajouter à la file d'attente", act(onAddToQueue), CupertinoIcons.Queue)
+            DesignMenuRow("Lancer la radio", act(onRadio), CupertinoIcons.Radio)
+            if (streamed) {
+                when (download?.state) {
+                    DownloadState.DONE -> Unit
+                    DownloadState.QUEUED, DownloadState.DOWNLOADING -> Unit
+                    else -> DesignMenuRow("Télécharger", act(onDownload), CupertinoIcons.ArrowDownCircle)
                 }
             }
+            DesignMenuDivider()
+            if (!inAlbumPage && (!streamed || streamedHasAlbum)) DesignMenuRow("Ouvrir l'album", act(onOpenAlbum), CupertinoIcons.Album, subtitle = track.album.ifBlank { null })
+            DesignMenuRow("Ouvrir l'artiste", act(onOpenArtist), CupertinoIcons.Person, subtitle = track.artist.ifBlank { null })
+            DesignMenuRow("Informations sur le titre", act(onInfo), CupertinoIcons.Info)
+            if (streamed) {
+                DesignMenuDivider()
+                val downloaded = download?.state == DownloadState.DONE
+                if (downloaded) {
+                    DesignMenuRow("Supprimer le titre et son téléchargement", act(onRemoveDownload), CupertinoIcons.Delete, danger = true)
+                } else if (keptInLibrary) {
+                    DesignMenuRow("Retirer de la bibliothèque", act(onToggleKeep), CupertinoIcons.Delete, danger = true)
+                } else {
+                    DesignMenuRow("Ajouter à la bibliothèque", act(onToggleKeep), CupertinoIcons.Add)
+                }
+            } else {
+                DesignMenuDivider()
+                DesignMenuRow("Supprimer le fichier", onDelete, CupertinoIcons.Delete, danger = true)
+            }
+        } else if (album != null) {
+            DesignMenuRow("Lecture", act(onPlay), CupertinoIcons.Play)
+            DesignMenuRow("Aléatoire", act(onShuffle), CupertinoIcons.Shuffle)
+            DesignMenuDivider()
+            DesignMenuRow("Lire ensuite", act(onPlayNext), CupertinoIcons.Queue)
+            DesignMenuRow("Ajouter à la file d'attente", act(onAddToQueue), CupertinoIcons.Queue)
+            DesignMenuRow("Ajouter à une playlist", onAddToPlaylist, CupertinoIcons.PlaylistAdd)
+            DesignMenuRow("Lancer la radio", act(onRadio), CupertinoIcons.Radio)
+            if (onDownloadAll != null) DesignMenuRow("Tout télécharger", act(onDownloadAll), CupertinoIcons.ArrowDownCircle)
+            DesignMenuDivider()
+            if (!inAlbumPage) DesignMenuRow("Ouvrir l'album", act(onOpenAlbum), CupertinoIcons.Album)
+            DesignMenuRow("Ouvrir l'artiste", act(onOpenArtist), CupertinoIcons.Person, subtitle = album.artist.ifBlank { null })
+            if (albumFavorite != null) {
+                DesignMenuRow(
+                    if (albumFavorite) "Retirer des favoris" else "Ajouter aux favoris", act(onToggleAlbumFavorite),
+                    if (albumFavorite) CupertinoIcons.StarFilled else CupertinoIcons.Star,
+                )
+            }
+            DesignMenuRow("Partager", act(onShare), CupertinoIcons.Share)
+            DesignMenuDivider()
+            DesignMenuRow(
+                if (streamedAlbum) "Supprimer les téléchargements" else "Supprimer l'album",
+                onDelete, CupertinoIcons.Delete, danger = true,
+            )
+        } else if (remote != null) {
+            // Not in the library: what the listener thinks of it feeds the recommendations.
+            DesignMenuRow(if (liked) "Je n'aime plus" else "J'aime", act(onToggleLike), if (liked) CupertinoIcons.StarFilled else CupertinoIcons.Star)
+            DesignMenuRow("Je n'aime pas", act(onDislike), CupertinoIcons.Close)
+            DesignMenuRow("Partager", act(onShare), CupertinoIcons.Share)
+            DesignMenuDivider()
+            DesignMenuRow("Lecture", act(onPlay), CupertinoIcons.Play)
+            DesignMenuRow("Aléatoire", act(onShuffle), CupertinoIcons.Shuffle)
+            DesignMenuDivider()
+            DesignMenuRow("Lire ensuite", act(onPlayNext), CupertinoIcons.Queue)
+            DesignMenuRow("Ajouter à la file d'attente", act(onAddToQueue), CupertinoIcons.Queue)
+            DesignMenuRow("Ajouter à une playlist", onAddToPlaylist, CupertinoIcons.PlaylistAdd)
+            DesignMenuRow("Lancer la radio", act(onRadio), CupertinoIcons.Radio)
+            if (onDownloadAll != null) DesignMenuRow("Tout télécharger", act(onDownloadAll), CupertinoIcons.ArrowDownCircle)
+            DesignMenuDivider()
+            if (!inAlbumPage && remote.ref != null) DesignMenuRow("Ouvrir l'album", act(onOpenAlbum), CupertinoIcons.Album)
+            DesignMenuRow("Ouvrir l'artiste", act(onOpenArtist), CupertinoIcons.Person, subtitle = remote.artist.ifBlank { null })
         }
     }
 }

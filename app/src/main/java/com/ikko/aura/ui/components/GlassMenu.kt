@@ -84,12 +84,25 @@ class GlassMenuState internal constructor(private val context: Context) {
         if (!same) wisp?.takeIf { visible }?.items = rows
     }
 
+    /**
+     * Opens the menu out of [at] (a rectangle in the window) rather than out of a button: a long press. [glassTrigger] false: no bead of glass, the
+     * menu grows out of the place and fades in, as the repository does for a trigger that is not glass.
+     */
+    fun openAt(at: Rect, glassTrigger: Boolean = false) {
+        anchor = at
+        triggerIsGlass = glassTrigger
+        open()
+    }
+
+    private var triggerIsGlass = true
+
     fun open() {
         if (isOpen || visible || items.isEmpty() || anchor == Rect.Zero) return
         val root = context.activity()?.window?.decorView as? ViewGroup ?: return
         val a = wisp ?: WispMenuAnchor(context).also { wisp = it }
         a.rect.set(anchor.left, anchor.top, anchor.right, anchor.bottom)
         a.resetCapture()
+        a.glass = triggerIsGlass
         a.onFirstFrame = { visible = true }
         a.menuWidth = widthDp
         a.alignment = if (alignStart) "start" else "auto"
@@ -112,7 +125,7 @@ class GlassMenuState internal constructor(private val context: Context) {
             runCatching { android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888) }.getOrNull()
         } else null
         a.picture = null
-        if (window == null || shot == null) {
+        if (window == null || shot == null || !a.glass) {
             overlay.open(a, null)
             return
         }
