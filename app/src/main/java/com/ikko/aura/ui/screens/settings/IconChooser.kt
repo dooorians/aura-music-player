@@ -36,16 +36,16 @@ import com.ikko.aura.ui.icons.AppIcon
 import com.ikko.aura.ui.icons.IconSwitcher
 import com.ikko.aura.ui.theme.AuraFontFamily
 
-/** The icon of the app, chosen among the nine: round previews three by three, the one that is on ringed in white. */
+/** The icon of the app, chosen among the sixteen: round previews four by four, the one that is on ringed in white. */
 @Composable
 internal fun IconChooser() {
     val context = LocalContext.current
     val u = designUnit()
     var selected by remember { mutableStateOf(IconSwitcher.current(context)) }
-    val label = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = designSp(28f), lineHeight = designSp(34f))
+    val label = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = designSp(24f), lineHeight = designSp(28f))
     Column(Modifier.fillMaxWidth().padding(horizontal = u * 28f, vertical = u * 24f), verticalArrangement = Arrangement.spacedBy(u * 24f)) {
-        AppIcon.entries.chunked(3).forEach { rowIcons ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(u * 24f)) {
+        AppIcon.entries.chunked(4).forEach { rowIcons ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(u * 20f)) {
                 rowIcons.forEach { icon ->
                     val on = icon == selected
                     Column(
@@ -72,7 +72,7 @@ internal fun IconChooser() {
                         )
                         Text(
                             stringResource(icon.label), color = Color.White.copy(alpha = if (on) 0.95f else 0.55f), style = label,
-                            textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_wisp_violet_nuit_background">#0E0D2A</color>
+    <color name="ic_wisp_emeraude_background">#04241F</color>
+    <color name="ic_wisp_bordeaux_rose_background">#2A0A1E</color>
+    <color name="ic_wisp_bleu_abysse_background">#041433</color>
+    <color name="ic_wisp_ambre_brule_background">#2A0E05</color>
+    <color name="ic_wisp_indigo_or_background">#17104A</color>
+    <color name="ic_wisp_petrole_corail_background">#052E38</color>
+    <color name="ic_wisp_prune_citron_background">#260A3D</color>
+    <color name="ic_wisp_saphir_background">#050B24</color>
+    <color name="ic_wisp_emeraude_profond_background">#031A17</color>
+    <color name="ic_wisp_rubis_background">#1E0612</color>
+    <color name="ic_wisp_ambre_profond_background">#1F0C04</color>
+    <color name="ic_wisp_amethyste_background">#12062B</color>
+    <color name="ic_wisp_turquoise_background">#041F26</color>
+    <color name="ic_wisp_magenta_background">#20082A</color>
+    <color name="ic_wisp_or_antique_background">#14104A</color>
+</resources>

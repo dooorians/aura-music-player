@@ -10,25 +10,35 @@ import com.ikko.aura.R
 /** The `namespace` of the app (the package the manifest's launcher entries are named in), whatever the build's application id is. */
 private const val NAMESPACE = "com.ikko.aura"
 
-/** The icons of the app: each is a launcher entry (an `activity-alias` of the manifest), one of them enabled at a time. */
+/**
+ * The icons of the app: each is a launcher entry (an `activity-alias` of the manifest), one of them enabled at a time. The entries are named "Wisp...": the
+ * nine of Opal had other names, so no state kept for them (a disabled entry) can leave the app without one.
+ */
 enum class AppIcon(
     val alias: String,
     @StringRes val label: Int,
     @DrawableRes val preview: Int,
 ) {
-    BleuNuit("IconBleuNuit", R.string.icon_bleu_nuit, R.drawable.icon_preview_bleu_nuit),
-    Bordeaux("IconBordeaux", R.string.icon_bordeaux, R.drawable.icon_preview_bordeaux),
-    BrunDore("IconBrunDore", R.string.icon_brun_dore, R.drawable.icon_preview_brun_dore),
-    VioletNuit("IconVioletNuit", R.string.icon_violet_nuit, R.drawable.icon_preview_violet_nuit),
-    VertProfond("IconVertProfond", R.string.icon_vert_profond, R.drawable.icon_preview_vert_profond),
-    NoirFume("IconNoirFume", R.string.icon_noir_fume, R.drawable.icon_preview_noir_fume),
-    Petrole("IconPetrole", R.string.icon_petrole, R.drawable.icon_preview_petrole),
-    Prune("IconPrune", R.string.icon_prune, R.drawable.icon_preview_prune),
-    Rouille("IconRouille", R.string.icon_rouille, R.drawable.icon_preview_rouille);
+    VioletNuit("WispVioletNuit", R.string.icon_violet_nuit, R.drawable.icon_preview_violet_nuit),
+    Emeraude("WispEmeraude", R.string.icon_emeraude, R.drawable.icon_preview_emeraude),
+    BordeauxRose("WispBordeauxRose", R.string.icon_bordeaux_rose, R.drawable.icon_preview_bordeaux_rose),
+    BleuAbysse("WispBleuAbysse", R.string.icon_bleu_abysse, R.drawable.icon_preview_bleu_abysse),
+    AmbreBrule("WispAmbreBrule", R.string.icon_ambre_brule, R.drawable.icon_preview_ambre_brule),
+    IndigoOr("WispIndigoOr", R.string.icon_indigo_or, R.drawable.icon_preview_indigo_or),
+    PetroleCorail("WispPetroleCorail", R.string.icon_petrole_corail, R.drawable.icon_preview_petrole_corail),
+    PruneCitron("WispPruneCitron", R.string.icon_prune_citron, R.drawable.icon_preview_prune_citron),
+    Saphir("WispSaphir", R.string.icon_saphir, R.drawable.icon_preview_saphir),
+    EmeraudeProfond("WispEmeraudeProfond", R.string.icon_emeraude_profond, R.drawable.icon_preview_emeraude_profond),
+    Rubis("WispRubis", R.string.icon_rubis, R.drawable.icon_preview_rubis),
+    AmbreProfond("WispAmbreProfond", R.string.icon_ambre_profond, R.drawable.icon_preview_ambre_profond),
+    Amethyste("WispAmethyste", R.string.icon_amethyste, R.drawable.icon_preview_amethyste),
+    Turquoise("WispTurquoise", R.string.icon_turquoise, R.drawable.icon_preview_turquoise),
+    Magenta("WispMagenta", R.string.icon_magenta, R.drawable.icon_preview_magenta),
+    OrAntique("WispOrAntique", R.string.icon_or_antique, R.drawable.icon_preview_or_antique);
 
     companion object {
         /** The one enabled in the manifest. */
-        val Default = BleuNuit
+        val Default = VioletNuit
     }
 }
 

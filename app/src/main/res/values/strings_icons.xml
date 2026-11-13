@@ -1,12 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="icon_bleu_nuit">Bleu nuit</string>
-    <string name="icon_bordeaux">Bordeaux</string>
-    <string name="icon_brun_dore">Brun doré</string>
     <string name="icon_violet_nuit">Violet nuit</string>
-    <string name="icon_vert_profond">Vert profond</string>
-    <string name="icon_noir_fume">Noir fumé</string>
-    <string name="icon_petrole">Pétrole</string>
-    <string name="icon_prune">Prune</string>
-    <string name="icon_rouille">Rouille</string>
+    <string name="icon_emeraude">Émeraude</string>
+    <string name="icon_bordeaux_rose">Bordeaux rose</string>
+    <string name="icon_bleu_abysse">Bleu abysse</string>
+    <string name="icon_ambre_brule">Ambre brûlé</string>
+    <string name="icon_indigo_or">Indigo et or</string>
+    <string name="icon_petrole_corail">Pétrole corail</string>
+    <string name="icon_prune_citron">Prune citron</string>
+    <string name="icon_saphir">Saphir</string>
+    <string name="icon_emeraude_profond">Émeraude profond</string>
+    <string name="icon_rubis">Rubis</string>
+    <string name="icon_ambre_profond">Ambre profond</string>
+    <string name="icon_amethyste">Améthyste</string>
+    <string name="icon_turquoise">Turquoise</string>
+    <string name="icon_magenta">Magenta</string>
+    <string name="icon_or_antique">Or antique</string>
 </resources>

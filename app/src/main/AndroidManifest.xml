@@ -25,8 +25,8 @@
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher_bleu_nuit"
-        android:roundIcon="@mipmap/ic_launcher_bleu_nuit"
+        android:icon="@mipmap/ic_wisp_violet_nuit"
+        android:roundIcon="@mipmap/ic_wisp_violet_nuit"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:usesCleartextTraffic="true"
@@ -40,14 +40,14 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.Aura" />
 
-        <!-- One launcher entry per icon of the app (Android cannot change an icon on the fly): only one is enabled at a time, the blue one at
+        <!-- One launcher entry per icon of the app (Android cannot change an icon on the fly): only one is enabled at a time, the violet one at
              first. The launcher intent is theirs, not the activity's. Chosen in Settings > Appearance (see ui/icons/AppIcon.kt). -->
         <activity-alias
-            android:name=".IconBleuNuit"
+            android:name=".WispVioletNuit"
             android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_bleu_nuit"
-            android:roundIcon="@mipmap/ic_launcher_bleu_nuit"
+            android:icon="@mipmap/ic_wisp_violet_nuit"
+            android:roundIcon="@mipmap/ic_wisp_violet_nuit"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -57,11 +57,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".IconBordeaux"
+            android:name=".WispEmeraude"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_bordeaux"
-            android:roundIcon="@mipmap/ic_launcher_bordeaux"
+            android:icon="@mipmap/ic_wisp_emeraude"
+            android:roundIcon="@mipmap/ic_wisp_emeraude"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -71,11 +71,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".IconBrunDore"
+            android:name=".WispBordeauxRose"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_brun_dore"
-            android:roundIcon="@mipmap/ic_launcher_brun_dore"
+            android:icon="@mipmap/ic_wisp_bordeaux_rose"
+            android:roundIcon="@mipmap/ic_wisp_bordeaux_rose"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -85,11 +85,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".IconVioletNuit"
+            android:name=".WispBleuAbysse"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_violet_nuit"
-            android:roundIcon="@mipmap/ic_launcher_violet_nuit"
+            android:icon="@mipmap/ic_wisp_bleu_abysse"
+            android:roundIcon="@mipmap/ic_wisp_bleu_abysse"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -99,11 +99,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".IconVertProfond"
+            android:name=".WispAmbreBrule"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_vert_profond"
-            android:roundIcon="@mipmap/ic_launcher_vert_profond"
+            android:icon="@mipmap/ic_wisp_ambre_brule"
+            android:roundIcon="@mipmap/ic_wisp_ambre_brule"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -113,11 +113,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".IconNoirFume"
+            android:name=".WispIndigoOr"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_noir_fume"
-            android:roundIcon="@mipmap/ic_launcher_noir_fume"
+            android:icon="@mipmap/ic_wisp_indigo_or"
+            android:roundIcon="@mipmap/ic_wisp_indigo_or"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -127,11 +127,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".IconPetrole"
+            android:name=".WispPetroleCorail"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_petrole"
-            android:roundIcon="@mipmap/ic_launcher_petrole"
+            android:icon="@mipmap/ic_wisp_petrole_corail"
+            android:roundIcon="@mipmap/ic_wisp_petrole_corail"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -141,11 +141,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".IconPrune"
+            android:name=".WispPruneCitron"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_prune"
-            android:roundIcon="@mipmap/ic_launcher_prune"
+            android:icon="@mipmap/ic_wisp_prune_citron"
+            android:roundIcon="@mipmap/ic_wisp_prune_citron"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -155,11 +155,109 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".IconRouille"
+            android:name=".WispSaphir"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_rouille"
-            android:roundIcon="@mipmap/ic_launcher_rouille"
+            android:icon="@mipmap/ic_wisp_saphir"
+            android:roundIcon="@mipmap/ic_wisp_saphir"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".WispEmeraudeProfond"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_wisp_emeraude_profond"
+            android:roundIcon="@mipmap/ic_wisp_emeraude_profond"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".WispRubis"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_wisp_rubis"
+            android:roundIcon="@mipmap/ic_wisp_rubis"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".WispAmbreProfond"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_wisp_ambre_profond"
+            android:roundIcon="@mipmap/ic_wisp_ambre_profond"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".WispAmethyste"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_wisp_amethyste"
+            android:roundIcon="@mipmap/ic_wisp_amethyste"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".WispTurquoise"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_wisp_turquoise"
+            android:roundIcon="@mipmap/ic_wisp_turquoise"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".WispMagenta"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_wisp_magenta"
+            android:roundIcon="@mipmap/ic_wisp_magenta"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".WispOrAntique"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_wisp_or_antique"
+            android:roundIcon="@mipmap/ic_wisp_or_antique"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>

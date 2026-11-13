@@ -591,7 +591,7 @@ private fun ProfilePage(vm: SettingsViewModel) {
 
 @Composable
 private fun AboutPage() {
-    SettingsGroup(title = "Opal") {
+    SettingsGroup(title = "Wisp") {
         SettingsRow(title = "Version", trailing = { InfoValue(BuildConfig.VERSION_NAME) })
         SettingsDivider()
         SettingsRow(title = "Appareil", trailing = { InfoValue("iKKO MindOne Pro") })
