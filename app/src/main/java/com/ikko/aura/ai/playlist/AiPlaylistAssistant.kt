@@ -80,7 +80,22 @@ class RoomAiTrackSource @Inject constructor(
         recommendations.items.first().values.flatten().distinctBy { it.trackId }
             .map { with(com.ikko.aura.reco.RecoItemTracks) { it.toTrack() } }
     }.getOrDefault(emptyList())
+    /**
+     * What one request reads, kept for [SNAPSHOT_MS]: a request reads the artists' styles and every song's measures once, not again at
+     * each loosening of its plan (each read went through the whole database, and asked Last.fm about 25 more artists).
+     */
+    private class Snapshot<T>(val atMs: Long, val value: T)
+    @Volatile private var genresSnapshot: Snapshot<Map<String, String>>? = null
+    @Volatile private var rowsSnapshot: Snapshot<List<AiTrackRow>>? = null
+
+    private fun <T> Snapshot<T>?.fresh(): T? = this?.takeIf { System.currentTimeMillis() - it.atMs < SNAPSHOT_MS }?.value
+
     override suspend fun artistGenres(): Map<String, String> {
+        genresSnapshot.fresh()?.let { return it }
+        return readArtistGenres().also { genresSnapshot = Snapshot(System.currentTimeMillis(), it) }
+    }
+
+    private suspend fun readArtistGenres(): Map<String, String> {
         val out = HashMap<String, LinkedHashSet<String>>()
         for (row in runCatching { dao.artistGenres() }.getOrDefault(emptyList())) {
             val arr = runCatching { org.json.JSONArray(row.genresJson) }.getOrNull() ?: continue
@@ -115,6 +130,12 @@ class RoomAiTrackSource @Inject constructor(
         if (lib.isEmpty()) {
             return dao.candidates(query.anyTempo, query.lo, query.hi, query.halfLo, query.halfHi, query.doubleLo, query.doubleHi, query.limit)
         }
+        // Every song read once for the request; each loosening of its plan only filters them again by its tempo.
+        val all = rowsSnapshot.fresh() ?: readRows(lib).also { rowsSnapshot = Snapshot(System.currentTimeMillis(), it) }
+        return all.filter { query.admits(it.bpm) }.take(query.limit)
+    }
+
+    private suspend fun readRows(lib: List<Track>): List<AiTrackRow> {
         val tagsById = runCatching { metaDao.allTags() }.getOrDefault(emptyList()).associateBy { it.trackId }
         val canonById = lib.associate { it.id to com.ikko.aura.reco.TrackIdentity.canonicalKey(it.artist, it.title) }
         val statsIndex = com.ikko.aura.reco.StatsIndex(runCatching { smartDao.allStats() }.getOrDefault(emptyList()), canonById)
@@ -143,12 +164,15 @@ class RoomAiTrackSource @Inject constructor(
                 ?: feat?.probeBpm?.takeIf { it > 0.0 }
                 ?: feat?.feelTempo?.takeIf { it > 0.0 }
                 ?: 0.0
-            if (!query.admits(rawBpm)) return@mapNotNull null
 
-            val gainDb = tag?.replayGainDb
+            // The energy, carried on the loudness scale the generator reads (see AiPlaylistGenerator.energyOf). A model's energy of the
+            // music (FreqBlog, ReccoBeats: 0..1 on one scale for every song) comes first; the loudness of the file (its ReplayGain) only
+            // when there is none: it says how loud the master is, and a compressed ballad is as loud as a dance song. Automix's mean
+            // energy last, as before: its scale is its own.
+            val gainDb = feat?.takeIf { it.felt == 1 && it.feelEnergy > 0.0 }?.let { -1.0 - it.feelEnergy.coerceIn(0.0, 1.0) * 11.0 }
+                ?: tag?.replayGainDb
                 ?: feat?.gainDb
                 ?: ac?.energy?.takeIf { it > 0.0 }?.let { -1.0 - it.coerceIn(0.0, 1.0) * 11.0 }
-                ?: feat?.takeIf { it.felt == 1 && it.feelEnergy > 0.0 }?.let { -1.0 - it.feelEnergy.coerceIn(0.0, 1.0) * 11.0 }
 
             val ownGenres = LinkedHashSet<String>()
             tag?.genres?.split('\u0000')?.filter { it.isNotBlank() }?.let { ownGenres.addAll(it) }
@@ -186,7 +210,7 @@ class RoomAiTrackSource @Inject constructor(
                 liked = stat?.isLiked ?: false,
                 playCount = stat?.playCount ?: 0,
             )
-        }.take(query.limit)
+        }
     }
     override suspend fun refused(): Set<String> = dao.refusedIds().toSet()
     override suspend fun tagged(): Set<String> {
@@ -194,6 +218,9 @@ class RoomAiTrackSource @Inject constructor(
         return if (libIds.isNotEmpty()) (dao.taggedIds() + libIds).toSet() else dao.taggedIds().toSet()
     }
 }
+
+/** How long what a request read is reused: the loosenings of one request, not the next request a minute later. */
+private const val SNAPSHOT_MS = 30_000L
 
 /** The prompt files, read once from the APK's assets. */
 @Singleton

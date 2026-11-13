@@ -186,9 +186,14 @@ class AiPlaylistGenerator(private val source: AiTrackSource) {
             admit = { c ->
                 val n = artistCount[c.artistKey] ?: 0
                 val fromOffered = c.track.id in offeredIds
-                // The recommendations are a share of the playlist, not the playlist.
-                (c.artistKey.isEmpty() || n < perArtist).also { ok -> if (ok) artistCount[c.artistKey] = n + 1 } &&
-                    (!fromOffered || offeredTaken < maxOffered).also { ok -> if (ok && fromOffered) offeredTaken++ }
+                // The recommendations are a share of the playlist, not the playlist. Both limits are checked before either is counted: a
+                // song turned away for the share of recommendations used to count for its artist all the same.
+                val ok = (c.artistKey.isEmpty() || n < perArtist) && (!fromOffered || offeredTaken < maxOffered)
+                if (ok) {
+                    artistCount[c.artistKey] = n + 1
+                    if (fromOffered) offeredTaken++
+                }
+                ok
             },
             cancel = cancel,
         )
