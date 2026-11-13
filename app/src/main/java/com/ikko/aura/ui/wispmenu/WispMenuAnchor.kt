@@ -26,7 +26,7 @@ internal class WispMenuAnchor(private val context: Context) {
   val jelly = GlassJelly()
   val surfaceState = GlassSurfaceState()
   var triggerConfig = GlassTriggerConfigRecord()
-  var config = GlassMenuConfigRecord()
+  var config = GlassMenuConfigRecord(tintOpacity = 0.06f)
   var overlay: GlassMenuOverlay? = null
 
   var items: List<GlassMenuItemRecord> = emptyList()
@@ -55,8 +55,8 @@ internal class WispMenuAnchor(private val context: Context) {
   private var glassRenderer: Any? = null
   private var contentNode: Any? = null
 
-  /** The repository's light scheme: a pale, frosted glass with dark rows (its dark one is the near-black the app is asked not to have any more). */
-  fun isDark(): Boolean = false
+  /** The repository's dark scheme (white rows, a face graded to keep them readable), with next to no tint: clear glass, which takes the colours behind it. */
+  fun isDark(): Boolean = true
 
   fun effectiveAlpha(): Float = 1f
 
