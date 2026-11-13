@@ -230,8 +230,11 @@ internal class GlassMenuSession(
     trigger.setScaleY(lobe.height() / triggerHeight * sourceZoom)
     trigger.setTranslationX(lobe.centerX() - triggerWidth / 2f)
     trigger.setTranslationY(lobe.centerY() - triggerHeight / 2f)
-    trigger.setAlpha(frame.sourceOpacity)
-    trigger.setRenderEffect(blur(frame.sourceBlur))
+    // The button's picture fills the bead early (the repository shows its glyphs; here it is the whole button, its glass included): the bead
+    // takes the button's own tint while it travels back, instead of the brighter glass of the menu that the button then replaced at once.
+    val share = buttonShare(frame.sourceOpacity)
+    trigger.setAlpha(share)
+    trigger.setRenderEffect(blur(frame.sourceBlur * (1f - share)))
 
     val plate = recordPlate()
     if (plate != null) {
@@ -251,6 +254,12 @@ internal class GlassMenuSession(
       }
     }
     if (!anchor.glass && frame.sourceOpacity > .001f) canvas.drawRenderNode(trigger)
+  }
+
+  /** How much of the button's picture shows for a given opacity of the trigger: most of it from early on, smoothly. */
+  private fun buttonShare(opacity: Float): Float {
+    val t = (opacity * ButtonShareSpeed).coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
   }
 
   private fun blur(radius: Float): RenderEffect? =
@@ -437,6 +446,7 @@ internal class GlassMenuSession(
     const val MenuLift = .018f
     const val MenuPool = .03f
     const val MenuRimLift = .12f
+    const val ButtonShareSpeed = 2.6f
     val PlateSlide = GlassSpringSpec(.85f, .13f)
     val PlateFade = GlassSpringSpec(1f, .14f)
   }
