@@ -87,15 +87,7 @@ class WispJelly internal constructor(private val scope: CoroutineScope) {
     private var startY = 0f
     private var pressedAt = 0L
 
-    /**
-     * Drawn at rest whatever the springs say, from the moment it is set (a state read by the drawing, not a coroutine that runs a frame later): the
-     * button a menu photographs as it opens. Cleared by the next press.
-     */
-    var atRest by androidx.compose.runtime.mutableStateOf(false)
-        private set
-
     fun down(at: Offset) {
-        atRest = false
         lastPressed = java.lang.ref.WeakReference(this)
         startX = at.x
         startY = at.y
@@ -120,14 +112,21 @@ class WispJelly internal constructor(private val scope: CoroutineScope) {
         scope.launch { lightY.animateTo(at.y, LightFollow) }
     }
 
-    /** Back to rest at once: no swell, no light (the button a menu photographs as it opens must be the button at rest). */
-    fun rest() {
-        atRest = true
+    /** Where the press is now (its swell and its light): what a menu's photograph of the button shows. */
+    fun pressState(): FloatArray = floatArrayOf(press.value, glow.value)
+
+    /**
+     * The button comes back from a menu as it was photographed (lit and swollen as the press left it, as the bead it takes over from), then lets
+     * the press go as after any press: it relaxes smoothly instead of the bead giving way to a button already at rest.
+     */
+    fun comeBack(state: FloatArray) {
         scope.launch {
-            press.snapTo(0f)
-            glow.snapTo(0f)
+            press.snapTo(state[0])
+            glow.snapTo(state[1])
             dragX.snapTo(0f)
             dragY.snapTo(0f)
+            launch { press.animateTo(0f, JellySpring) }
+            launch { glow.animateTo(0f, GlowOut) }
         }
     }
 
@@ -135,10 +134,8 @@ class WispJelly internal constructor(private val scope: CoroutineScope) {
         @Volatile
         private var lastPressed: java.lang.ref.WeakReference<WispJelly>? = null
 
-        /** Puts the glass button pressed last back to rest: the one that opened a menu, as the menu opens. */
-        fun restLastPressed() {
-            lastPressed?.get()?.rest()
-        }
+        /** The glass button pressed last: the one that opened a menu, as the menu opens. */
+        fun lastPressedJelly(): WispJelly? = lastPressed?.get()
     }
 
     fun release() {
@@ -163,13 +160,6 @@ fun rememberWispJelly(): WispJelly {
 private fun androidx.compose.ui.graphics.GraphicsLayerScope.deform(jelly: WispJelly, density: Density) {
     val w = size.width.coerceAtLeast(1f)
     val h = size.height.coerceAtLeast(1f)
-    if (jelly.atRest) {
-        scaleX = 1f
-        scaleY = 1f
-        translationX = 0f
-        translationY = 0f
-        return
-    }
     val press = jelly.press.value
     val dx = jelly.dragX.value
     val dy = jelly.dragY.value
@@ -279,7 +269,7 @@ fun Modifier.wispGlass(
                 val innerAmount = min(extent * .5f, 60f) * d
                 val outerHeight = max(16f, extent * .2f) * d
                 val outerAmount = max(16f, extent * .25f) * d
-                val glow = if (jelly == null || jelly.atRest) 0f else jelly.glow.value.coerceIn(0f, 1f)
+                val glow = jelly?.glow?.value?.coerceIn(0f, 1f) ?: 0f
                 val lx = jelly?.lightX?.value ?: (w / 2f)
                 val ly = jelly?.lightY?.value ?: (h / 2f)
                 runtimeShaderEffect("WispGlass", WispGlassShader, "content") {

@@ -96,11 +96,6 @@ class GlassMenuState internal constructor(private val context: Context) {
 
     private var triggerIsGlass = true
 
-    private companion object {
-        /** Frames drawn at rest before the button is photographed. */
-        const val RestFrames = 4
-    }
-
     fun open() {
         if (isOpen || visible || items.isEmpty() || anchor == Rect.Zero) return
         val root = context.activity()?.window?.decorView as? ViewGroup ?: return
@@ -114,7 +109,11 @@ class GlassMenuState internal constructor(private val context: Context) {
         a.items = items
         a.onSelect = { item, _ -> item.onSelect() }
         a.onOpenChange = { isOpen = it }
+        // The button that opened the menu, and how pressed it was when it was photographed: it comes back as the bead shows it.
+        val jelly = if (a.glass) WispJelly.lastPressedJelly() else null
+        var shotPress: FloatArray? = null
         a.onFinished = {
+            shotPress?.let { jelly?.comeBack(it) }
             visible = false
             isOpen = false
         }
@@ -135,24 +134,14 @@ class GlassMenuState internal constructor(private val context: Context) {
             return
         }
         val area = android.graphics.Rect(a.rect.left.toInt(), a.rect.top.toInt(), a.rect.left.toInt() + w, a.rect.top.toInt() + h)
-        // The press has lit and swollen the button: it is drawn at rest from now on (at once: a state its drawing reads), and photographed once three
-        // frames have been drawn so. The bead goes back into a button at rest; a picture taken too soon kept the pressed button's lighter tint, and
-        // the real button, at rest, was darker when it took its place.
-        WispJelly.restLastPressed()
-        val choreographer = android.view.Choreographer.getInstance()
-        fun afterFrames(n: Int, then: () -> Unit) {
-            if (n == 0) then() else choreographer.postFrameCallback { afterFrames(n - 1, then) }
-        }
-        afterFrames(RestFrames) {
-            run {
-                if (!isOpen) return@run
-                android.view.PixelCopy.request(window, area, shot, { result ->
-                    if (!isOpen) return@request
-                    if (result == android.view.PixelCopy.SUCCESS) a.picture = shot
-                    overlay.open(a, null)
-                }, android.os.Handler(android.os.Looper.getMainLooper()))
-            }
-        }
+        // The button is photographed as it is, lit by the press; it will come back in that state and relax (see onFinished). Its press is read now:
+        // the photograph is of the frame already drawn, and the light still rises while the copy is made.
+        shotPress = jelly?.pressState()
+        android.view.PixelCopy.request(window, area, shot, { result ->
+            if (!isOpen) return@request
+            if (result == android.view.PixelCopy.SUCCESS) a.picture = shot
+            overlay.open(a, null)
+        }, android.os.Handler(android.os.Looper.getMainLooper()))
     }
 
     /** The button moved (a page scrolled, a layout changed): the menu opens from, and goes back into, where it is now. */

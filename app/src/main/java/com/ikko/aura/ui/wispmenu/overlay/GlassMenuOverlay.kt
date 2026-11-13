@@ -384,7 +384,7 @@ internal class GlassMenuOverlay private constructor(
     private const val MinimumRefreshRate = 30f
     private const val MaxSkippedFrames = 2.5f
     private const val StartupFrames = 4
-    private const val LingerFrames = 2
+    private const val LingerFrames = 3
 
     private val overlays = WeakHashMap<ViewGroup, GlassMenuOverlay>()
 
