@@ -96,6 +96,12 @@ android {
         includeSourceInformation = false
         // Read-only collections and Uri treated as stable: see the file for why.
         stabilityConfigurationFiles.add(project.layout.projectDirectory.file("compose-stability.conf"))
+        // What the compiler made skippable and stable, for checking a change: `./gradlew assembleRelease -PcomposeReports`, then
+        // app/build/compose_compiler. Off by default (it slows the build).
+        if (project.hasProperty("composeReports")) {
+            reportsDestination.set(layout.buildDirectory.dir("compose_compiler"))
+            metricsDestination.set(layout.buildDirectory.dir("compose_compiler"))
+        }
     }
 
     buildFeatures {
