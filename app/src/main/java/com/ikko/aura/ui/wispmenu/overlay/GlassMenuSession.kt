@@ -83,6 +83,10 @@ internal class GlassMenuSession(
   var lobeDy = 0f
     private set
   private val union = RectF()
+  private val rowsBlur = BlurCache()
+  private val triggerBlur = BlurCache()
+  private val plateKey = FloatArray(PlateKeySize)
+  private var plateRecorded = false
   private var lastDraw = 0L
   private var firstCrossfade = true
 
@@ -264,7 +268,7 @@ internal class GlassMenuSession(
     rows.setTranslationY(shown.top + shown.height() * .5f * (1f - zoom))
     rows.setAlpha(frame.rowsOpacity)
     val morphBlur = anchor.config.morphBlur
-    rows.setRenderEffect(blur(frame.contentBlur * morphBlur / max(min(rows.scaleX, rows.scaleY), MinimumRowsScale)))
+    rows.setRenderEffect(rowsBlur.of(frame.contentBlur * morphBlur / max(min(rows.scaleX, rows.scaleY), MinimumRowsScale)))
 
     val trigger = anchor.recordContent(goingBack = !expanded)
     val lobe = state.source
@@ -281,7 +285,7 @@ internal class GlassMenuSession(
     // takes the button's own tint while it travels back, instead of the brighter glass of the menu that the button then replaced at once.
     val share = buttonShare(frame.sourceOpacity)
     trigger.setAlpha(share)
-    trigger.setRenderEffect(blur(frame.sourceBlur * (1f - share)))
+    trigger.setRenderEffect(triggerBlur.of(frame.sourceBlur * (1f - share)))
 
     val plate = recordPlate()
     if (plate != null) {
@@ -309,8 +313,23 @@ internal class GlassMenuSession(
     return t * t * (3f - 2f * t)
   }
 
-  private fun blur(radius: Float): RenderEffect? =
-    if (radius > .01f) RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.DECAL) else null
+  /**
+   * A blur, made again only when its radius changes: a node given a new effect object has its filter rebuilt by the render thread, and a menu at rest
+   * (or a part of it that is not moving) asks for the same radius frame after frame.
+   */
+  private class BlurCache {
+    private var radius = -1f
+    private var effect: RenderEffect? = null
+
+    fun of(value: Float): RenderEffect? {
+      val r = if (value > .01f) value else 0f
+      if (r != radius) {
+        radius = r
+        effect = if (r > 0f) RenderEffect.createBlurEffect(r, r, Shader.TileMode.DECAL) else null
+      }
+      return effect
+    }
+  }
 
   private fun applyLight(progress: Float) {
     val shine = anchor.config.shine
@@ -345,13 +364,22 @@ internal class GlassMenuSession(
     if (plateAlpha.value <= .001f) return null
     val width = target.width().toInt()
     val height = target.height().toInt()
+    val light = jelly.lightPositionX - target.left
+    val config = anchor.config
+    // Recorded again only when something it draws has changed (its springs, the scroll, the light, the menu's size): the same plate, frame after
+    // frame, while the finger rests or the menu sits open.
+    val key = plateKey
+    val changed = !plateRecorded || key[0] != plateTop.value || key[1] != plateHeight.value || key[2] != plateAlpha.value ||
+      key[3] != scroll || key[4] != light || key[5] != width.toFloat() || key[6] != height.toFloat() ||
+      key[7] != config.highlightOpacity || key[8] != config.shine
+    if (!changed) return node
+    key[0] = plateTop.value; key[1] = plateHeight.value; key[2] = plateAlpha.value; key[3] = scroll; key[4] = light
+    key[5] = width.toFloat(); key[6] = height.toFloat(); key[7] = config.highlightOpacity; key[8] = config.shine
+    plateRecorded = true
     node.setPosition(0, 0, width, height)
     val recording = node.beginRecording(width, height)
     updatePlateRect()
-    content.drawPlate(
-      recording, plateRect, plateAlpha.value, jelly.lightPositionX - target.left,
-      anchor.config.highlightOpacity, anchor.config.shine,
-    )
+    content.drawPlate(recording, plateRect, plateAlpha.value, light, config.highlightOpacity, config.shine)
     node.endRecording()
     return node
   }
@@ -495,6 +523,7 @@ internal class GlassMenuSession(
     const val MenuRimLift = .12f
     const val CrossfadeSeconds = .07f
     const val ButtonShareSpeed = 2.6f
+    const val PlateKeySize = 9
     val PlateSlide = GlassSpringSpec(.85f, .13f)
     val PlateFade = GlassSpringSpec(1f, .14f)
   }

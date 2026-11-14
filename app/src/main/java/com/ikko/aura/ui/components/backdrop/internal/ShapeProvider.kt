@@ -50,4 +50,12 @@ internal class ShapeProvider(val shapeBlock: () -> Shape) {
             return _outline!!
         }
     }
+
+    // Vendored addition: two providers of the same shape block are the same provider. A new one is made at every call of drawBackdrop, so
+    // without this the modifier elements never compared equal, and every recomposition of a glass surface rebuilt its whole effect chain
+    // (a new blur, a new shader effect, its uniforms set again) though nothing about it had changed. The cached outline is per instance and
+    // is keyed on the shape it was made from, so keeping the old provider draws the same outline.
+    override fun equals(other: Any?): Boolean = this === other || (other is ShapeProvider && other.shapeBlock == shapeBlock)
+
+    override fun hashCode(): Int = shapeBlock.hashCode()
 }

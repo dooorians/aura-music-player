@@ -30,9 +30,7 @@ fun DesignMenu(
     width: Dp,
     @Suppress("UNUSED_PARAMETER") shade: Float,
     @Suppress("UNUSED_PARAMETER") modifier: Modifier = Modifier,
-    @Suppress("UNUSED_PARAMETER") closeIcon: ImageVector = androidx.compose.ui.graphics.vector.ImageVector.Builder(
-        defaultWidth = androidx.compose.ui.unit.Dp(24f), defaultHeight = androidx.compose.ui.unit.Dp(24f), viewportWidth = 24f, viewportHeight = 24f,
-    ).build(),
+    @Suppress("UNUSED_PARAMETER") closeIcon: ImageVector = NoCloseIcon,
     @Suppress("UNUSED_PARAMETER") closeTint: Color = Color.White,
     alignStart: Boolean = false,
     content: @Composable () -> Unit,
@@ -64,5 +62,10 @@ fun DesignMenuRow(
 fun DesignMenuDivider() {
     MenuRowMarker(SEPARATOR)
 }
+
+/** The old menu's close glyph, no longer drawn: one empty vector for all calls, instead of one built at each. */
+private val NoCloseIcon = ImageVector.Builder(
+    defaultWidth = androidx.compose.ui.unit.Dp(24f), defaultHeight = androidx.compose.ui.unit.Dp(24f), viewportWidth = 24f, viewportHeight = 24f,
+).build()
 
 private val SEPARATOR = GlassMenuItemRecord(id = "separator", separator = true)

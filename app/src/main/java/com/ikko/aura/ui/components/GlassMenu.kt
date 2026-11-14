@@ -225,7 +225,13 @@ internal fun WispMenuRows(state: GlassMenuState, width: Dp?, alignStart: Boolean
             s.declare(root.children.mapNotNull { it.record }, w, start)
         }, parent)
     }
-    composition.setContent(content)
+    // Given again only when it is another block of rows: the rows read their own state and recompose alone, so the screen recomposing around the
+    // menu (with the same rows) has nothing to hand over.
+    val given = remember(composition) { arrayOfNulls<@Composable () -> Unit>(1) }
+    if (given[0] !== content) {
+        given[0] = content
+        composition.setContent(content)
+    }
     DisposableEffect(composition) { onDispose { composition.dispose() } }
 }
 

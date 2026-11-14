@@ -33,9 +33,38 @@ internal class GlassGaussianField(private val minimumStep: Float) {
   private var hasOutgoing = false
   private var blend = 0f
 
+  // The inputs of the last update and what it returned: a call with the same inputs gives the same field (it is a pure function of them), so it
+  // keeps the field and its generation, and the texture is not uploaded again.
+  private val lastInputs = FloatArray(13)
+  private var lastResult: Boolean? = null
+
   fun update(
     incomingRect: RectF, radiusX: Float, radiusY: Float,
     outgoingRect: RectF?, outgoingRadius: Float, smoothing: Float, lockedStep: Float = 0f,
+  ): Boolean {
+    val previous = lastResult
+    val inputs = lastInputs
+    val hasOut = outgoingRect != null
+    if (previous != null &&
+      inputs[0] == incomingRect.left && inputs[1] == incomingRect.top && inputs[2] == incomingRect.right && inputs[3] == incomingRect.bottom &&
+      inputs[4] == radiusX && inputs[5] == radiusY && inputs[6] == (if (hasOut) 1f else 0f) &&
+      (!hasOut || (inputs[7] == outgoingRect!!.left && inputs[8] == outgoingRect.top && inputs[9] == outgoingRect.right &&
+        inputs[10] == outgoingRect.bottom)) &&
+      inputs[11] == outgoingRadius && inputs[12] == smoothing && lockedStepSeen == lockedStep
+    ) return previous
+    inputs[0] = incomingRect.left; inputs[1] = incomingRect.top; inputs[2] = incomingRect.right; inputs[3] = incomingRect.bottom
+    inputs[4] = radiusX; inputs[5] = radiusY; inputs[6] = if (hasOut) 1f else 0f
+    if (outgoingRect != null) { inputs[7] = outgoingRect.left; inputs[8] = outgoingRect.top; inputs[9] = outgoingRect.right; inputs[10] = outgoingRect.bottom }
+    inputs[11] = outgoingRadius; inputs[12] = smoothing
+    lockedStepSeen = lockedStep
+    return compute(incomingRect, radiusX, radiusY, outgoingRect, outgoingRadius, smoothing, lockedStep).also { lastResult = it }
+  }
+
+  private var lockedStepSeen = Float.NaN
+
+  private fun compute(
+    incomingRect: RectF, radiusX: Float, radiusY: Float,
+    outgoingRect: RectF?, outgoingRadius: Float, smoothing: Float, lockedStep: Float,
   ): Boolean {
     val sigma = max(smoothing, 0f)
     if (sigma <= 0.000001f) return false

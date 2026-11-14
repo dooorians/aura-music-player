@@ -47,6 +47,7 @@ internal class GlassMenuOverlay private constructor(
   private var animationScale = 1f
   private var startupFrames = 0
   private var finishing = 0
+  private var frameInterval = 1f / DefaultRefreshRate
 
   init {
     setWillNotDraw(false)
@@ -259,13 +260,14 @@ internal class GlassMenuOverlay private constructor(
     framePending = true
     lastFrameNanos = 0L
     animationScale = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+    frameInterval = 1f / (display?.refreshRate ?: DefaultRefreshRate).coerceAtLeast(MinimumRefreshRate)
     Choreographer.getInstance().postFrameCallback(this)
   }
 
   override fun doFrame(frameTimeNanos: Long) {
     framePending = false
     val scale = animationScale
-    val interval = 1f / (display?.refreshRate ?: DefaultRefreshRate).coerceAtLeast(MinimumRefreshRate)
+    val interval = frameInterval
     val elapsed = if (lastFrameNanos == 0L) interval / 2f else (frameTimeNanos - lastFrameNanos) / 1_000_000_000f
     val limit = interval * (if (startupFrames > 0) 1f else MaxSkippedFrames)
     startupFrames = (startupFrames - 1).coerceAtLeast(0)

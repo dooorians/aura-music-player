@@ -72,6 +72,10 @@ internal class WispMenuAnchor(private val context: Context) {
 
   private var captured = false
   private val cut = android.graphics.Path()
+  private val shotRect = RectF()
+  private var recordedW = -1
+  private var recordedH = -1
+  private var recordedShot: android.graphics.Bitmap? = null
 
   /** The button as the window showed it when the menu opened (its glass and its glyph), a picture that stays as it was: see [captureContent]. */
   var picture: android.graphics.Bitmap? = null
@@ -98,17 +102,24 @@ internal class WispMenuAnchor(private val context: Context) {
   fun recordContent(@Suppress("UNUSED_PARAMETER") goingBack: Boolean = false): RenderNode {
     val w = width.coerceAtLeast(1)
     val h = height.coerceAtLeast(1)
-    val node = contentNode as? RenderNode ?: RenderNode("WispMenu.trigger").also { contentNode = it }
-    node.setPosition(0, 0, w, h)
-    val recording = node.beginRecording(w, h)
+    val known = contentNode as? RenderNode
+    val node = known ?: RenderNode("WispMenu.trigger").also { contentNode = it }
     // The button at rest both ways: the bead leaving it and the bead going back into it have the button's own tint, not the press's.
     val shot = restPicture ?: picture
+    // The same picture at the same size is the same recording: it is not made again at every frame.
+    if (known != null && w == recordedW && h == recordedH && shot === recordedShot && node.hasDisplayList()) return node
+    recordedW = w
+    recordedH = h
+    recordedShot = shot
+    node.setPosition(0, 0, w, h)
+    val recording = node.beginRecording(w, h)
     if (shot != null) {
       val radius = min(w, h) / 2f
       cut.reset()
       cut.addRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, android.graphics.Path.Direction.CW)
       recording.clipPath(cut)
-      recording.drawBitmap(shot, null, RectF(0f, 0f, w.toFloat(), h.toFloat()), null)
+      shotRect.set(0f, 0f, w.toFloat(), h.toFloat())
+      recording.drawBitmap(shot, null, shotRect, null)
     }
     node.endRecording()
     return node
@@ -138,6 +149,9 @@ internal class WispMenuAnchor(private val context: Context) {
     glassRenderer = null
     (contentNode as? RenderNode)?.discardDisplayList()
     contentNode = null
+    recordedW = -1
+    recordedH = -1
+    recordedShot = null
   }
 
   companion object {
