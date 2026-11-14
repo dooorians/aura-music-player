@@ -402,7 +402,10 @@ fun NowPlayingScreen(
     // Set the moment this screen itself closes the player (the swipe down, the back button), so the card starts
     // going down at once rather than whenever the navigation has worked out what its own pop was.
     var closeRequested by remember { mutableStateOf(false) }
-    if (!active || (!sheetClosing && closeRequested && !sheetCard.sinking && sheetCard.owner === token && sheetCard.edge >= sheetCard.restEdge)) {
+    // The card's edge moves at every frame of a drag or a spring: the screen only needs to know when it passes these marks.
+    val edgeAtRest by remember(sheetCard) { androidx.compose.runtime.derivedStateOf { sheetCard.edge >= sheetCard.restEdge } }
+    val edgeFull by remember(sheetCard) { androidx.compose.runtime.derivedStateOf { sheetCard.edge >= 1f } }
+    if (!active || (!sheetClosing && closeRequested && !sheetCard.sinking && sheetCard.owner === token && edgeAtRest)) {
         closeRequested = false
     }
     LaunchedEffect(active, sheetClosing) {
@@ -422,7 +425,7 @@ fun NowPlayingScreen(
         leavingSideways -> SheetPhase.Away
         else -> SheetPhase.Settled
     }
-    if (active && phase == SheetPhase.Settled && !sheetOpening && !sheetCard.holding && sheetCard.edge >= 1f) {
+    if (active && phase == SheetPhase.Settled && !sheetOpening && !sheetCard.holding && edgeFull) {
         sheetCard.edge = 0f
     }
     settle.isClosing = phase == SheetPhase.Closing || phase == SheetPhase.Away
@@ -1617,23 +1620,24 @@ private fun RowScope.TransportTile(
                 // As recorded: the glyph sinks a little under the finger; on the change, the one leaving shrinks to a third of
                 // its size and fades while the other grows out of that same small size and lights up. Pause arriving is quick
                 // (about 0.22 s), play arriving a little slower (about 0.34 s).
-                val morph by androidx.compose.animation.core.animateFloatAsState(
+                // Read only in the two layers below: the morph and the sink move the glyphs, they do not recompose them.
+                val morphState = androidx.compose.animation.core.animateFloatAsState(
                     targetValue = if (playing) 1f else 0f,
                     animationSpec = tween(if (playing) 220 else 340, easing = androidx.compose.animation.core.FastOutSlowInEasing),
                     label = "play-pause-morph",
                 )
-                val sink by androidx.compose.animation.core.animateFloatAsState(
+                val sinkState = androidx.compose.animation.core.animateFloatAsState(
                     targetValue = if (pressed) 0.88f else 1f,
                     animationSpec = tween(90),
                     label = "play-sink",
                 )
-                val pauseScale = (0.35f + 0.65f * morph) * sink
-                val playScale = (1f - 0.65f * morph) * sink
                 Icon(
                     imageVector = CupertinoIcons.Play,
                     contentDescription = if (playing) null else contentDescription,
                     tint = glyphColor,
                     modifier = Modifier.fillMaxSize().graphicsLayer {
+                        val morph = morphState.value
+                        val playScale = (1f - 0.65f * morph) * sinkState.value
                         scaleX = playScale; scaleY = playScale
                         alpha = (1f - morph).coerceIn(0f, 1f) * (if (pressed) 0.9f else 1f)
                     },
@@ -1643,6 +1647,8 @@ private fun RowScope.TransportTile(
                     contentDescription = if (playing) contentDescription else null,
                     tint = glyphColor,
                     modifier = Modifier.fillMaxSize().graphicsLayer {
+                        val morph = morphState.value
+                        val pauseScale = (0.35f + 0.65f * morph) * sinkState.value
                         scaleX = pauseScale; scaleY = pauseScale
                         alpha = morph.coerceIn(0f, 1f) * (if (pressed) 0.9f else 1f)
                     },

@@ -257,9 +257,14 @@ fun LibraryScreen(
     // Disappears on scroll down, reappears even on very slight scroll up.
     // Built again after an album (the library is not kept while one is on screen), with its lists where they were left: a list that is
     // scrolled has its header folded, as it was, instead of the header coming back over the covers.
-    val listsScrolled = tracksGridState.firstVisibleItemIndex > 0 || albumsGridState.firstVisibleItemIndex > 0 ||
-        artistsListState.firstVisibleItemIndex > 0 || playlistsListState.firstVisibleItemIndex > 0
-    val subMenuHeaderVisible = remember { androidx.compose.animation.core.Animatable(if (listsScrolled) 0f else 1f) }
+    // Read once, for the seed, without subscribing: read in the open, every new first row of any list recomposed the whole screen.
+    val subMenuHeaderVisible = remember {
+        val listsScrolled = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            tracksGridState.firstVisibleItemIndex > 0 || albumsGridState.firstVisibleItemIndex > 0 ||
+                artistsListState.firstVisibleItemIndex > 0 || playlistsListState.firstVisibleItemIndex > 0
+        }
+        androidx.compose.animation.core.Animatable(if (listsScrolled) 0f else 1f)
+    }
     var subMenuScrollAccumulator by remember { mutableFloatStateOf(0f) }
     val densityFactor = density.density
     val subMenuScrollConnection = remember(densityFactor) {
@@ -390,7 +395,7 @@ fun LibraryScreen(
         sharedHeaderOffset?.floatValue = next
     }
     // The player opened over the page owns the back; a page of the library is closed by it otherwise.
-    androidx.activity.compose.BackHandler(enabled = shown != null && com.ikko.aura.LocalSheetCard.current.owner == null) {
+    com.ikko.aura.PageBackHandler(enabled = shown != null, sideways = false) {
         closePage()
     }
     // The common header (search, profile) gives way to the page's own while it is up.
@@ -599,7 +604,7 @@ fun LibraryScreen(
                             },
                             onCreate = { creatingPlaylist = true },
                             onAi = if (deckReady) openDeck else null,
-                            visibleProgress = subMenuHeaderVisible.value,
+                            visibleProgress = { subMenuHeaderVisible.value },
                         )
                     }
                     }

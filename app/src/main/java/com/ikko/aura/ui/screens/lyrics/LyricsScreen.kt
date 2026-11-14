@@ -122,8 +122,7 @@ fun LyricsScreen(
 
     // Not while the player is open over this page: its own back closes the player, and this one would leave the page too
     // (and play the page's return) from under it.
-    val sheetCard = com.ikko.aura.LocalSheetCard.current
-    androidx.activity.compose.BackHandler(enabled = sheetCard.owner == null || sheetCard.leavingSideways) {
+    com.ikko.aura.PageBackHandler {
         if (hero.canClose) hero.startClosing()
         navController.popBackStack()
     }

@@ -35,6 +35,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.layout
 import com.ikko.aura.ui.theme.CupertinoIcons
 import com.ikko.aura.ui.screens.album.rememberAlbumButtonColors
 
@@ -228,16 +229,23 @@ private fun SourceSwitch(
             .clip(CircleShape)
             .onGloballyPositioned { origin = it.positionInRoot().x },
     ) {
-        if (pillW.value > 0f) {
-            val pillHeight = u * (BUTTON_U * LocalButtonScale.current - 14f)
-            Box(
-                Modifier
-                    .offset { androidx.compose.ui.unit.IntOffset(pillX.value.roundToInt(), (u * 7f).roundToPx()) }
-                    .size(width = with(androidx.compose.ui.platform.LocalDensity.current) { pillW.value.toDp() }, height = pillHeight)
-                    .clip(CircleShape)
-                    .background(activeFill),
-            )
-        }
+        val pillHeight = u * (BUTTON_U * LocalButtonScale.current - 14f)
+        // Always there, sized and placed while laying out from the slide's values (read there, the slide lays it out again and recomposes
+        // nothing); not placed while it has no width yet.
+        Box(
+            Modifier
+                .layout { measurable, _ ->
+                    val w = pillW.value
+                    val width = (w / density).dp.roundToPx().coerceAtLeast(0)
+                    val height = pillHeight.roundToPx()
+                    val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(width, height))
+                    layout(width, height) {
+                        if (w > 0f) placeable.place(pillX.value.roundToInt(), (u * 7f).roundToPx())
+                    }
+                }
+                .clip(CircleShape)
+                .background(activeFill),
+        )
         Row(
             modifier = Modifier.height(u * BUTTON_U * LocalButtonScale.current).padding(u * 7f),
             verticalAlignment = Alignment.CenterVertically,

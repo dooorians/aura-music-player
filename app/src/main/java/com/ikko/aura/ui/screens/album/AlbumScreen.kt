@@ -309,7 +309,6 @@ fun AlbumPageContent(
 
     // Not while the player is open over this page: its own back closes the player, and this one would leave the page too
     // (and play the page's return) from under it.
-    val sheetCard = com.ikko.aura.LocalSheetCard.current
     val leavePage = {
         // The whole album, opened from the page of what is downloaded of it, has no trip of its own to close: the one
         // that is open belongs to the page under it (closing it here would hide that page for good).
@@ -318,7 +317,7 @@ fun AlbumPageContent(
         if (hero.canClose && !overAlbum) hero.startClosing()
         navController.popBackStack()
     }
-    androidx.activity.compose.BackHandler(enabled = sheetCard.owner == null || sheetCard.leavingSideways) { leavePage() }
+    com.ikko.aura.PageBackHandler { leavePage() }
     val checkMenuState = com.ikko.aura.ui.components.rememberGlassMenuState()
     // Derived, so a download's progress (read inside) does not recompose the whole page: only a flip of this does.
     val whole = streamed?.let { it.onShowFullAlbum == null || it.completeOnDevice } == true

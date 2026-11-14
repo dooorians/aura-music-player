@@ -826,7 +826,8 @@ private fun SearchField(
                 clearAlpha.animateTo(0f, tween(120))
             }
         }
-        if (query.isNotEmpty() || clearAlpha.value > 0f) {
+        val clearShows by remember { androidx.compose.runtime.derivedStateOf { clearAlpha.value > 0f } }
+        if (query.isNotEmpty() || clearShows) {
             Box(
                 Modifier
                     .align(Alignment.CenterEnd)

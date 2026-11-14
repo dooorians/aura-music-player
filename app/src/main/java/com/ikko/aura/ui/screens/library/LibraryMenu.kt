@@ -315,7 +315,8 @@ internal fun LibraryPageHeader(
     onCreate: () -> Unit,
     /** The playlist assistant, offered beside "+" on the playlists page. */
     onAi: (() -> Unit)? = null,
-    visibleProgress: Float = 1f,
+    /** How much of the header shows, read while drawing (its spring then moves the layer and recomposes nothing). */
+    visibleProgress: () -> Float = { 1f },
 ) {
     val u = designUnit()
     val libraryHero = LocalHero.current
@@ -324,7 +325,7 @@ internal fun LibraryPageHeader(
             .fillMaxWidth()
             .height(u * 236f)
             .graphicsLayer {
-                val clamped = visibleProgress.coerceIn(0f, 1f)
+                val clamped = visibleProgress().coerceIn(0f, 1f)
                 alpha = clamped
                 translationY = -u.toPx() * 50f * (1f - clamped)
             }

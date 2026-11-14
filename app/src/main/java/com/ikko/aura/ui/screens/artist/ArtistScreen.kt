@@ -138,8 +138,7 @@ fun ArtistPageContent(
 
     // Not while the player is open over this page: its own back closes the player, and this one would leave the page too
     // (and play the page's return) from under it.
-    val sheetCard = com.ikko.aura.LocalSheetCard.current
-    androidx.activity.compose.BackHandler(enabled = sheetCard.owner == null || sheetCard.leavingSideways) {
+    com.ikko.aura.PageBackHandler {
         // Opened from an album's page (its artist), this page has no trip of its own to close: the open one is the album's,
         // and closing it here would hide that page for good.
         val under = navController.previousBackStackEntry?.destination?.route.orEmpty()

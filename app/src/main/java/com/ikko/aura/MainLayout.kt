@@ -180,6 +180,17 @@ private const val PILL_FADE_OUT_MS = 30
  * to it: what it says is true as long as [owner] is not null, and means nothing once it is.
  */
 @Stable
+/**
+ * The back of a page that the player can be open over: off while the player owns the back (unless, [sideways], the player is stepping aside for
+ * a page). It reads the player's card in its own small scope: read by the page itself, every opening and closing of the player recomposed the
+ * whole page, on the heaviest frame of the move.
+ */
+@Composable
+fun PageBackHandler(enabled: Boolean = true, sideways: Boolean = true, onBack: () -> Unit) {
+    val card = LocalSheetCard.current
+    androidx.activity.compose.BackHandler(enabled = enabled && (card.owner == null || (sideways && card.leavingSideways)), onBack = onBack)
+}
+
 class SheetCard {
     /** The card's top edge, as a fraction of the screen's height. 0 is up, 1 is no card. Read in draw. */
     var edge by mutableFloatStateOf(1f)
@@ -799,6 +810,8 @@ fun MainLayout() {
     }
     val playerSidewaysOffset = remember { Animatable(0f) }
     val playerSidewaysAlpha = remember { Animatable(1f) }
+    // Whether anything of the player shows while it steps aside: the host's layout reads this (it changes once), not the fade (every frame).
+    val playerSidewaysShows by remember { androidx.compose.runtime.derivedStateOf { playerSidewaysAlpha.value > 0f } }
     // The player steps aside for a page it opens (the queue, the lyrics, an album, an artist) and comes back over it.
     // It fades in place: it used to slide a quarter of the width as well, and on the way back that left a quarter of the
     // screen uncovered on the right (a black band) while it came in. When a trip of the hero goes with it (its cover,
@@ -971,7 +984,7 @@ fun MainLayout() {
             it.startsWith("album/") || it.startsWith("ytm_album/") || it.startsWith("remote_album/") ||
                 it.startsWith("playlist/")
         } == true
-        val albumAuroraScrim by androidx.compose.animation.core.animateFloatAsState(
+        val albumAuroraScrimState = androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (isAlbumRoute) 0f else 1f,
             animationSpec = tween(
                 durationMillis = 240,
@@ -980,11 +993,16 @@ fun MainLayout() {
             ),
             label = "album-aurora-scrim",
         )
-        val albumAuroraVisible = !amoledBackgroundEnabled || (albumAuroraTheme != null && (isAlbumRoute || albumAuroraScrim < 1f))
+        // Read as three yes-or-no answers (they change once a trip, at its ends), and the black is drawn from the value while drawing: read
+        // as a number here, it recomposed this whole body (every page) at each frame of the return from an album.
+        val scrimBelowOne by remember { androidx.compose.runtime.derivedStateOf { albumAuroraScrimState.value < 1f } }
+        val scrimAtZero by remember { androidx.compose.runtime.derivedStateOf { albumAuroraScrimState.value == 0f } }
+        val scrimAboveZero by remember { androidx.compose.runtime.derivedStateOf { albumAuroraScrimState.value > 0f } }
+        val albumAuroraVisible = !amoledBackgroundEnabled || (albumAuroraTheme != null && (isAlbumRoute || scrimBelowOne))
         val currentTheme = if (amoledBackgroundEnabled) {
             pageTheme.value ?: albumAuroraTheme ?: backdrop.theme
         } else {
-            if (isAlbumRoute || albumAuroraScrim == 0f) {
+            if (isAlbumRoute || scrimAtZero) {
                 pageTheme.value ?: albumAuroraTheme ?: backdrop.theme
             } else {
                 pageTheme.value ?: backdrop.theme
@@ -1013,11 +1031,11 @@ fun MainLayout() {
             // and a change of page or cover fades them (see EctoMesh).
             com.ikko.aura.ui.components.EctoMesh(meshPalette, drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes)
         }
-        if (amoledBackgroundEnabled && albumAuroraScrim > 0f) {
+        if (amoledBackgroundEnabled && scrimAboveZero) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(AuraColors.NonAmoledBlack.copy(alpha = albumAuroraScrim))
+                    .drawBehind { drawRect(AuraColors.NonAmoledBlack.copy(alpha = albumAuroraScrimState.value)) }
             )
         }
         val washClip = remember { androidx.compose.ui.graphics.Path() }
@@ -1508,7 +1526,7 @@ fun MainLayout() {
                         // Not placed while a page is over it: placed, its controls (invisible) would take the page's taps.
                         .layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints)
-                            val visible = !playerLeavingSideways || playerSidewaysAlpha.value > 0f
+                            val visible = !playerLeavingSideways || playerSidewaysShows
                             if (visible) {
                                 layout(placeable.width, placeable.height) {
                                     placeable.place(0, 0)

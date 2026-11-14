@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.drawBehind
 import androidx.navigation.NavHostController
 import com.ikko.aura.ui.theme.AuraShapes
 import com.ikko.aura.ui.components.AlbumArt
@@ -179,14 +180,15 @@ fun QueueSheet(
     BackHandler(enabled = state.wantOpen) { state.close() }
 
     // Closed, it is nothing: not a layout, not a layer — the player is composed and drawn exactly as if it were not here.
-    if (!state.visible) return
+    val visible by remember(state) { androidx.compose.runtime.derivedStateOf { state.visible } }
+    if (!visible) return
 
     Box(Modifier.fillMaxSize()) {
         // What lies behind dims as the sheet comes up; a tap on it is a way out.
         Box(
             Modifier
                 .fillMaxSize()
-                .background(AuraColors.Black.copy(alpha = 0.5f * state.progress))
+                .drawBehind { drawRect(AuraColors.Black.copy(alpha = 0.5f * state.progress)) }
                 .pointerInput(Unit) { detectTapGestures { state.close() } },
         )
 

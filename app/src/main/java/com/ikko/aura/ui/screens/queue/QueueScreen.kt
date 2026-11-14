@@ -87,8 +87,7 @@ fun QueueScreen(
         )
     }
 
-    val sheetCard = com.ikko.aura.LocalSheetCard.current
-    androidx.activity.compose.BackHandler(enabled = sheetCard.owner == null || sheetCard.leavingSideways) {
+    com.ikko.aura.PageBackHandler {
         if (hero.canClose) hero.startClosing()
         navController.popBackStack()
     }
