@@ -281,6 +281,9 @@ fun Modifier.wispGlass(
             },
             highlight = null,
             shadow = null,
+            // The shader draws its own antialiased edge (its coverage of the shape) and nothing else is drawn with it: the clip needs no
+            // offscreen layer of its own, which was a second offscreen pass at every redraw of each button (30 a second over the background).
+            isolate = false,
         )
 }
 
