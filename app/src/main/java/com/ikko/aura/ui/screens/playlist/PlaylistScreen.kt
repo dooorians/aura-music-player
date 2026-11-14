@@ -271,7 +271,7 @@ fun PlaylistScreen(
                             val shownArt = currentCustomBmp ?: cardArt
                             if (shownArt != null) {
                                 androidx.compose.foundation.Image(
-                                    bitmap = shownArt.asImageBitmap(),
+                                    bitmap = remember(shownArt) { shownArt.asImageBitmap() },
                                     contentDescription = current.name,
                                     contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                                     modifier = coverModifier.clip(AuraShapes.AlbumCover),
@@ -448,7 +448,8 @@ fun PlaylistScreen(
                         track = track,
                         albumArtist = "",
                         isCurrent = nowPlaying.first == track.id,
-                        isPlaying = nowPlaying.second,
+                        // Only the current row shows it: the others keep false, so play/pause does not recompose every row.
+                        isPlaying = nowPlaying.first == track.id && nowPlaying.second,
                         accent = accent,
                         onClick = { playerViewModel.playQueue(current.tracks, index, context = autoKey) },
                         onLongClick = { menu.show(track) },

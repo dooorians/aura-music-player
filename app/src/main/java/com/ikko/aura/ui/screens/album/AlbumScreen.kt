@@ -468,7 +468,8 @@ fun AlbumPageContent(
                             track = track,
                             albumArtist = uiState.artist,
                             isCurrent = nowPlaying.first == track.id,
-                            isPlaying = nowPlaying.second,
+                            // Only the current row shows it: the others keep false, so play/pause does not recompose every row.
+                            isPlaying = nowPlaying.first == track.id && nowPlaying.second,
                             accent = accent,
                             onClick = {
                                 playerViewModel.playQueue(uiState.tracks, index)

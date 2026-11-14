@@ -410,7 +410,10 @@ fun rememberArtistImage(name: String): Uri? {
     val images = androidx.compose.runtime.remember(context) {
         dagger.hilt.EntryPoints.get(context, ArtistImagesEntryPoint::class.java).artistImages()
     }
-    val url by produceState(images.peek(name), name) { value = images.urlFor(name) }
+    // The first answer is worked out once per name (a normalisation of the name, and maybe a read of the preferences and a file), not at
+    // every recomposition of the row that shows it: produceState only uses it the first time anyway.
+    val first = androidx.compose.runtime.remember(name) { images.peek(name) }
+    val url by produceState(first, name) { value = images.urlFor(name) }
     return url?.let(Uri::parse)
 }
 
@@ -424,7 +427,8 @@ fun rememberArtistImageState(name: String): ArtistImageState {
     val images = androidx.compose.runtime.remember(context) {
         dagger.hilt.EntryPoints.get(context, ArtistImagesEntryPoint::class.java).artistImages()
     }
-    val state by produceState(images.peek(name).let { ArtistImageState(it?.let(Uri::parse), it != null) }, name) {
+    val first = androidx.compose.runtime.remember(name) { images.peek(name).let { ArtistImageState(it?.let(Uri::parse), it != null) } }
+    val state by produceState(first, name) {
         value = ArtistImageState(images.urlFor(name)?.let(Uri::parse), true)
     }
     return state

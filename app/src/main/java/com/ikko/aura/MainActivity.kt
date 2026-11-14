@@ -35,6 +35,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // The other mixes' covers, once the first frame is drawn: decoded here, they are never decoded on the main thread when Home or a
+        // playlist cover first shows one (a cache miss decoded the 1600 px picture in the frame that showed it).
+        preloadScope.launch {
+            com.ikko.aura.startup.FirstFrame.await()
+            listOf("style", "disc", "energy", "night", "chill").forEach { id ->
+                com.ikko.aura.ui.components.mixCoverRes(id)?.let { com.ikko.aura.ui.components.MixCoverCache.get(appCtx, it) }
+            }
+        }
         // Opens the gate the deferred start-up work waits on (see FirstFrame) once this window has drawn.
         FirstFrame.watch(this)
         setContent {

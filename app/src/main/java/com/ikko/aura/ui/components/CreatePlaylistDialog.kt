@@ -207,7 +207,7 @@ fun CreatePlaylistDialog(
                     val bmp = artworkBitmap
                     if (bmp != null) {
                         Image(
-                            bitmap = bmp.asImageBitmap(),
+                            bitmap = remember(bmp) { bmp.asImageBitmap() },
                             contentDescription = "Pochette de la playlist",
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,

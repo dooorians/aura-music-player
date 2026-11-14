@@ -81,7 +81,7 @@ fun CustomPlaylistArt(uriString: String, modifier: Modifier = Modifier) {
 
     if (bitmap != null) {
         Image(
-            bitmap = bitmap!!.asImageBitmap(),
+            bitmap = remember(bitmap) { bitmap!!.asImageBitmap() },
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = modifier.fillMaxSize(),
@@ -244,7 +244,7 @@ fun PlaylistSquareCover(
     if (ambience != null) {
         val art = com.ikko.aura.ui.screens.home.rememberMixArt(ambience, emptyList())
         if (art != null) {
-            Image(bitmap = art.asImageBitmap(), contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.fillMaxSize())
+            Image(bitmap = remember(art) { art.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.fillMaxSize())
             return
         }
     }
