@@ -52,6 +52,9 @@ import kotlinx.coroutines.launch
 /** What a Wisp glass button looks through. Null: [LocalAuraBackdrop], the player's. */
 val LocalWispBackdrop = compositionLocalOf<Backdrop?> { null }
 
+/** The background's mesh, as recorded for the glass (see MainLayout): glass over it can leave out passes that would not change it. */
+val LocalMeshBackdrop = compositionLocalOf<Backdrop?> { null }
+
 // ---- the jelly: the springs of a glass control (GlassJelly.kt, GlassSpring.kt of the repository) ----
 
 /** A spring as the repository gives it: a damping ratio and a response (the period of the free oscillation, in seconds). */
@@ -225,6 +228,11 @@ fun Modifier.wispGlass(
     if (LocalAuraBatterySaver.current || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return this.glassSurface(shape)
     val density = LocalDensity.current
     val d = density.density
+    // The repository's 1 dp blur is a no-op over the background's mesh, which is drawn at a quarter of the screen's size and enlarged: it is
+    // smoother than that blur already (measured with the background held still: at most 2 levels of 255 apart, on the buttons' pixels). Over it,
+    // the pass is left out (1.3 to 1.5 ms of a frame less on Home and an album page, on the Mali-G57); over anything with detail
+    // (the player's cover) it is kept.
+    val softBlur = backdrop !== LocalMeshBackdrop.current
     return this
         .then(if (jelly != null) Modifier.graphicsLayer { deform(jelly, density) } else Modifier)
         .drawBackdrop(
@@ -232,7 +240,7 @@ fun Modifier.wispGlass(
             shape = { shape },
             effects = {
                 // The repository blurs a control's backdrop by 1 dp, then runs the material over it.
-                blur(1f * d)
+                if (softBlur) blur(1f * d)
                 val w = size.width
                 val h = size.height
                 val radius = min(shape.topStart.toPx(size, density), min(w, h) / 2f)

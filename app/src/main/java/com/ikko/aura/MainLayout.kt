@@ -956,6 +956,7 @@ fun MainLayout() {
             LocalPlayerPillHeight provides reservedPillHeight,
             LocalAuraBackdrop provides glassBackdrop,
             com.ikko.aura.ui.components.LocalWispBackdrop provides wispBackdrop,
+            com.ikko.aura.ui.components.LocalMeshBackdrop provides wispBackdrop,
             LocalSearchOpener provides ::openSearch,
             com.ikko.aura.ui.theme.LocalWispDeckOpener provides ::openDeck,
             com.ikko.aura.ui.components.LocalHero provides hero,
