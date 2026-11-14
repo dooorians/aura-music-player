@@ -445,28 +445,32 @@ float glassDisplacement(float signedDistance, float inverseHeight, float signedA
     float u = clamp(-signedDistance * inverseHeight, 0.0, 1.0);
     return signedAmount * (1.0 - clamp(sqrt(u * (2.0 - u)), 0.0, 1.0));
 }
-float3 glassSample(float2 coord) {
+half3 glassSample(float2 coord) {
     half4 color = content.eval(clamp(coord, float2(0.5), sampleExtent - float2(0.5)));
+    // Un-premultiplied in full precision (a tiny alpha would flush to nought in half), then kept in half.
     float a = clamp(float(color.a), 0.0, 1.0);
-    return mix(ground.rgb, float3(color.rgb) / max(a, 0.000001), a);
+    return half3(mix(ground.rgb, float3(color.rgb) / max(a, 0.000001), a));
 }
-float3 glassFace(float3 sampled) {
-    float3 color = sampled;
-    float luminance = dot(color, float3(.2126, .7152, .0722));
-    if (face.w > 0.0) {
-        float gain = clamp(1.0 - luminance * face.w, 0.0, 1.0);
-        color = mix(float3(luminance * gain), color * gain, 1.0 + .3 * (1.0 - gain));
-        luminance = dot(color, float3(.2126, .7152, .0722));
+// The colour of the glass is worked out in half precision (twice the rate on a Mali GPU, and half the registers): colours in 0..1.5 lose
+// nothing at the 8 bits a pixel keeps. Positions and distances stay in full precision.
+half3 glassFace(half3 sampled) {
+    half4 f = half4(face);
+    half3 color = sampled;
+    half luminance = dot(color, half3(.2126, .7152, .0722));
+    if (f.w > 0.0) {
+        half gain = clamp(1.0 - luminance * f.w, 0.0, 1.0);
+        color = mix(half3(luminance * gain), color * gain, 1.0 + .3 * (1.0 - gain));
+        luminance = dot(color, half3(.2126, .7152, .0722));
     }
-    color = (luminance * (face.z - face.y) + face.y) + (color - luminance) * face.x;
-    color = mix(color, faceFill.rgb, faceFill.a);
-    return mix(color, tint.rgb, tint.a);
+    color = (luminance * (f.z - f.y) + f.y) + (color - luminance) * f.x;
+    color = mix(color, half3(faceFill.rgb), half(faceFill.a));
+    return mix(color, half3(tint.rgb), half(tint.a));
 }
-float3 glassVibrant(float3 c) {
-    return float3(
-        dot(float3(1.1201999187, -.1894000024, -.0189999994), c),
-        dot(float3(-.0562999994, .9870999455, -.0190999992), c),
-        dot(float3(-.0562999994, -.1893000007, 1.1574000120), c)) + .1471000016;
+half3 glassVibrant(half3 c) {
+    return half3(
+        dot(half3(1.1201999187, -.1894000024, -.0189999994), c),
+        dot(half3(-.0562999994, .9870999455, -.0190999992), c),
+        dot(half3(-.0562999994, -.1893000007, 1.1574000120), c)) + half(.1471000016);
 }
 half4 main(float2 coord) {
     float2 p = coord + nodeOrigin;
@@ -481,8 +485,8 @@ half4 main(float2 coord) {
     }
     if (coverage <= 0.0 && key <= .000001) return half4(0.0);
 
-    float3 original = glassSample(coord);
-    float3 filtered = original;
+    half3 original = glassSample(coord);
+    half3 filtered = original;
     if (coverage > 0.0) {
         float2 grad = field.yz;
         if (lensHeight > 0.0 && depth < lensHeight) {
@@ -490,17 +494,17 @@ half4 main(float2 coord) {
         }
         float weight = clamp((field.x + density) / density, 0.0, 1.0) * .6;
         if (outerHeight > 0.0 && weight > 0.0) {
-            float3 outer = glassSample(coord + glassDisplacement(field.x, 1.0 / outerHeight, outerAmount) * grad);
+            half3 outer = glassSample(coord + glassDisplacement(field.x, 1.0 / outerHeight, outerAmount) * grad);
             filtered = mix(filtered, outer, weight);
         }
     }
 
-    float4 covered = (flatMode > 0.5 ? float4(flatFill.rgb * flatFill.a, flatFill.a) : float4(glassFace(filtered), 1.0)) * coverage;
+    half4 covered = (flatMode > 0.5 ? half4(flatFill.rgb * flatFill.a, flatFill.a) : half4(glassFace(filtered), 1.0)) * coverage;
     covered.rgb *= 1.0 - ring;
     covered.a = covered.a * (1.0 - ring) + ring;
 
     if (flatMode < 0.5 && key > .000001 && covered.a < 1.0) {
-        float3 corrected = min(glassFace(original), original);
+        half3 corrected = min(glassFace(original), original);
         covered.rgb += (1.0 - covered.a) * mix(original, corrected, key);
         covered.a = mix(covered.a, 1.0, key);
     }
@@ -521,9 +525,9 @@ half4 main(float2 coord) {
         mask = clamp(max(directional, strip * rimAlpha), 0.0, 1.0);
     }
     if (mask > 0.0) {
-        float3 actual = covered.rgb + (1.0 - covered.a) * original;
-        float3 light = flatMode > 0.5 ? float3(.34) : clamp(glassVibrant(actual), float3(-.75), float3(1.2));
-        covered = float4(light * mask + covered.rgb * (1.0 - mask), mask + covered.a * (1.0 - mask));
+        half3 actual = covered.rgb + (1.0 - covered.a) * original;
+        half3 light = flatMode > 0.5 ? half3(.34) : clamp(glassVibrant(actual), half3(-.75), half3(1.2));
+        covered = half4(light * mask + covered.rgb * (1.0 - mask), mask + covered.a * (1.0 - mask));
         covered.rgb += (rimLift * (.45 + .55 * pool)) * strip;
     }
     return half4(covered * surfaceOpacity);
