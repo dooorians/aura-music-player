@@ -39,7 +39,9 @@ internal class GlassMenuSession(
   private val source = RectF()
   private val throughRect = RectF()
   private val state = GlassSurfaceState()
-  private val rowsNode: RenderNode? = if (supportsGlass) RenderNode("GlassMenu.rows") else null
+  // Its rows draw each thing once and nothing over anything else (separators, titles, icons): its fade is applied to each drawing, with no
+  // offscreen layer for the group (an alpha below one made the render thread draw the rows into a layer of the menu's size, at each frame of it).
+  private val rowsNode: RenderNode? = if (supportsGlass) RenderNode("GlassMenu.rows").apply { setHasOverlappingRendering(false) } else null
   private var rowsDirty = true
   private val shown = RectF()
   private val captureBounds = RectF()
