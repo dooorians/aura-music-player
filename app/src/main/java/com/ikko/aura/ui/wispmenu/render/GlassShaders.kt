@@ -206,12 +206,14 @@ half4 main(float2 coord) {
     float depth = -field.x;
     float coverage = nativeGlassShapeCoverage(field);
     float key = depth < 2.0 ? nativeGlassStrokeKeyFill(field, density, keyThreshold) : 0.0;
+    // Out of the glass (and off its stroke) nothing is drawn: left before the ring, whose second reading of the field was made for every pixel
+    // of the node, those that draw nothing included. The ring is only used below, so what is drawn is the same.
+    if (coverage <= 0.0 && key <= .000001) return half4(0.0);
     float ring = 0.0;
     if (depth < 22.0 * density) {
         float shifted = liquidFieldGradient(p - float2(0.0, 8.0 * density)).x;
         ring = nativeGlassRingCoverage(shifted, coverage, density);
     }
-    if (coverage <= 0.0 && key <= .000001) return half4(0.0);
 
     float3 original = glassSample(coord);
     float3 filtered = original;

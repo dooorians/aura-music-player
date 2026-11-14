@@ -34,8 +34,11 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
   private val field = GlassGaussianField(minimumFieldStep)
   private val texture = GlassFieldTexture()
   private val nodeRect = Rect()
+  private val tightRect = Rect()
+  private val shapeReach = RectF()
   private val union = RectF()
   private var warmed = false
+  private var lastSmoothing = 0f
 
   init {
     warmField()
@@ -118,6 +121,7 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
   fun drawGlass(canvas: Canvas, backdrop: RenderNode, state: GlassSurfaceState, limits: Rect) {
     union.set(state.incoming)
     if (state.hasSource) union.union(state.source)
+    lastSmoothing = state.smoothing
     val t = state.materialProgress.coerceIn(0f, 1f)
     val config = state.config
     val trigger = state.trigger
@@ -135,6 +139,7 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     val guard = max(2f * density, max(config.blur, trigger.blur) * density * BlurReach) + 2f
     windowLimits.set(limits)
     clampedRect(nodeRect, state.captureBounds, guard, limits)
+    if (!tighten(nodeRect, guard)) return
     if (nodeRect.isEmpty) return
     val width = nodeRect.width()
     val height = nodeRect.height()
@@ -204,6 +209,8 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     record: (RecordingCanvas) -> Unit,
   ) {
     clampedRect(foregroundRect, state.captureBounds, PortalReach * density + 2f, windowLimits)
+    // Warped, the foreground is cut to the glass by the portal (nothing out of it is drawn): it needs no more room than the glass has.
+    if (warp && !tighten(foregroundRect, PortalReach * density + 2f)) return
     if (foregroundRect.isEmpty) return
     foregroundNode.setPosition(foregroundRect)
     if (warp) {
@@ -226,6 +233,27 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     canvas.drawRenderNode(foregroundNode)
   }
 
+  /**
+   * Cuts [out] (a node made for the whole of the capture: the menu at its full size, and the button) down to the glass as it is now, with the same
+   * [guard] round it. The shaders draw nothing out of the glass (its shape, grown by its smoothing and its edge), so a node the size of the glass
+   * draws the same pixels as one the size of the menu: while the bead is small, the GPU no longer works through the whole menu's area for it, at
+   * every frame. Never larger than [out]; snapped outwards to a grid of [Snap] pixels, so its size (and the layer behind it) changes seldom.
+   * False when the glass is not in [out] at all (nothing to draw).
+   */
+  private fun tighten(out: Rect, guard: Float): Boolean {
+    val reach = lastSmoothing * ShapeSmoothingReach + ShapeEdgeReach * density
+    shapeReach.set(union)
+    shapeReach.inset(-reach, -reach)
+    clampedRect(tightRect, shapeReach, guard, windowLimits)
+    tightRect.set(
+      floorTo(tightRect.left), floorTo(tightRect.top), ceilTo(tightRect.right), ceilTo(tightRect.bottom),
+    )
+    return out.intersect(tightRect)
+  }
+
+  private fun floorTo(v: Int) = Math.floorDiv(v, Snap) * Snap
+  private fun ceilTo(v: Int) = -Math.floorDiv(-v, Snap) * Snap
+
   private fun clampedRect(out: Rect, bounds: RectF, guard: Float, limits: Rect) {
     out.set(
       max(floor(bounds.left - guard).toInt(), limits.left),
@@ -244,6 +272,11 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     const val MorphBlur = 1.2f
     const val BlurReach = 2f
     const val PortalReach = 28f
+    // How far the glass's shape can reach past the rectangles it is made of: the smoothed field (a gaussian of the two shapes' distance, which
+    // moves its edge by at most about 1.25 of its spread) and the antialiased edge, with room to spare.
+    const val ShapeSmoothingReach = 1.5f
+    const val ShapeEdgeReach = 4f
+    const val Snap = 32
     const val WarmRounds = 40
     const val WarmSize = 32
     const val WarmAlpha = .004f
