@@ -285,7 +285,7 @@ internal class GlassMenuOverlay private constructor(
         if (finishing == 0) finishSession(notify = false) else running = true
       } else {
         val speed = active.anchor.config.speed
-        active.anchor.onSourceOpacity(active.crossfade)
+        active.anchor.onSourcePose(active.crossfade, active.lobeScale, active.lobeDx, active.lobeDy)
         if (active.tick(seconds * speed)) {
           active.anchor.onSessionFinished()
           finishing = LingerFrames

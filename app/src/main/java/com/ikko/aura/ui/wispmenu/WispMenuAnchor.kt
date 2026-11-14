@@ -54,8 +54,11 @@ internal class WispMenuAnchor(private val context: Context) {
   /** Called when the menu has drawn its first frame: the button can go, the bead is on it. */
   var onFirstFrame: () -> Unit = {}
 
-  /** Called at every frame with how much of the trigger shows (the menu's own number for it). */
-  var onSourceOpacity: (Float) -> Unit = {}
+  /**
+   * Called at every frame with where the real button should be drawn: how much of it shows, and the size and place of the glass it trades places with
+   * (as a scale of the button, and the move of its centre, in pixels). The button follows the bead, so the two are always the same disc.
+   */
+  var onSourcePose: (opacity: Float, scale: Float, dx: Float, dy: Float) -> Unit = { _, _, _, _ -> }
 
   private var glassRenderer: Any? = null
   private var contentNode: Any? = null

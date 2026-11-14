@@ -129,7 +129,7 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     val shadowGuard = shadowRadius * 2f + 9f * density + state.smoothing
     shadowRect.set(union.left - shadowGuard, union.top - shadowGuard, union.right + shadowGuard, union.bottom + shadowGuard)
     shadow.setFloatUniform("shadowParams", shadowRadius, .04f + .56f * t, 8f * density, .3f)
-    shadow.setFloatUniform("surfaceOpacity", state.surfaceOpacity)
+    shadow.setFloatUniform("surfaceOpacity", state.surfaceOpacity * state.shadowGain)
     canvas.drawRect(shadowRect, shadowPaint)
 
     val guard = max(2f * density, max(config.blur, trigger.blur) * density * BlurReach) + 2f

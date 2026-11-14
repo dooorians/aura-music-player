@@ -18,6 +18,9 @@ internal class GlassSurfaceState {
   var lensAmount = 0f
   var materialProgress = 0f
   var surfaceOpacity = 1f
+
+  /** How much of its shadow the glass casts: none once it is no larger than the button (which casts none), so no halo is left around it. */
+  var shadowGain = 1f
   var dark = true
   var pressX = 0f
   var pressY = 0f

@@ -74,6 +74,14 @@ internal class GlassMenuSession(
   /** How much of the real button shows: 1 while the glass is no larger than it, 0 once it is clearly larger (see [draw]). */
   var crossfade = 1f
     private set
+
+  /** The glass the real button trades places with: its size as a scale of the button, and where its centre is from the button's. */
+  var lobeScale = 1f
+    private set
+  var lobeDx = 0f
+    private set
+  var lobeDy = 0f
+    private set
   private val union = RectF()
   private var lastDraw = 0L
   private var firstCrossfade = true
@@ -211,11 +219,13 @@ internal class GlassMenuSession(
     // The bead and the real button trade places by a crossfade (see GlassMenuState.buttonAlpha), but only where they are about the same size: the
     // glass is the button's alone while it is no larger than the button (1.1 times), and the bead's alone from 1.9 times, whatever the menu's
     // springs say. The bead is as visible as the button is not.
+    state.shadowGain = 1f
     if (anchor.glass) {
       union.set(shown)
       union.union(frame.sourceLobe)
       val ratio = max(union.width(), union.height()) / max(max(anchor.width, anchor.height), 1)
-      val target = 1f - smoothstep((ratio - 1.1f) / 0.8f)
+
+      val target = 1f - smoothstep((ratio - 1.15f) / 0.5f)
       // At the pace of the eye, not of the springs (the glass crosses that range of sizes in a frame or two, and the handover was then a flash of
       // neither): it takes at least CrossfadeSeconds to go from one to the other.
       val now = System.nanoTime()
@@ -224,7 +234,16 @@ internal class GlassMenuSession(
       val step = dt / CrossfadeSeconds
       crossfade = if (firstCrossfade) target.also { firstCrossfade = false } else crossfade + (target - crossfade).coerceIn(-step, step)
     }
+    if (anchor.glass) {
+      val lobe = frame.sourceLobe
+      lobeScale = (lobe.width() / max(anchor.width, 1)).coerceIn(0.2f, 1.3f)
+      lobeDx = lobe.centerX() - source.centerX()
+      lobeDy = lobe.centerY() - source.centerY()
+    }
     state.surfaceOpacity = if (anchor.glass) 1f - crossfade else frame.contentProgress
+    // The real button casts no shadow: the bead's goes faster than the bead itself as the button takes its place (a faint halo, wider than the button,
+    // was left round it as the glass landed).
+    if (anchor.glass) state.shadowGain = (1f - crossfade) * (1f - crossfade)
     state.dark = content.dark
     state.config = anchor.config
     state.trigger = anchor.triggerConfig
@@ -474,7 +493,7 @@ internal class GlassMenuSession(
     const val MenuLift = .018f
     const val MenuPool = .03f
     const val MenuRimLift = .12f
-    const val CrossfadeSeconds = .14f
+    const val CrossfadeSeconds = .07f
     const val ButtonShareSpeed = 2.6f
     val PlateSlide = GlassSpringSpec(.85f, .13f)
     val PlateFade = GlassSpringSpec(1f, .14f)

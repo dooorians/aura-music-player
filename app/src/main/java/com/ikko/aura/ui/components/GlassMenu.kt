@@ -11,9 +11,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReusableComposeNode
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,15 +60,18 @@ class GlassMenuState internal constructor(private val context: Context) {
     var isOpen: Boolean by mutableStateOf(false)
         private set
 
-    /** How much of the trigger the menu says it shows, frame by frame: 1 at rest, 0 while the menu is out, and back to 1 as the glass goes back into it. */
-    private var sourceOpacity by mutableFloatStateOf(1f)
+    /** Where the menu says the real button is drawn, frame by frame: its opacity (1 at rest, 0 while the menu is out), and the size and place of the glass. */
+    private var pose by mutableStateOf(ButtonPose.Rest)
 
     /**
      * The button and the bead trade places by a crossfade: as the glass leaves the button (or comes back to it) the real button fades out (or in)
      * while the bead fades in (or out). The button is the real one, at the tint it has at rest, not a picture of it; the bead is glass of the same
      * recipe, so what the eye meets at the handover is two near-equal discs blending, not one replacing the other.
      */
-    val buttonAlpha: Float get() = if (visible) sourceOpacity else 1f
+    val buttonAlpha: Float get() = if (visible) pose.opacity else 1f
+    internal val buttonScale: Float get() = if (visible) pose.scale else 1f
+    internal val buttonDx: Float get() = if (visible) pose.dx else 0f
+    internal val buttonDy: Float get() = if (visible) pose.dy else 0f
 
     internal var items: List<GlassMenuItemRecord> = emptyList()
     internal var widthDp: Float? = null
@@ -108,8 +111,8 @@ class GlassMenuState internal constructor(private val context: Context) {
         a.rect.set(anchor.left, anchor.top, anchor.right, anchor.bottom)
         a.resetCapture()
         a.glass = triggerIsGlass
-        sourceOpacity = 1f
-        a.onSourceOpacity = { sourceOpacity = it }
+        pose = ButtonPose.Rest
+        a.onSourcePose = { opacity, scale, dx, dy -> pose = ButtonPose(opacity, scale, dx, dy) }
         a.onFirstFrame = { visible = true }
         a.menuWidth = widthDp
         a.alignment = if (alignStart) "start" else "auto"
@@ -119,7 +122,7 @@ class GlassMenuState internal constructor(private val context: Context) {
         a.onFinished = {
             visible = false
             isOpen = false
-            sourceOpacity = 1f
+            pose = ButtonPose.Rest
         }
         val overlay = GlassMenuOverlay.obtain(root)
         a.overlay = overlay
@@ -157,7 +160,22 @@ fun Modifier.glassMenuAnchor(state: GlassMenuState): Modifier = this
             state.anchorMoved()
         }
     }
-    .graphicsLayer { alpha = state.buttonAlpha }
+    // The real button is what the bead trades places with: it follows it (its size and its place) while it fades, so the two are one disc.
+    .graphicsLayer {
+        alpha = state.buttonAlpha
+        scaleX = state.buttonScale
+        scaleY = state.buttonScale
+        translationX = state.buttonDx
+        translationY = state.buttonDy
+    }
+
+/** Where the real button is drawn while a menu is out (see [GlassMenuState.buttonAlpha]). */
+@Immutable
+internal data class ButtonPose(val opacity: Float, val scale: Float, val dx: Float, val dy: Float) {
+    companion object {
+        val Rest = ButtonPose(1f, 1f, 0f, 0f)
+    }
+}
 
 // ---- the rows a screen declares ----
 
