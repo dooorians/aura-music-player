@@ -718,7 +718,7 @@ fun NowPlayingScreen(
                     contentDescription = "Sortie audio : ${uiState.audioOutput.deviceName ?: uiState.audioOutput.type.label()}",
                     onClick = { outputMenuState.open() },
                     left = true,
-                    modifier = Modifier.glassMenuAnchor(outputMenuState),
+                    glassModifier = Modifier.glassMenuAnchor(outputMenuState),
                 )
                 PlayerRoundButton(
                     icon = CupertinoIcons.Queue,
@@ -1728,13 +1728,15 @@ private fun PlayerRoundButton(
     onClick: () -> Unit,
     left: Boolean,
     modifier: Modifier = Modifier,
+    /** For the glass itself (96 design px), inside the 112 of the touch area: where a menu anchors, so its bead goes back into the button, not into the area. */
+    glassModifier: Modifier = Modifier,
 ) {
     // The same dark glass as the pages' round buttons (search, sort, shuffle), in a 112 design px touch area.
     @Suppress("UNUSED_PARAMETER") val unusedSide = left
     val u = designUnit()
     Box(modifier = modifier.size(u * 112f), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onClick),
+            Modifier.size(u * 96f).then(glassModifier).wispGlassButton(CircleShape, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, contentDescription, tint = rememberPlayerAccent(), modifier = Modifier.size(u * 44f))

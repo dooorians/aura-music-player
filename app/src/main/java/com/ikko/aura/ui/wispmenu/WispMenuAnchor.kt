@@ -54,6 +54,9 @@ internal class WispMenuAnchor(private val context: Context) {
   /** Called when the menu has drawn its first frame: the button can go, the bead is on it. */
   var onFirstFrame: () -> Unit = {}
 
+  /** Called at every frame with how much of the trigger shows (the menu's own number for it). */
+  var onSourceOpacity: (Float) -> Unit = {}
+
   private var glassRenderer: Any? = null
   private var contentNode: Any? = null
 

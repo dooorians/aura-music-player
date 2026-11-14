@@ -13,14 +13,13 @@ import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -61,11 +60,15 @@ class GlassMenuState internal constructor(private val context: Context) {
     var isOpen: Boolean by mutableStateOf(false)
         private set
 
+    /** How much of the trigger the menu says it shows, frame by frame: 1 at rest, 0 while the menu is out, and back to 1 as the glass goes back into it. */
+    private var sourceOpacity by mutableFloatStateOf(1f)
+
     /**
-     * The button is hidden for as long as the menu is out: the bead of glass carries its picture (taken as the menu opens) and, going back into it,
-     * is the same picture as the button, which takes its place again then.
+     * The button and the bead trade places by a crossfade: as the glass leaves the button (or comes back to it) the real button fades out (or in)
+     * while the bead fades in (or out). The button is the real one, at the tint it has at rest, not a picture of it; the bead is glass of the same
+     * recipe, so what the eye meets at the handover is two near-equal discs blending, not one replacing the other.
      */
-    val buttonAlpha: Float get() = if (visible) 0f else 1f
+    val buttonAlpha: Float get() = if (visible) sourceOpacity else 1f
 
     internal var items: List<GlassMenuItemRecord> = emptyList()
     internal var widthDp: Float? = null
@@ -98,35 +101,6 @@ class GlassMenuState internal constructor(private val context: Context) {
 
     private var triggerIsGlass = true
 
-    private var restShot: android.graphics.Bitmap? = null
-    private var restShotAt = 0L
-
-    /**
-     * The finger has just touched the button: the frame on screen still shows it at rest (the press is drawn from the next one), so it is
-     * photographed now, for the way back.
-     */
-    internal fun touched() {
-        if (isOpen || visible || anchor == Rect.Zero) return
-        val window = context.activity()?.window ?: return
-        val w = anchor.width.toInt()
-        val h = anchor.height.toInt()
-        if (w <= 0 || h <= 0) return
-        val shot = runCatching { android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888) }.getOrNull() ?: return
-        val area = android.graphics.Rect(anchor.left.toInt(), anchor.top.toInt(), anchor.left.toInt() + w, anchor.top.toInt() + h)
-        val at = android.os.SystemClock.uptimeMillis()
-        android.view.PixelCopy.request(window, area, shot, { result ->
-            if (result == android.view.PixelCopy.SUCCESS) {
-                restShot = shot
-                restShotAt = at
-            }
-        }, android.os.Handler(android.os.Looper.getMainLooper()))
-    }
-
-    private companion object {
-        /** A photograph at rest older than this is not the button any more (the page may have changed). */
-        const val RestShotFreshMs = 3_000L
-    }
-
     fun open() {
         if (isOpen || visible || items.isEmpty() || anchor == Rect.Zero) return
         val root = context.activity()?.window?.decorView as? ViewGroup ?: return
@@ -134,6 +108,8 @@ class GlassMenuState internal constructor(private val context: Context) {
         a.rect.set(anchor.left, anchor.top, anchor.right, anchor.bottom)
         a.resetCapture()
         a.glass = triggerIsGlass
+        sourceOpacity = 1f
+        a.onSourceOpacity = { sourceOpacity = it }
         a.onFirstFrame = { visible = true }
         a.menuWidth = widthDp
         a.alignment = if (alignStart) "start" else "auto"
@@ -143,32 +119,13 @@ class GlassMenuState internal constructor(private val context: Context) {
         a.onFinished = {
             visible = false
             isOpen = false
+            sourceOpacity = 1f
         }
         val overlay = GlassMenuOverlay.obtain(root)
         a.overlay = overlay
         overlay.register(a)
         isOpen = true
-        // The button is photographed as it is (a frame or two), so the glass can carry it as its own content while the menu is out.
-        val window = context.activity()?.window
-        val w = a.rect.width().toInt()
-        val h = a.rect.height().toInt()
-        val shot = if (window != null && w > 0 && h > 0) {
-            runCatching { android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888) }.getOrNull()
-        } else null
-        a.picture = null
-        if (window == null || shot == null || !a.glass) {
-            overlay.open(a, null)
-            return
-        }
-        val area = android.graphics.Rect(a.rect.left.toInt(), a.rect.top.toInt(), a.rect.left.toInt() + w, a.rect.top.toInt() + h)
-        // The button is photographed as it is now, lit by the press: the bead it becomes as the menu opens. The way back carries the photograph taken
-        // as the finger touched it, at rest (see touched): the button the bead then gives way to has let the press go by then.
-        a.restPicture = restShot?.takeIf { android.os.SystemClock.uptimeMillis() - restShotAt < RestShotFreshMs }
-        android.view.PixelCopy.request(window, area, shot, { result ->
-            if (!isOpen) return@request
-            if (result == android.view.PixelCopy.SUCCESS) a.picture = shot
-            overlay.open(a, null)
-        }, android.os.Handler(android.os.Looper.getMainLooper()))
+        overlay.open(a, null)
     }
 
     /** The button moved (a page scrolled, a layout changed): the menu opens from, and goes back into, where it is now. */
@@ -201,15 +158,6 @@ fun Modifier.glassMenuAnchor(state: GlassMenuState): Modifier = this
         }
     }
     .graphicsLayer { alpha = state.buttonAlpha }
-    // A finger landing on the button (seen before the button itself takes it): the button is photographed at rest, for the way back.
-    .pointerInput(state) {
-        awaitPointerEventScope {
-            while (true) {
-                val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                if (event.changes.any { it.changedToDownIgnoreConsumed() }) state.touched()
-            }
-        }
-    }
 
 // ---- the rows a screen declares ----
 
