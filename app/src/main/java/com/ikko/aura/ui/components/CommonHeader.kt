@@ -73,24 +73,21 @@ fun CommonHeader(
     // The header holds the buttons only: the title belongs to each page (see [PageTitle]), so it slides with its page when the pages slide
     // and goes up with its scroll, like every other element of the page.
     Box(modifier.fillMaxWidth().height(u * 236f)) {
-        Box(
+        // The search and the profile, gathered in one capsule at the right of the page's margin.
+        GlassButtonGroup(
             Modifier
-                .offset(x = u * 832f, y = u * 112f)
-                .heroRipple(baseAlpha = groupAlpha, shiftX = shiftX, withFirst = true)
-                .size(u * 96f)
-                .wispGlassButton(CircleShape, onClick = onSearch, enabled = enabled),
-            contentAlignment = Alignment.Center,
+                .align(Alignment.TopEnd)
+                .offset(x = -(u * 40f), y = u * 112f)
+                .heroRipple(baseAlpha = groupAlpha, shiftX = shiftX, withFirst = true),
         ) {
+        GroupButton(onClick = onSearch, enabled = enabled) {
             Icon(CupertinoIcons.Search, "Rechercher", tint = ink, modifier = Modifier.size(u * 44f))
         }
-        Box(
-            Modifier
-                .offset(x = u * 944f, y = u * 112f)
-                .heroRipple(baseAlpha = groupAlpha, shiftX = shiftX, withFirst = true)
-                .size(u * 96f)
-                .then(if (profileAnchor != null && profileTripKey != null) Modifier.heroAnchor(profileTripKey, profileAnchor) else Modifier)
-                .wispGlassButton(CircleShape, onClick = onProfile, enabled = enabled),
-            contentAlignment = Alignment.Center,
+        GroupDivider()
+        GroupButton(
+            onClick = onProfile,
+            enabled = enabled,
+            modifier = Modifier.then(if (profileAnchor != null && profileTripKey != null) Modifier.heroAnchor(profileTripKey, profileAnchor) else Modifier),
         ) {
             if (profileUri != null) {
                 AlbumArt(
@@ -100,6 +97,7 @@ fun CommonHeader(
             } else {
                 Icon(CupertinoIcons.PersonFilled, "Profil et réglages", tint = Color(0xFFC4C4CD), modifier = Modifier.size(u * 48f))
             }
+        }
         }
     }
 }
