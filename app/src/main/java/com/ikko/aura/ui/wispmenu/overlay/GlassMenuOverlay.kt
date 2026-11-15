@@ -131,7 +131,7 @@ internal class GlassMenuOverlay private constructor(
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
   private fun drawGlass(canvas: Canvas, active: GlassMenuSession?) {
     val node = backdrop ?: return
-    run {
+    if (active?.anchor?.frost == null) run {
       node.setPosition(limits)
       val recording = node.beginRecording(width, height)
       recording.drawColor(if (anchors.firstOrNull()?.isDark() != false) Color.BLACK else Color.WHITE)

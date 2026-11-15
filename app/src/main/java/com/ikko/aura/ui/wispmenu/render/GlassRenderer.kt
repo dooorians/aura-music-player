@@ -18,6 +18,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal class GlassRenderer(private val density: Float, private val minimumFieldStep: Float) {
@@ -38,6 +39,11 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
   private val tightRect = Rect()
   private val shapeReach = RectF()
   private val glassClip = RectF()
+  private val frostPath = android.graphics.Path()
+  private val frostRect = RectF()
+  private val frostPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+  private val frostFill = Paint(Paint.ANTI_ALIAS_FLAG)
+  private val frostRim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
   private val union = RectF()
   private var warmed = false
   private var lastSmoothing = 0f
@@ -217,6 +223,45 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     canvas.restoreToCount(save)
   }
 
+  /**
+   * The menu as a frosted panel (BitChord's): the shadow, then the still (see [FrostStill]) drawn through the panel's shape, a veil of the panel's own
+   * colour over it, and a hairline rim. No shader, no blur, no backdrop: one picture and two fills.
+   */
+  fun drawFrost(canvas: Canvas, frost: android.graphics.Bitmap, state: GlassSurfaceState, limits: Rect) {
+    windowLimits.set(limits)
+    union.set(state.incoming)
+    lastSmoothing = state.smoothing
+    val t = state.materialProgress.coerceIn(0f, 1f)
+    val shadowRadius = (4f + 20f * t) * density
+    val shadowGuard = shadowRadius * 2f + 9f * density + state.smoothing
+    shadowRect.set(union.left - shadowGuard, union.top - shadowGuard, union.right + shadowGuard, union.bottom + shadowGuard)
+    shadow.setFloatUniform("shadowParams", shadowRadius, .04f + .56f * t, 8f * density, .3f)
+    shadow.setFloatUniform("surfaceOpacity", state.surfaceOpacity)
+    if (state.surfaceOpacity > .001f) drawShadow(canvas)
+
+    val opacity = state.surfaceOpacity.coerceIn(0f, 1f)
+    frostPath.reset()
+    frostPath.addRoundRect(state.incoming, state.radiusX, state.radiusY, android.graphics.Path.Direction.CW)
+    val save = canvas.save()
+    canvas.clipPath(frostPath)
+    frostPaint.alpha = (255f * opacity).roundToInt()
+    frostRect.set(limits)
+    canvas.drawBitmap(frost, null, frostRect, frostPaint)
+    frostFill.color = Color.argb((255f * FrostFillAlpha * opacity).roundToInt(), 0x1C, 0x1C, 0x1E)
+    canvas.drawRoundRect(state.incoming, state.radiusX, state.radiusY, frostFill)
+    canvas.restoreToCount(save)
+    frostRim.strokeWidth = .5f * density
+    frostRim.color = Color.argb((255f * .10f * opacity).roundToInt(), 255, 255, 255)
+    canvas.drawRoundRect(state.incoming, state.radiusX, state.radiusY, frostRim)
+  }
+
+  /** Clips [canvas] to the frosted panel's shape as [drawFrost] last drew it, so what is drawn over it (its rows) never spills out of it; returns the count to restore. */
+  fun clipToFrost(canvas: Canvas): Int {
+    val save = canvas.save()
+    canvas.clipPath(frostPath)
+    return save
+  }
+
   fun drawForeground(
     canvas: Canvas, state: GlassSurfaceState, warp: Boolean, portalBlur: Float,
     record: (RecordingCanvas) -> Unit,
@@ -323,6 +368,9 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     const val ShapeSmoothingReach = 1.5f
     const val ShapeEdgeReach = 4f
     const val Snap = 32
+
+    /** The panel's veil: BitChord's charcoal at 60 %. */
+    const val FrostFillAlpha = .60f
     const val ShadowReduction = 2
     const val WarmRounds = 40
     const val WarmSize = 32

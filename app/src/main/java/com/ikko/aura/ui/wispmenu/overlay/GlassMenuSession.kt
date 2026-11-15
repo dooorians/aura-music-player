@@ -256,12 +256,13 @@ internal class GlassMenuSession(
     applyLight(frame.contentProgress)
     val renderer = anchor.renderer(density)
     renderer.prepare(state)
-    renderer.drawGlass(canvas, backdrop, state, limits)
+    val frost = anchor.frost
+    if (frost != null) renderer.drawFrost(canvas, frost, state, limits) else renderer.drawGlass(canvas, backdrop, state, limits)
 
     val rows = recordRows() ?: return
     val width = target.width()
     val height = target.height()
-    val zoom = frame.contentZoom
+    val zoom = if (frost != null) 1f else frame.contentZoom
     rows.setPivotX(0f)
     rows.setPivotY(0f)
     rows.setScaleX(shown.width() / width * zoom)
@@ -269,7 +270,7 @@ internal class GlassMenuSession(
     rows.setTranslationX(shown.left + shown.width() * .5f * (1f - zoom))
     rows.setTranslationY(shown.top + shown.height() * .5f * (1f - zoom))
     rows.setAlpha(frame.rowsOpacity)
-    val morphBlur = anchor.config.morphBlur
+    val morphBlur = if (frost != null) 0f else anchor.config.morphBlur
     rows.setRenderEffect(rowsBlur.of(frame.contentBlur * morphBlur / max(min(rows.scaleX, rows.scaleY), MinimumRowsScale)))
 
     val trigger = anchor.recordContent(goingBack = !expanded)
@@ -299,13 +300,16 @@ internal class GlassMenuSession(
       plate.setTranslationY(rows.translationY)
       plate.setAlpha(frame.rowsOpacity)
     }
-    renderer.drawForeground(canvas, state, animating, frame.portalBlur * morphBlur) { recording ->
+    // The glass's portal cuts the rows to its shape; the frosted panel has none, so the rows are cut to it here.
+    val frostSave = if (frost != null) renderer.clipToFrost(canvas) else -1
+    renderer.drawForeground(canvas, state, animating && frost == null, frame.portalBlur * morphBlur) { recording ->
       if (anchor.glass && frame.sourceOpacity > .001f) recording.drawRenderNode(trigger)
       if (frame.rowsOpacity > .001f) {
         if (plate != null) recording.drawRenderNode(plate)
         recording.drawRenderNode(rows)
       }
     }
+    if (frostSave >= 0) canvas.restoreToCount(frostSave)
     if (!anchor.glass && frame.sourceOpacity > .001f) canvas.drawRenderNode(trigger)
   }
 

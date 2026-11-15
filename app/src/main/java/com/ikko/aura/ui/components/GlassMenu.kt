@@ -110,7 +110,9 @@ class GlassMenuState internal constructor(private val context: Context) {
         val a = wisp ?: WispMenuAnchor(context).also { wisp = it }
         a.rect.set(anchor.left, anchor.top, anchor.right, anchor.bottom)
         a.resetCapture()
-        a.glass = triggerIsGlass
+        val frosted = com.ikko.aura.ui.wispmenu.render.FrostStill.enabled()
+        a.frost = null
+        a.glass = triggerIsGlass && !frosted
         pose = ButtonPose.Rest
         a.onSourcePose = { opacity, scale, dx, dy -> pose = ButtonPose(opacity, scale, dx, dy) }
         a.onFirstFrame = { visible = true }
@@ -123,12 +125,26 @@ class GlassMenuState internal constructor(private val context: Context) {
             visible = false
             isOpen = false
             pose = ButtonPose.Rest
+            a.frost = null
         }
         val overlay = GlassMenuOverlay.obtain(root)
         a.overlay = overlay
         overlay.register(a)
         isOpen = true
-        overlay.open(a, null)
+        if (frosted) {
+            // The still of the window is taken, and blurred, before the panel grows over it (BitChord waits for its own the same way).
+            val window = context.activity()?.window
+            if (window == null) {
+                overlay.open(a, null)
+            } else {
+                com.ikko.aura.ui.wispmenu.render.FrostStill.capture(window, context.resources.displayMetrics.density) { still ->
+                    a.frost = still
+                    overlay.open(a, null)
+                }
+            }
+        } else {
+            overlay.open(a, null)
+        }
     }
 
     /** The button moved (a page scrolled, a layout changed): the menu opens from, and goes back into, where it is now. */

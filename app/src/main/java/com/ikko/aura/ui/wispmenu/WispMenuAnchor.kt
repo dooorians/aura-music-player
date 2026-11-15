@@ -40,6 +40,9 @@ internal class WispMenuAnchor(private val context: Context) {
   var fontFamily: String? = null
   var alignment = "auto"
 
+  /** The frost still under the panel (see FrostStill): when there is one, the menu is a frosted panel and not a lens of glass. */
+  var frost: android.graphics.Bitmap? = null
+
   /** The trigger's glass is drawn by the menu while it is open (the lobe the menu grows from); at rest Compose draws it. */
   var glass = true
   val drawsGlass = false
