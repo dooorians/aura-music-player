@@ -2096,6 +2096,7 @@ private fun TabPager(
             val profileTripHero = com.ikko.aura.ui.components.LocalHero.current
             val profileAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
             val profileTripKey = com.ikko.aura.navigation.settingsTripKey(AuraDestination.Settings.route)
+            val titleScrollHeld = remember { floatArrayOf(0f) }
             com.ikko.aura.ui.components.CommonHeader(
                 enabled = !headerGone,
                 profileUri = profileUri,
@@ -2113,9 +2114,16 @@ private fun TabPager(
                 profileTripKey = profileTripKey,
                 // The title is a line of the page as far as the scroll goes: it goes up with it and leaves, and is back when the page is back at
                 // its top. The buttons do not move.
+                //
+                // While the pages slide between Home and Library the title does not move up or down: it holds where the page it left had it (the
+                // two pages may be scrolled differently, and the scroll of one blending into the other's moved the title for the length of the
+                // swipe). It takes the place the page it arrives on gives it when the swipe has ended.
                 titleScroll = {
-                    val p = motion.p.coerceIn(0f, 1f)
-                    (homeScrollPx.floatValue * (1f - p) + libraryScrollPx.floatValue * p).coerceAtLeast(0f)
+                    val p = motion.p
+                    if (p <= 0.001f || p >= 0.999f) {
+                        titleScrollHeld[0] = (if (p >= 0.5f) libraryScrollPx.floatValue else homeScrollPx.floatValue).coerceAtLeast(0f)
+                    }
+                    titleScrollHeld[0]
                 },
                 progress = { motion.p },
                 ink = palette.ink,
