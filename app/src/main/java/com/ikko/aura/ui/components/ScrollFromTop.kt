@@ -43,7 +43,11 @@ class ScrollFromTop {
             previousRow = row
             previousOffset = info.offset.y
         }
-        val firstRow = infos.firstOrNull()?.row ?: 0
+        // The first visible line is the one the grid's own offset counts from: lines already past the content's start but still drawn in its padding
+        // come before it in the list of visible items.
+        val firstIndex = state.firstVisibleItemIndex
+        var firstRow = infos.firstOrNull()?.row ?: 0
+        for (info in infos) if (info.index == firstIndex) { firstRow = info.row; break }
         return reading(firstRow, state.firstVisibleItemScrollOffset)
     }
 
