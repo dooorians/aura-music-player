@@ -317,6 +317,8 @@ internal fun LibraryPageHeader(
     onAi: (() -> Unit)? = null,
     /** How much of the header shows, read while drawing (its spring then moves the layer and recomposes nothing). */
     visibleProgress: () -> Float = { 1f },
+    /** How far the title has risen towards the very top, in pixels (0 at rest): it follows the list's scroll and stops there, the buttons stay. */
+    titleRise: () -> Float = { 0f },
 ) {
     val u = designUnit()
     val libraryHero = LocalHero.current
@@ -354,6 +356,7 @@ internal fun LibraryPageHeader(
             maxLines = 1,
             modifier = Modifier
                 .offset(x = u * 40f, y = u * 112f)
+                .graphicsLayer { translationY = -titleRise() }
                 // After the menu's own title has cleared (110 ms): the two are never on screen together.
                 .heroRise(4),
         )

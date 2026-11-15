@@ -69,6 +69,8 @@ fun CommonHeader(
     /** Where the profile picture is, for the trip that opens the settings from it (null: the picture opens them without one). */
     profileAnchor: HeroAnchor? = null,
     profileTripKey: String? = null,
+    /** How far the title has risen towards the very top, in pixels (0 at rest): it follows the page's scroll and stops there, the buttons stay. */
+    titleRise: () -> Float = { 0f },
 ) {
     val u = designUnit()
     Box(modifier.fillMaxWidth().height(u * 236f)) {
@@ -85,6 +87,7 @@ fun CommonHeader(
                     baseAlpha = { 0.42f * groupAlpha() },
                     shiftX = shiftX,
                     withFirst = true,
+                    shiftY = { -titleRise() },
                 ),
         )
         Box(

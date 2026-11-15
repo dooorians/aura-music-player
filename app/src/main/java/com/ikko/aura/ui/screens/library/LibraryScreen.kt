@@ -572,6 +572,9 @@ fun LibraryScreen(
                             }
                         }
 
+                        // The title rises with the list's scroll to the very top and stays there (the buttons do not move).
+                        val pageScroll = com.ikko.aura.LocalLibraryScrollPx.current
+                        val titleRisePx = with(density) { com.ikko.aura.ui.components.designUnit().toPx() } * com.ikko.aura.TITLE_PIN_RISE
                         LibraryPageHeader(
                             filter = page,
                             count = pageCount,
@@ -589,6 +592,7 @@ fun LibraryScreen(
                             onCreate = { creatingPlaylist = true },
                             onAi = if (deckReady) openDeck else null,
                             visibleProgress = { subMenuHeaderVisible.value },
+                            titleRise = { (pageScroll?.floatValue ?: 0f).coerceIn(0f, titleRisePx) },
                         )
                     }
                     }

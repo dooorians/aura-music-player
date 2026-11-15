@@ -1062,6 +1062,8 @@ fun Modifier.heroRipple(
     baseAlpha: (() -> Float)? = null,
     shiftX: (() -> Float)? = null,
     withFirst: Boolean = false,
+    /** How far the layer is carried down (negative: up), in pixels, read while drawing. */
+    shiftY: (() -> Float)? = null,
 ): Modifier {
     val center = remember { floatArrayOf(Float.NaN, Float.NaN) }
     val unitPx = with(LocalDensity.current) { designUnit().toPx() }
@@ -1079,6 +1081,7 @@ fun Modifier.heroRipple(
             if (blend != null) blendMode = blend
             val base = baseAlpha?.invoke() ?: 1f
             if (shiftX != null) translationX = shiftX()
+            if (shiftY != null) translationY = shiftY()
             alpha = base
             if (hero.phase == HeroPhase.Idle) return@graphicsLayer
             if (pageKey != null && hero.matchesTarget(pageKey)) return@graphicsLayer
