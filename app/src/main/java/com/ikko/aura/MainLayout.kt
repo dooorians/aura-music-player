@@ -678,9 +678,6 @@ private const val HERO_KEEP_ALIVE_MS = 820
  */
 private const val KEEP_ALIVE_SCALE = 0.999f
 
-/** How far (design pixels) a pinned title rises from its place towards the very top, under the status bar. */
-internal const val TITLE_PIN_RISE = 40f
-
 /** The player stepping aside for a page a trip of the hero goes to, and back over it. */
 private const val PLAYER_STEP_ASIDE_MS = 180
 private const val PLAYER_STEP_BACK_MS = 160
@@ -2114,10 +2111,11 @@ private fun TabPager(
                 },
                 profileAnchor = profileAnchor,
                 profileTripKey = profileTripKey,
-                // The title rises with the page's scroll to the very top, and stays there; the buttons do not move.
-                titleRise = {
+                // The title is a line of the page as far as the scroll goes: it goes up with it and leaves, and is back when the page is back at
+                // its top. The buttons do not move.
+                titleScroll = {
                     val p = motion.p.coerceIn(0f, 1f)
-                    (homeScrollPx.floatValue * (1f - p) + libraryScrollPx.floatValue * p).coerceIn(0f, unitPx * TITLE_PIN_RISE)
+                    (homeScrollPx.floatValue * (1f - p) + libraryScrollPx.floatValue * p).coerceAtLeast(0f)
                 },
                 progress = { motion.p },
                 ink = palette.ink,
