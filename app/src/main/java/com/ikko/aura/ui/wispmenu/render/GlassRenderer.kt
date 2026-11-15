@@ -25,6 +25,7 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
   private val shadow = RuntimeShader(GlassShadowShader)
   private val shadowPaint = Paint().apply { shader = shadow }
   private val shadowRect = RectF()
+  private val shadowNode = RenderNode("GlassMenu.shadow")
   private val foregroundRect = Rect()
   private val warmPaint = Paint().apply { color = Color.WHITE }
   private val windowLimits = Rect()
@@ -134,7 +135,8 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     shadowRect.set(union.left - shadowGuard, union.top - shadowGuard, union.right + shadowGuard, union.bottom + shadowGuard)
     shadow.setFloatUniform("shadowParams", shadowRadius, .04f + .56f * t, 8f * density, .3f)
     shadow.setFloatUniform("surfaceOpacity", state.surfaceOpacity * state.shadowGain)
-    canvas.drawRect(shadowRect, shadowPaint)
+    // Nothing to draw at no opacity (the button's turn, once the glass is back in it): not even the layer.
+    if (state.surfaceOpacity * state.shadowGain > .001f) drawShadow(canvas)
 
     val guard = max(2f * density, max(config.blur, trigger.blur) * density * BlurReach) + 2f
     windowLimits.set(limits)
@@ -254,6 +256,36 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
   private fun floorTo(v: Int) = Math.floorDiv(v, Snap) * Snap
   private fun ceilTo(v: Int) = -Math.floorDiv(-v, Snap) * Snap
 
+  /**
+   * The shadow is a soft gradient (its edge is 10 to 60 px wide), and its shader reads the field at every pixel of a rectangle that is wider than
+   * the menu by its guard on each side: it is worked out into a layer of half the size, and enlarged by the GPU's own filtering. The enlarged
+   * gradient is the same to within a fraction of a level (it is smooth over several pixels); the shader runs for a quarter of the pixels.
+   */
+  private fun drawShadow(canvas: Canvas) {
+    val factor = ShadowReduction
+    val left = floor(shadowRect.left)
+    val top = floor(shadowRect.top)
+    val w = ceil(shadowRect.right - left).toInt()
+    val h = ceil(shadowRect.bottom - top).toInt()
+    val sw = (w + factor - 1) / factor
+    val sh = (h + factor - 1) / factor
+    val k = 1f / factor
+    shadowNode.setPosition(0, 0, sw, sh)
+    shadowNode.setUseCompositingLayer(true, null)
+    val recording = shadowNode.beginRecording(sw, sh)
+    recording.scale(k, k)
+    recording.translate(-left, -top)
+    recording.drawRect(left, top, left + sw * factor, top + sh * factor, shadowPaint)
+    shadowNode.endRecording()
+    shadowNode.setPivotX(0f)
+    shadowNode.setPivotY(0f)
+    shadowNode.setScaleX(factor.toFloat())
+    shadowNode.setScaleY(factor.toFloat())
+    shadowNode.setTranslationX(left)
+    shadowNode.setTranslationY(top)
+    canvas.drawRenderNode(shadowNode)
+  }
+
   private fun clampedRect(out: Rect, bounds: RectF, guard: Float, limits: Rect) {
     out.set(
       max(floor(bounds.left - guard).toInt(), limits.left),
@@ -265,6 +297,7 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
 
   fun release() {
     glassNode.discardDisplayList()
+    shadowNode.discardDisplayList()
     foregroundNode.discardDisplayList()
   }
 
@@ -277,6 +310,7 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     const val ShapeSmoothingReach = 1.5f
     const val ShapeEdgeReach = 4f
     const val Snap = 32
+    const val ShadowReduction = 2
     const val WarmRounds = 40
     const val WarmSize = 32
     const val WarmAlpha = .004f
