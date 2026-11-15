@@ -37,6 +37,7 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
   private val nodeRect = Rect()
   private val tightRect = Rect()
   private val shapeReach = RectF()
+  private val glassClip = RectF()
   private val union = RectF()
   private var warmed = false
   private var lastSmoothing = 0f
@@ -203,7 +204,17 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     recording.translate(-nodeRect.left.toFloat(), -nodeRect.top.toFloat())
     recording.drawRenderNode(backdrop)
     glassNode.endRecording()
+    // The node is made as large as the blur needs (its reach beyond the glass), but the shader's output is only wanted within the glass: cut to
+    // it (grown by what the shape can reach), the shader is run for the glass and not for the margin the blur needed. The blur still reads
+    // what it needs: the layer is made as large as the clipped area's blur input.
+    val cut = glassClip
+    cut.set(union)
+    val grow = lastSmoothing * ShapeSmoothingReach + ShapeEdgeReach * density + 2f
+    cut.inset(-grow, -grow)
+    val save = canvas.save()
+    canvas.clipRect(cut)
     canvas.drawRenderNode(glassNode)
+    canvas.restoreToCount(save)
   }
 
   fun drawForeground(
@@ -211,8 +222,9 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     record: (RecordingCanvas) -> Unit,
   ) {
     clampedRect(foregroundRect, state.captureBounds, PortalReach * density + 2f, windowLimits)
-    // Warped, the foreground is cut to the glass by the portal (nothing out of it is drawn): it needs no more room than the glass has.
-    if (warp && !tighten(foregroundRect, PortalReach * density + 2f)) return
+    // Warped, the foreground is cut to the glass by the portal (nothing out of it is drawn), and the bend samples it from within the glass (the
+    // displacement goes inward): it needs no more room than the glass has, with a margin for the edge.
+    if (warp && !tighten(foregroundRect, WarpReach * density)) return
     if (foregroundRect.isEmpty) return
     foregroundNode.setPosition(foregroundRect)
     if (warp) {
@@ -305,6 +317,7 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     const val MorphBlur = 1.2f
     const val BlurReach = 2f
     const val PortalReach = 28f
+    const val WarpReach = 6f
     // How far the glass's shape can reach past the rectangles it is made of: the smoothed field (a gaussian of the two shapes' distance, which
     // moves its edge by at most about 1.25 of its spread) and the antialiased edge, with room to spare.
     const val ShapeSmoothingReach = 1.5f
