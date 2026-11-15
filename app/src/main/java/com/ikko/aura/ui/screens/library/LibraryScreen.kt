@@ -572,17 +572,6 @@ fun LibraryScreen(
                             }
                         }
 
-                        // The header is pinned: what scrolls under it fades out before it (as on Home and the library's menu), from the list's
-                        // scroll; under the header, over the list.
-                        val pageScroll = com.ikko.aura.LocalLibraryScrollPx.current
-                        val scrimRamp = with(density) { com.ikko.aura.ui.components.designUnit().toPx() } * 120f
-                        com.ikko.aura.ui.screens.album.ProgressiveTopScrim(
-                            strength = { ((pageScroll?.floatValue ?: 0f) / scrimRamp).coerceIn(0f, 1f) },
-                            modifier = Modifier.align(Alignment.TopCenter),
-                            pageColor = com.ikko.aura.ui.components.LocalEctoPalette.current.ground,
-                            height = 150.dp,
-                            solid = 0.62f,
-                        )
                         LibraryPageHeader(
                             filter = page,
                             count = pageCount,

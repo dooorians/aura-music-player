@@ -2082,17 +2082,6 @@ private fun TabPager(
                     if (isTabsRoute) headerScrim?.floatValue = currentStrength
                 }
             }
-            // The header is pinned (its title and its buttons stay), so the page that scrolls under it fades out before it, as the scroll goes on:
-            // under the header, over the page. The page's own base colour, so the fade melts into it.
-            com.ikko.aura.ui.screens.album.ProgressiveTopScrim(
-                // Not over a page of the library (it has its own header, above its own scrim).
-                strength = { (headerScrim?.floatValue ?: 0f) * (1f - libraryPageProgress.floatValue).coerceIn(0f, 1f) },
-                modifier = Modifier.align(Alignment.TopCenter),
-                pageColor = palette.ground,
-                // The header's own room (a title 196 px down, its buttons 208) and a fade below it.
-                height = 150.dp,
-                solid = 0.62f,
-            )
             // One header for Home and Library, outside the pager: it stays put while the pages slide under it.
             val settingsVm: SettingsViewModel = hiltViewModel()
             val profileUri by settingsVm.profileImageUri.collectAsStateWithLifecycle()
