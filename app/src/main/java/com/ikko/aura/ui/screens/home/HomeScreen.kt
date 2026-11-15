@@ -196,6 +196,7 @@ fun HomeScreen(
                 sharedHomeScroll?.floatValue = px
             }
         }
+        Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = homeListState,
             modifier = Modifier.fillMaxSize(),
@@ -290,6 +291,12 @@ fun HomeScreen(
                     onUnopenable = viewModel::markUnopenable,
                 )
             }
+        }
+        // The page's own title: it slides with the page, and goes up with the list's scroll.
+        com.ikko.aura.ui.components.PageTitle(
+            text = "Accueil",
+            scroll = { if (homeListState.firstVisibleItemIndex > 0) 1000f else homeListState.firstVisibleItemScrollOffset.toFloat() },
+        )
         }
     }
 }

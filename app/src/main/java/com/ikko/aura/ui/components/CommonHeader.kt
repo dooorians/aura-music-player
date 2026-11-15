@@ -57,7 +57,6 @@ fun CommonHeader(
     profileUri: String?,
     onSearch: () -> Unit,
     onProfile: () -> Unit,
-    progress: () -> Float,
     ink: Color,
     modifier: Modifier = Modifier,
     /** How much of the whole header shows (it folds away with the library's scroll, and goes with a pushed page). */
@@ -69,27 +68,11 @@ fun CommonHeader(
     /** Where the profile picture is, for the trip that opens the settings from it (null: the picture opens them without one). */
     profileAnchor: HeroAnchor? = null,
     profileTripKey: String? = null,
-    /** How far the page has scrolled, in pixels (0 at rest): the title goes up with it, as the first line of the page does, and leaves; the buttons stay. */
-    titleScroll: () -> Float = { 0f },
 ) {
     val u = designUnit()
+    // The header holds the buttons only: the title belongs to each page (see [PageTitle]), so it slides with its page when the pages slide
+    // and goes up with its scroll, like every other element of the page.
     Box(modifier.fillMaxWidth().height(u * 236f)) {
-        MorphingTitle(
-            progress = progress,
-            modifier = Modifier
-                .offset(x = u * (40f - TITLE_CANVAS_OX), y = u * (112f - TITLE_CANVAS_OY))
-                .size(u * TITLE_CANVAS_W, u * TITLE_CANVAS_H)
-                // One layer for everything that happens to the title - its 42 %, the fade and the shift of the header, the
-                // trips' ripple - and added to the mesh: a layer above it (the header's, a trip's) would isolate it from the
-                // mesh and it would be blank until that layer went, then come back all at once.
-                .heroRipple(
-                    blend = androidx.compose.ui.graphics.BlendMode.Plus,
-                    baseAlpha = { 0.42f * groupAlpha() },
-                    shiftX = shiftX,
-                    withFirst = true,
-                    shiftY = { -titleScroll() },
-                ),
-        )
         Box(
             Modifier
                 .offset(x = u * 832f, y = u * 112f)
@@ -123,3 +106,27 @@ fun CommonHeader(
 
 @Suppress("unused")
 private fun Dp.keep() = this
+
+/**
+ * The title of a page ("Accueil", "Bibliothèque"): the page's own first line, at 40, 112 in 84 sp, as the library pages' titles are. It is part of the
+ * page: it slides with it when the pages slide, and goes up with its [scroll] (0 at the page's top) until it is gone, as everything of the page does.
+ */
+@Composable
+fun PageTitle(text: String, scroll: () -> Float) {
+    val u = designUnit()
+    androidx.compose.material3.Text(
+        text = text,
+        color = Color.White.copy(alpha = 0.42f),
+        style = androidx.compose.ui.text.TextStyle(
+            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+            fontSize = designSp(84f),
+            lineHeight = designSp(96f),
+            letterSpacing = designSp(84f * -0.03f),
+        ),
+        maxLines = 1,
+        modifier = Modifier
+            .offset(x = u * 40f, y = u * 112f)
+            .heroRipple(withFirst = true, shiftY = { -scroll().coerceAtLeast(0f) }),
+    )
+}

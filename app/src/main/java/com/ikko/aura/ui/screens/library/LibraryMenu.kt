@@ -120,6 +120,7 @@ internal fun LibraryRoot(
     val u = designUnit()
     val hero = LocalHero.current
     val tileDensity = androidx.compose.ui.platform.LocalDensity.current
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
@@ -250,6 +251,9 @@ internal fun LibraryRoot(
                 }
             }
         }
+    }
+    // The page's own title: it slides with the page, and goes up with its scroll.
+    com.ikko.aura.ui.components.PageTitle(text = "Bibliothèque", scroll = { scrollState.value.toFloat() })
     }
 }
 
