@@ -253,18 +253,9 @@ fun LibraryScreen(
     val playlistsListState = rememberLazyListState()
     val accent = com.ikko.aura.ui.components.rememberPlayerAccent()
 
-    // Header visibility on scroll for the 4 sub-menus:
-    // Disappears on scroll down, reappears even on very slight scroll up.
-    // Built again after an album (the library is not kept while one is on screen), with its lists where they were left: a list that is
-    // scrolled has its header folded, as it was, instead of the header coming back over the covers.
-    // Read once, for the seed, without subscribing: read in the open, every new first row of any list recomposed the whole screen.
-    val subMenuHeaderVisible = remember {
-        val listsScrolled = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
-            tracksGridState.firstVisibleItemIndex > 0 || albumsGridState.firstVisibleItemIndex > 0 ||
-                artistsListState.firstVisibleItemIndex > 0 || playlistsListState.firstVisibleItemIndex > 0
-        }
-        androidx.compose.animation.core.Animatable(if (listsScrolled) 0f else 1f)
-    }
+    // The 4 sub-menus' header is pinned (its title and its buttons): it used to disappear on a scroll down and come back on a slight scroll up;
+    // it now stays whatever the lists' scroll. Kept as a value (always 1) that the header reads, so a page that wants it folded again has one place to set it.
+    val subMenuHeaderVisible = remember { androidx.compose.animation.core.Animatable(1f) }
     var subMenuScrollAccumulator by remember { mutableFloatStateOf(0f) }
     val densityFactor = density.density
     val subMenuScrollConnection = remember(densityFactor) {
@@ -275,14 +266,7 @@ fun LibraryScreen(
                     // Scrolling down (finger moves up, list moves down) -> hide header
                     if (subMenuScrollAccumulator > 0f) subMenuScrollAccumulator = 0f
                     subMenuScrollAccumulator += dy
-                    if (subMenuScrollAccumulator < -10f * densityFactor && subMenuHeaderVisible.targetValue > 0f) {
-                        scope.launch {
-                            subMenuHeaderVisible.animateTo(
-                                0f,
-                                androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 400f),
-                            )
-                        }
-                    }
+                    // The header is not sent away any more (it is pinned): nothing to do on a scroll down.
                 } else if (dy > 2f) {
                     // Scrolling up (finger moves down, scrolling back to top) -> instantly reappear on very slight scroll
                     if (subMenuScrollAccumulator < 0f) subMenuScrollAccumulator = 0f
@@ -588,6 +572,17 @@ fun LibraryScreen(
                             }
                         }
 
+                        // The header is pinned: what scrolls under it fades out before it (as on Home and the library's menu), from the list's
+                        // scroll; under the header, over the list.
+                        val pageScroll = com.ikko.aura.LocalLibraryScrollPx.current
+                        val scrimRamp = with(density) { com.ikko.aura.ui.components.designUnit().toPx() } * 120f
+                        com.ikko.aura.ui.screens.album.ProgressiveTopScrim(
+                            strength = { ((pageScroll?.floatValue ?: 0f) / scrimRamp).coerceIn(0f, 1f) },
+                            modifier = Modifier.align(Alignment.TopCenter),
+                            pageColor = com.ikko.aura.ui.components.LocalEctoPalette.current.ground,
+                            height = 150.dp,
+                            solid = 0.62f,
+                        )
                         LibraryPageHeader(
                             filter = page,
                             count = pageCount,

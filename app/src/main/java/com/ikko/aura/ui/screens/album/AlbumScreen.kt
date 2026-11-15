@@ -645,6 +645,34 @@ fun ProgressiveTopScrim(
     )
 }
 
+/** [ProgressiveTopScrim] whose strength is read while drawing: it follows a scroll without recomposing anything. */
+@Composable
+fun ProgressiveTopScrim(
+    strength: () -> Float,
+    modifier: Modifier = Modifier,
+    pageColor: Color = Color.Black,
+    height: androidx.compose.ui.unit.Dp = BITCHORD_FADE_HEIGHT,
+    /** The top part of the band (a fraction of its height) held at nearly full colour before the fade: a header's room, with nothing readable under it. */
+    solid: Float = 0f,
+) {
+    val brush = remember(pageColor, solid) {
+        Brush.verticalGradient(
+            colorStops = Array(BITCHORD_STOPS) { i ->
+                val t = i / (BITCHORD_STOPS - 1f)
+                val a = if (t <= solid) 1f else androidx.compose.animation.core.EaseInCubic.transform(1f - (t - solid) / (1f - solid))
+                t to pageColor.copy(alpha = if (solid > 0f) a * 0.97f else a)
+            },
+        )
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .graphicsLayer { alpha = strength().coerceIn(0f, 1f) }
+            .background(brush),
+    )
+}
+
 @Composable
 internal fun StatusBarScrim(
     solid: Color,
