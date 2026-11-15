@@ -127,6 +127,9 @@ fun PageTitle(text: String, scroll: () -> Float) {
         maxLines = 1,
         modifier = Modifier
             .offset(x = u * 40f, y = u * 112f)
-            .heroRipple(withFirst = true, shiftY = { -scroll().coerceAtLeast(0f) }),
+            .heroRipple(withFirst = true, shiftY = { -scroll().coerceAtLeast(0f) })
+            // Drawn once into a picture of its own, which is then what moves with the page: text drawn straight into a layer that slides by
+            // fractions of a pixel puts each letter on a whole pixel by itself, and the letters tremble one against another.
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen },
     )
 }
