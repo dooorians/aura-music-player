@@ -291,10 +291,7 @@ fun HomeScreen(
             }
         }
         // The page's own title: it slides with the page, and goes up with the list's scroll.
-        com.ikko.aura.ui.components.PageTitle(
-            text = "Accueil",
-            scroll = { homeScrolled.of(homeListState) },
-        )
+        com.ikko.aura.ui.components.HomeMascot(scroll = { homeScrolled.of(homeListState) })
         }
     }
 }

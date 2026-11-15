@@ -18,6 +18,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -104,6 +108,70 @@ fun CommonHeader(
 
 @Suppress("unused")
 private fun Dp.keep() = this
+
+/**
+ * The mascot of the app's current icon, in place of Home's title: the picture of the icon that is on (see IconSwitcher), without its ground, cut to the
+ * drawing. It is the first line of the page as the title was: it slides with it and goes up with its [scroll].
+ */
+@Composable
+fun HomeMascot(scroll: () -> Float) {
+    val u = designUnit()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val picture = androidx.compose.runtime.produceState<MascotPicture?>(null, context) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { loadMascot(context) }
+    }
+    val shown = picture.value ?: return
+    androidx.compose.foundation.Canvas(
+        Modifier
+            .offset(x = u * 40f, y = u * 100f)
+            .size(u * 120f)
+            .semantics { contentDescription = "Accueil"; heading() }
+            .heroRipple(withFirst = true, shiftY = { -scroll().coerceAtLeast(0f) })
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen },
+    ) {
+        drawImage(
+            image = shown.image,
+            srcOffset = shown.offset,
+            srcSize = shown.size,
+            dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()),
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+        )
+    }
+}
+
+private class MascotPicture(
+    val image: androidx.compose.ui.graphics.ImageBitmap,
+    val offset: androidx.compose.ui.unit.IntOffset,
+    val size: androidx.compose.ui.unit.IntSize,
+)
+
+/** The foreground of the icon that is on (the mascot on nothing), and the square that holds its drawing. */
+private fun loadMascot(context: android.content.Context): MascotPicture? = runCatching {
+    val alias = com.ikko.aura.ui.icons.IconSwitcher.current(context).alias.removePrefix("Wisp")
+    val name = alias.replace(Regex("([a-z])([A-Z])"), "$1_$2").lowercase()
+    val id = context.resources.getIdentifier("ic_wisp_${name}_foreground", "mipmap", context.packageName)
+    val bitmap = android.graphics.BitmapFactory.decodeResource(context.resources, id) ?: return null
+    val w = bitmap.width
+    val h = bitmap.height
+    val pixels = IntArray(w * h)
+    bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+    var left = w; var top = h; var right = -1; var bottom = -1
+    for (y in 0 until h) for (x in 0 until w) {
+        if ((pixels[y * w + x] ushr 24) > 24) {
+            if (x < left) left = x
+            if (x > right) right = x
+            if (y < top) top = y
+            if (y > bottom) bottom = y
+        }
+    }
+    if (right < left) return null
+    val side = maxOf(right - left + 1, bottom - top + 1)
+    val cx = (left + right) / 2
+    val cy = (top + bottom) / 2
+    val x0 = (cx - side / 2).coerceIn(0, w - side)
+    val y0 = (cy - side / 2).coerceIn(0, h - side)
+    MascotPicture(bitmap.asImageBitmap(), androidx.compose.ui.unit.IntOffset(x0, y0), androidx.compose.ui.unit.IntSize(side, side))
+}.getOrNull()
 
 /**
  * The title of a page ("Accueil", "Bibliothèque"): the page's own first line, at 40, 112 in 84 sp, as the library pages' titles are. It is part of the
