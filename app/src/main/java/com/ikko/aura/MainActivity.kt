@@ -42,6 +42,10 @@ class MainActivity : ComponentActivity() {
             listOf("style", "disc", "energy", "night", "chill").forEach { id ->
                 com.ikko.aura.ui.components.mixCoverRes(id)?.let { com.ikko.aura.ui.components.MixCoverCache.get(appCtx, it) }
             }
+            // The same covers as their own page draws them (see MixPageArtCache).
+            listOf("new", "daily", "fav", "style", "disc", "energy", "night", "chill").forEach { id ->
+                com.ikko.aura.ui.components.mixCoverRes(id)?.let { com.ikko.aura.ui.components.MixPageArtCache.get(appCtx, it) }
+            }
         }
         // Opens the gate the deferred start-up work waits on (see FirstFrame) once this window has drawn.
         FirstFrame.watch(this)

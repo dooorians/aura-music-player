@@ -161,10 +161,7 @@ fun PlaylistScreen(
         autoKey,
     )
     val mixCoverBitmap = mixCoverResId?.let { res ->
-        remember(res) {
-            val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
-            android.graphics.BitmapFactory.decodeResource(context.resources, res, options)
-        }
+        remember(res) { com.ikko.aura.ui.components.MixPageArtCache.get(context, res) }
     }
     // Mix playlists take their art from their WebP cover; the others, from their poster or gradient.
     val artwork = if (mixCoverBitmap != null) null else com.ikko.aura.ui.components.mixArtworkForPlaylist(

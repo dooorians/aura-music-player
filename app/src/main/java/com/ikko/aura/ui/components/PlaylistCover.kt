@@ -50,6 +50,22 @@ object MixCoverCache {
 }
 
 /**
+ * The mixes' covers as their own page draws them (a bitmap at half the file's size, which its palette is read from): decoded once, after the
+ * first frame (see MainActivity), instead of in the frame that opens the page, where the decode took about 60 ms of the main thread.
+ * A page opened before that has its cover decoded on the spot, as it always was.
+ */
+object MixPageArtCache {
+    private val bitmaps = java.util.concurrent.ConcurrentHashMap<Int, Bitmap>()
+
+    fun get(context: android.content.Context, resId: Int): Bitmap? {
+        bitmaps[resId]?.let { return it }
+        val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+        val decoded = android.graphics.BitmapFactory.decodeResource(context.resources, resId, options) ?: return null
+        return bitmaps.putIfAbsent(resId, decoded) ?: decoded
+    }
+}
+
+/**
  * Loads and displays a custom image chosen by the user for a personal playlist.
  */
 @Composable
