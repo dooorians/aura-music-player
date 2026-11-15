@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -110,8 +111,9 @@ fun CommonHeader(
 private fun Dp.keep() = this
 
 /**
- * The mascot of the app's current icon, in place of Home's title: the picture of the icon that is on (see IconSwitcher), without its ground, cut to the
- * drawing. It is the first line of the page as the title was: it slides with it and goes up with its [scroll].
+ * The logo of the app in a capsule of glass, in place of Home's title: the mascot of the icon that is on (see IconSwitcher), cut to its drawing, and the
+ * name, in a capsule as high as the buttons' (96 design px) on the same line. It is the first line of the page as the title was: it slides with it and goes
+ * up with its [scroll].
  */
 @Composable
 fun HomeMascot(scroll: () -> Float) {
@@ -120,21 +122,40 @@ fun HomeMascot(scroll: () -> Float) {
     val picture = androidx.compose.runtime.produceState<MascotPicture?>(null, context) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { loadMascot(context) }
     }
-    val shown = picture.value ?: return
-    androidx.compose.foundation.Canvas(
+    Row(
         Modifier
-            .offset(x = u * 40f, y = u * 100f)
-            .size(u * 120f)
-            .semantics { contentDescription = "Accueil"; heading() }
+            .offset(x = u * 40f, y = u * 112f)
+            .semantics { contentDescription = "Wisp"; heading() }
             .heroRipple(withFirst = true, shiftY = { -scroll().coerceAtLeast(0f) })
-            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen },
+            .height(u * 96f)
+            .wispGlass(CircleShape)
+            .padding(start = u * 24f, end = u * 32f),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        drawImage(
-            image = shown.image,
-            srcOffset = shown.offset,
-            srcSize = shown.size,
-            dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()),
-            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+        val shown = picture.value
+        androidx.compose.foundation.Canvas(Modifier.size(u * 60f)) {
+            if (shown != null) {
+                drawImage(
+                    image = shown.image,
+                    srcOffset = shown.offset,
+                    srcSize = shown.size,
+                    dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()),
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                )
+            }
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.width(u * 16f))
+        androidx.compose.material3.Text(
+            text = "Wisp",
+            color = Color.White,
+            style = androidx.compose.ui.text.TextStyle(
+                fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+                fontSize = designSp(44f),
+                lineHeight = designSp(52f),
+                letterSpacing = designSp(44f * -0.02f),
+            ),
+            maxLines = 1,
         )
     }
 }
