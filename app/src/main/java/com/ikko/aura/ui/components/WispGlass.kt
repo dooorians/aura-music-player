@@ -36,6 +36,9 @@ import com.ikko.aura.ui.components.backdrop.Backdrop
 import com.ikko.aura.ui.theme.LocalAuraBatterySaver
 import com.ikko.aura.ui.components.backdrop.drawBackdrop
 import com.ikko.aura.ui.components.backdrop.effects.blur
+import com.ikko.aura.ui.components.backdrop.effects.colorControls
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.unit.dp
 import com.ikko.aura.ui.components.backdrop.effects.runtimeShaderEffect
 import kotlin.math.PI
 import kotlin.math.abs
@@ -207,6 +210,49 @@ private const val LIGHT_LIFT = .055f
 private const val LIGHT_POOL = .07f
 private const val LIGHT_RIM_LIFT = .3f
 
+/** The veil of a frosted surface, the menus' too: BitChord's charcoal at 60 %. */
+private val FrostVeil = Color(0xFF1C1C1E).copy(alpha = 0.60f)
+
+/** The backdrop is sampled at a quarter, as BitChord's menu does: the blur hides the upscale, and the effects run over a sixteenth of the pixels. */
+private const val FROST_SCALE = 0.25f
+
+/**
+ * A button frosted as the menus are (BitChord's material): what is behind it with its colours pushed up (saturation 1.8) and blurred wide (24 dp),
+ * a veil of charcoal at 60 % over that, and a hairline rim. No lens, no shader. While [jelly] is pressed, a little white lights it.
+ */
+@Composable
+private fun Modifier.frostedSurface(shape: CornerBasedShape, jelly: WispJelly?, backdrop: Backdrop): Modifier {
+    val density = LocalDensity.current
+    val blurPx = with(density) { 24.dp.toPx() } * FROST_SCALE
+    val rimPx = with(density) { 0.5.dp.toPx() }
+    // Over the background's mesh (smooth already, drawn at a sixteenth of the pixels and enlarged) a blur changes nothing one can see: it is left out,
+    // and the saturation alone is applied. Over anything with detail (the player's cover) the blur is the frost.
+    val overMesh = backdrop === LocalMeshBackdrop.current
+    return this
+        .then(if (jelly != null) Modifier.graphicsLayer { deform(jelly, density) } else Modifier)
+        .drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                colorControls(saturation = 1.8f)
+                if (!overMesh) blur(blurPx)
+            },
+            highlight = null,
+            shadow = null,
+            onDrawSurface = {
+                drawRect(FrostVeil)
+                val glow = jelly?.glow?.value?.coerceIn(0f, 1f) ?: 0f
+                if (glow > 0f) drawRect(Color.White.copy(alpha = 0.14f * glow))
+            },
+            onDrawFront = {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                drawOutline(outline, Color.White.copy(alpha = 0.10f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = rimPx * 2f))
+            },
+            backdropScale = FROST_SCALE,
+            isolate = false,
+        )
+}
+
 /**
  * Draws this composable as the glass of the repository's control, over [backdrop]: the field of its rounded shape, the lens that bends what is
  * behind its edge, the face graded as the repository grades it, the lit rim, and (while [jelly] is pressed) the pool of light under the finger.
@@ -226,6 +272,7 @@ fun Modifier.wispGlass(
     flatFill: Color = Color.Black.copy(alpha = 0.26f),
 ): Modifier {
     if (LocalAuraBatterySaver.current || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return this.glassSurface(shape)
+    if (com.ikko.aura.ui.wispmenu.render.FrostStill.enabled) return this.frostedSurface(shape, jelly, backdrop)
     val density = LocalDensity.current
     val d = density.density
     // The repository's 1 dp blur is a no-op over the background's mesh, which is drawn at a quarter of the screen's size and enlarged: it is

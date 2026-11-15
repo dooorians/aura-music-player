@@ -28,11 +28,16 @@ internal object FrostStill {
     Thread(runnable, "WispMenu.frost").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 }
   }
 
-  /** Whether menus open with this frost: `adb shell setprop debug.wisp.menu frost` (the glass menu otherwise). */
-  fun enabled(): Boolean = runCatching {
-    val properties = Class.forName("android.os.SystemProperties")
-    properties.getMethod("get", String::class.java, String::class.java).invoke(null, "debug.wisp.menu", "glass") == "frost"
-  }.getOrDefault(false)
+  /**
+   * Whether menus and buttons are frosted (the default), as BitChord's are, or the lens of glass: `adb shell setprop debug.wisp.menu glass`, then a
+   * restart, brings the glass back. Read once for the run.
+   */
+  val enabled: Boolean by lazy {
+    runCatching {
+      val properties = Class.forName("android.os.SystemProperties")
+      properties.getMethod("get", String::class.java, String::class.java).invoke(null, "debug.wisp.menu", "frost") != "glass"
+    }.getOrDefault(true)
+  }
 
   /** Takes the still of [window] and hands it to [done] on the main thread (null when the window could not be copied). */
   fun capture(window: Window, density: Float, done: (Bitmap?) -> Unit) {

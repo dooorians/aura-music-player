@@ -110,7 +110,7 @@ class GlassMenuState internal constructor(private val context: Context) {
         val a = wisp ?: WispMenuAnchor(context).also { wisp = it }
         a.rect.set(anchor.left, anchor.top, anchor.right, anchor.bottom)
         a.resetCapture()
-        val frosted = com.ikko.aura.ui.wispmenu.render.FrostStill.enabled()
+        val frosted = com.ikko.aura.ui.wispmenu.render.FrostStill.enabled
         a.frost = null
         a.glass = triggerIsGlass && !frosted
         pose = ButtonPose.Rest
