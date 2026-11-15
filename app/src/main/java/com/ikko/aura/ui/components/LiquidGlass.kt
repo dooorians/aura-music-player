@@ -24,6 +24,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import android.graphics.RenderEffect
@@ -94,12 +95,15 @@ fun Modifier.liquidGlass(
     lensScale: Float = 1f,
     /** False for glass that must not change the colours behind it (the mini player's: it shows them as they are). */
     vibrant: Boolean = true,
+    /** The menus' frost (BitChord's): the backdrop saturated and blurred wide under a light veil, no lens. */
+    frost: Boolean = false,
 ): Modifier {
     if (LocalAuraBatterySaver.current) {
         return background(tint.copy(alpha = 0.55f), shape).let {
             if (edge) it.border(GLASS_EDGE_WIDTH, AuraColors.GlassBorder, shape) else it
         }
     }
+    if (frost && com.ikko.aura.ui.wispmenu.render.FrostStill.enabled) return frostedGlass(shape)
     val backdrop = LocalAuraBackdrop.current
     val density = LocalDensity.current
     // Pre-multiplied by the resolution scale: the effects run on the downscaled recording, so a
@@ -127,6 +131,40 @@ fun Modifier.liquidGlass(
         shadow = if (dropShadow) ({ Shadow.Default }) else null,
         onDrawSurface = { drawRect(color = tint.copy(alpha = tintAlpha), size = size) },
         backdropScale = GLASS_RESOLUTION_SCALE,
+    )
+}
+
+/** The frost's veil is the menus' own colour (FrostStill.veil is its strength), and the backdrop is sampled at a quarter, as BitChord's menu does. */
+private val FrostCharcoal = Color(0xFF1C1C1E)
+private const val FROST_SCALE = 0.25f
+
+/**
+ * The surface frosted as the menus are: what is behind it with its colours pushed up (saturation 1.8) and blurred wide (24 dp), a veil of charcoal
+ * (the menus' strength), and a hairline rim. No lens, no shader.
+ */
+@Composable
+private fun Modifier.frostedGlass(shape: CornerBasedShape): Modifier {
+    val backdrop = LocalAuraBackdrop.current
+    val density = LocalDensity.current
+    val blurPx = with(density) { 24.dp.toPx() } * FROST_SCALE
+    val rimPx = with(density) { 0.5.dp.toPx() }
+    val veil = com.ikko.aura.ui.wispmenu.render.FrostStill.veil
+    return drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = {
+            colorControls(saturation = 1.8f)
+            blur(blurPx)
+        },
+        highlight = null,
+        shadow = null,
+        onDrawSurface = { drawRect(FrostCharcoal.copy(alpha = veil)) },
+        onDrawFront = {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            drawOutline(outline, Color.White.copy(alpha = 0.10f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = rimPx * 2f))
+        },
+        backdropScale = FROST_SCALE,
+        isolate = false,
     )
 }
 
@@ -161,6 +199,7 @@ fun LiquidGlassPanel(
     lensScale: Float = 1f,
     contentAlignment: Alignment = Alignment.TopStart,
     vibrant: Boolean = true,
+    frost: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(modifier = modifier, contentAlignment = contentAlignment) {
@@ -176,7 +215,7 @@ fun LiquidGlassPanel(
                 // rendered glass is kept and reused until the backdrop behind it actually
                 // changes.
                 .graphicsLayer { }
-                .liquidGlass(shape, tint, tintAlpha, blurRadiusDp, dropShadow, edge, lensScale, vibrant),
+                .liquidGlass(shape, tint, tintAlpha, blurRadiusDp, dropShadow, edge, lensScale, vibrant, frost),
         )
         content()
     }
