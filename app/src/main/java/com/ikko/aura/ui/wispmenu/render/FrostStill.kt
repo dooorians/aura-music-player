@@ -39,6 +39,14 @@ internal object FrostStill {
     }.getOrDefault(true)
   }
 
+  /** How much of the panel's veil covers the still, as a fraction: 0.20 (BitChord's is 0.60, which was too dark here); `adb shell setprop debug.wisp.veil 35` (percent) to try another. */
+  val veil: Float by lazy {
+    runCatching {
+      val properties = Class.forName("android.os.SystemProperties")
+      (properties.getMethod("get", String::class.java, String::class.java).invoke(null, "debug.wisp.veil", "20") as String).toInt() / 100f
+    }.getOrDefault(.20f)
+  }
+
   /** Takes the still of [window] and hands it to [done] on the main thread (null when the window could not be copied). */
   fun capture(window: Window, density: Float, done: (Bitmap?) -> Unit) {
     val decor = window.decorView

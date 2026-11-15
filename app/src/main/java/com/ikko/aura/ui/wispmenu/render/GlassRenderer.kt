@@ -247,7 +247,7 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     frostPaint.alpha = (255f * opacity).roundToInt()
     frostRect.set(limits)
     canvas.drawBitmap(frost, null, frostRect, frostPaint)
-    frostFill.color = Color.argb((255f * FrostFillAlpha * opacity).roundToInt(), 0x1C, 0x1C, 0x1E)
+    frostFill.color = Color.argb((255f * FrostStill.veil * opacity).roundToInt(), 0x1C, 0x1C, 0x1E)
     canvas.drawRoundRect(state.incoming, state.radiusX, state.radiusY, frostFill)
     canvas.restoreToCount(save)
     frostRim.strokeWidth = .5f * density
