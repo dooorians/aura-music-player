@@ -429,16 +429,20 @@ fun LibraryScreen(
     ) {
         val rootScrollState = androidx.compose.foundation.rememberScrollState()
         val sharedLibScroll = com.ikko.aura.LocalLibraryScrollPx.current
+        val tracksScrolled = remember { com.ikko.aura.ui.components.ScrollFromTop() }
+        val albumsScrolled = remember { com.ikko.aura.ui.components.ScrollFromTop() }
+        val artistsScrolled = remember { com.ikko.aura.ui.components.ScrollFromTop() }
+        val playlistsScrolled = remember { com.ikko.aura.ui.components.ScrollFromTop() }
         androidx.compose.runtime.LaunchedEffect(page, rootScrollState, tracksGridState, albumsGridState, artistsListState, playlistsListState) {
             androidx.compose.runtime.snapshotFlow {
                 if (page == null) {
                     rootScrollState.value.toFloat()
                 } else {
                     when (page) {
-                        LibraryFilter.TRACKS -> if (tracksGridState.firstVisibleItemIndex > 0) 1000f else tracksGridState.firstVisibleItemScrollOffset.toFloat()
-                        LibraryFilter.ALBUMS -> if (albumsGridState.firstVisibleItemIndex > 0) 1000f else albumsGridState.firstVisibleItemScrollOffset.toFloat()
-                        LibraryFilter.ARTISTS -> if (artistsListState.firstVisibleItemIndex > 0) 1000f else artistsListState.firstVisibleItemScrollOffset.toFloat()
-                        LibraryFilter.PLAYLISTS -> if (playlistsListState.firstVisibleItemIndex > 0) 1000f else playlistsListState.firstVisibleItemScrollOffset.toFloat()
+                        LibraryFilter.TRACKS -> tracksScrolled.of(tracksGridState)
+                        LibraryFilter.ALBUMS -> albumsScrolled.of(albumsGridState)
+                        LibraryFilter.ARTISTS -> artistsScrolled.of(artistsListState)
+                        LibraryFilter.PLAYLISTS -> playlistsScrolled.of(playlistsListState)
                     }
                 }
             }.collect { px ->
@@ -463,7 +467,12 @@ fun LibraryScreen(
                             // the page's clock, so a page closed in the middle of it still goes out as a page does, not in one frame.
                             if (libraryTripRunning(hero)) return@graphicsLayer
                             val c = clip.value
-                            alpha = 1f - (1f - AXIS_MENU_REST) * c
+                            // Settled under its page the menu is covered by the page's own ground (opaque): it is not drawn at all (below), and
+                            // so not drawn through a layer at a fraction of its opacity, which cost two full-screen passes at every frame.
+                            alpha = if (c >= 0.999f) 1f else 1f - (1f - AXIS_MENU_REST) * c
+                        }
+                        .drawWithContent {
+                            if (!(page != null && clip.value >= 0.999f && !libraryTripRunning(hero))) drawContent()
                         },
                 ) {
                     if (scanning) {
@@ -1092,6 +1101,19 @@ private fun ArtistList(
 ) {
     val u = com.ikko.aura.ui.components.designUnit()
     val rows = remember(artists) { artists.chunked(2) }
+    // The artists' photos are decoded (at the size this list draws them) as the page opens, from the top, off the main thread: scrolling then draws
+    // them from memory, instead of decoding and uploading each as its row arrives (the first pass over the list stuttered at every new row).
+    val photoContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
+    val photoSizePx = with(androidx.compose.ui.platform.LocalDensity.current) { (u * 112f).toPx().toInt().coerceAtLeast(1) }
+    androidx.compose.runtime.LaunchedEffect(artists, photoSizePx) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val images = dagger.hilt.EntryPoints.get(photoContext, com.ikko.aura.data.ArtistImagesEntryPoint::class.java).artistImages()
+            for (artist in artists) {
+                val photo = images.peek(artist.name)?.let(android.net.Uri::parse) ?: continue
+                com.ikko.aura.ui.components.AlbumArtCache.load(photoContext, photo, photoSizePx, photo.toString(), shrink = true)
+            }
+        }
+    }
     IndexedList(
         target = rememberScrollTarget(listState),
         indexKeys = remember(rows) { rows.map { it.first().name } },

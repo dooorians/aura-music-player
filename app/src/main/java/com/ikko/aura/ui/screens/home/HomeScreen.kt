@@ -188,11 +188,9 @@ fun HomeScreen(
 
         val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
         val sharedHomeScroll = com.ikko.aura.LocalHomeScrollPx.current
+        val homeScrolled = remember { com.ikko.aura.ui.components.ScrollFromTop() }
         androidx.compose.runtime.LaunchedEffect(homeListState) {
-            androidx.compose.runtime.snapshotFlow {
-                if (homeListState.firstVisibleItemIndex > 0) 1000f
-                else homeListState.firstVisibleItemScrollOffset.toFloat()
-            }.collect { px ->
+            androidx.compose.runtime.snapshotFlow { homeScrolled.of(homeListState) }.collect { px ->
                 sharedHomeScroll?.floatValue = px
             }
         }
@@ -295,7 +293,7 @@ fun HomeScreen(
         // The page's own title: it slides with the page, and goes up with the list's scroll.
         com.ikko.aura.ui.components.PageTitle(
             text = "Accueil",
-            scroll = { if (homeListState.firstVisibleItemIndex > 0) 1000f else homeListState.firstVisibleItemScrollOffset.toFloat() },
+            scroll = { homeScrolled.of(homeListState) },
         )
         }
     }

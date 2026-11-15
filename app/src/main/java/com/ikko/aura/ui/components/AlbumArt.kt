@@ -531,7 +531,12 @@ fun AlbumArt(
             Image(
                 painter = painter,
                 contentDescription = contentDescription,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = reveal.value },
+                // One picture, so its fade needs no offscreen layer (the alpha is applied to the one drawing): a cover arriving while a list
+                // scrolls used to be drawn through a layer of its own size for the 130 ms of its fade.
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    alpha = reveal.value
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                },
                 contentScale = ContentScale.Crop,
             )
         } else if (settled) {
