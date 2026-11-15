@@ -35,6 +35,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // The menus' shaders and blurs, compiled before the first menu opens (see GlassMenuWarmup).
+        preloadScope.launch {
+            com.ikko.aura.startup.FirstFrame.await()
+            kotlinx.coroutines.delay(1500)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                com.ikko.aura.ui.wispmenu.overlay.GlassMenuWarmup.start(this@MainActivity)
+            }
+        }
         // The other mixes' covers, once the first frame is drawn: decoded here, they are never decoded on the main thread when Home or a
         // playlist cover first shows one (a cache miss decoded the 1600 px picture in the frame that showed it).
         preloadScope.launch {
