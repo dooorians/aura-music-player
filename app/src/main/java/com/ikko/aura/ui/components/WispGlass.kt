@@ -298,6 +298,8 @@ fun Modifier.wispGlassButton(
     enabled: Boolean = true,
     backdrop: Backdrop = LocalWispBackdrop.current ?: LocalAuraBackdrop.current,
     flat: Boolean = false,
+    /** The face of a [flat] button (a filled one: the page's accent), under the lit rim and the light. */
+    flatFill: Color = Color.Black.copy(alpha = 0.26f),
 ): Modifier {
     val jelly = rememberWispJelly()
     return this
@@ -305,7 +307,7 @@ fun Modifier.wispGlassButton(
             role = Role.Button
             onClick { if (enabled) { onClick(); true } else false }
         }
-        .wispGlass(shape, jelly, backdrop, flat = flat)
+        .wispGlass(shape, jelly, backdrop, flat = flat, flatFill = flatFill)
         .wispGlassTouch(jelly, enabled, onClick)
 }
 

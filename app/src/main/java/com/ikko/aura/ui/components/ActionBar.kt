@@ -124,10 +124,8 @@ fun ActionBar(
             if (playback) Box(
                 modifier = Modifier
                     .size(u * PLAY_U * LocalButtonScale.current)
-                    .clip(CircleShape)
-                    .background(colors.primaryFill)
-                    .border(u * 3f, Color.White.copy(alpha = 0.28f), CircleShape)
-                    .clickable(onClick = onPlay),
+                    // The page's accent, with the lit rim and the swell of the buttons beside it.
+                    .wispGlassButton(CircleShape, onClick = onPlay, flat = true, flatFill = colors.primaryFill),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(CupertinoIcons.Play, contentDescription = "Lire", tint = colors.primaryInk, modifier = Modifier.size(u * 62f))
@@ -158,9 +156,7 @@ fun CheckButton(onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(u * BUTTON_U * LocalButtonScale.current)
-            .clip(CircleShape)
-            .background(colors.primaryFill)
-            .clickable(onClick = onClick),
+            .wispGlassButton(CircleShape, onClick = onClick, flat = true, flatFill = colors.primaryFill),
         contentAlignment = Alignment.Center,
     ) {
         Icon(CupertinoIcons.Check, contentDescription = "Téléchargé", tint = colors.primaryInk, modifier = Modifier.size(u * 56f))
