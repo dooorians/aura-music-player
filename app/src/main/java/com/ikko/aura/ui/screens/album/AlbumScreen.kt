@@ -1,5 +1,6 @@
 package com.ikko.aura.ui.screens.album
 
+import com.ikko.aura.ui.theme.vibrantBlend
 import com.ikko.aura.ui.components.heroPageOut
 import com.ikko.aura.ui.components.heroRise
 import com.ikko.aura.ui.components.arrivesAfterLoading
@@ -773,6 +774,7 @@ private fun AlbumHeader(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
+                        .vibrantBlend()
                         // The column the words are laid out in, handed to the copy. The bounds the title paints are only
                         // its widest line, a hair narrower than that column, and a copy laid out on that hair broke its
                         // last word onto another line than the page's - the jump seen on the way in and on the way back.
@@ -785,6 +787,7 @@ private fun AlbumHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
+                        .vibrantBlend()
                         .heroTarget(heroKey, isSub = true, text = com.ikko.aura.ui.components.HeroText(uiState.artist.trim(), androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, inkSub))
                         .then(
                             if (artistTripKey != null) Modifier.heroAnchor(artistTripKey, artistAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE)
@@ -823,7 +826,7 @@ private fun AlbumHeader(
                     lineHeight = com.ikko.aura.ui.components.designSp(40f),
                     color = inkMeta,
                     maxLines = 1,
-                    modifier = Modifier.heroRise(0).arrivesAfterLoading(0, loadedAt, beganLoading),
+                    modifier = Modifier.vibrantBlend().heroRise(0).arrivesAfterLoading(0, loadedAt, beganLoading),
                 )
               }
             }
@@ -1071,6 +1074,7 @@ internal fun AlbumTrackRow(
                     fontSize = com.ikko.aura.ui.components.designSp(32f), lineHeight = com.ikko.aura.ui.components.designSp(40f), fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = com.ikko.aura.ui.theme.TABULAR_NUMBERS),
                     color = rowMetaInk,
+                    modifier = Modifier.vibrantBlend(),
                 )
             }
         }
@@ -1082,6 +1086,7 @@ internal fun AlbumTrackRow(
                 lineHeight = com.ikko.aura.ui.components.designSp(48f),
                 fontWeight = FontWeight.Bold,
                 color = if (isCurrent) currentTint else rowTitleInk,
+                modifier = Modifier.vibrantBlend(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1092,6 +1097,7 @@ internal fun AlbumTrackRow(
                     fontSize = com.ikko.aura.ui.components.designSp(32f), lineHeight = com.ikko.aura.ui.components.designSp(40f),
                     fontWeight = FontWeight.SemiBold,
                     color = rowSubInk,
+                    modifier = Modifier.vibrantBlend(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1102,6 +1108,7 @@ internal fun AlbumTrackRow(
                     fontSize = com.ikko.aura.ui.components.designSp(28f), lineHeight = com.ikko.aura.ui.components.designSp(34f),
                     fontWeight = FontWeight.SemiBold,
                     color = rowMetaInk,
+                    modifier = Modifier.vibrantBlend(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1115,7 +1122,7 @@ internal fun AlbumTrackRow(
                 fontSize = com.ikko.aura.ui.components.designSp(30f), lineHeight = com.ikko.aura.ui.components.designSp(36f), fontWeight = FontWeight.SemiBold),
             color = rowMetaInk,
             textAlign = androidx.compose.ui.text.style.TextAlign.End,
-            modifier = Modifier.width(com.ikko.aura.ui.components.designUnit() * 90f),
+            modifier = Modifier.vibrantBlend().width(com.ikko.aura.ui.components.designUnit() * 90f),
             maxLines = 1,
         )
         if (trailing != null) {

@@ -7,7 +7,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -157,3 +159,9 @@ fun vibrantSubtitle(fallback: Color): Color = LocalVibrantInk.current?.subtitle 
 /** The page's small-print ink (a count, a date, a duration), else [fallback]. */
 @Composable
 fun vibrantMeta(fallback: Color): Color = LocalVibrantInk.current?.meta ?: fallback
+
+/**
+ * The blend of the pastel type: it is added to the page under it (Plus), so the ground lights the letters and they glow a little, as the vibrancy
+ * of Apple Music does. A layer of its own for each line.
+ */
+fun Modifier.vibrantBlend(): Modifier = this.graphicsLayer { blendMode = androidx.compose.ui.graphics.BlendMode.Plus }
