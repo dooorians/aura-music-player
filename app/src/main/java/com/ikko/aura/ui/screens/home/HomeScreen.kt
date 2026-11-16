@@ -108,7 +108,7 @@ internal fun Modifier.vibrant(): Modifier = graphicsLayer { blendMode = BlendMod
 
 /**
  * Home, as validated (the brief's §5.1): the four albums played last, as dark-glass rectangles under the header, then
- * "Mixes pour toi" and two landscape banners (Chill, Nuit). A cover goes to its album's page the way it always has (the
+ * the rows made from what is played, and last the new releases of the favourites. A cover goes to its album's page the way it always has (the
  * hero trip); the rest of the page steps back around it and comes back with it.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -139,13 +139,15 @@ fun HomeScreen(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val selection = hiltViewModel<TabCapsuleViewModel>().selection
     val recent = remember(state.resumeAlbums) { state.resumeAlbums.take(4) }
-    val recentPairs = remember(recent) { recent.chunked(2) }
-    val mixes = remember(state.cards) {
-        // The three mixes of the Home row, in the exact requested order: Nouveautés, Mix du jour, Favoris.
-        // If one has nothing to play yet, it is simply absent from state.cards and skipped.
-        MIX_COVER_ORDER.mapNotNull { id -> state.cards.firstOrNull { it.id == id } }
+    // The rows, then, last, the new releases of the favourites (what a row above already offers is not offered twice).
+    val favoriteReleases by viewModel.favoriteReleases.collectAsStateWithLifecycle()
+    val shownSections = remember(state.sections, favoriteReleases) {
+        val last = favoriteReleases ?: return@remember state.sections
+        val shown = state.sections.flatMapTo(HashSet()) { s -> s.albums.map { it.sameAs } }
+        val albums = last.albums.filter { it.sameAs !in shown }
+        if (albums.isEmpty()) state.sections else state.sections + last.copy(albums = albums, spare = last.spare.filter { it.sameAs !in shown })
     }
-
+    val recentPairs = remember(recent) { recent.chunked(2) }
     // The covers are decoded ahead at their size, so they are there at once.
     val context = androidx.compose.ui.platform.LocalContext.current
     val coverPx = with(androidx.compose.ui.platform.LocalDensity.current) { (u * 130f).toPx().toInt() }.coerceAtLeast(1)
@@ -218,64 +220,8 @@ fun HomeScreen(
                 }
             }
 
-            if (mixes.isNotEmpty()) {
-                item(key = "mixes_header_and_row", contentType = "mixes") {
-                    Spacer(Modifier.height(u * 54f))
-                    val headingFontSize = designSp(46f)
-                    val headingLineHeight = designSp(54f)
-                    val headingLetterSpacing = designSp(46f * -0.02f)
-                    val mixesHeadingStyle = remember(headingFontSize, headingLineHeight, headingLetterSpacing) {
-                        TextStyle(
-                            fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold,
-                            fontSize = headingFontSize, lineHeight = headingLineHeight, letterSpacing = headingLetterSpacing,
-                        )
-                    }
-                    val hero = LocalHero.current
-                    val allKey = com.ikko.aura.navigation.settingsTripKey(com.ikko.aura.navigation.AuraDestination.Playlists.route)
-                    val allAnchor = remember { HeroAnchor() }
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = u * 40f).heroRipple()
-                            .heroAnchor(allKey, allAnchor)
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                                if (hero.begin(
-                                        key = allKey, uri = null, cacheKey = null, cover = allAnchor, radiusPx = 0f,
-                                        title = null, sub = null, drawCover = false,
-                                    )
-                                ) navController.navigate(com.ikko.aura.navigation.AuraDestination.Playlists.route) { launchSingleTop = true }
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(u * 24f),
-                    ) {
-                        Text(
-                            "Mixes pour toi", color = Color.White.copy(alpha = 0.62f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = mixesHeadingStyle,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = Color.White.copy(alpha = 0.42f), modifier = Modifier.size(u * 40f))
-                    }
-                    Spacer(Modifier.height(u * 24f))
-                    // Exactly one row of three mixes: tiles of 316 with 26 between them.
-                    Row(Modifier.padding(horizontal = u * 40f), horizontalArrangement = Arrangement.spacedBy(u * 26f)) {
-                        mixes.take(com.ikko.aura.data.home.HomeSections.PER_ROW).forEach { card ->
-                            MixTile(
-                                card = card,
-                                modifier = Modifier.weight(1f),
-                                onOpen = {
-                                    val route = card.content.openRoute
-                                    if (route != null) navController.navigate(route)
-                                    else playerViewModel.playQueue(card.content.tracks, card.content.startIndex, context = card.id)
-                                },
-                            )
-                        }
-                        repeat(com.ikko.aura.data.home.HomeSections.PER_ROW - mixes.size.coerceAtMost(com.ikko.aura.data.home.HomeSections.PER_ROW)) {
-                            Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-
             // What is played again and what the external sources offer for it, in rows of the same form as the mixes.
-            items(state.sections, key = { it.id }, contentType = { "section" }) { section ->
+            items(shownSections, key = { it.id }, contentType = { "section" }) { section ->
                 HomeSectionBlock(
                     section = section,
                     navController = navController,
@@ -294,7 +240,7 @@ fun HomeScreen(
     }
 }
 
-/** A row under the mixes: its heading (the first album's cover, a line over the title), then its albums two by two. */
+/** A row of Home: its heading (the first album's cover, a line over the title), then its albums two by two. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HomeSectionBlock(
@@ -730,115 +676,6 @@ private fun RecentAlbumRect(
             album.title, color = ink, style = titleStyle, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
         )
-    }
-}
-
-/** The three mixes of the Home row, in the exact requested order: Nouveautés, Mix du jour, Favoris. */
-private val MIX_COVER_ORDER = listOf("new", "daily", "fav")
-
-private fun mixCoverRes(id: String): Int? = when (id) {
-    "style" -> com.ikko.aura.R.drawable.mix_cover_style
-    "disc" -> com.ikko.aura.R.drawable.mix_cover_disc
-    "energy" -> com.ikko.aura.R.drawable.mix_cover_energy
-    "fav" -> com.ikko.aura.R.drawable.mix_cover_fav
-    "daily" -> com.ikko.aura.R.drawable.mix_cover_daily
-    "new" -> com.ikko.aura.R.drawable.mix_cover_new
-    "night" -> com.ikko.aura.R.drawable.mix_cover_night
-    "chill" -> com.ikko.aura.R.drawable.mix_cover_chill
-    else -> null
-}
-
-/**
- * One mix of the "Mixes pour toi" row: its picture (the name is drawn on it), square, with the corners of every cover. A tap opens the playlist
- * it is (a trip from the tile, the page rising, the rest of Home stepping back from it and coming back with it) or plays it.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun MixTile(card: ForYouCard, modifier: Modifier, onOpen: () -> Unit) {
-    val u = designUnit()
-    val hero = LocalHero.current
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val shape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
-    // The playlist's own key, the one its page answers to: "playlist/<id>" is the route of a page that has a trip.
-    val route = card.content.openRoute
-    val heroKey = route?.takeIf { it.startsWith("playlist/") }?.let { "playlist:" + it.substringAfter("playlist/") }
-    val coverAnchor = remember { HeroAnchor() }
-    val titleAnchor = remember { HeroAnchor() }
-    val subAnchor = remember { HeroAnchor() }
-    val titleFontSize = designSp(38f)
-    val titleLineHeight = designSp(46f)
-    val titleLetterSpacing = designSp(38f * -0.01f)
-    val titleStyle = remember(titleFontSize, titleLineHeight, titleLetterSpacing) {
-        TextStyle(
-            fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
-            fontSize = titleFontSize, lineHeight = titleLineHeight, letterSpacing = titleLetterSpacing,
-        )
-    }
-    val subFontSize = designSp(30f)
-    val subLineHeight = designSp(38f)
-    val subStyle = remember(subFontSize, subLineHeight) {
-        TextStyle(
-            fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
-            fontSize = subFontSize, lineHeight = subLineHeight,
-        )
-    }
-    val subText = if (card.id == "fav") "Tes favoris" else "Playlist"
-    // The picture is 1600 px square: decoded at a third of that (the tile is about 316), once for the run, shared with Playlists screen.
-    val picture by androidx.compose.runtime.produceState<androidx.compose.ui.graphics.ImageBitmap?>(
-        initialValue = mixCoverRes(card.id)?.let { com.ikko.aura.ui.components.MixCoverCache.get(context, it) },
-        key1 = card.id,
-    ) {
-        val res = mixCoverRes(card.id)
-        if (res != null) {
-            value = com.ikko.aura.ui.components.MixCoverCache.get(context, res)
-        }
-    }
-    Box(
-        modifier
-            .aspectRatio(1f)
-            .heroRipple(heroKey ?: "mix:${card.id}")
-            .then(if (heroKey != null) Modifier.heroAnchor(heroKey, coverAnchor) else Modifier)
-            .clip(shape)
-            .background(Color(0xFF1A1A20))
-            .clickable {
-                if (heroKey == null) onOpen()
-                else if (hero.begin(
-                        key = heroKey, uri = null, cacheKey = null, cover = coverAnchor,
-                        radiusPx = with(density) { 8.dp.toPx() },
-                        title = titleAnchor to HeroText(card.heading, Rect.Zero, titleStyle, Color.Transparent, maxLines = 1),
-                        sub = subAnchor to HeroText(subText, Rect.Zero, subStyle, Color.Transparent, maxLines = 1),
-                        drawCover = false,
-                        visibleFromY = with(density) { (u * 236f).toPx() },
-                    )
-                ) onOpen()
-            },
-    ) {
-        picture?.let { image ->
-            androidx.compose.foundation.Image(
-                image, card.heading, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Column(
-            Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = u * 20f, bottom = u * 20f)
-        ) {
-            Text(
-                card.heading,
-                style = titleStyle,
-                color = Color.Transparent,
-                maxLines = 1,
-                modifier = if (heroKey != null) Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE) else Modifier,
-            )
-            Text(
-                subText,
-                style = subStyle,
-                color = Color.Transparent,
-                maxLines = 1,
-                modifier = if (heroKey != null) Modifier.heroAnchor(heroKey, subAnchor, HeroState.ROLE_SUB) else Modifier,
-            )
-        }
     }
 }
 

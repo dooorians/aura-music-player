@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -661,6 +662,59 @@ class HomeWidgetsViewModel @Inject constructor(
     fun setCardOrder(ids: List<String>) {
         viewModelScope.launch { settingsStore.setHomeCardOrder(ids) }
     }
+
+    /**
+     * "Nouvelles sorties", the favourites': the albums, EPs and singles the artists of the favourite albums put out in the last months, the
+     * newest first (one per artist before a second of any), found at Deezer. Null while there are none. Home shows it last.
+     */
+    private val favoriteArtistNames: kotlinx.coroutines.flow.Flow<List<String>> = combine(
+        repository.albums, favoritesStore.favoriteAlbumIds, recommendations.blockedArtists,
+    ) { albums, favorites, blocked ->
+        val blockedKeys = blocked.mapTo(HashSet()) { it.key }
+        albums.filter { it.id in favorites && it.artist.isNotBlank() }
+            .map { it.artist }
+            .filter { name -> com.ikko.aura.reco.ArtistNames.split(name).none { it in blockedKeys } }
+            .distinctBy { com.ikko.aura.reco.ArtistNames.primaryKey(it) }
+            .take(FAVORITE_RELEASE_ARTISTS)
+    }.distinctUntilChanged()
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val favoriteReleases: StateFlow<com.ikko.aura.data.home.HomeSection?> = favoriteArtistNames
+        .mapLatest { names ->
+            if (names.isEmpty()) return@mapLatest null
+            com.ikko.aura.startup.FirstFrame.await()
+            startupReady.first { it }
+            val cutoff = java.time.LocalDate.now().minusDays(FAVORITE_RELEASE_DAYS).toString()
+            val gate = kotlinx.coroutines.sync.Semaphore(3)
+            val perArtist = kotlinx.coroutines.coroutineScope {
+                names.map { name ->
+                    async {
+                        gate.withPermit {
+                            val profile = runCatching { artistAuthority.deezerArtist(com.ikko.aura.reco.ArtistNames.askName(name)) }.getOrNull()
+                                ?: return@withPermit emptyList()
+                            runCatching { deezer.artistReleases(profile.id, limit = 25) }.getOrDefault(emptyList())
+                                .filter { it.releaseDate >= cutoff && it.cover.isNotBlank() && !com.ikko.aura.data.home.HomeSections.isExcludedAlbum(it.title) }
+                                .map { r -> r.releaseDate to com.ikko.aura.data.home.SectionAlbum(r.title, profile.name, artworkUrl = r.cover) }
+                        }
+                    }
+                }.awaitAll()
+            }
+            val unique = perArtist.map { list -> list.distinctBy { it.second.sameAs } }
+            // One release per artist first (their newest), then the rest, the whole in order of date.
+            val firsts = unique.mapNotNull { it.maxByOrNull { r -> r.first } }
+            val firstSet = firsts.toSet()
+            val rest = unique.flatten().filter { it !in firstSet }
+            val ordered = (firsts.sortedByDescending { it.first } + rest.sortedByDescending { it.first })
+                .map { it.second }.distinctBy { it.sameAs }.filter { it.sameAs !in unopenable }
+            if (ordered.isEmpty()) null
+            else com.ikko.aura.data.home.HomeSection(
+                id = "favnew", kicker = "Nouvelles sorties", title = "Favoris",
+                albums = ordered.take(com.ikko.aura.data.home.HomeSections.MAX_ALBUMS),
+                spare = ordered.drop(com.ikko.aura.data.home.HomeSections.MAX_ALBUMS).take(FAVORITE_RELEASE_SPARE),
+            )
+        }
+        .flowOn(Dispatchers.IO)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val uiState: StateFlow<ForYouUiState> = combine(
         repository.tracks,
@@ -1302,6 +1356,10 @@ class HomeWidgetsViewModel @Inject constructor(
     private companion object {
         const val MILLIS_PER_DAY = 24L * 60 * 60 * 1000
         const val MAX_RECENT = 12
+        /** The favourites' new releases: how many artists are asked, how far back a release is "new", and how many more than a line are kept for the row's page. */
+        const val FAVORITE_RELEASE_ARTISTS = 12
+        const val FAVORITE_RELEASE_DAYS = 120L
+        const val FAVORITE_RELEASE_SPARE = 9
         const val MIX_SIZE = 30
         // The six moods of the design, in its order, then the three the app already had.
         val CARDS = listOf(
