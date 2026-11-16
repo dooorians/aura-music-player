@@ -252,8 +252,6 @@ internal fun LibraryRoot(
             }
         }
     }
-    // The page's own title: it slides with the page, and goes up with its scroll.
-    com.ikko.aura.ui.components.PageTitle(text = "Bibliothèque", scroll = { scrollState.value.toFloat() })
     }
 }
 

@@ -2028,9 +2028,9 @@ private fun TabPager(
                 // A run in one direction: a change of direction starts it again.
                 if ((dy < 0f) != (run < 0f)) run = 0f
                 run += dy
-                // The header stays: its title and its buttons are pinned at the top, a scroll down no longer sends them away. (It still
-                // goes and comes back with a page that opens, through [headerShown] below.)
-                if (run > threshold * 0.4f && headerShown.targetValue < 1f) {
+                if (run < -threshold && headerShown.targetValue > 0f) {
+                    headerScope.launch { headerShown.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 420f)) }
+                } else if (run > threshold * 0.4f && headerShown.targetValue < 1f) {
                     headerScope.launch { headerShown.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 420f)) }
                 }
                 return androidx.compose.ui.geometry.Offset.Zero
@@ -2083,8 +2083,21 @@ private fun TabPager(
                 }
             }
             // One header for Home and Library, outside the pager: it stays put while the pages slide under it.
-            val settingsVm: SettingsViewModel = hiltViewModel()
-            val profileUri by settingsVm.profileImageUri.collectAsStateWithLifecycle()
+            // The bar's phrase, drawn once when the app opens: it follows the hour, and some times the track last played, or a playful one.
+            val barPhraseText = remember {
+                com.ikko.aura.ui.components.BarPhrase.text ?: com.ikko.aura.ui.components.barPhrase(
+                    hour = java.time.LocalTime.now().hour,
+                    lastTitle = playerViewModel.uiState.value.currentTrack?.title,
+                    random = kotlin.random.Random.Default,
+                ).also { com.ikko.aura.ui.components.BarPhrase.text = it }
+            }
+            // At the very top of the page the bar is always there, however the scroll came back.
+            androidx.compose.runtime.LaunchedEffect(motion) {
+                androidx.compose.runtime.snapshotFlow {
+                    val p = motion.p.coerceIn(0f, 1f)
+                    (homeScrollPx.floatValue * (1f - p) + libraryScrollPx.floatValue * p) <= 2f
+                }.collect { atTop -> if (atTop) headerShown.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 420f)) }
+            }
             // It still folds away with the library's scroll, as before: slid up and faded by the same offset the
             // library's header takes, weighted by how much of the Library page is showing (none on Home).
             val fadeSpanPx = (com.ikko.aura.ui.components.PageHeader.SEARCH_TOP +
@@ -2098,7 +2111,7 @@ private fun TabPager(
             val profileTripKey = com.ikko.aura.navigation.settingsTripKey(AuraDestination.Settings.route)
             com.ikko.aura.ui.components.CommonHeader(
                 enabled = !headerGone,
-                profileUri = profileUri,
+                phrase = barPhraseText,
                 onSearch = openSearch,
                 // The picture opens the settings as a row opens its page: a trip from it, what is on Home or the library stepping
                 // back from it, and back from it on the way back.
@@ -2111,7 +2124,6 @@ private fun TabPager(
                 },
                 profileAnchor = profileAnchor,
                 profileTripKey = profileTripKey,
-                ink = palette.ink,
                 modifier = Modifier.offset {
                     val libWeight = motion.p.coerceIn(0f, 1f)
                     IntOffset(0, (libraryCollapseOffsetPx.floatValue * libWeight - unitPx * 60f * (1f - headerShown.value)).roundToInt())

@@ -21,6 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.offset
@@ -51,114 +56,148 @@ object PageHeader {
 }
 
 /**
- * The one header of Home and Library (the brief's §4), still while the pages slide under it: the page's name, very large
- * (84 px, 800, -0.03 em) at 40, 112, turning from "Accueil" into "Bibliothèque" with [progress] (0 Home, 1 Library); a
- * round search button (96, white at 16 %) at 832 and the profile picture (96) at 944. The name is white at 42 % added to
- * the background (its vibrancy: the mesh tints it), so it must sit in the same layer as the mesh, with nothing that
- * isolates it in between.
+ * The one header of Home and Library: a large bar of glass (the buttons' glass), still while the pages slide under it. The mascot of the app is at its left,
+ * a phrase [phrase] (an invitation to search) in the middle, and an orb at its right, the way to the profile and the settings. A touch on the bar opens
+ * the search; a touch on the orb, the settings.
  */
 @Composable
 fun CommonHeader(
-    profileUri: String?,
+    phrase: String,
     onSearch: () -> Unit,
     onProfile: () -> Unit,
-    ink: Color,
     modifier: Modifier = Modifier,
-    /** How much of the whole header shows (it folds away with the library's scroll, and goes with a pushed page). */
+    /** How much of the whole header shows (it goes with a pushed page). */
     groupAlpha: () -> Float = { 1f },
     /** How far it is carried to the side (with the menu a page is pushed on). */
     shiftX: () -> Float = { 0f },
     /** False while it is hidden under a page of the library: it stays built (so it is there at once on the way back) but takes no touch. */
     enabled: Boolean = true,
-    /** Where the profile picture is, for the trip that opens the settings from it (null: the picture opens them without one). */
+    /** Where the orb is, for the trip that opens the settings from it (null: the orb opens them without one). */
     profileAnchor: HeroAnchor? = null,
     profileTripKey: String? = null,
 ) {
     val u = designUnit()
-    // The header holds the buttons only: the title belongs to each page (see [PageTitle]), so it slides with its page when the pages slide
-    // and goes up with its scroll, like every other element of the page.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val mascot = androidx.compose.runtime.produceState<MascotPicture?>(null, context) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { loadMascot(context) }
+    }
     Box(modifier.fillMaxWidth().height(u * 236f)) {
-        // The search and the profile, gathered in one capsule at the right of the page's margin.
-        GlassButtonGroup(
+        Row(
             Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = -(u * 40f), y = u * 112f)
-                .heroRipple(baseAlpha = groupAlpha, shiftX = shiftX, withFirst = true),
+                .offset(x = u * 40f, y = u * 112f)
+                .fillMaxWidth()
+                .padding(end = u * 80f)
+                .heroRipple(baseAlpha = groupAlpha, shiftX = shiftX, withFirst = true)
+                .height(u * 96f)
+                .semantics { contentDescription = "Rechercher" }
+                // The corner of the mini player's (16 dp), as the rest of the app's surfaces have it.
+                .wispGlassButton(androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)), onClick = onSearch, enabled = enabled)
+                .padding(start = u * 26f, end = u * 8f),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-        GroupButton(onClick = onSearch, enabled = enabled) {
-            Icon(CupertinoIcons.Search, "Rechercher", tint = ink, modifier = Modifier.size(u * 44f))
-        }
-        GroupDivider()
-        GroupButton(
-            onClick = onProfile,
-            enabled = enabled,
-            modifier = Modifier.then(if (profileAnchor != null && profileTripKey != null) Modifier.heroAnchor(profileTripKey, profileAnchor) else Modifier),
-        ) {
-            if (profileUri != null) {
-                AlbumArt(
-                    uri = android.net.Uri.parse(profileUri), contentDescription = "Profil et réglages",
-                    modifier = Modifier.fillMaxSize(), shape = CircleShape, targetSizeDp = u * 96f,
-                )
-            } else {
-                Icon(CupertinoIcons.PersonFilled, "Profil et réglages", tint = Color(0xFFC4C4CD), modifier = Modifier.size(u * 48f))
+            val shown = mascot.value
+            androidx.compose.foundation.Canvas(Modifier.size(u * 60f)) {
+                if (shown != null) {
+                    drawImage(
+                        image = shown.image,
+                        srcOffset = shown.offset,
+                        srcSize = shown.size,
+                        dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()),
+                        filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
+                    )
+                }
             }
-        }
+            androidx.compose.foundation.layout.Spacer(Modifier.width(u * 22f))
+            androidx.compose.material3.Text(
+                text = phrase,
+                color = Color.White.copy(alpha = 0.88f),
+                style = androidx.compose.ui.text.TextStyle(
+                    fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    fontSize = designSp(40f),
+                    lineHeight = designSp(48f),
+                    letterSpacing = designSp(40f * -0.02f),
+                ),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            androidx.compose.foundation.layout.Spacer(Modifier.width(u * 16f))
+            ProfileOrb(
+                onClick = onProfile,
+                enabled = enabled,
+                modifier = Modifier.then(if (profileAnchor != null && profileTripKey != null) Modifier.heroAnchor(profileTripKey, profileAnchor) else Modifier),
+            )
         }
     }
 }
+
+/** The orb at the bar's right: a sphere of light, the way to the profile and the settings. */
+@Composable
+private fun ProfileOrb(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
+    val u = designUnit()
+    Box(
+        modifier
+            .size(u * 80f)
+            .semantics { contentDescription = "Profil et réglages"; role = Role.Button }
+            .clip(CircleShape)
+            .drawBehind {
+                drawCircle(
+                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color(0xFFFFB347),
+                            0.28f to Color(0xFFF07A1E),
+                            0.62f to Color(0xFFC8470C),
+                            1.00f to Color(0xFF5E1A04),
+                        ),
+                        center = androidx.compose.ui.geometry.Offset(size.width * 0.46f, size.height * 0.40f),
+                        radius = size.minDimension * 0.62f,
+                    ),
+                )
+            }
+            .then(
+                if (enabled) {
+                    Modifier.clickable(
+                        interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClick,
+                    )
+                } else Modifier,
+            ),
+    )
+}
+
+/**
+ * The phrase of the bar: it follows the moment of the day (morning, afternoon, evening, night), and some times it is one that follows what the listener has
+ * just played, or a playful one. Chosen when the app opens ([pick] draws one at random among them).
+ */
+fun barPhrase(hour: Int, lastTitle: String?, random: kotlin.random.Random): String {
+    val moment = when (hour) {
+        in 5..11 -> "Un petit son pour bien démarrer ?"
+        in 12..17 -> "Besoin d’un coup de focus ?"
+        in 18..22 -> "Bonsoir $GREETING_NAME, on écoute quoi ?"
+        else -> "Encore debout ? Une ambiance douce ?"
+    }
+    val pool = buildList {
+        add(moment)
+        add(moment)
+        if (!lastTitle.isNullOrBlank()) add("Un autre titre comme $lastTitle ?")
+        add("Dis-moi une ambiance, je trouve")
+        add("Qu’est-ce qui te trotte en tête ?")
+    }
+    return pool[random.nextInt(pool.size)]
+}
+
+/** The phrase drawn for this run of the app, so it does not change while the pages are used. */
+object BarPhrase {
+    var text: String? = null
+}
+
+/** The name the bar greets in the evening. */
+private const val GREETING_NAME = "Dorian"
 
 @Suppress("unused")
 private fun Dp.keep() = this
-
-/**
- * The logo of the app in a capsule of glass, in place of Home's title: the mascot of the icon that is on (see IconSwitcher), cut to its drawing, and the
- * name, in a capsule as high as the buttons' (96 design px) on the same line. It is the first line of the page as the title was: it slides with it and goes
- * up with its [scroll].
- */
-@Composable
-fun HomeMascot(scroll: () -> Float) {
-    val u = designUnit()
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val picture = androidx.compose.runtime.produceState<MascotPicture?>(null, context) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { loadMascot(context) }
-    }
-    Row(
-        Modifier
-            .offset(x = u * 40f, y = u * 112f)
-            .semantics { contentDescription = "Wisp"; heading() }
-            .heroRipple(withFirst = true, shiftY = { -scroll().coerceAtLeast(0f) })
-            .height(u * 96f)
-            .wispGlass(CircleShape)
-            .padding(start = u * 24f, end = u * 32f),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val shown = picture.value
-        androidx.compose.foundation.Canvas(Modifier.size(u * 60f)) {
-            if (shown != null) {
-                drawImage(
-                    image = shown.image,
-                    srcOffset = shown.offset,
-                    srcSize = shown.size,
-                    dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()),
-                    filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
-                )
-            }
-        }
-        androidx.compose.foundation.layout.Spacer(Modifier.width(u * 16f))
-        androidx.compose.material3.Text(
-            text = "Wisp",
-            color = Color.White,
-            style = androidx.compose.ui.text.TextStyle(
-                fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
-                fontSize = designSp(44f),
-                lineHeight = designSp(52f),
-                letterSpacing = designSp(44f * -0.02f),
-            ),
-            maxLines = 1,
-        )
-    }
-}
 
 private class MascotPicture(
     val image: androidx.compose.ui.graphics.ImageBitmap,
@@ -193,30 +232,3 @@ private fun loadMascot(context: android.content.Context): MascotPicture? = runCa
     val y0 = (cy - side / 2).coerceIn(0, h - side)
     MascotPicture(bitmap.asImageBitmap(), androidx.compose.ui.unit.IntOffset(x0, y0), androidx.compose.ui.unit.IntSize(side, side))
 }.getOrNull()
-
-/**
- * The title of a page ("Accueil", "Bibliothèque"): the page's own first line, at 40, 112 in 84 sp, as the library pages' titles are. It is part of the
- * page: it slides with it when the pages slide, and goes up with its [scroll] (0 at the page's top) until it is gone, as everything of the page does.
- */
-@Composable
-fun PageTitle(text: String, scroll: () -> Float) {
-    val u = designUnit()
-    androidx.compose.material3.Text(
-        text = text,
-        color = Color.White.copy(alpha = 0.42f),
-        style = androidx.compose.ui.text.TextStyle(
-            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-            fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
-            fontSize = designSp(84f),
-            lineHeight = designSp(96f),
-            letterSpacing = designSp(84f * -0.03f),
-        ),
-        maxLines = 1,
-        modifier = Modifier
-            .offset(x = u * 40f, y = u * 112f)
-            .heroRipple(withFirst = true, shiftY = { -scroll().coerceAtLeast(0f) })
-            // Drawn once into a picture of its own, which is then what moves with the page: text drawn straight into a layer that slides by
-            // fractions of a pixel puts each letter on a whole pixel by itself, and the letters tremble one against another.
-            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen },
-    )
-}

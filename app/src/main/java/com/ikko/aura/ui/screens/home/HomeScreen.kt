@@ -207,7 +207,7 @@ fun HomeScreen(
                     pair.forEach { album ->
                         RecentAlbumRect(
                             album = album,
-                            ink = Color.White.copy(alpha = 0.62f),
+                            ink = Color.White.copy(alpha = 0.95f),
                             modifier = Modifier.weight(1f),
                             // An album opens its page, and nothing else: it is the listener who starts the music from there.
                             onClick = { navController.navigate(album.route()) },
@@ -290,8 +290,6 @@ fun HomeScreen(
                 )
             }
         }
-        // The page's own title: it slides with the page, and goes up with the list's scroll.
-        com.ikko.aura.ui.components.HomeMascot(scroll = { homeScrolled.of(homeListState) })
         }
     }
 }
@@ -687,7 +685,9 @@ private fun RecentAlbumRect(
         modifier
             .height(u * 150f)
             .heroRipple(heroKey)
-            .darkGlass(shape, u * 1.5f)
+            // The tint of the buttons' glass (the page lifted by a light veil, a fine light rim), without its lens.
+            .background(Color.White.copy(alpha = 0.16f), shape)
+            .border(u * 1.5f, Color.White.copy(alpha = 0.14f), shape)
             .clip(shape)
             .combinedClickable(
                 onClick = {

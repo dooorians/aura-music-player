@@ -253,9 +253,15 @@ fun LibraryScreen(
     val playlistsListState = rememberLazyListState()
     val accent = com.ikko.aura.ui.components.rememberPlayerAccent()
 
-    // The 4 sub-menus' header is pinned (its title and its buttons): it used to disappear on a scroll down and come back on a slight scroll up;
-    // it now stays whatever the lists' scroll. Kept as a value (always 1) that the header reads, so a page that wants it folded again has one place to set it.
-    val subMenuHeaderVisible = remember { androidx.compose.animation.core.Animatable(1f) }
+    // The 4 sub-menus' header goes (up and out) on a scroll down and comes back on a slight scroll up, and is always there at the very top of the list.
+    // Built again after an album (the library is not kept while one is on screen), with its lists where they were left.
+    val subMenuHeaderVisible = remember {
+        val listsScrolled = androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            tracksGridState.firstVisibleItemIndex > 0 || albumsGridState.firstVisibleItemIndex > 0 ||
+                artistsListState.firstVisibleItemIndex > 0 || playlistsListState.firstVisibleItemIndex > 0
+        }
+        androidx.compose.animation.core.Animatable(if (listsScrolled) 0f else 1f)
+    }
     var subMenuScrollAccumulator by remember { mutableFloatStateOf(0f) }
     val densityFactor = density.density
     val subMenuScrollConnection = remember(densityFactor) {
@@ -266,7 +272,14 @@ fun LibraryScreen(
                     // Scrolling down (finger moves up, list moves down) -> hide header
                     if (subMenuScrollAccumulator > 0f) subMenuScrollAccumulator = 0f
                     subMenuScrollAccumulator += dy
-                    // The header is not sent away any more (it is pinned): nothing to do on a scroll down.
+                    if (subMenuScrollAccumulator < -10f * densityFactor && subMenuHeaderVisible.targetValue > 0f) {
+                        scope.launch {
+                            subMenuHeaderVisible.animateTo(
+                                0f,
+                                androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 400f),
+                            )
+                        }
+                    }
                 } else if (dy > 2f) {
                     // Scrolling up (finger moves down, scrolling back to top) -> instantly reappear on very slight scroll
                     if (subMenuScrollAccumulator < 0f) subMenuScrollAccumulator = 0f
@@ -447,6 +460,11 @@ fun LibraryScreen(
                 }
             }.collect { px ->
                 sharedLibScroll?.floatValue = px
+                if (px <= 2f && subMenuHeaderVisible.targetValue < 1f) {
+                    scope.launch {
+                        subMenuHeaderVisible.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 400f))
+                    }
+                }
             }
         }
         val scanning = uiState.isScanning && uiState.tracks.isEmpty()
