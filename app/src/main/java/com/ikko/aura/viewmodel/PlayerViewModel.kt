@@ -136,6 +136,19 @@ class PlayerViewModel @Inject constructor(
     }
 
     private var paletteJob: Job? = null
+    private var palettePrefetchJob: Job? = null
+
+    /**
+     * The palettes of the covers seen or about to be (the neighbours of the track playing are made ahead): a track that changes has its colours
+     * in the very frame it changes, with nothing to decode.
+     */
+    private val paletteCache = object : LinkedHashMap<String, CoverPalette>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CoverPalette>?) = size > PALETTE_CACHE_SIZE
+    }
+
+    private fun paletteKey(track: Track) = "${track.albumId}|${track.artworkUri}"
+
+    private fun cachedPalette(track: Track): CoverPalette? = synchronized(paletteCache) { paletteCache[paletteKey(track)] }
 
     /** Set once [PlayerController.awaitPlayer] resolves; every read below happens after that. */
     private var boundPlayer: Player? = null
@@ -1023,23 +1036,26 @@ class PlayerViewModel @Inject constructor(
         }
         // Cancels the previous one: swiping through the queue used to start a decode, a palette
         // pass and a JPEG encode for every track flicked past, all landing at once on the same
-        // cores the UI and render threads need. Waiting for the track to hold still means only the
-        // one you actually stopped on does that work.
+        // cores the UI and render threads need. The colours are now made at once (a track that changes has them in its own frame: from the
+        // cache when the track was made ahead, else on the spot, off the main thread); what waits for the track to hold still is the rest,
+        // the notification's cover, and the neighbours' palettes.
         paletteJob?.cancel()
+        val ready = cachedPalette(track)
         paletteJob = viewModelScope.launch {
-            delay(PALETTE_DEBOUNCE_MS)
-            // Keyed by album and loaded small. This used to take the cache's 512px default under
-            // a per-*track* key, so every track change decoded a fresh 1MB bitmap and pushed the
-            // library's own thumbnails out of the LruCache — which then had to decode themselves
-            // again. An atrace of five swipes counted 290 decodes. A palette and a notification
-            // cover don't need more than this.
-            val bitmap = AlbumArtCache.load(
-                context = appContext,
-                uri = artworkUri,
-                targetSizePx = PALETTE_SIZE_PX,
-                cacheKey = track.albumId.toString(),
-            )
-            val palette = bitmap?.let { readPalette(it, track.albumId.hashCode()) }
+            // From the cache this does not suspend: the colours are in the state before the frame is drawn.
+            var bitmap: Bitmap? = null
+            val palette = ready ?: run {
+                // Keyed by album and loaded small (the backdrop's own cache entry).
+                bitmap = AlbumArtCache.load(
+                    context = appContext,
+                    uri = artworkUri,
+                    targetSizePx = PALETTE_SIZE_PX,
+                    cacheKey = track.albumId.toString(),
+                )
+                bitmap?.let { readPalette(it, track.albumId.hashCode()) }?.also { made ->
+                    synchronized(paletteCache) { paletteCache[paletteKey(track)] = made }
+                }
+            }
             _uiState.update {
                 it.copy(
                     meshColors = palette?.mesh ?: AuraColors.DefaultMesh,
@@ -1047,6 +1063,10 @@ class PlayerViewModel @Inject constructor(
                     albumTheme = palette?.theme ?: AlbumTheme.Neutral,
                 )
             }
+            prefetchPalettes()
+            // Long enough that a flick through the queue never runs it: the notification's cover (its decode, its encode, the rebuild that
+            // follows) is not made on the frames of the backdrop's swap.
+            delay(PALETTE_DEBOUNCE_MS)
             // The notification's and lock screen's cover is not the palette's 192 px picture (which made it soft whatever the
             // source): it is read at its own size, and cut to a square — a video's 16:9 frame holds its art in the middle.
             val cover = AlbumArtCache.load(
@@ -1064,6 +1084,31 @@ class PlayerViewModel @Inject constructor(
             if (YtmLibrary.isStreamed(track) && track.remoteAlbumId == null) {
                 delay(ALBUM_WARM_DELAY_MS)
                 runCatching { albumResolver.warm(track) }
+            }
+        }
+    }
+
+    /**
+     * The palettes of the tracks the player is about to go to (the next two and the one before), made while the current one plays, so that
+     * a change of track finds them. Not at once: after the swap's frames have passed.
+     */
+    private fun prefetchPalettes() {
+        palettePrefetchJob?.cancel()
+        palettePrefetchJob = viewModelScope.launch {
+            delay(PALETTE_PREFETCH_DELAY_MS)
+            val state = _uiState.value
+            val around = listOf(1, 2, -1).mapNotNull { state.queue.getOrNull(state.queueIndex + it) }
+            for (next in around) {
+                val uri = next.artworkUri ?: continue
+                if (cachedPalette(next) != null) continue
+                val bitmap = AlbumArtCache.load(
+                    context = appContext,
+                    uri = uri,
+                    targetSizePx = PALETTE_SIZE_PX,
+                    cacheKey = next.albumId.toString(),
+                ) ?: continue
+                val made = readPalette(bitmap, next.albumId.hashCode())
+                synchronized(paletteCache) { paletteCache[paletteKey(next)] = made }
             }
         }
     }
@@ -1132,6 +1177,8 @@ class PlayerViewModel @Inject constructor(
          * swap, which is the most expensive frame the player has.
          */
         private const val PALETTE_DEBOUNCE_MS = 120L
+        private const val PALETTE_PREFETCH_DELAY_MS = 600L
+        private const val PALETTE_CACHE_SIZE = 16
         private const val ALBUM_WARM_DELAY_MS = 1_500L
     }
 }
