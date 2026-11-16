@@ -9,9 +9,33 @@ import org.junit.Test
 class AffinityScorerTest {
     private val zone = ZoneId.of("UTC")
     private val noon = 12L * 3_600_000L
+    private val day = 86_400_000L
+    private val now = 1_800_000_000_000L
     private fun stats() = TrackStatsEntity(trackId = "t")
     private fun ev(played: Long, dur: Long = 200_000, tr: Transition = Transition.USER_SKIP, manual: Boolean = false, at: Long = noon) =
         ListenEvent(played, dur, tr, manual, at)
+
+    @Test fun `a song touched and replaced at once is left exactly as it was`() {
+        val before = TrackStatsEntity(trackId = "t", affinityScore = 40.0, playCount = 7, lastPlayedTimestamp = now - 150 * day)
+        val event = ListenEvent(playedMs = 800, durationMs = 200_000, transition = Transition.QUEUE_REPLACED, manualStart = true, atMs = now)
+        val result = AffinityScorer.apply(before, event)
+        assertTrue(AffinityScorer.isGlance(event))
+        assertEquals(0.0, result.delta, 0.0)
+        assertEquals(before, result.stats)
+    }
+
+    @Test fun `a skip of the listener's within a second is still a skip`() {
+        val event = ListenEvent(playedMs = 800, durationMs = 200_000, transition = Transition.USER_SKIP, manualStart = false, atMs = now)
+        assertFalse(AffinityScorer.isGlance(event))
+        assertEquals(RecommendationConfig.INSTANT_SKIP, AffinityScorer.apply(TrackStatsEntity(trackId = "t"), event).delta, 0.0)
+    }
+
+    @Test fun `a real listen fades what was earned once, then adds to it`() {
+        val before = TrackStatsEntity(trackId = "t", affinityScore = 40.0, playCount = 7, lastPlayedTimestamp = now - 150 * day)
+        val result = AffinityScorer.apply(before, ListenEvent(playedMs = 200_000, durationMs = 200_000, transition = Transition.AUTO, manualStart = false, atMs = now))
+        assertEquals(21.0, result.stats.affinityScore, 1e-6)
+        assertEquals(now, result.stats.lastPlayedTimestamp)
+    }
 
     @Test fun `a complete listen adds one and clears the skips`() {
         val r = AffinityScorer.apply(stats().copy(consecutiveSkips = 3), ev(190_000, tr = Transition.AUTO), zone)

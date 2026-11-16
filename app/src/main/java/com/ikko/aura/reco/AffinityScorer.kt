@@ -45,13 +45,16 @@ object AffinityScorer {
 
     class Result(val stats: TrackStatsEntity, val delta: Double)
 
+    fun isGlance(e: ListenEvent): Boolean =
+        e.playedMs < 1_500L && (e.transition == Transition.QUEUE_REPLACED || e.transition == Transition.UNKNOWN)
+
     fun apply(before: TrackStatsEntity, e: ListenEvent, zone: ZoneId = ZoneId.systemDefault()): Result {
+        if (isGlance(e)) return Result(before, 0.0)
         val fraction = if (e.durationMs > 0) (e.playedMs.toDouble() / e.durationMs).coerceIn(0.0, 1.0) else 0.0
         val skipped = e.transition == Transition.USER_SKIP || e.transition == Transition.UNKNOWN
         // What was earned long ago has faded by now: the new listen adds to what is left of it.
         var s = before.copy(affinityScore = AffinityDecay.of(before.affinityScore, before.lastPlayedTimestamp, e.atMs))
         var delta = 0.0
-        var counted = true
         when {
             // Heard to the end, whatever the way out (or repeated).
             e.transition == Transition.REPEAT -> {
@@ -65,7 +68,7 @@ object AffinityScorer {
             }
             e.transition == Transition.QUEUE_REPLACED -> {
                 // Put aside for another queue: only what was really heard counts, nothing counts against it.
-                if (fraction >= RecommendationConfig.PARTIAL_FRACTION) delta += RecommendationConfig.PARTIAL else counted = e.playedMs >= 1_500L
+                if (fraction >= RecommendationConfig.PARTIAL_FRACTION) delta += RecommendationConfig.PARTIAL
             }
             fraction >= RecommendationConfig.PARTIAL_FRACTION -> delta += RecommendationConfig.PARTIAL
             skipped && e.playedMs < RecommendationConfig.INSTANT_SKIP_MS -> {
@@ -82,18 +85,16 @@ object AffinityScorer {
             delta += RecommendationConfig.MANUAL_START
             s = s.copy(manualStartCount = s.manualStartCount + 1)
         }
-        if (counted) {
-            s = s.copy(playCount = s.playCount + 1, lastPlayedTimestamp = e.atMs)
-            s = when (DayPart.at(e.atMs, zone)) {
-                DayPart.MORNING -> s.copy(playsMorning = s.playsMorning + 1)
-                DayPart.AFTERNOON -> s.copy(playsAfternoon = s.playsAfternoon + 1)
-                DayPart.EVENING -> s.copy(playsEvening = s.playsEvening + 1)
-                DayPart.NIGHT -> s.copy(playsNight = s.playsNight + 1)
-            }
-            val day = java.time.Instant.ofEpochMilli(e.atMs).atZone(zone).dayOfWeek
-            val weekend = day == java.time.DayOfWeek.SATURDAY || day == java.time.DayOfWeek.SUNDAY
-            s = if (weekend) s.copy(playsWeekend = s.playsWeekend + 1) else s.copy(playsWeekday = s.playsWeekday + 1)
+        s = s.copy(playCount = s.playCount + 1, lastPlayedTimestamp = e.atMs)
+        s = when (DayPart.at(e.atMs, zone)) {
+            DayPart.MORNING -> s.copy(playsMorning = s.playsMorning + 1)
+            DayPart.AFTERNOON -> s.copy(playsAfternoon = s.playsAfternoon + 1)
+            DayPart.EVENING -> s.copy(playsEvening = s.playsEvening + 1)
+            DayPart.NIGHT -> s.copy(playsNight = s.playsNight + 1)
         }
+        val day = java.time.Instant.ofEpochMilli(e.atMs).atZone(zone).dayOfWeek
+        val weekend = day == java.time.DayOfWeek.SATURDAY || day == java.time.DayOfWeek.SUNDAY
+        s = if (weekend) s.copy(playsWeekend = s.playsWeekend + 1) else s.copy(playsWeekday = s.playsWeekday + 1)
         return Result(s.copy(affinityScore = s.affinityScore + delta), delta)
     }
 

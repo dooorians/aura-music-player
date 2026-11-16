@@ -55,10 +55,12 @@ class SmartTracker @Inject constructor(
      */
     fun listenEnded(track: Track, playedMs: Long, durationMs: Long, transition: Transition, manualStart: Boolean, autoplay: Boolean = false) {
         val now = System.currentTimeMillis()
+        val event = ListenEvent(playedMs, if (durationMs > 0) durationMs else track.durationMs, transition, manualStart, now, autoplay)
+        if (AffinityScorer.isGlance(event)) return
         scope.launch {
             runCatching {
                 mutex.withLock {
-                    val result = AffinityScorer.apply(statsOf(track, now), ListenEvent(playedMs, if (durationMs > 0) durationMs else track.durationMs, transition, manualStart, now, autoplay))
+                    val result = AffinityScorer.apply(statsOf(track, now), event)
                     dao.putStats(result.stats)
                     echo(track, result.stats.artistKey, result.delta)
                     session.recordPlay(track.id, result.stats.artistKey)
