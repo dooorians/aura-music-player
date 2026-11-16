@@ -93,12 +93,8 @@ fun CommonHeader(
                 .padding(end = u * 80f)
                 .heroRipple(baseAlpha = groupAlpha, shiftX = shiftX, withFirst = true)
                 .height(u * 96f)
-                // Frosted as the mini player is (the page's colours pushed up and blurred wide, a light veil, a hairline rim), with its 16 dp corner.
-                // It looks through the background's mesh: the header sits inside the page's own recording, which a glass cannot look through.
-                .frostedGlass(
-                    androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)),
-                    LocalMeshBackdrop.current ?: LocalWispBackdrop.current ?: LocalAuraBackdrop.current,
-                )
+                // The glass of the buttons (lens, rim, light), with the mini player's 16 dp corner.
+                .wispGlass(androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)), jelly)
                 .padding(end = u * 8f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
