@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
@@ -63,6 +64,8 @@ object PageHeader {
 @Composable
 fun CommonHeader(
     phrase: String,
+    /** The profile picture, at the bar's right (the orb of light stands in for it while there is none). */
+    profileUri: String?,
     onSearch: () -> Unit,
     onProfile: () -> Unit,
     modifier: Modifier = Modifier,
@@ -81,6 +84,7 @@ fun CommonHeader(
     val mascot = androidx.compose.runtime.produceState<MascotPicture?>(null, context) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { loadMascot(context) }
     }
+    val jelly = rememberWispJelly()
     Box(modifier.fillMaxWidth().height(u * 236f)) {
         Row(
             Modifier
@@ -89,12 +93,25 @@ fun CommonHeader(
                 .padding(end = u * 80f)
                 .heroRipple(baseAlpha = groupAlpha, shiftX = shiftX, withFirst = true)
                 .height(u * 96f)
-                .semantics { contentDescription = "Rechercher" }
                 // The corner of the mini player's (16 dp), as the rest of the app's surfaces have it.
-                .wispGlassButton(androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)), onClick = onSearch, enabled = enabled)
-                .padding(start = u * 26f, end = u * 8f),
+                .wispGlass(androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)), jelly)
+                .padding(end = u * 8f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+          // The part that opens the search (the mascot and the phrase); the orb has its own touch.
+          Row(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "Rechercher"
+                    role = Role.Button
+                    onClick { if (enabled) { onSearch(); true } else false }
+                }
+                .wispGlassTouch(jelly, enabled, onSearch)
+                .padding(start = u * 26f),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
             val shown = mascot.value
             androidx.compose.foundation.Canvas(Modifier.size(u * 60f)) {
                 if (shown != null) {
@@ -122,8 +139,10 @@ fun CommonHeader(
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+          }
             androidx.compose.foundation.layout.Spacer(Modifier.width(u * 16f))
             ProfileOrb(
+                profileUri = profileUri,
                 onClick = onProfile,
                 enabled = enabled,
                 modifier = Modifier.then(if (profileAnchor != null && profileTripKey != null) Modifier.heroAnchor(profileTripKey, profileAnchor) else Modifier),
@@ -134,7 +153,7 @@ fun CommonHeader(
 
 /** The orb at the bar's right: a sphere of light, the way to the profile and the settings. */
 @Composable
-private fun ProfileOrb(onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
+private fun ProfileOrb(profileUri: String?, onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
     val u = designUnit()
     Box(
         modifier
@@ -142,6 +161,7 @@ private fun ProfileOrb(onClick: () -> Unit, enabled: Boolean, modifier: Modifier
             .semantics { contentDescription = "Profil et réglages"; role = Role.Button }
             .clip(CircleShape)
             .drawBehind {
+                if (profileUri != null) return@drawBehind
                 drawCircle(
                     brush = androidx.compose.ui.graphics.Brush.radialGradient(
                         colorStops = arrayOf(
@@ -164,7 +184,14 @@ private fun ProfileOrb(onClick: () -> Unit, enabled: Boolean, modifier: Modifier
                     )
                 } else Modifier,
             ),
-    )
+    ) {
+        if (profileUri != null) {
+            AlbumArt(
+                uri = android.net.Uri.parse(profileUri), contentDescription = null,
+                modifier = Modifier.fillMaxSize(), shape = CircleShape, targetSizeDp = u * 80f,
+            )
+        }
+    }
 }
 
 /**

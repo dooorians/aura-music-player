@@ -2083,6 +2083,8 @@ private fun TabPager(
                 }
             }
             // One header for Home and Library, outside the pager: it stays put while the pages slide under it.
+            val settingsVm: SettingsViewModel = hiltViewModel()
+            val profileUri by settingsVm.profileImageUri.collectAsStateWithLifecycle()
             // The bar's phrase, drawn once when the app opens: it follows the hour, and some times the track last played, or a playful one.
             val barPhraseText = remember {
                 com.ikko.aura.ui.components.BarPhrase.text ?: com.ikko.aura.ui.components.barPhrase(
@@ -2112,6 +2114,7 @@ private fun TabPager(
             com.ikko.aura.ui.components.CommonHeader(
                 enabled = !headerGone,
                 phrase = barPhraseText,
+                profileUri = profileUri,
                 onSearch = openSearch,
                 // The picture opens the settings as a row opens its page: a trip from it, what is on Home or the library stepping
                 // back from it, and back from it on the way back.

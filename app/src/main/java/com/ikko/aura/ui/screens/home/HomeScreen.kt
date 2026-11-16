@@ -686,8 +686,8 @@ private fun RecentAlbumRect(
             .height(u * 150f)
             .heroRipple(heroKey)
             // The tint of the buttons' glass (the page lifted by a light veil, a fine light rim), without its lens.
-            .background(Color.White.copy(alpha = 0.16f), shape)
-            .border(u * 1.5f, Color.White.copy(alpha = 0.14f), shape)
+            .background(Color.White.copy(alpha = 0.10f), shape)
+            .border(u * 1.5f, Color.White.copy(alpha = 0.11f), shape)
             .clip(shape)
             .combinedClickable(
                 onClick = {
