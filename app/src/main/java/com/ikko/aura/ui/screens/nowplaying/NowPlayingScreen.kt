@@ -1,6 +1,5 @@
 package com.ikko.aura.ui.screens.nowplaying
 
-import com.ikko.aura.ui.theme.vibrantBlend
 import com.ikko.aura.ui.components.wispGlassButton
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.AuroraRenderer
@@ -1386,7 +1385,6 @@ private fun HeroPanel(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .vibrantBlend()
                                 .then(
                                     if (shown != null) {
                                         Modifier
@@ -1416,7 +1414,6 @@ private fun HeroPanel(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .vibrantBlend()
                                 .then(
                                     if (shown != null) {
                                         Modifier
