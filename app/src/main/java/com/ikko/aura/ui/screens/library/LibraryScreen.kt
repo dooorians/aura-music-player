@@ -1,6 +1,5 @@
 package com.ikko.aura.ui.screens.library
 
-import com.ikko.aura.ui.theme.vibrantBlend
 import com.ikko.aura.ui.screens.home.underHeaderScrim
 import com.ikko.aura.ui.components.tabFade
 import com.ikko.aura.ui.components.heroRipple
@@ -845,17 +844,15 @@ internal fun LibraryListRow(
             }
             Column(Modifier.weight(1f)) {
                 // On a page lit by a cover (the artist's ranking) the type takes that page's pastel; elsewhere it keeps the library's own ink.
-                val lit = com.ikko.aura.ui.theme.LocalVibrantInk.current != null
-                val blend = if (lit) Modifier.vibrantBlend() else Modifier
                 Text(
                     title, color = if (playing) accent else com.ikko.aura.ui.theme.vibrantTitle(LibInk), fontFamily = face, fontWeight = FontWeight.Bold,
                     fontSize = com.ikko.aura.ui.components.designSp(40f), lineHeight = com.ikko.aura.ui.components.designSp(48f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = blend,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     subtitle, color = com.ikko.aura.ui.theme.vibrantSubtitle(LibMuted), fontFamily = face, fontWeight = FontWeight.Medium,
                     fontSize = com.ikko.aura.ui.components.designSp(32f), lineHeight = com.ikko.aura.ui.components.designSp(40f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = blend,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             if (offDevice) NotDownloadedMark() else if (downloaded) DownloadedMark()
@@ -865,7 +862,6 @@ internal fun LibraryListRow(
                         trailingText, color = com.ikko.aura.ui.theme.vibrantMeta(LibMuted), fontFamily = face, fontWeight = FontWeight.Medium,
                         fontSize = com.ikko.aura.ui.components.designSp(34f), maxLines = 1,
                         style = TABULAR_STYLE,
-                        modifier = if (com.ikko.aura.ui.theme.LocalVibrantInk.current != null) Modifier.vibrantBlend() else Modifier,
                     )
                 }
                 // The menu: three dots in a 76 touch area (a long press does the same).
@@ -1137,8 +1133,8 @@ private fun ArtistList(
                 com.ikko.aura.ui.components.AlbumArtCache.load(photoContext, photo, photoSizePx, photo.toString(), shrink = true)
             }
             // Then, one at a time and without hurry (the list is being scrolled), the colours each artist's page will be lit with: they are there
-            // when a page opens, instead of a moment after it. The first screens' worth of the list.
-            for (artist in artists.take(ARTIST_THEMES_AHEAD)) {
+            // when a page opens, instead of a moment after it. Every artist of the list.
+            for (artist in artists) {
                 val photo = images.peek(artist.name)?.let(android.net.Uri::parse) ?: continue
                 com.ikko.aura.ui.components.ArtistThemes.of(photoContext, photo)
                 kotlinx.coroutines.delay(60)
@@ -1499,6 +1495,3 @@ private val LEVEL_BARS = floatArrayOf(3.5f, 9f, 11f, 10.2f, 4f, 16f, 16.9f, 12f,
 
 /** A song's length in the rows, in figures of one width; one style, not one per row. */
 private val TABULAR_STYLE = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
-
-/** How many artists of the list have the colours of their page made ahead (each holds a 192 px picture). */
-private const val ARTIST_THEMES_AHEAD = 40

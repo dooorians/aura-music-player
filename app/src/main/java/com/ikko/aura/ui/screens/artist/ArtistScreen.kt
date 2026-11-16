@@ -48,7 +48,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.ikko.aura.ui.theme.vibrantBlend
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -295,7 +294,7 @@ fun ArtistPageContent(
                     text = text,
                     style = MaterialTheme.typography.headlineMedium,
                     color = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
-                    modifier = Modifier.vibrantBlend().weight(1f),
+                    modifier = Modifier.weight(1f),
                 )
                 if (open) Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = AuraColors.TextSecondary, modifier = Modifier.size(22.dp))
             }
@@ -359,7 +358,7 @@ fun ArtistPageContent(
                                 color = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.vibrantBlend().heroTarget(
+                                modifier = Modifier.heroTarget(
                                     heroKey ?: "",
                                     text = com.ikko.aura.ui.components.HeroText(
                                         uiState.name, androidx.compose.ui.geometry.Rect.Zero,
@@ -374,7 +373,6 @@ fun ArtistPageContent(
                                         ),
                                         com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
                                         maxLines = 2,
-                                        plus = true,
                                     ),
                                 ),
                             )
@@ -392,7 +390,7 @@ fun ArtistPageContent(
                                 lineHeight = com.ikko.aura.ui.components.designSp(40f),
                                 color = com.ikko.aura.ui.theme.vibrantMeta(AuraColors.TextSecondary),
                                 maxLines = 1,
-                                modifier = Modifier.vibrantBlend().heroRise(0).arriving(0, loadedAt, beganLoading),
+                                modifier = Modifier.heroRise(0).arriving(0, loadedAt, beganLoading),
                             )
                         }
                     }
@@ -455,7 +453,7 @@ fun ArtistPageContent(
                             text = "Classement des morceaux",
                             style = MaterialTheme.typography.headlineMedium,
                             color = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
-                            modifier = Modifier.vibrantBlend().weight(1f),
+                            modifier = Modifier.weight(1f),
                         )
                         Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = AuraColors.TextSecondary, modifier = Modifier.size(22.dp))
                     }
@@ -511,7 +509,7 @@ fun ArtistPageContent(
                             text = "Classement des morceaux",
                             style = MaterialTheme.typography.headlineMedium,
                             color = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
-                            modifier = Modifier.vibrantBlend().weight(1f),
+                            modifier = Modifier.weight(1f),
                         )
                         Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = AuraColors.TextSecondary, modifier = Modifier.size(22.dp))
                     }
@@ -648,7 +646,7 @@ fun ArtistPageContent(
                             text = "Artistes similaires",
                             style = MaterialTheme.typography.headlineMedium,
                             color = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
-                            modifier = Modifier.vibrantBlend().weight(1f),
+                            modifier = Modifier.weight(1f),
                         )
                         Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = AuraColors.TextSecondary, modifier = Modifier.size(22.dp))
                     }
@@ -693,7 +691,7 @@ fun ArtistPageContent(
                                     color = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.vibrantBlend().padding(top = 8.dp).heroAnchor(tripKey, titleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE),
+                                    modifier = Modifier.padding(top = 8.dp).heroAnchor(tripKey, titleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE),
                                 )
                             }
                         }
@@ -802,7 +800,7 @@ private fun ArtistAlbumCard(
             color = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.vibrantBlend()
+            modifier = Modifier
                 .padding(top = 8.dp)
                 .heroAnchor(heroKey, titleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE)
                 // From the player, the song's title lands here as this card's caption.
@@ -824,7 +822,7 @@ private fun ArtistAlbumCard(
                 text = album.year.toString(),
                 style = MaterialTheme.typography.labelMedium,
                 color = com.ikko.aura.ui.theme.vibrantMeta(AuraColors.TextSecondary),
-                modifier = Modifier.vibrantBlend().padding(top = 2.dp),
+                modifier = Modifier.padding(top = 2.dp),
             )
         }
     }

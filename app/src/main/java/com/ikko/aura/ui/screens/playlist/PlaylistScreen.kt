@@ -1,6 +1,5 @@
 package com.ikko.aura.ui.screens.playlist
 
-import com.ikko.aura.ui.theme.vibrantBlend
 import com.ikko.aura.ui.components.heroPageOut
 import com.ikko.aura.ui.components.coverArrival
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -298,11 +297,10 @@ fun PlaylistScreen(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
-                                        .vibrantBlend()
                                         .onGloballyPositioned { titleWidth.intValue = it.size.width }
                                         .heroTarget(
                                             heroKey,
-                                            text = com.ikko.aura.ui.components.HeroText(current.name.trim(), androidx.compose.ui.geometry.Rect.Zero, heroNameStyle, nameInk, maxLines = 2, widthPx = titleWidth.intValue, plus = true),
+                                            text = com.ikko.aura.ui.components.HeroText(current.name.trim(), androidx.compose.ui.geometry.Rect.Zero, heroNameStyle, nameInk, maxLines = 2, widthPx = titleWidth.intValue),
                                         ),
                                 )
                                 Text(
@@ -310,10 +308,10 @@ fun PlaylistScreen(
                                     style = heroKindStyle.copy(color = kindColor),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.vibrantBlend().heroTarget(
+                                    modifier = Modifier.heroTarget(
                                         heroKey,
                                         isSub = true,
-                                        text = com.ikko.aura.ui.components.HeroText(kindText, androidx.compose.ui.geometry.Rect.Zero, heroKindStyle, kindColor, plus = true),
+                                        text = com.ikko.aura.ui.components.HeroText(kindText, androidx.compose.ui.geometry.Rect.Zero, heroKindStyle, kindColor),
                                     ),
                                 )
                                 Text(
@@ -323,7 +321,7 @@ fun PlaylistScreen(
                                     lineHeight = com.ikko.aura.ui.components.designSp(40f),
                                     color = metaInk,
                                     maxLines = 1,
-                                    modifier = Modifier.vibrantBlend().heroRise(0),
+                                    modifier = Modifier.heroRise(0),
                                 )
                             }
                         }
