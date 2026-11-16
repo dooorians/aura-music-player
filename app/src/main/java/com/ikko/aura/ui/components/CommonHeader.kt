@@ -93,8 +93,12 @@ fun CommonHeader(
                 .padding(end = u * 80f)
                 .heroRipple(baseAlpha = groupAlpha, shiftX = shiftX, withFirst = true)
                 .height(u * 96f)
-                // The corner of the mini player's (16 dp), as the rest of the app's surfaces have it.
-                .wispGlass(androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)), jelly)
+                // Frosted as the mini player is (the page's colours pushed up and blurred wide, a light veil, a hairline rim), with its 16 dp corner.
+                // It looks through the background's mesh: the header sits inside the page's own recording, which a glass cannot look through.
+                .frostedGlass(
+                    androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)),
+                    LocalMeshBackdrop.current ?: LocalWispBackdrop.current ?: LocalAuraBackdrop.current,
+                )
                 .padding(end = u * 8f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -151,7 +155,7 @@ fun CommonHeader(
     }
 }
 
-/** The orb at the bar's right: a sphere of light, the way to the profile and the settings. */
+/** The profile picture at the bar's right (the grey avatar without one), the way to the settings. */
 @Composable
 private fun ProfileOrb(profileUri: String?, onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
     val u = designUnit()
@@ -160,21 +164,7 @@ private fun ProfileOrb(profileUri: String?, onClick: () -> Unit, enabled: Boolea
             .size(u * 80f)
             .semantics { contentDescription = "Profil et réglages"; role = Role.Button }
             .clip(CircleShape)
-            .drawBehind {
-                if (profileUri != null) return@drawBehind
-                drawCircle(
-                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.00f to Color(0xFFFFB347),
-                            0.28f to Color(0xFFF07A1E),
-                            0.62f to Color(0xFFC8470C),
-                            1.00f to Color(0xFF5E1A04),
-                        ),
-                        center = androidx.compose.ui.geometry.Offset(size.width * 0.46f, size.height * 0.40f),
-                        radius = size.minDimension * 0.62f,
-                    ),
-                )
-            }
+            .background(Color.White.copy(alpha = 0.14f))
             .then(
                 if (enabled) {
                     Modifier.clickable(
@@ -190,6 +180,9 @@ private fun ProfileOrb(profileUri: String?, onClick: () -> Unit, enabled: Boolea
                 uri = android.net.Uri.parse(profileUri), contentDescription = null,
                 modifier = Modifier.fillMaxSize(), shape = CircleShape, targetSizeDp = u * 80f,
             )
+        } else {
+            // No picture: the grey avatar.
+            Icon(CupertinoIcons.PersonFilled, null, tint = Color(0xFFC4C4CD), modifier = Modifier.size(u * 44f).align(Alignment.Center))
         }
     }
 }

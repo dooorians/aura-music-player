@@ -143,8 +143,7 @@ private const val FROST_SCALE = 0.25f
  * (the menus' strength), and a hairline rim. No lens, no shader.
  */
 @Composable
-private fun Modifier.frostedGlass(shape: CornerBasedShape): Modifier {
-    val backdrop = LocalAuraBackdrop.current
+internal fun Modifier.frostedGlass(shape: CornerBasedShape, backdrop: com.ikko.aura.ui.components.backdrop.Backdrop = LocalAuraBackdrop.current): Modifier {
     val density = LocalDensity.current
     val blurPx = with(density) { 24.dp.toPx() } * FROST_SCALE
     val rimPx = with(density) { 0.5.dp.toPx() }
