@@ -779,7 +779,7 @@ private fun AlbumHeader(
                         // its widest line, a hair narrower than that column, and a copy laid out on that hair broke its
                         // last word onto another line than the page's - the jump seen on the way in and on the way back.
                         .onGloballyPositioned { titleWidth.intValue = it.size.width }
-                        .heroTarget(heroKey, text = com.ikko.aura.ui.components.HeroText(uiState.title.trim(), androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, inkTitle, maxLines = 2, widthPx = titleWidth.intValue)),
+                        .heroTarget(heroKey, text = com.ikko.aura.ui.components.HeroText(uiState.title.trim(), androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, inkTitle, maxLines = 2, widthPx = titleWidth.intValue, plus = true)),
                 )
                 Text(
                     text = uiState.artist.trim(),
@@ -788,7 +788,7 @@ private fun AlbumHeader(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .vibrantBlend()
-                        .heroTarget(heroKey, isSub = true, text = com.ikko.aura.ui.components.HeroText(uiState.artist.trim(), androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, inkSub))
+                        .heroTarget(heroKey, isSub = true, text = com.ikko.aura.ui.components.HeroText(uiState.artist.trim(), androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, inkSub, plus = true))
                         .then(
                             if (artistTripKey != null) Modifier.heroAnchor(artistTripKey, artistAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE)
                             else Modifier,

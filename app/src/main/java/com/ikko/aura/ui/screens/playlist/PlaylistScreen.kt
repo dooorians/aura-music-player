@@ -302,7 +302,7 @@ fun PlaylistScreen(
                                         .onGloballyPositioned { titleWidth.intValue = it.size.width }
                                         .heroTarget(
                                             heroKey,
-                                            text = com.ikko.aura.ui.components.HeroText(current.name.trim(), androidx.compose.ui.geometry.Rect.Zero, heroNameStyle, nameInk, maxLines = 2, widthPx = titleWidth.intValue),
+                                            text = com.ikko.aura.ui.components.HeroText(current.name.trim(), androidx.compose.ui.geometry.Rect.Zero, heroNameStyle, nameInk, maxLines = 2, widthPx = titleWidth.intValue, plus = true),
                                         ),
                                 )
                                 Text(
@@ -313,7 +313,7 @@ fun PlaylistScreen(
                                     modifier = Modifier.vibrantBlend().heroTarget(
                                         heroKey,
                                         isSub = true,
-                                        text = com.ikko.aura.ui.components.HeroText(kindText, androidx.compose.ui.geometry.Rect.Zero, heroKindStyle, kindColor),
+                                        text = com.ikko.aura.ui.components.HeroText(kindText, androidx.compose.ui.geometry.Rect.Zero, heroKindStyle, kindColor, plus = true),
                                     ),
                                 )
                                 Text(

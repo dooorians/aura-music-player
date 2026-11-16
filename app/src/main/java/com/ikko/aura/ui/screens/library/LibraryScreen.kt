@@ -1136,6 +1136,13 @@ private fun ArtistList(
                 val photo = images.peek(artist.name)?.let(android.net.Uri::parse) ?: continue
                 com.ikko.aura.ui.components.AlbumArtCache.load(photoContext, photo, photoSizePx, photo.toString(), shrink = true)
             }
+            // Then, one at a time and without hurry (the list is being scrolled), the colours each artist's page will be lit with: they are there
+            // when a page opens, instead of a moment after it. The first screens' worth of the list.
+            for (artist in artists.take(ARTIST_THEMES_AHEAD)) {
+                val photo = images.peek(artist.name)?.let(android.net.Uri::parse) ?: continue
+                com.ikko.aura.ui.components.ArtistThemes.of(photoContext, photo)
+                kotlinx.coroutines.delay(60)
+            }
         }
     }
     IndexedList(
@@ -1492,3 +1499,6 @@ private val LEVEL_BARS = floatArrayOf(3.5f, 9f, 11f, 10.2f, 4f, 16f, 16.9f, 12f,
 
 /** A song's length in the rows, in figures of one width; one style, not one per row. */
 private val TABULAR_STYLE = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+
+/** How many artists of the list have the colours of their page made ahead (each holds a 192 px picture). */
+private const val ARTIST_THEMES_AHEAD = 40

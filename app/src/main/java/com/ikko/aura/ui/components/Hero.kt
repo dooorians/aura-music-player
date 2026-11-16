@@ -177,8 +177,10 @@ class HeroText(
      * would keep on one line the words the page wraps onto a second.
      */
     val widthPx: Int = 0,
+    /** The words are added to what is under them (BlendMode.Plus), as the page's own are: a copy that lands on them must look like them. */
+    val plus: Boolean = false,
 ) {
-    fun at(r: Rect, c: Rect = clip) = HeroText(text, r, style, color, maxLines, align, c, widthPx)
+    fun at(r: Rect, c: Rect = clip) = HeroText(text, r, style, color, maxLines, align, c, widthPx, plus)
 }
 
 /** A place the hero can start from, kept up to date by [heroAnchor]. */
@@ -1721,6 +1723,7 @@ private fun HeroTextLayer(
                 translationY = p.y - padPx
                 this.alpha = alpha()
                 compositingStrategy = CompositingStrategy.Offscreen
+                if (t.plus) blendMode = BlendMode.Plus
             }
             .drawWithContent {
                 drawContent()
