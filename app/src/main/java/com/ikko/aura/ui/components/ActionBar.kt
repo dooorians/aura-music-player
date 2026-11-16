@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
@@ -128,6 +129,7 @@ fun ActionBar(
                     .wispGlassButton(CircleShape, onClick = onPlay, flat = true, flatFill = colors.primaryFill),
                 contentAlignment = Alignment.Center,
             ) {
+                DoubleRim(colors.primaryFill)
                 Icon(CupertinoIcons.Play, contentDescription = "Lire", tint = colors.primaryInk, modifier = Modifier.size(u * 62f))
             }
         }
@@ -138,6 +140,36 @@ fun ActionBar(
         }
     }
     }
+}
+
+/**
+ * The two rings of a filled button (play, check): a fine dark line at its very edge, and just inside it a lit band, both made from the button's own
+ * fill so they follow the page's accent. Drawn over the glass's rim, under the glyph.
+ */
+@Composable
+private fun BoxScope.DoubleRim(fill: Color) {
+    val u = designUnit()
+    Box(
+        Modifier
+            .matchParentSize()
+            .drawBehind {
+                val edge = u.toPx() * 2.5f
+                val band = u.toPx() * 5f
+                val gap = u.toPx() * 2f
+                // The fine outer line.
+                drawCircle(
+                    color = androidx.compose.ui.graphics.lerp(fill, Color.Black, 0.38f),
+                    radius = size.minDimension / 2f - edge / 2f,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = edge),
+                )
+                // The lit band inside it.
+                drawCircle(
+                    color = androidx.compose.ui.graphics.lerp(fill, Color.White, 0.45f).copy(alpha = 0.85f),
+                    radius = size.minDimension / 2f - edge - gap - band / 2f,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = band),
+                )
+            },
+    )
 }
 
 /** The three dots of a page: a round glass button that opens the page's menu. */
@@ -159,6 +191,7 @@ fun CheckButton(onClick: () -> Unit) {
             .wispGlassButton(CircleShape, onClick = onClick, flat = true, flatFill = colors.primaryFill),
         contentAlignment = Alignment.Center,
     ) {
+        DoubleRim(colors.primaryFill)
         Icon(CupertinoIcons.Check, contentDescription = "Téléchargé", tint = colors.primaryInk, modifier = Modifier.size(u * 56f))
     }
 }
