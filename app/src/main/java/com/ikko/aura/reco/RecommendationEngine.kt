@@ -80,7 +80,7 @@ class RecommendationEngine @Inject constructor(
                 com.ikko.aura.startup.FirstFrame.await()
                 ensureCurrentRules()
                 if (prefs.consent.first()) {
-                    refreshNow()
+                    refreshIfDue()
                 }
             } catch (e: Exception) {
                 android.util.Log.w("Reco", "Startup renewal failed", e)
