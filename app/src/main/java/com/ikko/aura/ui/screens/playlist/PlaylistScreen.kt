@@ -209,7 +209,8 @@ fun PlaylistScreen(
     val listState = rememberLazyListState()
     val accent = rememberUpdatedState(theme?.accent ?: AuraColors.TextPrimary.copy(alpha = 0.9f))
 
-    androidx.compose.runtime.CompositionLocalProvider(LocalPageTheme provides localPageThemeState) {
+    val pageInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(localPageThemeState)
+    androidx.compose.runtime.CompositionLocalProvider(LocalPageTheme provides localPageThemeState, com.ikko.aura.ui.theme.LocalVibrantInk provides pageInk) {
     MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
         GradientScreenScaffold(applyStatusBarInset = false) {
             val current = detail
@@ -259,7 +260,9 @@ fun PlaylistScreen(
                             fontSize = com.ikko.aura.ui.components.designSp(40f), lineHeight = com.ikko.aura.ui.components.designSp(48f),
                         )
                         val kindText = if (isFavorites) "Tes favoris" else "Playlist"
-                        val kindColor = androidx.compose.ui.graphics.lerp(rememberPlayerAccent(), Color.White, 0.55f)
+                        val kindColor = com.ikko.aura.ui.theme.vibrantSubtitle(androidx.compose.ui.graphics.lerp(rememberPlayerAccent(), Color.White, 0.55f))
+                        val nameInk = com.ikko.aura.ui.theme.vibrantTitle(Color.White)
+                        val metaInk = com.ikko.aura.ui.theme.vibrantMeta(Color.White.copy(alpha = 0.78f))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val coverModifier = Modifier
                                 .heroTarget(heroKey, radiusPx = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.toPx() })
@@ -290,14 +293,14 @@ fun PlaylistScreen(
                                 val titleWidth = remember { androidx.compose.runtime.mutableIntStateOf(0) }
                                 Text(
                                     text = current.name.trim(),
-                                    style = heroNameStyle.copy(color = Color.White),
+                                    style = heroNameStyle.copy(color = nameInk),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
                                         .onGloballyPositioned { titleWidth.intValue = it.size.width }
                                         .heroTarget(
                                             heroKey,
-                                            text = com.ikko.aura.ui.components.HeroText(current.name.trim(), androidx.compose.ui.geometry.Rect.Zero, heroNameStyle, Color.White, maxLines = 2, widthPx = titleWidth.intValue),
+                                            text = com.ikko.aura.ui.components.HeroText(current.name.trim(), androidx.compose.ui.geometry.Rect.Zero, heroNameStyle, nameInk, maxLines = 2, widthPx = titleWidth.intValue),
                                         ),
                                 )
                                 Text(
@@ -316,7 +319,7 @@ fun PlaylistScreen(
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = com.ikko.aura.ui.components.designSp(32f),
                                     lineHeight = com.ikko.aura.ui.components.designSp(40f),
-                                    color = Color.White.copy(alpha = 0.78f),
+                                    color = metaInk,
                                     maxLines = 1,
                                     modifier = Modifier.heroRise(0),
                                 )

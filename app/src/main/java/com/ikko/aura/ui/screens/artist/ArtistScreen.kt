@@ -196,7 +196,8 @@ fun ArtistPageContent(
         if (mine != null) pageTheme.value = mine
         onDispose { if (pageTheme.value === mine) pageTheme.value = null }
     }
-    androidx.compose.runtime.CompositionLocalProvider(com.ikko.aura.ui.theme.LocalPageTheme provides pageThemeState) {
+    val pageInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(pageThemeState)
+    androidx.compose.runtime.CompositionLocalProvider(com.ikko.aura.ui.theme.LocalPageTheme provides pageThemeState, com.ikko.aura.ui.theme.LocalVibrantInk provides pageInk) {
     GradientScreenScaffold(
         applyStatusBarInset = false,
         modifier = Modifier.suppressEdgeBackRipple(),
@@ -295,7 +296,7 @@ fun ArtistPageContent(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.headlineMedium,
-                    color = AuraColors.TextPrimary,
+                    color = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
                     modifier = Modifier.weight(1f),
                 )
                 if (open) Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = AuraColors.TextSecondary, modifier = Modifier.size(22.dp))
@@ -357,7 +358,7 @@ fun ArtistPageContent(
                                 fontSize = com.ikko.aura.ui.components.designSp(66f),
                                 lineHeight = com.ikko.aura.ui.components.designSp(76f),
                                 letterSpacing = com.ikko.aura.ui.components.designSp(66f * -0.02f),
-                                color = AuraColors.TextPrimary,
+                                color = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.heroTarget(
@@ -390,7 +391,7 @@ fun ArtistPageContent(
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = com.ikko.aura.ui.components.designSp(32f),
                                 lineHeight = com.ikko.aura.ui.components.designSp(40f),
-                                color = AuraColors.TextSecondary,
+                                color = com.ikko.aura.ui.theme.vibrantMeta(AuraColors.TextSecondary),
                                 maxLines = 1,
                                 modifier = Modifier.heroRise(0).arriving(0, loadedAt, beganLoading),
                             )
@@ -454,7 +455,7 @@ fun ArtistPageContent(
                         Text(
                             text = "Classement des morceaux",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = AuraColors.TextPrimary,
+                            color = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
                             modifier = Modifier.weight(1f),
                         )
                         Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = AuraColors.TextSecondary, modifier = Modifier.size(22.dp))
@@ -510,7 +511,7 @@ fun ArtistPageContent(
                         Text(
                             text = "Classement des morceaux",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = AuraColors.TextPrimary,
+                            color = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
                             modifier = Modifier.weight(1f),
                         )
                         Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = AuraColors.TextSecondary, modifier = Modifier.size(22.dp))
@@ -647,7 +648,7 @@ fun ArtistPageContent(
                         Text(
                             text = "Artistes similaires",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = AuraColors.TextPrimary,
+                            color = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
                             modifier = Modifier.weight(1f),
                         )
                         Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = AuraColors.TextSecondary, modifier = Modifier.size(22.dp))
@@ -690,7 +691,7 @@ fun ArtistPageContent(
                                 Text(
                                     text = artist.name,
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = AuraColors.TextPrimary,
+                                    color = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.padding(top = 8.dp).heroAnchor(tripKey, titleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE),
@@ -799,7 +800,7 @@ private fun ArtistAlbumCard(
         Text(
             text = album.title,
             style = titleStyle,
-            color = AuraColors.TextPrimary,
+            color = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -823,7 +824,7 @@ private fun ArtistAlbumCard(
             Text(
                 text = album.year.toString(),
                 style = MaterialTheme.typography.labelMedium,
-                color = AuraColors.TextSecondary,
+                color = com.ikko.aura.ui.theme.vibrantMeta(AuraColors.TextSecondary),
                 modifier = Modifier.padding(top = 2.dp),
             )
         }

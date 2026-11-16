@@ -42,7 +42,29 @@ fun rememberPlayerAccent(onDarkGlass: Boolean = true, followPage: Boolean = true
  */
 internal fun playerAccentFor(mesh: List<Color>, onDarkGlass: Boolean = false): Color {
     if (mesh.isEmpty()) return Color.White
-    val hsl = mesh.map { c -> FloatArray(3).also { ColorUtils.colorToHSL(c.toArgb(), it) } }
+    val choice = hueChoiceOf(mesh)
+    val bgLum = (mesh.map { it.luminance() }.average()).toFloat()
+    val bgIsLight = !onDarkGlass && bgLum > 0.38f
+    val hue: Float
+    val sat: Float
+    if (choice.secondary != null) {
+        hue = choice.secondary[0]; sat = choice.secondary[1].coerceIn(0.55f, 0.95f)
+    } else {
+        // Nothing of another hue on this cover: its own hue, lightly coloured, as pale (or deep) as the contrast needs.
+        hue = choice.bgHue; sat = 0.35f
+    }
+    val light = if (bgIsLight) 0.20f else 0.82f
+    return Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, light)))
+}
+
+/**
+ * What a cover's swatches say of hue: [bgHue], the circular mean of their hues (weighted by saturation, it is the backdrop's), and [secondary] (hue, saturation,
+ * lightness) the swatch whose hue is furthest from it (weighted by saturation) when that is a different hue and a coloured one, else null.
+ */
+internal class HueChoice(val bgHue: Float, val secondary: FloatArray?, val secondaryColor: Color? = null)
+
+internal fun hueChoiceOf(mesh: List<Color>): HueChoice {
+    val hsl = mesh.map(::hslOf)
     // The backdrop's hue: the circular mean of the swatches, weighted by saturation.
     var x = 0.0; var y = 0.0
     hsl.forEach { h ->
@@ -50,19 +72,40 @@ internal fun playerAccentFor(mesh: List<Color>, onDarkGlass: Boolean = false): C
         x += Math.cos(a) * w; y += Math.sin(a) * w
     }
     val bgHue = ((Math.toDegrees(Math.atan2(y, x)) + 360) % 360).toFloat()
-    val bgLum = (mesh.map { it.luminance() }.average()).toFloat()
-    val bgIsLight = !onDarkGlass && bgLum > 0.38f
-
     fun gap(h: Float): Float = abs(h - bgHue).let { if (it > 180f) 360f - it else it }
-    val best = hsl.maxByOrNull { gap(it[0]) * (0.3f + it[1]) }
-    val hue: Float
-    val sat: Float
-    if (best != null && gap(best[0]) > 40f && best[1] > 0.25f) {
-        hue = best[0]; sat = best[1].coerceIn(0.55f, 0.95f)
-    } else {
-        // Nothing of another hue on this cover: its own hue, lightly coloured, as pale (or deep) as the contrast needs.
-        hue = bgHue; sat = 0.35f
+    val bestIndex = hsl.indices.maxByOrNull { gap(hsl[it][0]) * (0.3f + hsl[it][1]) }
+    val best = bestIndex?.let { hsl[it] }?.takeIf { gap(it[0]) > 40f && it[1] > 0.25f }
+    return HueChoice(bgHue, best, if (best != null) mesh[bestIndex] else null)
+}
+
+/** The hue (degrees), saturation and lightness of [c] (0 to 1 for the last two): plain arithmetic, the same as the framework's. */
+internal fun hslOf(c: Color): FloatArray {
+    val r = c.red; val g = c.green; val b = c.blue
+    val max = maxOf(r, g, b); val min = minOf(r, g, b)
+    val d = max - min
+    val l = (max + min) / 2f
+    if (d < 1e-6f) return floatArrayOf(0f, 0f, l)
+    val s = d / (1f - abs(2f * l - 1f))
+    val h = when (max) {
+        r -> ((g - b) / d) % 6f
+        g -> (b - r) / d + 2f
+        else -> (r - g) / d + 4f
+    } * 60f
+    return floatArrayOf((h + 360f) % 360f, s.coerceIn(0f, 1f), l)
+}
+
+/** The colour of hue [h] (degrees), saturation [s] and lightness [l]. */
+internal fun hslColor(h: Float, s: Float, l: Float): Color {
+    val c = (1f - abs(2f * l - 1f)) * s
+    val x = c * (1f - abs((h / 60f) % 2f - 1f))
+    val m = l - c / 2f
+    val (r, g, b) = when ((h / 60f).toInt() % 6) {
+        0 -> Triple(c, x, 0f)
+        1 -> Triple(x, c, 0f)
+        2 -> Triple(0f, c, x)
+        3 -> Triple(0f, x, c)
+        4 -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
     }
-    val light = if (bgIsLight) 0.20f else 0.82f
-    return Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, light)))
+    return Color(r + m, g + m, b + m)
 }

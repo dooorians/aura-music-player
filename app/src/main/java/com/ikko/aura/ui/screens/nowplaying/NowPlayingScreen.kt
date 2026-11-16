@@ -535,9 +535,11 @@ fun NowPlayingScreen(
     // What the glass buttons of the player look through: the cover's own picture (the ground), at the place of each button. The player records no
     // layer of the page behind it; the picture it draws is what there is.
     val groundBackdrop = remember(groundPicture) { GroundBackdrop(groundPicture) }
+    val playerInk = com.ikko.aura.ui.theme.rememberMeshVibrantInk()
     CompositionLocalProvider(
         LocalGlassSettle provides settle, LocalPlayerGlassTint provides playerTint, LocalGroundPicture provides groundPicture,
         com.ikko.aura.ui.components.LocalWispBackdrop provides groundBackdrop,
+        com.ikko.aura.ui.theme.LocalVibrantInk provides playerInk,
     ) {
     Box(
         Modifier
@@ -1379,7 +1381,7 @@ private fun HeroPanel(
                             fontSize = designSp(60f),
                             lineHeight = designSp(68f),
                             letterSpacing = designSp(60f * -0.02f),
-                            color = Color.White,
+                            color = com.ikko.aura.ui.theme.vibrantTitle(Color.White),
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
@@ -1408,7 +1410,7 @@ private fun HeroPanel(
                             fontWeight = FontWeight.Bold,
                             fontSize = designSp(38f),
                             lineHeight = designSp(46f),
-                            color = rememberPlayerAccent().copy(alpha = 0.8f),
+                            color = com.ikko.aura.ui.theme.vibrantSubtitle(rememberPlayerAccent().copy(alpha = 0.8f)),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier

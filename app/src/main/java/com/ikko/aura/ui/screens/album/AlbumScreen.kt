@@ -328,7 +328,8 @@ fun AlbumPageContent(
         }
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(LocalPageTheme provides localPageThemeState) {
+    val pageInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(localPageThemeState)
+    androidx.compose.runtime.CompositionLocalProvider(LocalPageTheme provides localPageThemeState, com.ikko.aura.ui.theme.LocalVibrantInk provides pageInk) {
     MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
         GradientScreenScaffold(
             applyStatusBarInset = false,
@@ -736,7 +737,10 @@ private fun AlbumHeader(
             // to the first song's own picture, under that song's key, drew the placeholder in between (normal, grey, normal).
             val keepTripCover = uiState.coverUri != null && uiState.tracks.firstOrNull()?.let(com.ikko.aura.source.ytm.YtmLibrary::isStreamed) == true
             val artistAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
-            val artistColor = androidx.compose.ui.graphics.lerp(accentInk, Color.White, 0.55f)
+            val inkTitle = com.ikko.aura.ui.theme.vibrantTitle(Color.White)
+            val inkSub = com.ikko.aura.ui.theme.vibrantSubtitle(androidx.compose.ui.graphics.lerp(accentInk, Color.White, 0.55f))
+            val inkMeta = com.ikko.aura.ui.theme.vibrantMeta(Color.White.copy(alpha = 0.78f))
+            val artistColor = inkSub
             AlbumArt(
                 uri = if (keepTripCover) uiState.coverUri else uiState.tracks.firstOrNull()?.artworkUri ?: uiState.coverUri,
                 contentDescription = uiState.title,
@@ -765,7 +769,7 @@ private fun AlbumHeader(
                     // theme's defaults while the copy is not, and the two measure a hair apart: the gap accumulates over
                     // the words and the last letters slide during the trip (the bug seen from Home and the library). One
                     // style for both, and the copy lands exactly on the text.
-                    style = heroTitleStyle.copy(color = Color.White),
+                    style = heroTitleStyle.copy(color = inkTitle),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
@@ -773,15 +777,15 @@ private fun AlbumHeader(
                         // its widest line, a hair narrower than that column, and a copy laid out on that hair broke its
                         // last word onto another line than the page's - the jump seen on the way in and on the way back.
                         .onGloballyPositioned { titleWidth.intValue = it.size.width }
-                        .heroTarget(heroKey, text = com.ikko.aura.ui.components.HeroText(uiState.title.trim(), androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, Color.White, maxLines = 2, widthPx = titleWidth.intValue)),
+                        .heroTarget(heroKey, text = com.ikko.aura.ui.components.HeroText(uiState.title.trim(), androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, inkTitle, maxLines = 2, widthPx = titleWidth.intValue)),
                 )
                 Text(
                     text = uiState.artist.trim(),
-                    style = heroSubStyle.copy(color = androidx.compose.ui.graphics.lerp(accentInk, Color.White, 0.55f)),
+                    style = heroSubStyle.copy(color = inkSub),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        .heroTarget(heroKey, isSub = true, text = com.ikko.aura.ui.components.HeroText(uiState.artist.trim(), androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, androidx.compose.ui.graphics.lerp(accentInk, Color.White, 0.55f)))
+                        .heroTarget(heroKey, isSub = true, text = com.ikko.aura.ui.components.HeroText(uiState.artist.trim(), androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, inkSub))
                         .then(
                             if (artistTripKey != null) Modifier.heroAnchor(artistTripKey, artistAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE)
                             else Modifier,
@@ -817,7 +821,7 @@ private fun AlbumHeader(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = com.ikko.aura.ui.components.designSp(32f),
                     lineHeight = com.ikko.aura.ui.components.designSp(40f),
-                    color = Color.White.copy(alpha = 0.78f),
+                    color = inkMeta,
                     maxLines = 1,
                     modifier = Modifier.heroRise(0).arrivesAfterLoading(0, loadedAt, beganLoading),
                 )
@@ -1031,6 +1035,9 @@ internal fun AlbumTrackRow(
         split.first to credit
     }
     val currentTint by remember { derivedStateOf { lerp(accent.value, Color.White, 0.30f) } }
+    val rowTitleInk = com.ikko.aura.ui.theme.vibrantTitle(Color.White)
+    val rowSubInk = com.ikko.aura.ui.theme.vibrantSubtitle(Color.White.copy(alpha = 0.78f))
+    val rowMetaInk = com.ikko.aura.ui.theme.vibrantMeta(Color.White.copy(alpha = 0.78f))
 
     Row(
         modifier = Modifier
@@ -1063,7 +1070,7 @@ internal fun AlbumTrackRow(
                     text = number.toString(),
                     fontSize = com.ikko.aura.ui.components.designSp(32f), lineHeight = com.ikko.aura.ui.components.designSp(40f), fontWeight = FontWeight.Bold,
                     style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = com.ikko.aura.ui.theme.TABULAR_NUMBERS),
-                    color = Color.White.copy(alpha = 0.78f),
+                    color = rowMetaInk,
                 )
             }
         }
@@ -1074,7 +1081,7 @@ internal fun AlbumTrackRow(
                 fontSize = com.ikko.aura.ui.components.designSp(40f),
                 lineHeight = com.ikko.aura.ui.components.designSp(48f),
                 fontWeight = FontWeight.Bold,
-                color = if (isCurrent) currentTint else Color.White,
+                color = if (isCurrent) currentTint else rowTitleInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1084,7 +1091,7 @@ internal fun AlbumTrackRow(
                     style = MaterialTheme.typography.bodySmall,
                     fontSize = com.ikko.aura.ui.components.designSp(32f), lineHeight = com.ikko.aura.ui.components.designSp(40f),
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = 0.78f),
+                    color = rowSubInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1094,7 +1101,7 @@ internal fun AlbumTrackRow(
                     text = extraLine,
                     fontSize = com.ikko.aura.ui.components.designSp(28f), lineHeight = com.ikko.aura.ui.components.designSp(34f),
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White.copy(alpha = 0.6f),
+                    color = rowMetaInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1106,7 +1113,7 @@ internal fun AlbumTrackRow(
             text = formattedDuration,
             style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = com.ikko.aura.ui.theme.TABULAR_NUMBERS,
                 fontSize = com.ikko.aura.ui.components.designSp(30f), lineHeight = com.ikko.aura.ui.components.designSp(36f), fontWeight = FontWeight.SemiBold),
-            color = Color.White.copy(alpha = 0.78f),
+            color = rowMetaInk,
             textAlign = androidx.compose.ui.text.style.TextAlign.End,
             modifier = Modifier.width(com.ikko.aura.ui.components.designUnit() * 90f),
             maxLines = 1,
