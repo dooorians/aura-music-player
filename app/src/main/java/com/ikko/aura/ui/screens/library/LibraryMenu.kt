@@ -394,38 +394,38 @@ internal fun LibraryPageHeader(
         com.ikko.aura.ui.components.GlassButtonGroup(
             Modifier
                 .align(Alignment.TopEnd)
-                .offset(x = -(u * 40f), y = u * 112f)
+                .offset(x = -(u * 40f), y = u * 100f)
                 .heroRise(5),
         ) {
             if (filter == LibraryFilter.PLAYLISTS && onAi != null) {
                 // The playlist assistant: a playlist composed from a sentence, on the device.
                 com.ikko.aura.ui.components.GroupButton(onClick = onAi) {
-                    Icon(CupertinoIcons.AutoAwesome, contentDescription = "Composer une playlist avec l'IA", tint = Color.White, modifier = Modifier.size(u * 44f))
+                    Icon(CupertinoIcons.AutoAwesome, contentDescription = "Composer une playlist avec l'IA", tint = Color.White, modifier = Modifier.size(u * 52f))
                 }
                 com.ikko.aura.ui.components.GroupDivider()
             }
 
             // Search button (same icon as Accueil / Bibliothèque)
             com.ikko.aura.ui.components.GroupButton(onClick = onSearch) {
-                Icon(CupertinoIcons.Search, contentDescription = "Rechercher", tint = Color.White, modifier = Modifier.size(u * 44f))
+                Icon(CupertinoIcons.Search, contentDescription = "Rechercher", tint = Color.White, modifier = Modifier.size(u * 52f))
             }
             com.ikko.aura.ui.components.GroupDivider()
 
             if (filter == LibraryFilter.PLAYLISTS) {
                 // New playlist button (+)
                 com.ikko.aura.ui.components.GroupButton(onClick = onCreate) {
-                    Icon(CupertinoIcons.Add, contentDescription = "Nouvelle playlist", tint = Color.White, modifier = Modifier.size(u * 46f))
+                    Icon(CupertinoIcons.Add, contentDescription = "Nouvelle playlist", tint = Color.White, modifier = Modifier.size(u * 54f))
                 }
             } else {
                 // Shuffle button
                 com.ikko.aura.ui.components.GroupButton(onClick = onShuffle) {
-                    Icon(CupertinoIcons.Shuffle, contentDescription = "Lecture aléatoire", tint = Color.White, modifier = Modifier.size(u * 44f))
+                    Icon(CupertinoIcons.Shuffle, contentDescription = "Lecture aléatoire", tint = Color.White, modifier = Modifier.size(u * 52f))
                 }
                 com.ikko.aura.ui.components.GroupDivider()
 
                 // Sort button (sort icon only, anchor for sortMenu)
                 com.ikko.aura.ui.components.GroupButton(onClick = sortMenu::open, modifier = Modifier.glassMenuAnchor(sortMenu)) {
-                    Icon(CupertinoIcons.Sort, contentDescription = "Trier", tint = Color.White, modifier = Modifier.size(u * 42f))
+                    Icon(CupertinoIcons.Sort, contentDescription = "Trier", tint = Color.White, modifier = Modifier.size(u * 50f))
                 }
             }
         }

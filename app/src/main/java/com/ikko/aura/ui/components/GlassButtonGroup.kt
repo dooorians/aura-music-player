@@ -37,7 +37,7 @@ fun GlassButtonGroup(modifier: Modifier = Modifier, content: @Composable RowScop
     }
 }
 
-/** A button of a [GlassButtonGroup]: a square of 96 design px, no glass of its own (the capsule's), the touch of the capsule. */
+/** A button of a [GlassButtonGroup]: a square of 120 design px, no glass of its own (the capsule's), the touch of the capsule. */
 @Composable
 fun GroupButton(
     onClick: () -> Unit,
@@ -49,7 +49,7 @@ fun GroupButton(
     val jelly = LocalGroupJelly.current
     Box(
         modifier = modifier
-            .size(u * 96f)
+            .size(u * 120f)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 onClick { if (enabled) { onClick(); true } else false }
@@ -64,5 +64,5 @@ fun GroupButton(
 @Composable
 fun GroupDivider() {
     val u = designUnit()
-    Box(Modifier.width(u * 2f).height(u * 40f).background(Color.White.copy(alpha = 0.14f)))
+    Box(Modifier.width(u * 2f).height(u * 48f).background(Color.White.copy(alpha = 0.14f)))
 }
