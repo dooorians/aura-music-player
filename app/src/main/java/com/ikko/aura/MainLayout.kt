@@ -720,6 +720,7 @@ fun MainLayout() {
     LaunchedEffect(Unit) { runCatching { fontResolver.preload(com.ikko.aura.ui.theme.AuraFontFamily) } }
     // What the mini player refracts: the page itself, recorded once per frame and shared.
     val pillBackdrop = rememberLayerBackdrop()
+    val headerSlot = remember { androidx.compose.runtime.mutableStateOf<(@Composable () -> Unit)?>(null) }
     val immersiveBackdrop = rememberLayerBackdrop()
     val pageMotion = rememberPageMotion(AuraDestination.topLevelRoutes.size)
     val headerScrimAlpha = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
@@ -951,6 +952,7 @@ fun MainLayout() {
         PermissionGate {
         CompositionLocalProvider(
             LocalHeaderScrimAlpha provides headerScrimAlpha,
+            LocalHeaderSlot provides headerSlot,
             LocalNowPlayingMesh provides backdrop.meshColors,
             com.ikko.aura.ui.theme.LocalAmoledBackgroundEnabled provides amoledBackgroundEnabled,
             LocalPlayerPillHeight provides reservedPillHeight,
@@ -1500,6 +1502,18 @@ fun MainLayout() {
         }
         }
 
+            // The Home/Library header, drawn here (above the page's recorded layer, not inside it) so its glass looks through the page as the mini player's does.
+            val headerHostAlpha by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (currentRoute == AuraDestination.Tabs.route) 1f else 0f,
+                animationSpec = tween(160),
+                label = "header-host",
+            )
+            headerSlot.value?.let { headerContent ->
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = headerHostAlpha }) {
+                    CompositionLocalProvider(LocalAuraBackdrop provides pillBackdrop) { headerContent() }
+                }
+            }
+
             // BitChord progressive top fade scrim at app root: exactly as BitChord's MainActivity (L3715-3721)
             // One single app-level scrim across the entire app so it never superposes, blinks, or pops during page transitions.
             val isTabs = currentRoute == AuraDestination.Tabs.route
@@ -1981,6 +1995,12 @@ val LocalHomeScrollPx = androidx.compose.runtime.staticCompositionLocalOf<androi
 val LocalLibraryScrollPx = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableFloatState?> { null }
 val LocalHeaderScrimAlpha = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableFloatState?> { null }
 
+/**
+ * Where the Home/Library header is drawn: the page composes its content (it needs the page's own state), but it is drawn by the app's root, above the page's
+ * recorded layer, so that its glass can look through the page as the mini player's does (inside that layer it would be looking at itself).
+ */
+val LocalHeaderSlot = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<(@Composable () -> Unit)?>?> { null }
+
 @Composable
 private fun TabPager(
     navController: NavHostController,
@@ -2111,41 +2131,46 @@ private fun TabPager(
             val profileTripHero = com.ikko.aura.ui.components.LocalHero.current
             val profileAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
             val profileTripKey = com.ikko.aura.navigation.settingsTripKey(AuraDestination.Settings.route)
-            com.ikko.aura.ui.components.CommonHeader(
-                enabled = !headerGone,
-                phrase = barPhraseText,
-                profileUri = profileUri,
-                onSearch = openSearch,
-                // The picture opens the settings as a row opens its page: a trip from it, what is on Home or the library stepping
-                // back from it, and back from it on the way back.
-                onProfile = {
-                    if (profileTripHero.begin(
-                            key = profileTripKey, uri = null, cacheKey = null, cover = profileAnchor, radiusPx = 0f,
-                            title = null, sub = null, drawCover = false,
-                        )
-                    ) navController.navigate(AuraDestination.Settings.route) { launchSingleTop = true }
-                },
-                profileAnchor = profileAnchor,
-                profileTripKey = profileTripKey,
-                modifier = Modifier.offset {
-                    val libWeight = motion.p.coerceIn(0f, 1f)
-                    IntOffset(0, (libraryCollapseOffsetPx.floatValue * libWeight - unitPx * 60f * (1f - headerShown.value)).roundToInt())
-                },
-                // Folded into the header's own layers (the title's is blended into the mesh: a layer above would blank it).
-                groupAlpha = {
-                    val libWeight = motion.p.coerceIn(0f, 1f)
-                    val dy = libraryCollapseOffsetPx.floatValue * libWeight
-                    // A page that opens from a row of the menu is a trip: the header clears and comes back with it, as Home's does, on
-                    // the ripple's own clock. The slow fade below is for a page asked for with no trip (nothing else clears the header).
-                    val tripOn = libraryOwnTrip(profileTripHero)
-                    (1f + dy / fadeSpanPx).coerceIn(0f, 1f) * (if (tripOn) 1f else 1f - libraryPageProgress.floatValue * libWeight) * headerShown.value.coerceIn(0f, 1f)
-                },
-                // With a page pushed on the library, and no trip to clear it, it goes with the menu: 30 dp to the left, and out.
-                shiftX = {
-                    if (libraryOwnTrip(profileTripHero)) 0f
-                    else -30f * density.density * libraryPageProgress.floatValue * motion.p.coerceIn(0f, 1f)
-                },
-            )
+            val headerSlot = LocalHeaderSlot.current
+            val headerContent: @Composable () -> Unit = {
+                com.ikko.aura.ui.components.CommonHeader(
+                    enabled = !headerGone,
+                    phrase = barPhraseText,
+                    profileUri = profileUri,
+                    onSearch = openSearch,
+                    // The picture opens the settings as a row opens its page: a trip from it, what is on Home or the library stepping
+                    // back from it, and back from it on the way back.
+                    onProfile = {
+                        if (profileTripHero.begin(
+                                key = profileTripKey, uri = null, cacheKey = null, cover = profileAnchor, radiusPx = 0f,
+                                title = null, sub = null, drawCover = false,
+                            )
+                        ) navController.navigate(AuraDestination.Settings.route) { launchSingleTop = true }
+                    },
+                    profileAnchor = profileAnchor,
+                    profileTripKey = profileTripKey,
+                    modifier = Modifier.offset {
+                        val libWeight = motion.p.coerceIn(0f, 1f)
+                        IntOffset(0, (libraryCollapseOffsetPx.floatValue * libWeight - unitPx * 60f * (1f - headerShown.value)).roundToInt())
+                    },
+                    // Folded into the header's own layers (the title's is blended into the mesh: a layer above would blank it).
+                    groupAlpha = {
+                        val libWeight = motion.p.coerceIn(0f, 1f)
+                        val dy = libraryCollapseOffsetPx.floatValue * libWeight
+                        // A page that opens from a row of the menu is a trip: the header clears and comes back with it, as Home's does, on
+                        // the ripple's own clock. The slow fade below is for a page asked for with no trip (nothing else clears the header).
+                        val tripOn = libraryOwnTrip(profileTripHero)
+                        (1f + dy / fadeSpanPx).coerceIn(0f, 1f) * (if (tripOn) 1f else 1f - libraryPageProgress.floatValue * libWeight) * headerShown.value.coerceIn(0f, 1f)
+                    },
+                    // With a page pushed on the library, and no trip to clear it, it goes with the menu: 30 dp to the left, and out.
+                    shiftX = {
+                        if (libraryOwnTrip(profileTripHero)) 0f
+                        else -30f * density.density * libraryPageProgress.floatValue * motion.p.coerceIn(0f, 1f)
+                    },
+                )
+            }
+            androidx.compose.runtime.SideEffect { headerSlot?.value = headerContent }
+            androidx.compose.runtime.DisposableEffect(headerSlot) { onDispose { headerSlot?.value = null } }
         }
     }
 }
