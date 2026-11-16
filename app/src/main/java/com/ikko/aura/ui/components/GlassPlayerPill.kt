@@ -193,8 +193,8 @@ fun GlassPlayerPill(
         // No lens: it bent the pill's whole body into a grey oval on its right, as it did on the small button.
         lensScale = 0f,
         vibrant = false,
-        // The menus' frost, at their strength (see FrostStill).
-        frost = true,
+        // The glass of the buttons and of the rest of the app's glass elements, over the page behind it.
+        buttonGlass = true,
         modifier = modifier
             .fillMaxWidth()
             .height(PILL_HEIGHT)

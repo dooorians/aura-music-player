@@ -199,6 +199,8 @@ fun LiquidGlassPanel(
     contentAlignment: Alignment = Alignment.TopStart,
     vibrant: Boolean = true,
     frost: Boolean = false,
+    /** The glass of the buttons (see wispGlass) over this panel's backdrop, in place of the liquid glass. */
+    buttonGlass: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(modifier = modifier, contentAlignment = contentAlignment) {
@@ -214,7 +216,10 @@ fun LiquidGlassPanel(
                 // rendered glass is kept and reused until the backdrop behind it actually
                 // changes.
                 .graphicsLayer { }
-                .liquidGlass(shape, tint, tintAlpha, blurRadiusDp, dropShadow, edge, lensScale, vibrant, frost),
+                .then(
+                    if (buttonGlass) Modifier.wispGlass(shape, backdrop = LocalAuraBackdrop.current)
+                    else Modifier.liquidGlass(shape, tint, tintAlpha, blurRadiusDp, dropShadow, edge, lensScale, vibrant, frost),
+                ),
         )
         content()
     }
