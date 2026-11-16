@@ -181,12 +181,13 @@ fun ArtistPageContent(
         photoWaitOver = true
     }
     val photoPending = !photoState.resolved && !photoWaitOver
-    val theme by androidx.compose.runtime.produceState<com.ikko.aura.ui.components.AlbumTheme?>(null, photo) {
+    // An artist seen before has its colours at the first frame (kept in memory); the first time, they are made from the picture as it comes.
+    val theme by androidx.compose.runtime.produceState<com.ikko.aura.ui.components.AlbumTheme?>(photo?.let { ArtistThemes.map[it.toString()] }, photo) {
         value = photo?.let { uri ->
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            ArtistThemes.map[uri.toString()] ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 com.ikko.aura.ui.components.AlbumArtCache.load(context, uri, 192, uri.toString())
                     ?.let { com.ikko.aura.ui.components.albumThemeFromBitmap(it, uri.toString().hashCode()) }
-            }
+            }?.also { ArtistThemes.map[uri.toString()] = it }
         }
     }
     val pageTheme = com.ikko.aura.ui.theme.LocalPageTheme.current
@@ -197,7 +198,8 @@ fun ArtistPageContent(
         if (mine != null) pageTheme.value = mine
         onDispose { if (pageTheme.value === mine) pageTheme.value = null }
     }
-    val pageInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(pageThemeState)
+    // The type is white while the picture or its colours are on their way; an artist with no picture takes the playing track's colours.
+    val pageInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(pageThemeState, waiting = theme == null && (photoPending || photo != null))
     androidx.compose.runtime.CompositionLocalProvider(com.ikko.aura.ui.theme.LocalPageTheme provides pageThemeState, com.ikko.aura.ui.theme.LocalVibrantInk provides pageInk) {
     GradientScreenScaffold(
         applyStatusBarInset = false,
@@ -830,4 +832,9 @@ private fun ArtistAlbumCard(
             )
         }
     }
+}
+
+/** The colours made from artists' pictures, by picture: an artist opened again has them at once. */
+private object ArtistThemes {
+    val map = java.util.concurrent.ConcurrentHashMap<String, com.ikko.aura.ui.components.AlbumTheme>()
 }

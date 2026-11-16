@@ -1,9 +1,6 @@
 package com.ikko.aura.ui.theme
 
-import androidx.compose.animation.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
@@ -16,46 +13,27 @@ import androidx.compose.ui.graphics.luminance
 import com.ikko.aura.ui.components.hslColor
 import com.ikko.aura.ui.components.hslOf
 import com.ikko.aura.ui.components.hueChoiceOf
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * The colours of the type of a page lit by a cover (its title, its artist or sub-line, its small print): a pale pastel of the cover's own
  * colours, in three strengths of one translucent ink, so the page's ground shows faintly through the letters (the vibrancy of Apple Music).
- * A change of cover fades from one to the next.
  *
- * They are read from states that move: a leaf that reads [title] (or the others) is redrawn for the length of the fade and nothing above it is.
+ * They change at once, with the composition that changes the page's cover (no fade): the type is never seen between two colours.
  */
-@Stable
-class VibrantInk internal constructor(initial: Targets) {
-    private val titleAnim = Animatable(initial.title)
-    private val subtitleAnim = Animatable(initial.subtitle)
-    private val metaAnim = Animatable(initial.meta)
-
+@androidx.compose.runtime.Immutable
+class VibrantInk internal constructor(private val targets: Targets) {
     /** The strongest line: a title. */
-    val title: Color get() = titleAnim.value
+    val title: Color get() = targets.title
 
     /** The second line: an artist, a credit. */
-    val subtitle: Color get() = subtitleAnim.value
+    val subtitle: Color get() = targets.subtitle
 
     /** The small print: a count, a date, a duration. */
-    val meta: Color get() = metaAnim.value
-
-    suspend fun animateTo(target: Targets) = coroutineScope {
-        val spec = tween<Color>(FADE_MS)
-        launch { titleAnim.animateTo(target.title, spec) }
-        launch { subtitleAnim.animateTo(target.subtitle, spec) }
-        launch { metaAnim.animateTo(target.meta, spec) }
-        Unit
-    }
+    val meta: Color get() = targets.meta
 
     class Targets(val title: Color, val subtitle: Color, val meta: Color)
 
     companion object {
-        private const val FADE_MS = 300
-
         const val TITLE_ALPHA = 0.88f
         const val SUBTITLE_ALPHA = 0.68f
         const val META_ALPHA = 0.48f
@@ -121,31 +99,30 @@ fun meshGround(swatches: List<Color>): Color {
 }
 
 /**
- * The ink of a page lit by an album: from the colours of that album ([page], an album's page, a playlist's, an artist's: its [LocalPageTheme] state), or,
- * until it has any, from the track playing ([LocalNowPlayingMesh]). Hand it to the page's providers as `LocalVibrantInk provides ink`.
+ * The ink of a page lit by an album: from the colours of that album ([page]: an album's page, a playlist's, an artist's, its [LocalPageTheme] state).
+ * [waiting]: while the page's colours are still being made the type stays white (the colours of the track playing are not the page's own), then takes
+ * them in the very frame they arrive. Hand it to the page's providers as `LocalVibrantInk provides ink`.
  */
 @Composable
-fun rememberPageVibrantInk(page: androidx.compose.runtime.State<com.ikko.aura.ui.components.AlbumTheme?>): VibrantInk {
+fun rememberPageVibrantInk(
+    page: androidx.compose.runtime.State<com.ikko.aura.ui.components.AlbumTheme?>,
+    waiting: Boolean = true,
+): VibrantInk {
     val theme = page.value?.takeIf { it !== com.ikko.aura.ui.components.AlbumTheme.Neutral }
-    val mesh = LocalNowPlayingMesh.current
-    return rememberVibrantInk(theme, mesh)
+    return rememberVibrantInk(theme, LocalNowPlayingMesh.current, waiting)
 }
 
 /** The ink of the track playing (the player's own page): from its mesh. */
 @Composable
-fun rememberMeshVibrantInk(): VibrantInk = rememberVibrantInk(null, LocalNowPlayingMesh.current)
+fun rememberMeshVibrantInk(): VibrantInk = rememberVibrantInk(null, LocalNowPlayingMesh.current, waiting = false)
 
 @Composable
-private fun rememberVibrantInk(theme: com.ikko.aura.ui.components.AlbumTheme?, mesh: List<Color>): VibrantInk {
+private fun rememberVibrantInk(theme: com.ikko.aura.ui.components.AlbumTheme?, mesh: List<Color>, waiting: Boolean): VibrantInk {
     val swatches = remember(theme, mesh) { if (theme != null) listOf(theme.accent) + theme.glows else mesh }
     val ground = remember(theme, mesh) { theme?.solid ?: meshGround(mesh) }
-    // The first colours are made in place (a few hundredths of a millisecond of arithmetic): a page that opens already coloured does not fade from white.
-    val ink = remember { VibrantInk(VibrantInk.targetsFor(swatches, ground)) }
-    LaunchedEffect(swatches, ground) {
-        val target = withContext(Dispatchers.Default) { VibrantInk.targetsFor(swatches, ground) }
-        ink.animateTo(target)
-    }
-    return ink
+    val holding = theme == null && waiting
+    // Made in the composition itself (a few hundredths of a millisecond of arithmetic): the type has its colours in the very frame the cover has its own.
+    return remember(swatches, ground, holding) { VibrantInk(if (holding) VibrantInk.Neutral else VibrantInk.targetsFor(swatches, ground)) }
 }
 
 /** The page's title ink where a page is lit by a cover, else [fallback] (the type's own colour). */

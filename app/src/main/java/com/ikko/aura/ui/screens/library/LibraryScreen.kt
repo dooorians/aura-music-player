@@ -1,5 +1,6 @@
 package com.ikko.aura.ui.screens.library
 
+import com.ikko.aura.ui.theme.vibrantBlend
 import com.ikko.aura.ui.screens.home.underHeaderScrim
 import com.ikko.aura.ui.components.tabFade
 import com.ikko.aura.ui.components.heroRipple
@@ -843,24 +844,28 @@ internal fun LibraryListRow(
                 }
             }
             Column(Modifier.weight(1f)) {
+                // On a page lit by a cover (the artist's ranking) the type takes that page's pastel; elsewhere it keeps the library's own ink.
+                val lit = com.ikko.aura.ui.theme.LocalVibrantInk.current != null
+                val blend = if (lit) Modifier.vibrantBlend() else Modifier
                 Text(
-                    title, color = if (playing) accent else LibInk, fontFamily = face, fontWeight = FontWeight.Bold,
+                    title, color = if (playing) accent else com.ikko.aura.ui.theme.vibrantTitle(LibInk), fontFamily = face, fontWeight = FontWeight.Bold,
                     fontSize = com.ikko.aura.ui.components.designSp(40f), lineHeight = com.ikko.aura.ui.components.designSp(48f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = blend,
                 )
                 Text(
-                    subtitle, color = LibMuted, fontFamily = face, fontWeight = FontWeight.Medium,
+                    subtitle, color = com.ikko.aura.ui.theme.vibrantSubtitle(LibMuted), fontFamily = face, fontWeight = FontWeight.Medium,
                     fontSize = com.ikko.aura.ui.components.designSp(32f), lineHeight = com.ikko.aura.ui.components.designSp(40f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = blend,
                 )
             }
             if (offDevice) NotDownloadedMark() else if (downloaded) DownloadedMark()
             if (!compact) {
                 if (trailingText != null) {
                     Text(
-                        trailingText, color = LibMuted, fontFamily = face, fontWeight = FontWeight.Medium,
+                        trailingText, color = com.ikko.aura.ui.theme.vibrantMeta(LibMuted), fontFamily = face, fontWeight = FontWeight.Medium,
                         fontSize = com.ikko.aura.ui.components.designSp(34f), maxLines = 1,
                         style = TABULAR_STYLE,
+                        modifier = if (com.ikko.aura.ui.theme.LocalVibrantInk.current != null) Modifier.vibrantBlend() else Modifier,
                     )
                 }
                 // The menu: three dots in a 76 touch area (a long press does the same).
