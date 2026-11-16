@@ -321,6 +321,8 @@ internal fun LibraryPageHeader(
     visibleProgress: () -> Float = { 1f },
     /** How far the list has scrolled, in pixels (0 at rest): the title goes up with it, as the first line of the page does, and leaves; the buttons stay. */
     titleScroll: () -> Float = { 0f },
+    /** How much of the page shows (its own fade as it opens or closes without a trip): the buttons, drawn apart from it, follow. */
+    pageAlpha: () -> Float = { 1f },
 ) {
     val u = designUnit()
     val libraryHero = LocalHero.current
@@ -363,7 +365,32 @@ internal fun LibraryPageHeader(
                 .heroRise(4),
         )
 
-        // The page's buttons, gathered in one capsule at the right of the page's margin.
+        // The buttons are in the capsule below, drawn by the root (see LocalButtonsSlot).
+    }
+    // The page's buttons, gathered in one capsule at the right of the page's margin. They are composed here (they need the page's state and its menu) but
+    // drawn by the app's root, above the page's recorded layer, so that their glass looks through the page as the mini player's does. They keep the
+    // header's own movements: it goes with the scroll, the trips, and the page's own fade.
+    val slot = com.ikko.aura.LocalButtonsSlot.current
+    val pageKey = LocalLibraryPageKey.current
+    val buttons: @Composable () -> Unit = {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(u * 236f)
+                .graphicsLayer {
+                    val clamped = visibleProgress().coerceIn(0f, 1f)
+                    alpha = clamped * pageAlpha().coerceIn(0f, 1f)
+                    translationY = -u.toPx() * 50f * (1f - clamped)
+                }
+                .heroRipple(pageKey = pageKey, fast = true)
+                .graphicsLayer {
+                    if (libraryHero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && libraryHero.returnRunning && !libraryHero.fromPlayer &&
+                        libraryHero.key?.startsWith("settings:library/") == true
+                    ) {
+                        alpha *= 1f - (libraryHero.contentOut.value * 2.4f).coerceIn(0f, 1f)
+                    }
+                },
+        ) {
         com.ikko.aura.ui.components.GlassButtonGroup(
             Modifier
                 .align(Alignment.TopEnd)
@@ -402,7 +429,10 @@ internal fun LibraryPageHeader(
                 }
             }
         }
+        }
     }
+    androidx.compose.runtime.SideEffect { slot?.value = buttons }
+    androidx.compose.runtime.DisposableEffect(slot) { onDispose { slot?.value = null } }
 }
 
 /** The page comes in whole, with the screen that carries it: its parts do not take turns. */

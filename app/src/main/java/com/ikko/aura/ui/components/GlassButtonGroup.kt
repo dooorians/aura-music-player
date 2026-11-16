@@ -30,7 +30,7 @@ private val LocalGroupJelly = compositionLocalOf<WispJelly?> { null }
 fun GlassButtonGroup(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     val jelly = rememberWispJelly()
     Row(
-        modifier = modifier.wispGlass(CircleShape, jelly),
+        modifier = modifier.wispGlass(CircleShape, jelly, backdrop = LocalAuraBackdrop.current),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CompositionLocalProvider(LocalGroupJelly provides jelly) { content() }

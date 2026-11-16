@@ -721,6 +721,7 @@ fun MainLayout() {
     // What the mini player refracts: the page itself, recorded once per frame and shared.
     val pillBackdrop = rememberLayerBackdrop()
     val headerSlot = remember { androidx.compose.runtime.mutableStateOf<(@Composable () -> Unit)?>(null) }
+    val buttonsSlot = remember { androidx.compose.runtime.mutableStateOf<(@Composable () -> Unit)?>(null) }
     val immersiveBackdrop = rememberLayerBackdrop()
     val pageMotion = rememberPageMotion(AuraDestination.topLevelRoutes.size)
     val headerScrimAlpha = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
@@ -953,6 +954,7 @@ fun MainLayout() {
         CompositionLocalProvider(
             LocalHeaderScrimAlpha provides headerScrimAlpha,
             LocalHeaderSlot provides headerSlot,
+            LocalButtonsSlot provides buttonsSlot,
             LocalNowPlayingMesh provides backdrop.meshColors,
             com.ikko.aura.ui.theme.LocalAmoledBackgroundEnabled provides amoledBackgroundEnabled,
             LocalPlayerPillHeight provides reservedPillHeight,
@@ -1513,6 +1515,11 @@ fun MainLayout() {
                     CompositionLocalProvider(LocalAuraBackdrop provides pillBackdrop) { headerContent() }
                 }
             }
+            buttonsSlot.value?.let { buttonsContent ->
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = headerHostAlpha }) {
+                    CompositionLocalProvider(LocalAuraBackdrop provides pillBackdrop) { buttonsContent() }
+                }
+            }
 
             // BitChord progressive top fade scrim at app root: exactly as BitChord's MainActivity (L3715-3721)
             // One single app-level scrim across the entire app so it never superposes, blinks, or pops during page transitions.
@@ -2000,6 +2007,9 @@ val LocalHeaderScrimAlpha = androidx.compose.runtime.staticCompositionLocalOf<an
  * recorded layer, so that its glass can look through the page as the mini player's does (inside that layer it would be looking at itself).
  */
 val LocalHeaderSlot = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<(@Composable () -> Unit)?>?> { null }
+
+/** The same, for the buttons of the library's four pages (Morceaux, Albums, Artistes, Playlists): their glass looks through the page too. */
+val LocalButtonsSlot = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<(@Composable () -> Unit)?>?> { null }
 
 @Composable
 private fun TabPager(

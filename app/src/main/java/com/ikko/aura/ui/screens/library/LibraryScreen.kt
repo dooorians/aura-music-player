@@ -619,6 +619,7 @@ fun LibraryScreen(
                             onAi = if (deckReady) openDeck else null,
                             visibleProgress = { subMenuHeaderVisible.value },
                             titleScroll = { (pageScroll?.floatValue ?: 0f).coerceAtLeast(0f) },
+                            pageAlpha = { if (libraryTripRunning(hero)) 1f else clip.value },
                         )
                     }
                     }
