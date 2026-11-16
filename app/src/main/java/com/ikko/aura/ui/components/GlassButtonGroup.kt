@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -29,15 +30,22 @@ private val LocalGroupJelly = compositionLocalOf<WispJelly?> { null }
 @Composable
 fun GlassButtonGroup(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     val jelly = rememberWispJelly()
-    Row(
-        modifier = modifier.wispGlass(CircleShape, jelly, backdrop = LocalAuraBackdrop.current),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CompositionLocalProvider(LocalGroupJelly provides jelly) { content() }
+    val u = designUnit()
+    // The glass is 96 high (the search bar's height); the buttons' touch zones are 120 high, so they reach a little above and below it.
+    Box(modifier) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .padding(vertical = u * 12f)
+                .wispGlass(CircleShape, jelly, backdrop = LocalAuraBackdrop.current),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            CompositionLocalProvider(LocalGroupJelly provides jelly) { content() }
+        }
     }
 }
 
-/** A button of a [GlassButtonGroup]: a square of 120 design px, no glass of its own (the capsule's), the touch of the capsule. */
+/** A button of a [GlassButtonGroup]: 120 design px square (its touch zone; the glass around it is 96 high), no glass of its own (the capsule's), the touch of the capsule. */
 @Composable
 fun GroupButton(
     onClick: () -> Unit,
@@ -49,7 +57,7 @@ fun GroupButton(
     val jelly = LocalGroupJelly.current
     Box(
         modifier = modifier
-            .size(u * 120f)
+            .size(u * 120f, u * 120f)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 onClick { if (enabled) { onClick(); true } else false }
