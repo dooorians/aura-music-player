@@ -9,7 +9,14 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.runBlocking
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.Page
@@ -92,16 +99,13 @@ class YtmClient @Inject constructor(
     private var initialised = false
 
     /** Hot from construction: read without suspending wherever the answer is needed. Null only until the store's first read. */
-    private val enabledState: kotlinx.coroutines.flow.StateFlow<Boolean?> = settings.ytmEnabled
-        .let { f -> kotlinx.coroutines.flow.map(f) { it as Boolean? } }
-        .let { f ->
-            kotlinx.coroutines.flow.stateIn(
-                f,
-                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
-                kotlinx.coroutines.flow.SharingStarted.Eagerly,
-                null,
-            )
-        }
+    private val enabledState: StateFlow<Boolean?> = settings.ytmEnabled
+        .map<Boolean, Boolean?> { it }
+        .stateIn(
+            CoroutineScope(SupervisorJob() + Dispatchers.IO),
+            SharingStarted.Eagerly,
+            null,
+        )
 
     /** Read where it is needed, on the loader thread: the DataStore answers from memory once it has been read. */
     fun isEnabled(): Boolean = enabledState.value ?: runBlocking { settings.ytmEnabled.first() }

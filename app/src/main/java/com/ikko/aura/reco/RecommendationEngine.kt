@@ -12,11 +12,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -98,14 +102,12 @@ class RecommendationEngine @Inject constructor(
     val seedArtists: Flow<List<String>> = prefs.seedArtists
 
     /** Every answer's kind and subject, asked once however many screens read it. */
-    private val feedbackKeys: kotlinx.coroutines.flow.SharedFlow<List<FeedbackKey>> =
-        dao.observeFeedbackKeys().let { f ->
-            kotlinx.coroutines.flow.shareIn(f, scope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), replay = 1)
-        }
+    private val feedbackKeys: SharedFlow<List<FeedbackKey>> =
+        dao.observeFeedbackKeys().shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     private fun subjectsOf(kind: FeedbackKind): Flow<Set<String>> =
         feedbackKeys.map { rows -> rows.filter { it.kind == kind.name }.mapTo(HashSet()) { it.subject } }
-            .let { kotlinx.coroutines.flow.distinctUntilChanged(it) }
+            .distinctUntilChanged()
 
     /** The last generated songs of each playlist, without the artists blocked since. */
     val items: Flow<Map<String, List<RecoItem>>> = kotlinx.coroutines.flow.combine(dao.observeAllItems(), dao.observeBlocked(), feedbackKeys) { rows, blocked, feedback ->

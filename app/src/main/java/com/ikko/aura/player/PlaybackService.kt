@@ -83,6 +83,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var trackResolver: TrackResolver
     @Inject lateinit var queueSnapshotStore: QueueSnapshotStore
     @Inject lateinit var dspController: com.ikko.aura.core.audio.dsp.DspController
+    @Inject lateinit var listeningRecorder: com.ikko.aura.reco.ListeningRecorder
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -142,6 +143,9 @@ class PlaybackService : MediaSessionService() {
     /** Writes the queue down as it changes, so it can come back after the process is killed. */
     private val snapshotWriter by lazy { QueueSnapshotWriter(queueSnapshotStore, settingsStore, scope) }
 
+    /** Measures listens in the service so they are still recorded when the activity is gone. */
+    private val listeningTracker by lazy { ListeningSessionTracker(listeningRecorder) }
+
     override fun onCreate() {
         super.onCreate()
         setMediaNotificationProvider(
@@ -167,6 +171,7 @@ class PlaybackService : MediaSessionService() {
         recovery.attach(active)
         snapshotWriter.attach(active)
         trailingSkipper.attach(active, activeTrimmer)
+        listeningTracker.attach(active, handoff = false)
 
         val controller = CrossfadeController(
             scope = scope,
@@ -273,6 +278,7 @@ class PlaybackService : MediaSessionService() {
         spare = outgoing
         recovery.attach(incoming)
         snapshotWriter.attach(incoming)
+        listeningTracker.attach(incoming, handoff = true)
         val heldFilter = activeFilter
         activeFilter = spareFilter
         spareFilter = heldFilter
@@ -423,6 +429,7 @@ class PlaybackService : MediaSessionService() {
         recovery.release()
         trailingSkipper.release()
         snapshotWriter.release()
+        listeningTracker.release()
         crossfade?.release()
         crossfade = null
         scope.cancel()

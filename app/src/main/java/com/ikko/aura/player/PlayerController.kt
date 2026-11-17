@@ -188,27 +188,32 @@ class PlayerController @Inject constructor(
         }
     }
 
-    fun playQueue(tracks: List<Track>, startIndex: Int, startPositionMs: Long = 0L) {
+    fun playQueue(tracks: List<Track>, startIndex: Int, startPositionMs: Long = 0L, context: String? = null) {
         if (tracks.isEmpty()) return
         player ?: return
-        changeTrack { startQueue(it, tracks, startIndex, startPositionMs) }
+        changeTrack { startQueue(it, tracks, startIndex, startPositionMs, context) }
     }
 
-    private fun startQueue(player: Player, tracks: List<Track>, startIndex: Int, startPositionMs: Long) {
+    private fun startQueue(player: Player, tracks: List<Track>, startIndex: Int, startPositionMs: Long, context: String? = null) {
         player.shuffleModeEnabled = false
         val safeStart = startIndex.coerceIn(0, tracks.lastIndex)
+        fun itemAt(i: Int) = toMediaItem(
+            tracks[i],
+            origin = if (i == safeStart) com.ikko.aura.reco.PlayOrigin.MANUAL else com.ikko.aura.reco.PlayOrigin.QUEUE,
+            context = context,
+        )
         if (tracks.size > 64) {
-            player.setMediaItem(toMediaItem(tracks[safeStart]), startPositionMs)
+            player.setMediaItem(itemAt(safeStart), startPositionMs)
             player.prepare()
             player.play()
             if (safeStart > 0) {
-                player.addMediaItems(0, tracks.subList(0, safeStart).map(::toMediaItem))
+                player.addMediaItems(0, (0 until safeStart).map(::itemAt))
             }
             if (safeStart + 1 < tracks.size) {
-                player.addMediaItems(tracks.subList(safeStart + 1, tracks.size).map(::toMediaItem))
+                player.addMediaItems((safeStart + 1 until tracks.size).map(::itemAt))
             }
         } else {
-            player.setMediaItems(tracks.map(::toMediaItem), safeStart, startPositionMs)
+            player.setMediaItems(tracks.indices.map(::itemAt), safeStart, startPositionMs)
             player.prepare()
             player.play()
         }
@@ -316,24 +321,28 @@ class PlayerController @Inject constructor(
      * Drops [tracks] in right after whatever is playing, so "lire ensuite" means the next thing
      * heard rather than the end of an hour-long queue.
      */
-    fun playNext(tracks: List<Track>) {
+    fun playNext(tracks: List<Track>, context: String? = null) {
         if (tracks.isEmpty()) return
         val player = player ?: return
         if (player.mediaItemCount == 0) {
-            playQueue(tracks, 0)
+            playQueue(tracks, 0, context = context)
             return
         }
-        player.addMediaItems(player.currentMediaItemIndex + 1, tracks.map(::toMediaItem))
+        player.addMediaItems(player.currentMediaItemIndex + 1, tracks.map { toMediaItem(it, com.ikko.aura.reco.PlayOrigin.QUEUE, context) })
     }
 
-    fun addToQueue(tracks: List<Track>) {
+    fun addToQueue(
+        tracks: List<Track>,
+        origin: com.ikko.aura.reco.PlayOrigin = com.ikko.aura.reco.PlayOrigin.QUEUE,
+        context: String? = null,
+    ) {
         if (tracks.isEmpty()) return
         val player = player ?: return
         if (player.mediaItemCount == 0) {
-            playQueue(tracks, 0)
+            playQueue(tracks, 0, context = context)
             return
         }
-        player.addMediaItems(tracks.map(::toMediaItem))
+        player.addMediaItems(tracks.map { toMediaItem(it, origin, context) })
     }
 
     fun moveInQueue(from: Int, to: Int) {
@@ -422,8 +431,16 @@ class PlayerController @Inject constructor(
         player.replaceMediaItem(index, current.buildUpon().setMediaMetadata(updatedMetadata).build())
     }
 
-    private fun toMediaItem(track: Track): MediaItem =
-        MediaItem.Builder()
+    private fun toMediaItem(
+        track: Track,
+        origin: com.ikko.aura.reco.PlayOrigin = com.ikko.aura.reco.PlayOrigin.QUEUE,
+        context: String? = null,
+    ): MediaItem {
+        val extras = android.os.Bundle().apply {
+            putString(ListenExtras.ORIGIN, origin.name)
+            if (context != null) putString(ListenExtras.CONTEXT, context)
+        }
+        return MediaItem.Builder()
             .setMediaId(track.id)
             .setUri(track.contentUri)
             .setMediaMetadata(
@@ -431,9 +448,11 @@ class PlayerController @Inject constructor(
                     .setTitle(track.title)
                     .setArtist(track.artist)
                     .setAlbumTitle(track.album)
+                    .setExtras(extras)
                     .build(),
             )
             .build()
+    }
 
     companion object {
         private const val SKIP_PREVIOUS_RESTART_THRESHOLD_MS = 3_000L

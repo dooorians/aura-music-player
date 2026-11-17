@@ -132,7 +132,7 @@ object SmartRanker {
     fun compressed(points: Double): Double {
         if (!points.isFinite()) return 0.0
         val k = RecommendationConfig.AFFINITY_KNEE
-        return kotlin.math.signum(points) * k * ln(1.0 + abs(points) / k)
+        return kotlin.math.sign(points) * k * ln(1.0 + abs(points) / k)
     }
 
     // --- phase 2 ---

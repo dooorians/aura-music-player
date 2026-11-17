@@ -14,7 +14,7 @@ class TrackResolverTest {
         val executor = Executors.newSingleThreadExecutor { Thread(it, "resolver") }
         val seenOn = AtomicReference<String>()
         val resolver = TrackResolver(
-            bindings = { seenOn.set(Thread.currentThread().name); emptyList() },
+            bindings = { seenOn.set(Thread.currentThread().name.substringBefore(" @")); emptyList() },
             providers = emptyMap(),
             resolveContext = executor.asCoroutineDispatcher(),
         )

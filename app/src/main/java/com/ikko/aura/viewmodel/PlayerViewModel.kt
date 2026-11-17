@@ -107,10 +107,6 @@ class PlayerViewModel @Inject constructor(
      * made in "Nuit" is evidence about "Nuit", not about the listener's taste in general.
      */
     private var listeningContext: String? = null
-    /** The song the listener started from the interface and that has not been left yet: its listen counts as chosen. */
-    private var manualTrackId: String? = null
-    /** The songs the app queued by itself (the automix, a radio): reaching one is not the listener's choice. */
-    private val autoplayIds = HashSet<String>()
     private var refilling = false
 
     /**
@@ -130,7 +126,9 @@ class PlayerViewModel @Inject constructor(
                         .getOrDefault(emptyList())
                 }
                 // Not if something else was started meanwhile.
-                if (next.isNotEmpty() && _uiState.value.currentTrack?.id == state.currentTrack.id) { autoplayIds += next.map { it.id }; addToQueue(next) }
+                if (next.isNotEmpty() && _uiState.value.currentTrack?.id == state.currentTrack.id) {
+                    addToQueue(next, origin = com.ikko.aura.reco.PlayOrigin.AUTOPLAY)
+                }
             } finally { refilling = false }
         }
     }
@@ -234,7 +232,9 @@ class PlayerViewModel @Inject constructor(
             if (more.isEmpty()) return@launch
             withContext(Dispatchers.Main) {
                 // Not if something else was started meanwhile.
-                if (_uiState.value.currentTrack?.id == track.id) { autoplayIds += more.map { it.id }; addToQueue(more) }
+                if (_uiState.value.currentTrack?.id == track.id) {
+                    addToQueue(more, origin = com.ikko.aura.reco.PlayOrigin.AUTOPLAY)
+                }
             }
         }
     }
@@ -416,19 +416,6 @@ class PlayerViewModel @Inject constructor(
             val track = _uiState.value.queue.getOrNull(index)?.takeIf { mediaId == null || it.id == mediaId }
                 ?: _uiState.value.queue.firstOrNull { it.id == mediaId }
             if (track == null || track.id == _uiState.value.currentTrack?.id) return
-            // The song just left: how much of it was heard, and how it was left.
-            _uiState.value.currentTrack?.let { left ->
-                val transition = when (reason) {
-                    Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> com.ikko.aura.reco.Transition.AUTO
-                    Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> com.ikko.aura.reco.Transition.USER_SKIP
-                    Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> com.ikko.aura.reco.Transition.QUEUE_REPLACED
-                    Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> com.ikko.aura.reco.Transition.REPEAT
-                    else -> com.ikko.aura.reco.Transition.UNKNOWN
-                }
-                listeningRecorder.songLeft(left, _positionMs.value, _durationMs.value, transition, listeningContext, manualStart = left.id == manualTrackId, autoplay = left.id in autoplayIds)
-                if (left.id == manualTrackId) manualTrackId = null
-            }
-            listeningRecorder.songStarted(track)
             _uiState.update {
                 it.copy(
                     currentTrack = track,
@@ -548,13 +535,6 @@ class PlayerViewModel @Inject constructor(
         val track = _uiState.value.queue.getOrNull(index)?.takeIf { it.id == mediaId } ?: return
         val state = _uiState.value
         if (track.id == state.currentTrack?.id && index == state.queueIndex) return
-        // The change was not announced by the listener's callback (two players during a mix): how the song was left is not known.
-        if (track.id != state.currentTrack?.id) {
-            state.currentTrack?.let { left ->
-                listeningRecorder.songLeft(left, _positionMs.value, _durationMs.value, com.ikko.aura.reco.Transition.UNKNOWN, listeningContext, manualStart = left.id == manualTrackId, autoplay = left.id in autoplayIds)
-                if (left.id == manualTrackId) manualTrackId = null
-            }
-        }
         _uiState.update {
             it.copy(
                 currentTrack = track,
@@ -721,12 +701,6 @@ class PlayerViewModel @Inject constructor(
 
         val safeStartIndex = startIndex.coerceIn(0, tracks.lastIndex)
         val startTrack = tracks[safeStartIndex]
-        val prevTrack = _uiState.value.currentTrack
-        if (prevTrack != null && prevTrack.id != startTrack.id) {
-            listeningRecorder.songLeft(prevTrack, _positionMs.value, _durationMs.value, com.ikko.aura.reco.Transition.QUEUE_REPLACED, listeningContext, manualStart = prevTrack.id == manualTrackId, autoplay = prevTrack.id in autoplayIds)
-        }
-        // A queue started from the interface: the song it opens on was chosen by the listener, not reached by the queue.
-        manualTrackId = startTrack.id
         _positionMs.value = 0L
         _durationMs.value = startTrack.durationMs.coerceAtLeast(0L)
 
@@ -759,7 +733,7 @@ class PlayerViewModel @Inject constructor(
             recentlyPlayedTracker.recordPlayed(startTrack.albumForPlays(), startTrack.id)
             playerController.setShuffleActive(true)
             viewModelScope.launch { settingsStore.setShuffleEnabled(true) }
-            playerController.playQueue(newQueue, newIndex)
+            playerController.playQueue(newQueue, newIndex, context = context)
             refillIfNeeded()
         } else {
             _uiState.update {
@@ -776,7 +750,7 @@ class PlayerViewModel @Inject constructor(
             recentlyPlayedTracker.recordPlayed(startTrack.albumForPlays(), startTrack.id)
             playerController.setShuffleActive(false)
             viewModelScope.launch { settingsStore.setShuffleEnabled(false) }
-            playerController.playQueue(tracks, safeStartIndex)
+            playerController.playQueue(tracks, safeStartIndex, context = context)
             refillIfNeeded()
         }
     }
@@ -895,7 +869,7 @@ class PlayerViewModel @Inject constructor(
     fun playNext(tracks: List<Track>) {
         if (tracks.isEmpty()) return
         rememberStreamed(tracks)
-        playerController.playNext(tracks)
+        playerController.playNext(tracks, listeningContext)
         _uiState.update { state ->
             if (state.queue.isEmpty()) {
                 val keys = entryKeys.fresh(tracks.size)
@@ -918,10 +892,10 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun addToQueue(tracks: List<Track>) {
+    fun addToQueue(tracks: List<Track>, origin: com.ikko.aura.reco.PlayOrigin = com.ikko.aura.reco.PlayOrigin.QUEUE) {
         if (tracks.isEmpty()) return
         rememberStreamed(tracks)
-        playerController.addToQueue(tracks)
+        playerController.addToQueue(tracks, origin, listeningContext)
         _uiState.update { state ->
             if (state.queue.isEmpty()) {
                 val keys = entryKeys.fresh(tracks.size)

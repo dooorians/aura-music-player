@@ -13,12 +13,12 @@ class InsightCacheTest {
         var batches = 0
         var singles = 0
         override suspend fun get(key: String) = rows[key]
-        override suspend fun getByPrefix(prefix: String): List<RemoteCacheEntity> =
-            rows.values.filter { it.key.startsWith(prefix) }
+        override suspend fun getByPrefix(from: String, until: String): List<RemoteCacheEntity> =
+            rows.values.filter { it.key >= from && it.key < until }
         override suspend fun put(row: RemoteCacheEntity) { singles++; rows[row.key] = row }
         override suspend fun putAll(rows: List<RemoteCacheEntity>) { batches++; rows.forEach { this.rows[it.key] = it } }
-        override suspend fun prune(namespace: String, before: Long): Int {
-            val doomed = rows.values.filter { it.key.startsWith(namespace) && it.fetchedAtMs < before }.map { it.key }
+        override suspend fun prune(from: String, until: String, before: Long): Int {
+            val doomed = rows.values.filter { it.key >= from && it.key < until && it.fetchedAtMs < before }.map { it.key }
             doomed.forEach(rows::remove)
             return doomed.size
         }
