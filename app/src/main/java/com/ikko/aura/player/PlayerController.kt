@@ -378,6 +378,16 @@ class PlayerController @Inject constructor(
      * follows is async, so a fast skip could otherwise land this track's artwork on whatever the
      * user has since skipped to.
      */
+    /** A cover lives in the queue only while its song plays: left on every song played, a long session kept one JPEG each. */
+    private fun stripOtherArtwork(player: Player, keep: Int) {
+        val carries = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaMetadata.artworkData != null }
+        for (i in artworkIndicesToStrip(carries, keep)) {
+            val item = player.getMediaItemAt(i)
+            val bare = item.mediaMetadata.buildUpon().setArtworkData(null, null).build()
+            player.replaceMediaItem(i, item.buildUpon().setMediaMetadata(bare).build())
+        }
+    }
+
     suspend fun updateItemArtwork(mediaId: String, bitmap: Bitmap) {
         // Once per item. Replacing the playing item is not free: the player announces a playlist change, the view model
         // reads a "new" current track, reads its palette, and lands back here. With repeat-one on, the two items the loop
@@ -386,6 +396,7 @@ class PlayerController @Inject constructor(
         // nothing to be replaced with.
         player?.let { p ->
             val i = p.currentMediaItemIndex
+            stripOtherArtwork(p, i)
             if (i in 0 until p.mediaItemCount) {
                 val item = p.getMediaItemAt(i)
                 if (item.mediaId == mediaId && item.mediaMetadata.artworkData != null) return
