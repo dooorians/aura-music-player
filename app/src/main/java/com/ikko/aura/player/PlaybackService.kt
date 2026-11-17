@@ -259,6 +259,7 @@ class PlaybackService : MediaSessionService() {
             }
             .launchIn(scope)
 
+        audioOutputMonitor.start()
         controller.start()
     }
 
@@ -369,9 +370,6 @@ class PlaybackService : MediaSessionService() {
                     }
                 })
             }
-            // Both players share one session id so the equaliser applies to whichever is
-            // audible, including through the overlap where both are.
-            .also { it.addListener(object : Player.Listener { override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = beat.reset() }) }
             // Both players share one session id, so anything attached to the session (a system
             // visualiser, an external effect) follows whichever of them is audible.
             .apply { setAudioSessionId(audioSessionIdProvider.id) }
@@ -391,6 +389,36 @@ class PlaybackService : MediaSessionService() {
             // The phone's own codecs first; FFmpeg only for the formats they refuse, so a file that plays
             // silently in the gallery still plays here.
             init { setExtensionRendererMode(EXTENSION_RENDERER_MODE_ON) }
+
+            override fun buildVideoRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                eventHandler: android.os.Handler,
+                eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+                allowedVideoJoiningTimeMs: Long,
+                out: ArrayList<androidx.media3.exoplayer.Renderer>,
+            ) = Unit
+
+            override fun buildTextRenderers(
+                context: Context,
+                output: androidx.media3.exoplayer.text.TextOutput,
+                outputLooper: android.os.Looper,
+                extensionRendererMode: Int,
+                out: ArrayList<androidx.media3.exoplayer.Renderer>,
+            ) = Unit
+
+            override fun buildImageRenderers(
+                context: Context,
+                out: ArrayList<androidx.media3.exoplayer.Renderer>,
+            ) = Unit
+
+            override fun buildCameraMotionRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                out: ArrayList<androidx.media3.exoplayer.Renderer>,
+            ) = Unit
 
             override fun buildAudioSink(
                 context: Context,
@@ -425,6 +453,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        audioOutputMonitor.stop()
         clearListener()
         recovery.release()
         trailingSkipper.release()
