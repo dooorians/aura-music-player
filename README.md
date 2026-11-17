@@ -1,4 +1,4 @@
-# Aura
+# Wisp
 
 Lecteur de musique pour Android (Kotlin, Jetpack Compose, Media3) : ta bibliothèque locale, des sources en ligne, et des recommandations calculées sur l'appareil à partir de ce que tu écoutes.
 
