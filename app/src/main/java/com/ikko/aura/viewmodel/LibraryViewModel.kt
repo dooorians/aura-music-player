@@ -141,7 +141,12 @@ class LibraryViewModel @Inject constructor(
     }
 
     private val sortedSnapshot = combine(repositorySnapshot, sort) { snapshot, s ->
-        Triple(sortTracks(snapshot.tracks, s), sortAlbums(snapshot.albums, s), snapshot)
+        val albumDates = albumDatesOf(snapshot.tracks, snapshot.downloadedDates)
+        Triple(
+            sortTracks(snapshot.tracks, s),
+            sortAlbums(snapshot.albums, s, albumDates),
+            sortArtists(snapshot.artists, s, snapshot.tracks),
+        ) to snapshot
     }.flowOn(Dispatchers.Default)
 
     val uiState: StateFlow<LibraryUiState> = combine(
@@ -150,14 +155,15 @@ class LibraryViewModel @Inject constructor(
         sortedSnapshot,
         settingsStore.albumLayoutMode,
         settingsStore.trackLayoutMode,
-    ) { f, s, (sortedTracks, sortedAlbums, snapshot), albumLayout, trackLayout ->
+    ) { f, s, (sorted, snapshot), albumLayout, trackLayout ->
+        val (sortedTracks, sortedAlbums, sortedArtists) = sorted
         LibraryUiState(
             filter = f,
             sort = s,
             tracks = sortedTracks,
             albums = sortedAlbums,
             recentlyAdded = recentlyAddedOf(snapshot.tracks, snapshot.albums, snapshot.downloadedDates),
-            artists = snapshot.artists,
+            artists = sortedArtists,
             isScanning = snapshot.isScanning,
             albumLayoutMode = albumLayout,
             trackLayoutMode = trackLayout,
@@ -192,28 +198,86 @@ class LibraryViewModel @Inject constructor(
      * tracks do, and inventing one out of the first track's would order the grid by something
      * the listener cannot see.
      */
-    private fun sortAlbums(albums: List<Album>, sort: LibrarySort): List<Album> = when (sort) {
-        LibrarySort.ARTIST -> albums.sortedWith(
-            compareBy({ it.artist.lowercase() }, { it.title.lowercase() }),
+    private fun sortAlbums(albums: List<Album>, sort: LibrarySort, albumDates: Map<Long, Long>): List<Album> = when (sort) {
+        LibrarySort.NAME -> albums.sortedWith(
+            compareBy<Album> { sortKey(it.title) }.thenBy { sortKey(it.artist) },
         )
-        LibrarySort.NAME, LibrarySort.DATE_ADDED -> albums
+        LibrarySort.ARTIST -> albums.sortedWith(
+            compareBy<Album> { sortKey(it.artist) }.thenBy { sortKey(it.title) },
+        )
+        LibrarySort.DATE_ADDED -> albums.sortedWith(
+            compareByDescending<Album> { albumDates[it.id] ?: 0L }.thenBy { sortKey(it.title) },
+        )
     }
 
     private fun sortTracks(tracks: List<Track>, sort: LibrarySort): List<Track> = when (sort) {
-        LibrarySort.NAME -> tracks.sortedBy { it.title.lowercase() }
-        LibrarySort.ARTIST -> tracks.sortedBy { it.artist.lowercase() }
-        LibrarySort.DATE_ADDED -> tracks
+        LibrarySort.NAME -> tracks.sortedWith(
+            compareBy<Track> { sortKey(it.title) }.thenBy { sortKey(it.artist) },
+        )
+        LibrarySort.ARTIST -> tracks.sortedWith(
+            compareBy<Track> { sortKey(it.artist) }.thenBy { sortKey(it.title) },
+        )
+        LibrarySort.DATE_ADDED -> tracks.sortedWith(
+            compareByDescending<Track> { it.addedAtSec }.thenBy { sortKey(it.title) },
+        )
+    }
+
+    private fun sortArtists(artists: List<Artist>, sort: LibrarySort, tracks: List<Track>): List<Artist> = when (sort) {
+        LibrarySort.NAME, LibrarySort.ARTIST -> artists.sortedBy { sortKey(it.name) }
+        LibrarySort.DATE_ADDED -> {
+            val newestByArtist = HashMap<String, Long>()
+            val newestById = HashMap<Long, Long>()
+            for (t in tracks) {
+                if (t.addedAtSec <= 0L) continue
+                if (t.artistId != 0L) newestById.merge(t.artistId, t.addedAtSec, ::maxOf)
+                val key = com.ikko.aura.reco.ArtistNames.primaryKey(t.artist)
+                if (key.isNotEmpty()) newestByArtist.merge(key, t.addedAtSec, ::maxOf)
+            }
+            artists.sortedWith(
+                compareByDescending<Artist> { a ->
+                    maxOf(
+                        newestById[a.id] ?: 0L,
+                        newestByArtist[com.ikko.aura.reco.ArtistNames.primaryKey(a.name)] ?: 0L,
+                    )
+                }.thenBy { sortKey(it.name) },
+            )
+        }
+    }
+
+    private fun albumDatesOf(tracks: List<Track>, downloaded: Map<Long, Long>): Map<Long, Long> {
+        val newest = HashMap<Long, Long>(downloaded)
+        for (t in tracks) {
+            if (t.addedAtSec <= 0L) continue
+            newest.merge(t.albumId, t.addedAtSec, ::maxOf)
+            t.remoteAlbumId?.let { ref ->
+                newest.merge(com.ikko.aura.source.ytm.YtmLibrary.pseudoAlbumId(ref), t.addedAtSec, ::maxOf)
+            }
+        }
+        return newest
     }
 
     /** The albums by the arrival of their newest song, the newest first; the ones with no known date are left out. */
     private fun recentlyAddedOf(tracks: List<Track>, albums: List<Album>, downloaded: Map<Long, Long>): List<Album> {
-        val newest = HashMap<Long, Long>(downloaded)
-        for (t in tracks) if (t.addedAtSec > 0) newest.merge(t.albumId, t.addedAtSec, ::maxOf)
-        return albums.filter { it.id in newest }.sortedByDescending { newest[it.id] }.take(RECENT_COUNT)
+        val newest = albumDatesOf(tracks, downloaded)
+        return albums.filter { (newest[it.id] ?: 0L) > 0L }.sortedByDescending { newest[it.id] }.take(RECENT_COUNT)
     }
 
     private companion object {
         /** Four rows of the library menu's grid of three. */
         const val RECENT_COUNT = 12
+        private val DIACRITICS = Regex("\\p{Mn}+")
     }
 }
+
+/** Accent-insensitive sort key aligned with [com.ikko.aura.ui.components.indexLetterOf] (`#` before `A`..`Z`). */
+internal fun sortKey(raw: String): String {
+    val trimmed = raw.trimStart()
+    if (trimmed.isEmpty()) return "\u0000"
+    val folded = java.text.Normalizer.normalize(trimmed, java.text.Normalizer.Form.NFD)
+        .replace(DIACRITICS_REGEX, "")
+        .lowercase()
+    val first = folded.firstOrNull() ?: return "\u0000"
+    return if (first in 'a'..'z') folded else "\u0000$folded"
+}
+
+private val DIACRITICS_REGEX = Regex("\\p{Mn}+")

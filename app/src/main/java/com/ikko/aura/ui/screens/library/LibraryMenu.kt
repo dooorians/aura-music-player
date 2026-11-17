@@ -415,6 +415,11 @@ internal fun LibraryPageHeader(
                 com.ikko.aura.ui.components.GroupButton(onClick = onCreate) {
                     Icon(CupertinoIcons.Add, contentDescription = "Nouvelle playlist", tint = Color.White, modifier = Modifier.size(u * 50f))
                 }
+                com.ikko.aura.ui.components.GroupDivider()
+                // Sort button (sort icon only, anchor for sortMenu)
+                com.ikko.aura.ui.components.GroupButton(onClick = sortMenu::open, modifier = Modifier.glassMenuAnchor(sortMenu)) {
+                    Icon(CupertinoIcons.Sort, contentDescription = "Trier", tint = Color.White, modifier = Modifier.size(u * 46f))
+                }
             } else {
                 // Shuffle button
                 com.ikko.aura.ui.components.GroupButton(onClick = onShuffle) {

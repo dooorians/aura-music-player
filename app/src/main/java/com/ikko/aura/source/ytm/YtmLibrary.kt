@@ -68,15 +68,37 @@ class YtmLibrary @Inject constructor(
 
     /** What the library lists: the kept songs, while the source is on. */
     fun observeKept(): Flow<List<Track>> =
-        combine(dao.observeSaved(), settings.ytmEnabled, downloads.observeDoneKeys(), remote.enabledIds) { rows, on, done, others ->
+        combine(
+            dao.observeSaved(),
+            settings.ytmEnabled,
+            downloads.observeDoneTimes(),
+            dao.observeStreamedSeenTimes(),
+            remote.enabledIds,
+        ) { rows, on, doneTimes, seenTimes, others ->
+            val doneMap = doneTimes.associate { it.key to it.updatedAt }
+            val seenMap = seenTimes.associate { it.trackKey to it.seenAtMs }
             // Downloaded songs are files: they stay whatever the switch says.
-            rows.filter { offered(it.key, on, others) || it.key in done }.map(::trackOf)
+            rows.filter { offered(it.key, on, others) || it.key in doneMap }.map { row ->
+                val addedMs = maxOf(seenMap[row.key] ?: 0L, doneMap[row.key] ?: 0L)
+                trackOf(row).let { if (addedMs > 0L) it.copy(addedAtSec = addedMs / 1000L) else it }
+            }
         }.flowOn(kotlinx.coroutines.Dispatchers.Default) // The whole table, rebuilt: not on the thread that draws, whoever collects.
 
     /** Every song the app knows, kept or not, while the source is on (and the downloaded ones always). */
     fun observeKnown(): Flow<List<Track>> =
-        combine(dao.observeStreamed(), settings.ytmEnabled, downloads.observeDoneKeys(), remote.enabledIds) { rows, on, done, others ->
-            rows.filter { offered(it.key, on, others) || it.key in done }.map(::trackOf)
+        combine(
+            dao.observeStreamed(),
+            settings.ytmEnabled,
+            downloads.observeDoneTimes(),
+            dao.observeStreamedSeenTimes(),
+            remote.enabledIds,
+        ) { rows, on, doneTimes, seenTimes, others ->
+            val doneMap = doneTimes.associate { it.key to it.updatedAt }
+            val seenMap = seenTimes.associate { it.trackKey to it.seenAtMs }
+            rows.filter { offered(it.key, on, others) || it.key in doneMap }.map { row ->
+                val addedMs = maxOf(seenMap[row.key] ?: 0L, doneMap[row.key] ?: 0L)
+                trackOf(row).let { if (addedMs > 0L) it.copy(addedAtSec = addedMs / 1000L) else it }
+            }
         }.flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     suspend fun known(): List<Track> = observeKnown().first()

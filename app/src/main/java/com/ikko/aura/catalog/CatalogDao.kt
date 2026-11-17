@@ -39,10 +39,15 @@ data class TrackBindingEntity(
     val lastSeenAt: Long,
 )
 
+data class StreamedTrackSeen(val trackKey: String, val seenAtMs: Long)
+
 @Dao
 interface CatalogDao {
     @Query("SELECT * FROM track_bindings WHERE sourceId = :sourceId")
     suspend fun bindingsOf(sourceId: String): List<TrackBindingEntity>
+
+    @Query("SELECT trackKey, MAX(lastSeenAt) AS seenAtMs FROM track_bindings WHERE sourceId != 'local' GROUP BY trackKey")
+    fun observeStreamedSeenTimes(): Flow<List<StreamedTrackSeen>>
 
     @Query("SELECT * FROM track_bindings WHERE trackKey = :key")
     suspend fun bindingsFor(key: String): List<TrackBindingEntity>

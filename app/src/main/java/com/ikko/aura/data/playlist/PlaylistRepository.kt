@@ -27,6 +27,7 @@ data class PlaylistSummary(
     val trackCount: Int,
     val trackIds: List<String> = emptyList(),
     val coverUris: List<String> = emptyList(),
+    val createdAtMs: Long = 0L,
 ) {
     /** The Favoris playlist: pinned first, and neither renamed nor deleted. */
     val isFavorites: Boolean get() = id == FAVORITES_PLAYLIST_ID
@@ -237,6 +238,7 @@ internal fun summariesOf(rows: List<PlaylistWithEntries>): List<PlaylistSummary>
             name = row.playlist.name,
             trackCount = row.entries.size,
             trackIds = row.entries.sortedBy { it.position }.map { it.trackId },
+            createdAtMs = row.playlist.createdAtMs,
         )
     }
     .sortedByDescending { it.isFavorites }

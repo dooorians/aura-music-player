@@ -579,12 +579,14 @@ fun LibraryScreen(
                                 )
                                 LibraryFilter.ARTISTS -> ArtistList(
                                     artists = uiState.artists,
+                                    sort = uiState.sort,
                                     listState = artistsListState,
                                     navController = navController,
                                     onJumped = ::settleHeaderAfterJump,
                                 )
                                 LibraryFilter.PLAYLISTS -> PlaylistsList(
                                     playlists = playlists,
+                                    sort = uiState.sort,
                                     customArtworks = customArtworks,
                                     tracksById = tracksById,
                                     listState = playlistsListState,
@@ -636,18 +638,47 @@ fun LibraryScreen(
     }
     // Over the whole page and outside the header's clip: the glass has to be able to leave the header's bounds.
     // The design's sort menu: a check button above it, three rows, the chosen one on a lit bed in the accent.
+    var lastSortedBy by remember { mutableStateOf(uiState.sort) }
+    androidx.compose.runtime.LaunchedEffect(uiState.sort) {
+        if (uiState.sort != lastSortedBy) {
+            lastSortedBy = uiState.sort
+            resetScrolls()
+            settleHeaderAfterJump(true)
+            subMenuHeaderVisible.snapTo(1f)
+        }
+    }
+    fun pickSort(target: LibrarySort) {
+        libraryViewModel.setSort(target)
+        sortMenu.close()
+    }
+    val currentSortState = androidx.compose.runtime.rememberUpdatedState(uiState.sort)
+    val currentPageState = androidx.compose.runtime.rememberUpdatedState(page)
     com.ikko.aura.ui.components.DesignMenu(
         state = sortMenu,
         width = 240.dp,
         shade = 0.16f,
         closeIcon = CupertinoIcons.Check,
     ) {
-        com.ikko.aura.ui.components.DesignMenuRow("Nom", { libraryViewModel.setSort(LibrarySort.NAME); sortMenu.close() },
-            selected = uiState.sort == LibrarySort.NAME)
-        com.ikko.aura.ui.components.DesignMenuRow("Artiste", { libraryViewModel.setSort(LibrarySort.ARTIST); sortMenu.close() },
-            selected = uiState.sort == LibrarySort.ARTIST)
-        com.ikko.aura.ui.components.DesignMenuRow("Date d'ajout", { libraryViewModel.setSort(LibrarySort.DATE_ADDED); sortMenu.close() },
-            selected = uiState.sort == LibrarySort.DATE_ADDED)
+        val currentSort = currentSortState.value
+        val currentPage = currentPageState.value
+        val hasArtistSort = currentPage == LibraryFilter.TRACKS || currentPage == LibraryFilter.ALBUMS
+        com.ikko.aura.ui.components.DesignMenuRow(
+            "Nom",
+            { pickSort(LibrarySort.NAME) },
+            selected = if (hasArtistSort) currentSort == LibrarySort.NAME else currentSort != LibrarySort.DATE_ADDED,
+        )
+        if (hasArtistSort) {
+            com.ikko.aura.ui.components.DesignMenuRow(
+                "Artiste",
+                { pickSort(LibrarySort.ARTIST) },
+                selected = currentSort == LibrarySort.ARTIST,
+            )
+        }
+        com.ikko.aura.ui.components.DesignMenuRow(
+            "Date d'ajout",
+            { pickSort(LibrarySort.DATE_ADDED) },
+            selected = currentSort == LibrarySort.DATE_ADDED,
+        )
     }
     }
     }
@@ -940,7 +971,7 @@ private fun AlbumGrid(
         target = rememberScrollTarget(gridState),
         onJumped = onJumped,
         indexKeys = remember(albums, sort) {
-            albums.map { if (sort == LibrarySort.ARTIST) it.artist else it.title }
+            albums.indexKeysFor(sort) { it.title to it.artist }
         },
     ) {
         LazyVerticalGrid(
@@ -1124,6 +1155,7 @@ private fun AlbumListItem(
 @Composable
 private fun ArtistList(
     artists: List<Artist>,
+    sort: LibrarySort,
     listState: androidx.compose.foundation.lazy.LazyListState,
     navController: NavHostController,
     onJumped: (Boolean) -> Unit,
@@ -1152,7 +1184,9 @@ private fun ArtistList(
     }
     IndexedList(
         target = rememberScrollTarget(listState),
-        indexKeys = remember(rows) { rows.map { it.first().name } },
+        indexKeys = remember(rows, sort) {
+            if (sort == LibrarySort.DATE_ADDED) null else rows.map { it.first().name }
+        },
         onJumped = onJumped,
     ) {
     LazyColumn(
@@ -1160,12 +1194,13 @@ private fun ArtistList(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = u * 40f, end = u * 40f, top = u * 236f, bottom = listBottomPadding() + 12.dp),
     ) {
-        itemsIndexed(rows, key = { _, r -> r.first().id }, contentType = { _, _ -> "track_pair" }) { rowIndex, pair ->
+        itemsIndexed(rows, key = { _, r -> r.joinToString("_") { it.id.toString() } }, contentType = { _, _ -> "track_pair" }) { rowIndex, pair ->
             Row(
                 modifier = Modifier.heroRise(rowIndex, rows = true).fillMaxWidth().height(u * 132f),
                 horizontalArrangement = Arrangement.spacedBy(u * 40f),
             ) {
                 pair.forEach { artist ->
+                    androidx.compose.runtime.key(artist.id) {
                     val hero = com.ikko.aura.ui.components.LocalHero.current
                     val heroKey = "artist:${artist.id}"
                     val coverAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
@@ -1234,6 +1269,7 @@ private fun ArtistList(
                             )
                         }
                     }
+                    }
                 }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
@@ -1245,6 +1281,7 @@ private fun ArtistList(
 @Composable
 internal fun PlaylistsList(
     playlists: List<PlaylistSummary>,
+    sort: LibrarySort = LibrarySort.DATE_ADDED,
     customArtworks: Map<Long, String> = emptyMap(),
     tracksById: Map<String, com.ikko.aura.data.model.Track> = emptyMap(),
     listState: androidx.compose.foundation.lazy.LazyListState,
@@ -1257,7 +1294,17 @@ internal fun PlaylistsList(
 ) {
     val u = com.ikko.aura.ui.components.designUnit()
     var newName by remember { mutableStateOf("") }
-    val rows = remember(playlists) { playlists.chunked(3) }
+    val sortedPlaylists = remember(playlists, sort) {
+        val (favs, others) = playlists.partition { it.isFavorites }
+        val orderedOthers = when (sort) {
+            LibrarySort.NAME, LibrarySort.ARTIST -> others.sortedBy { com.ikko.aura.viewmodel.sortKey(it.name) }
+            LibrarySort.DATE_ADDED -> others.sortedWith(
+                compareByDescending<PlaylistSummary> { it.createdAtMs }.thenBy { com.ikko.aura.viewmodel.sortKey(it.name) },
+            )
+        }
+        favs + orderedOthers
+    }
+    val rows = remember(sortedPlaylists) { sortedPlaylists.chunked(3) }
     val activePageKey = pageKey ?: LocalLibraryPageKey.current
     val titleFontSize = com.ikko.aura.ui.components.designSp(34f)
     val titleLineHeight = com.ikko.aura.ui.components.designSp(42f)
@@ -1318,12 +1365,13 @@ internal fun PlaylistsList(
             }
         }
 
-        itemsIndexed(rows, key = { _, r -> r.first().id }, contentType = { _, _ -> "playlist_trio" }) { rowIndex, trio ->
+        itemsIndexed(rows, key = { _, r -> r.joinToString("_") { it.id.toString() } }, contentType = { _, _ -> "playlist_trio" }) { rowIndex, trio ->
             Row(
                 modifier = Modifier.heroRise(rowIndex, rows = true).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(u * 26f),
             ) {
                 trio.forEach { playlist ->
+                    androidx.compose.runtime.key(playlist.id) {
                     val hero = com.ikko.aura.ui.components.LocalHero.current
                     val heroKey = "playlist:${playlist.id}"
                     val coverAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
@@ -1379,6 +1427,7 @@ internal fun PlaylistsList(
                             lineHeight = com.ikko.aura.ui.components.designSp(38f), maxLines = 1,
                             modifier = Modifier.heroAnchor(heroKey, subAnchor, com.ikko.aura.ui.components.HeroState.ROLE_SUB),
                         )
+                    }
                     }
                 }
                 repeat(3 - trio.size) { Spacer(Modifier.weight(1f)) }
