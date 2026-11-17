@@ -1053,7 +1053,7 @@ fun MainLayout() {
         if (albumAuroraVisible && !miniPlayerGlass) {
             // One background for every page (the mesh of Home and Library): the colours of the cover it comes from,
             // and a change of page or cover fades them (see EctoMesh).
-            com.ikko.aura.ui.components.EctoMesh(meshPalette, drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes, fadeMs = meshFadeMs)
+            com.ikko.aura.ui.components.EctoMesh(meshPalette, drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes, fadeMs = meshFadeMs, holdDrift = { com.ikko.aura.ui.components.MeshDrift.heldDuring(hero.phase) })
         }
         if (amoledBackgroundEnabled && scrimAboveZero) {
             Box(
@@ -1173,6 +1173,7 @@ fun MainLayout() {
             com.ikko.aura.ui.components.EctoMesh(
                 meshPalette,
                 fadeMs = meshFadeMs,
+                holdDrift = { com.ikko.aura.ui.components.MeshDrift.heldDuring(hero.phase) },
                 // The mesh drifts a little at every frame; the glass buttons look through a picture of it that is taken once a second at most
                 // (what they bend is a slow colour field, which a second old is as good as live). Recording it at every frame cost the page its smoothness.
                 modifier = Modifier.layerBackdrop(wispBackdrop, enabledProvider = {

@@ -242,6 +242,15 @@ internal object MeshTransition {
 }
 
 /**
+ * When the background does not drift: while a cover goes to its page and while a page goes back to its cover. The field's own frames (about 19 a second
+ * more than the page needs, as measured) landed on the frames of the trip, the slow part of which was the drawing: opening an album lost 4 to 19 frames
+ * of 108, and 2 to 7 of about 75 with the drift off. A page that is open (settled) and every other screen keep the drift.
+ */
+internal object MeshDrift {
+    fun heldDuring(phase: HeroPhase): Boolean = phase == HeroPhase.Opening || phase == HeroPhase.Closing
+}
+
+/**
  * How fast the background drifts: [FACTOR] of real time. At real time the pools made a turn in 2.3 to 2.9 s and the warp had periods of 7 and 10 s,
  * a little too fast for a background; at 0.65 they take 3.5 to 4.5 s and 11 and 15 s. The clock wraps at 70 s of its own time, so every movement is still
  * back where it was at the wrap whatever the speed.
@@ -262,7 +271,14 @@ internal object MeshSpeed {
  * only it is redrawn as it moves.
  */
 @Composable
-fun EctoMesh(palette: EctoPalette, modifier: Modifier = Modifier, drifting: Boolean = true, fadeMs: Int = MeshFade.TRACK) {
+fun EctoMesh(
+    palette: EctoPalette,
+    modifier: Modifier = Modifier,
+    drifting: Boolean = true,
+    fadeMs: Int = MeshFade.TRACK,
+    /** Read on every frame, not in composition: true while the field must not move (see [MeshDrift]). */
+    holdDrift: () -> Boolean = { false },
+) {
     // The colours change by steps of the drift's rate (about 30 a second), not on every frame of the screen: each frame of a colour fade redrew the field
     // (96 a second, three times the drift's), on the very frames of the trip of a cover to its page, where the draw commands were already the slow part
     // (the frames lost opening an album were the "slow issue draw commands" ones). On a dark gradient a step of a fourteenth of the way is not seen.
@@ -294,7 +310,9 @@ fun EctoMesh(palette: EctoPalette, modifier: Modifier = Modifier, drifting: Bool
             var last = 0L
             while (true) {
                 androidx.compose.runtime.withFrameNanos { now ->
-                    if (last == 0L) {
+                    if (last == 0L || holdDrift()) {
+                        // While a cover travels to its page (or back) the field holds, and goes on from where it was: its own frames came on top of the
+                        // trip's, and with the drift off the frames lost opening an album fell from 4 to 19 to 2 to 7 (of about 75).
                         last = now
                     } else {
                         // The field is a slow, soft drift: it is moved thirty times a second (twenty while the screen is being touched, when the
