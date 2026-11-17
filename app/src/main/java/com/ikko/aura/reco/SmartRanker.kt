@@ -45,6 +45,8 @@ class SmartContext(
     val session: SessionContext,
     /** Keys of the artists close to a blocked one (the graph of the library's artists). */
     val blockedNeighbors: Set<String> = emptySet(),
+    /** What the listener went on to after [current], song id → times chained. */
+    val transitions: Map<String, Int> = emptyMap(),
     val config: RecommendationConfig = RecommendationConfig,
     /** Whether "now" is a Saturday or a Sunday. */
     val weekend: Boolean = false,
@@ -167,6 +169,7 @@ object SmartRanker {
         val cooc: Double,
         /** The part of [score] that depends on the song before it: what [next] replaces as the queue moves on. */
         val transition: Double = 0.0,
+        val chained: Double = 0.0,
     )
 
     /** What does not depend on the song being scored, read once per [score]. */
@@ -248,7 +251,8 @@ object SmartRanker {
             }
             val cooc = finite((ctx.cooccurrence[e.trackId] ?: 0.0) / maxCooc).coerceIn(0.0, 1.0)
             val style = currentStyles?.let { TagFusion.similarity(it, e.styles) } ?: 0.0
-            val contextPart = (sim * c.CTX_LASTFM + cooc * c.CTX_PLAYLIST + style * c.CTX_GENRE) * c.W_CONTEXT
+            val chained = (ctx.transitions[e.trackId] ?: 0).coerceAtLeast(0).let { n -> if (n <= 0) 0.0 else n / (n + 2.0) }
+            val contextPart = (sim * c.CTX_LASTFM + cooc * c.CTX_PLAYLIST + style * c.CTX_GENRE + chained * c.CTX_CHAINED) * c.W_CONTEXT
 
             val total = (s?.playsMorning ?: 0) + (s?.playsAfternoon ?: 0) + (s?.playsEvening ?: 0) + (s?.playsNight ?: 0)
             val here = when (ctx.dayPart) {
@@ -285,7 +289,7 @@ object SmartRanker {
 
             val transition = if (current == null) 0.0 else transitionScore(current.tempo, current.loudness, e.tempo, e.loudness)
             val score = finite(longTerm) + finite(contextPart) + finite(hourPart) + finite(weekPart) + finite(bonus) - finite(penalty) + transition
-            return Scored(e, score, sim, cooc, transition)
+            return Scored(e, score, sim, cooc, transition, chained)
         }
     }
 
@@ -305,9 +309,9 @@ object SmartRanker {
     /** The pools the 70 / 20 / 10 distribution draws from. */
     class Pools(val exploit: List<Scored>, val explore: List<Scored>, val gems: List<Scored>)
 
-    /** The closeness (Last.fm or playlists) a song must reach to be in the explore pool: the top fifth of those that are close at all. Null: no graph. */
+    /** The closeness (Last.fm, playlists or chains) a song must reach to be in the explore pool: the top fifth of those that are close at all. Null: no graph. */
     internal fun exploreThreshold(scored: List<Scored>): Double? {
-        val closeness = scored.asSequence().map { maxOf(it.similarity, it.cooc) }.filter { it > 0.0 }.toMutableList()
+        val closeness = scored.asSequence().map { maxOf(it.similarity, it.cooc, it.chained) }.filter { it > 0.0 }.toMutableList()
         if (closeness.isEmpty()) return null
         closeness.sortDescending()
         return closeness[((closeness.size * RecommendationConfig.EXPLORE_TOP_SHARE).toInt() - 1).coerceIn(0, closeness.size - 1)]
@@ -321,7 +325,7 @@ object SmartRanker {
         // Close to what is playing, yet little played. No graph to say what is close (no Last.fm data, no playlists yet): the exploration still
         // happens, among what is little played.
         val explore = topK(scored, c.POOL_SIZE) {
-            (it.entry.stats?.playCount ?: 0) < c.EXPLORE_MAX_PLAYS && (threshold == null || maxOf(it.similarity, it.cooc) >= threshold)
+            (it.entry.stats?.playCount ?: 0) < c.EXPLORE_MAX_PLAYS && (threshold == null || maxOf(it.similarity, it.cooc, it.chained) >= threshold)
         }
         val gems = topK(scored, c.POOL_SIZE) {
             val s = it.entry.stats

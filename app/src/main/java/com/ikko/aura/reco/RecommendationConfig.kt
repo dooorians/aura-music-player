@@ -72,9 +72,10 @@ object RecommendationConfig {
     const val COMPLETION_PRIOR = 0.7
     const val COMPLETION_PRIOR_PLAYS = 3.0
     const val WEEKDAY_SHARE = 5.0 / 7.0
-    const val CTX_LASTFM = 0.45
-    const val CTX_PLAYLIST = 0.35
+    const val CTX_LASTFM = 0.35
+    const val CTX_PLAYLIST = 0.25
     const val CTX_GENRE = 0.20
+    const val CTX_CHAINED = 0.20
     const val ARTIST_PART = 0.7
     const val ALBUM_PART = 0.3
     const val LIKE_BONUS = 15.0

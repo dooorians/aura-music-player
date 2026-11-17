@@ -24,6 +24,8 @@ class SmartTracker @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
     val session = SessionContext()
+    private var lastHeardTrackId: String? = null
+    private var lastHeardEndedAtMs: Long = 0L
 
     private fun fresh(track: Track, now: Long) = TrackStatsEntity(
         trackId = track.id,
@@ -70,6 +72,20 @@ class SmartTracker @Inject constructor(
                     }
                     echo(track, updated.artistKey, delta)
                     session.recordPlay(track.id, updated.artistKey)
+                    val verdict = ListenRules.verdict(event.playedMs, event.durationMs, event.transition)
+                    val heard = verdict == ListenRules.Verdict.COMPLETED || verdict == ListenRules.Verdict.REPLAY || verdict == ListenRules.Verdict.PARTIAL
+                    if (heard) {
+                        val prev = lastHeardTrackId
+                        val startedAtMs = now - playedMs.coerceAtLeast(0L)
+                        if (prev != null && prev != track.id && startedAtMs - lastHeardEndedAtMs < CHAIN_WINDOW_MS) {
+                            dao.bumpTransition(prev, track.id, now)
+                        }
+                        lastHeardTrackId = track.id
+                        lastHeardEndedAtMs = now
+                    } else {
+                        lastHeardTrackId = null
+                        lastHeardEndedAtMs = 0L
+                    }
                     // What Last.fm says of this artist is fetched in the background, when it is old.
                     enricher.get().listened(track.artist)
                     if (delta <= RecommendationConfig.QUICK_SKIP) {
@@ -151,5 +167,8 @@ class SmartTracker @Inject constructor(
         }
     }
 
-    private companion object { const val PICKED_AFFINITY = 30.0 }
+    private companion object {
+        const val PICKED_AFFINITY = 30.0
+        const val CHAIN_WINDOW_MS = 30L * 60_000L
+    }
 }

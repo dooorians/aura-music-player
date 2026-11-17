@@ -184,4 +184,16 @@ class SmartRankerV2Test {
         val scored = SmartRanker.score(listOf(favourite, close), ctx).associate { it.entry.trackId to it.score }
         assertTrue(scored.getValue("close") > scored.getValue("fav"))
     }
+
+    @Test
+    fun `what the listener went on to before is ranked above an equal song`() {
+        val now = 1_800_000_000_000L
+        fun entry(id: String, artist: String) = SmartEntry(id, artist, "al-$id", emptySet(), null)
+        val ctx = SmartContext(
+            nowMs = now, dayPart = DayPart.at(now), current = entry("cur", "c"), artistAffinity = emptyMap(), blockedArtists = emptySet(),
+            similarToCurrent = emptyMap(), cooccurrence = emptyMap(), session = SessionContext(), transitions = mapOf("chained" to 4),
+        )
+        val scored = SmartRanker.score(listOf(entry("chained", "a"), entry("plain", "b")), ctx).associate { it.entry.trackId to it.score }
+        assertEquals(RecommendationConfig.W_CONTEXT * RecommendationConfig.CTX_CHAINED * 4.0 / 6.0, scored.getValue("chained") - scored.getValue("plain"), 1e-6)
+    }
 }

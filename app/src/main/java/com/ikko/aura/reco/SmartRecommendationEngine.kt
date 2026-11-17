@@ -152,7 +152,7 @@ class SmartRecommendationEngine @Inject constructor(
         val currentKey = current?.let { index.artistKeys[it.id] ?: ArtistNames.primaryKey(it.artist) }
         class Snapshot(
             val stats: List<TrackStatsEntity>, val artists: Map<String, ArtistMetaEntity>, val similar: List<ArtistSimilarityEntity>,
-            val cooc: List<Cooccurrence>, val nearBlocked: Set<String>, val tags: List<TrackTagsEntity>,
+            val cooc: List<Cooccurrence>, val nearBlocked: Set<String>, val tags: List<TrackTagsEntity>, val transitions: List<TransitionCount>,
         )
         // One transaction: the same moment for every table, each table read once.
         val snap = withContext(Dispatchers.IO) {
@@ -164,12 +164,14 @@ class SmartRecommendationEngine @Inject constructor(
                     // The library's artists Last.fm lists as close to a blocked one.
                     artists.filter { it.isBlocked }.flatMap { dao.similarTo(it.artistKey) }.filter { it.similarityScore >= 0.3 }.mapTo(HashSet()) { it.targetArtistKey },
                     meta.allTags(),
+                    current?.let { dao.transitionsFrom(it.id, 100) }.orEmpty(),
                 )
             }
         }
         val stats = StatsIndex(snap.stats, index.canon)
         val tagGenres = snap.tags.filter { it.genres.isNotEmpty() }.associate { it.trackId to it.genres.split('\u0000').filter(String::isNotEmpty) }
         val sound = acoustics.of(tracks.map { it.id })
+        val transitions = snap.transitions.associate { it.trackId to it.count }
         val partial = Loaded(
             ctx = SmartContext(
                 nowMs = now, dayPart = DayPart.at(now), current = null,
@@ -181,6 +183,7 @@ class SmartRecommendationEngine @Inject constructor(
                 cooccurrence = snap.cooc.associate { it.trackId to (it.shared + it.adjacent).toDouble() },
                 session = tracker.session,
                 blockedNeighbors = snap.nearBlocked,
+                transitions = transitions,
                 weekend = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault()).dayOfWeek.let {
                     it == java.time.DayOfWeek.SATURDAY || it == java.time.DayOfWeek.SUNDAY
                 },
@@ -199,7 +202,7 @@ class SmartRecommendationEngine @Inject constructor(
             ctx = SmartContext(
                 partial.ctx.nowMs, partial.ctx.dayPart, currentEntry, partial.ctx.artistAffinity, partial.ctx.blockedArtists,
                 partial.ctx.similarToCurrent, partial.ctx.cooccurrence, partial.ctx.session,
-                blockedNeighbors = partial.ctx.blockedNeighbors, weekend = partial.ctx.weekend, cancel = cancel,
+                blockedNeighbors = partial.ctx.blockedNeighbors, transitions = transitions, weekend = partial.ctx.weekend, cancel = cancel,
             ),
             stats = stats, artists = snap.artists, localGenre = localGenre, tagGenres = tagGenres, sound = sound, index = index, styles = styleCache,
         )
