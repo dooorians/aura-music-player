@@ -113,16 +113,15 @@ class PlayerViewModel @Inject constructor(
     private val queueSnapshotStore: QueueSnapshotStore,
     private val settingsStore: SettingsStore,
     private val playlistRepository: com.ikko.aura.data.playlist.PlaylistRepository,
-    private val ytmLibrary: com.ikko.aura.source.ytm.YtmLibrary,
-    private val ytmDownloads: com.ikko.aura.source.ytm.YtmDownloads,
-    private val listeningRecorder: com.ikko.aura.reco.ListeningRecorder,
-    private val recommendations: com.ikko.aura.reco.RecommendationEngine,
-    private val albumResolver: com.ikko.aura.source.StreamedAlbumResolver,
-    private val smartEngine: com.ikko.aura.reco.SmartRecommendationEngine,
-    private val ytmClient: com.ikko.aura.source.ytm.YtmClient,
-    private val remoteSources: com.ikko.aura.source.remote.RemoteSources,
-    private val jioSaavnClient: com.ikko.aura.source.jiosaavn.JioSaavnClient,
-    private val enricher: com.ikko.aura.reco.LastFmEnricher,
+    private val ytmLibrary: dagger.Lazy<com.ikko.aura.source.ytm.YtmLibrary>,
+    private val ytmDownloads: dagger.Lazy<com.ikko.aura.source.ytm.YtmDownloads>,
+    private val recommendations: dagger.Lazy<com.ikko.aura.reco.RecommendationEngine>,
+    private val albumResolver: dagger.Lazy<com.ikko.aura.source.StreamedAlbumResolver>,
+    private val smartEngine: dagger.Lazy<com.ikko.aura.reco.SmartRecommendationEngine>,
+    private val ytmClient: dagger.Lazy<com.ikko.aura.source.ytm.YtmClient>,
+    private val remoteSources: dagger.Lazy<com.ikko.aura.source.remote.RemoteSources>,
+    private val jioSaavnClient: dagger.Lazy<com.ikko.aura.source.jiosaavn.JioSaavnClient>,
+    private val enricher: dagger.Lazy<com.ikko.aura.reco.LastFmEnricher>,
     @param:ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -146,7 +145,7 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val next = withContext(Dispatchers.Default) {
-                    runCatching { smartEngine.nextTracks(state.currentTrack, com.ikko.aura.reco.RecommendationConfig.REFILL_COUNT, allowStreaming = true) }
+                    runCatching { smartEngine.get().nextTracks(state.currentTrack, com.ikko.aura.reco.RecommendationConfig.REFILL_COUNT, allowStreaming = true) }
                         .getOrDefault(emptyList())
                 }
                 // Not if something else was started meanwhile.
@@ -205,12 +204,12 @@ class PlayerViewModel @Inject constructor(
     val look: StateFlow<PlayerLook> = narrow(PlayerLook()) { PlayerLook(it.meshColors, it.primaryColor, it.albumTheme) }
 
     /** The album page of a streamed song, looked up when the song does not carry its album (see [com.ikko.aura.source.StreamedAlbumResolver]). */
-    suspend fun streamedAlbumRouteOf(track: Track): String? = albumResolver.routeOf(track)
+    suspend fun streamedAlbumRouteOf(track: Track): String? = albumResolver.get().routeOf(track)
 
     /** Whether the song playing is one the listener liked (the player's heart, which feeds the recommendations). */
     val isLiked: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(
         _uiState.map { it.currentTrack?.id }.distinctUntilChanged(),
-        recommendations.likedTrackIds,
+        kotlinx.coroutines.flow.flow { kotlinx.coroutines.flow.emitAll(recommendations.get().likedTrackIds) },
     ) { id, liked -> id != null && id in liked }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
@@ -224,7 +223,7 @@ class PlayerViewModel @Inject constructor(
                 val source = ref.substringBefore(':')
                 val id = ref.substringAfter(':')
                 if (source == "jiosaavn") {
-                    val raw = jioSaavnClient.albumDetails(id) ?: return@runCatching emptyList<Track>()
+                    val raw = jioSaavnClient.get().albumDetails(id) ?: return@runCatching emptyList<Track>()
                     val title = com.ikko.aura.source.jiosaavn.JioSaavnTracks.unescape(raw.title)
                     raw.songs.mapIndexed { index, song ->
                         com.ikko.aura.source.jiosaavn.JioSaavnTracks.trackOf(song).copy(
@@ -235,7 +234,7 @@ class PlayerViewModel @Inject constructor(
                         )
                     }
                 } else {
-                    val client = remoteSources.client(source) ?: return@runCatching emptyList<Track>()
+                    val client = remoteSources.get().client(source) ?: return@runCatching emptyList<Track>()
                     val page = client.album(id)
                     page.songs.map { song ->
                         com.ikko.aura.source.remote.RemoteTracks.trackOf(
@@ -244,7 +243,7 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
             } else {
-                ytmClient.album(ref).songs.map(com.ikko.aura.source.ytm.YtmLibrary::trackOf)
+                ytmClient.get().album(ref).songs.map(com.ikko.aura.source.ytm.YtmLibrary::trackOf)
             }
         }.getOrDefault(emptyList())
     }
@@ -284,7 +283,7 @@ class PlayerViewModel @Inject constructor(
         if (songs.isEmpty()) return songs
         val gate = kotlinx.coroutines.sync.Semaphore(6)
         suspend fun tags(name: String): Set<String> = gate.withPermit {
-            withTimeoutOrNull(6_000L) { runCatching { enricher.tagsOf(com.ikko.aura.reco.ArtistNames.askName(name)) }.getOrDefault(emptySet()) }.orEmpty()
+            withTimeoutOrNull(6_000L) { runCatching { enricher.get().tagsOf(com.ikko.aura.reco.ArtistNames.askName(name)) }.getOrDefault(emptySet()) }.orEmpty()
         }
         val seedTags = tags(seedArtist)
         if (com.ikko.aura.reco.StyleFit.families(seedTags).isEmpty()) return songs
@@ -305,9 +304,9 @@ class PlayerViewModel @Inject constructor(
     private suspend fun artistOwnSongs(artist: String): List<Track> {
         val key = com.ikko.aura.reco.ArtistNames.primaryKey(artist)
         val library = musicRepository.tracks.first().filter { isOfArtist(it, key) }
-        val online = if (ytmClient.isEnabled()) {
+        val online = if (ytmClient.get().isEnabled()) {
             runCatching {
-                ytmClient.artistSongs(com.ikko.aura.reco.ArtistNames.primary(artist, beforeAmpersand = true))
+                ytmClient.get().artistSongs(com.ikko.aura.reco.ArtistNames.primary(artist, beforeAmpersand = true))
                     .map(com.ikko.aura.source.ytm.YtmLibrary::trackOf).filter { isOfArtist(it, key) }
             }.getOrDefault(emptyList())
         } else emptyList()
@@ -347,13 +346,13 @@ class PlayerViewModel @Inject constructor(
 
     private suspend fun radioCandidates(t: Track): List<Track> {
         if (t.id.startsWith("jiosaavn:")) {
-            return jioSaavnClient.recommendationsOrThrow(t.id.substringAfter(':')).map(com.ikko.aura.source.jiosaavn.JioSaavnTracks::trackOf)
+            return jioSaavnClient.get().recommendationsOrThrow(t.id.substringAfter(':')).map(com.ikko.aura.source.jiosaavn.JioSaavnTracks::trackOf)
         }
-        if (ytmClient.isEnabled()) {
+        if (ytmClient.get().isEnabled()) {
             val videoId = if (t.id.startsWith("ytm:")) t.id.substringAfter(':')
-            else ytmClient.search("${t.title} ${t.artist}").songs.firstOrNull()?.videoId
+            else ytmClient.get().search("${t.title} ${t.artist}").songs.firstOrNull()?.videoId
             if (videoId != null) {
-                val related = ytmClient.related(videoId).map(com.ikko.aura.source.ytm.YtmLibrary::trackOf)
+                val related = ytmClient.get().related(videoId).map(com.ikko.aura.source.ytm.YtmLibrary::trackOf)
                 if (related.isNotEmpty()) return related
             }
         }
@@ -362,40 +361,40 @@ class PlayerViewModel @Inject constructor(
     }
 
     /** Every song the listener liked (the long-press menu's "J'aime"). */
-    val likedTrackIds: StateFlow<Set<String>> = recommendations.likedTrackIds
+    val likedTrackIds: StateFlow<Set<String>> = kotlinx.coroutines.flow.flow { kotlinx.coroutines.flow.emitAll(recommendations.get().likedTrackIds) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** Likes any song, or takes its like back. */
     /** The albums liked as a whole, by every key each answers to (see [com.ikko.aura.reco.AlbumKeys]). */
-    val likedAlbumKeys: StateFlow<Set<String>> = recommendations.likedAlbumKeys
+    val likedAlbumKeys: StateFlow<Set<String>> = kotlinx.coroutines.flow.flow { kotlinx.coroutines.flow.emitAll(recommendations.get().likedAlbumKeys) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** Likes an album as a whole, or takes the like back: it counts for the album even when none of its songs is known. */
     fun toggleLikeAlbum(ref: String?, title: String, artist: String, tracks: List<Track>) {
         viewModelScope.launch {
-            if (com.ikko.aura.reco.AlbumKeys.of(ref, title, artist).any { it in likedAlbumKeys.value }) recommendations.unlikeAlbum(ref, title, artist, tracks)
-            else recommendations.likeAlbum(ref, title, artist, tracks, listeningContext)
+            if (com.ikko.aura.reco.AlbumKeys.of(ref, title, artist).any { it in likedAlbumKeys.value }) recommendations.get().unlikeAlbum(ref, title, artist, tracks)
+            else recommendations.get().likeAlbum(ref, title, artist, tracks, listeningContext)
         }
     }
 
     fun toggleLikeOf(track: Track) {
         viewModelScope.launch {
-            if (track.id in likedTrackIds.value) recommendations.unlike(track) else recommendations.like(track, listeningContext)
+            if (track.id in likedTrackIds.value) recommendations.get().unlike(track) else recommendations.get().like(track, listeningContext)
         }
     }
 
     /** "Je n'aime pas": the song is not proposed again. */
     fun dislike(track: Track) {
-        viewModelScope.launch { recommendations.dislike(track, listeningContext) }
+        viewModelScope.launch { recommendations.get().dislike(track, listeningContext) }
     }
 
     /** "Je n'aime pas" on an album of a source: all its songs, and the album itself, are not proposed again. */
     fun dislikeAlbum(ref: String?, title: String, artist: String, tracks: List<Track>) {
         viewModelScope.launch {
-            recommendations.dislikeAlbum(ref, title, artist, tracks, listeningContext)
+            recommendations.get().dislikeAlbum(ref, title, artist, tracks, listeningContext)
             // What the listener refused weighs in the profile now: the playlists are made again without it, with something
             // else of their taste in its place.
-            runCatching { recommendations.refreshNow() }
+            runCatching { recommendations.get().refreshNow() }
         }
     }
 
@@ -410,7 +409,7 @@ class PlayerViewModel @Inject constructor(
     fun toggleLike() {
         val track = _uiState.value.currentTrack ?: return
         viewModelScope.launch {
-            if (isLiked.value) recommendations.unlike(track) else recommendations.like(track, listeningContext)
+            if (isLiked.value) recommendations.get().unlike(track) else recommendations.get().like(track, listeningContext)
         }
     }
 
@@ -482,7 +481,7 @@ class PlayerViewModel @Inject constructor(
         // Not needed for the first screen: waits for its first frame.
         viewModelScope.launch(Dispatchers.IO) {
             com.ikko.aura.startup.FirstFrame.await()
-            runCatching { ytmDownloads.resume() }
+            runCatching { ytmDownloads.get().resume() }
         }
         viewModelScope.launch {
             // No connection after the retries (see PlayerController): nothing to observe, and not a crash.
@@ -602,7 +601,7 @@ class PlayerViewModel @Inject constructor(
         val byId = resolveQueueEntries(
             ids = ids,
             idOf = Track::id,
-            streamed = { ytmLibrary.known() },
+            streamed = { ytmLibrary.get().known() },
             local = { musicRepository.awaitScannedTracks() },
         )
         // This view model's queue mirrors the player's position for position, so an item the library does not know
@@ -643,7 +642,7 @@ class PlayerViewModel @Inject constructor(
         val byId = resolveQueueEntries(
             ids = saved.items.map { it.id },
             idOf = Track::id,
-            streamed = { ytmLibrary.known() },
+            streamed = { ytmLibrary.get().known() },
             local = { musicRepository.awaitScannedTracks() },
         )
         val snapshot = saved.surviving { it in byId } ?: return
@@ -679,34 +678,35 @@ class PlayerViewModel @Inject constructor(
     /** Streamed songs of a queue are remembered as they enter it, so a playlist, a heart or a restored queue can name them. */
     private fun rememberStreamed(tracks: List<Track>) {
         if (tracks.none(YtmLibrary::isStreamed)) return
-        viewModelScope.launch(Dispatchers.IO) { runCatching { ytmLibrary.remember(tracks) } }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { ytmLibrary.get().remember(tracks) } }
     }
 
     /** The streamed songs kept in the library. */
-    val keptStreamedIds: StateFlow<Set<String>> = ytmLibrary.observeKeptIds()
+    val keptStreamedIds: StateFlow<Set<String>> = kotlinx.coroutines.flow.flow { kotlinx.coroutines.flow.emitAll(ytmLibrary.get().observeKeptIds()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** Remembered first when a streamed song is about to be named by something else (the add-to-playlist dialog). */
-    suspend fun rememberForUse(tracks: List<Track>) = withContext(Dispatchers.IO) { runCatching { ytmLibrary.remember(tracks) } }
+    suspend fun rememberForUse(tracks: List<Track>) = withContext(Dispatchers.IO) { runCatching { ytmLibrary.get().remember(tracks) } }
 
     fun keepStreamed(tracks: List<Track>) {
-        viewModelScope.launch(Dispatchers.IO) { runCatching { ytmLibrary.keep(tracks) } }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { ytmLibrary.get().keep(tracks) } }
     }
 
     /** Taking a streamed song out of the library takes its downloaded file with it. */
     fun unkeepStreamed(tracks: List<Track>) {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { ytmDownloads.remove(tracks.map { it.id }) }
-            runCatching { ytmLibrary.unkeep(tracks.map { it.id }) }
+            runCatching { ytmDownloads.get().remove(tracks.map { it.id }) }
+            runCatching { ytmLibrary.get().unkeep(tracks.map { it.id }) }
         }
     }
 
     /** Every streamed song's download state, for the pages that show it. */
-    val downloadStates: StateFlow<Map<String, com.ikko.aura.source.ytm.DownloadEntry>> = ytmDownloads.entries
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    val downloadStates: StateFlow<Map<String, com.ikko.aura.source.ytm.DownloadEntry>> =
+        kotlinx.coroutines.flow.flow { kotlinx.coroutines.flow.emitAll(ytmDownloads.get().entries) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     fun downloadStreamed(tracks: List<Track>) {
-        viewModelScope.launch(Dispatchers.IO) { runCatching { ytmDownloads.enqueue(tracks) } }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { ytmDownloads.get().enqueue(tracks) } }
     }
 
     /**
@@ -717,7 +717,7 @@ class PlayerViewModel @Inject constructor(
 
     /** Only the downloaded files go: the songs stay in the library, as streams, and can be downloaded again. */
     fun removeDownloadFiles(tracks: List<Track>) {
-        viewModelScope.launch(Dispatchers.IO) { runCatching { ytmDownloads.remove(tracks.map { it.id }) } }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { ytmDownloads.get().remove(tracks.map { it.id }) } }
     }
 
     fun playQueue(
@@ -1087,7 +1087,7 @@ class PlayerViewModel @Inject constructor(
             // While the song plays, its album page is found in the background: a tap on its title then opens at once.
             if (YtmLibrary.isStreamed(track) && track.remoteAlbumId == null) {
                 delay(ALBUM_WARM_DELAY_MS)
-                runCatching { albumResolver.warm(track) }
+                runCatching { albumResolver.get().warm(track) }
             }
         }
     }
