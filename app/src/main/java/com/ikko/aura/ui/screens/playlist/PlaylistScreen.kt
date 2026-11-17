@@ -169,36 +169,31 @@ fun PlaylistScreen(
         detail?.name.orEmpty(),
         autoKey,
     )
-    val poster = artwork?.let { remember(it.poster) { android.graphics.BitmapFactory.decodeResource(context.resources, it.poster) } }
+    val poster by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(null, artwork?.poster) {
+        val res = artwork?.poster ?: return@produceState
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            android.graphics.BitmapFactory.decodeResource(context.resources, res)
+        }
+    }
     val cardArt = mixCoverBitmap ?: poster ?: ambience?.let { rememberMixArt(it, detail?.tracks.orEmpty()) }
     val artSeed = (ambience?.ordinal ?: 0) * 31 + 7
     val firstTrack = detail?.tracks?.firstOrNull()
     val currentCustomBmp = customBitmap
-    var theme by remember(currentCustomBmp, ambience, firstTrack?.albumId, firstTrack?.artworkUri, mixCoverResId) {
+    var theme by remember {
         mutableStateOf<com.ikko.aura.ui.components.AlbumTheme?>(
-            when {
-                currentCustomBmp != null -> albumThemeFromBitmap(currentCustomBmp, seed = 42)
-                cardArt != null && (mixCoverBitmap != null || ambience != null || artwork != null) -> albumThemeFromBitmap(cardArt, seed = artSeed)
-                firstTrack == null && detail != null -> com.ikko.aura.ui.components.AlbumTheme.Neutral
-                else -> null
-            },
+            com.ikko.aura.ui.components.PictureThemes.peek(currentCustomBmp ?: cardArt),
         )
     }
     androidx.compose.runtime.LaunchedEffect(currentCustomBmp, cardArt, ambience, firstTrack?.albumId, firstTrack?.artworkUri, detail != null, mixCoverResId) {
-        if (theme == null || currentCustomBmp != null) {
-            theme = when {
-                // A palette pass over the picture: on Default, like the card's below, not on the main thread.
-                currentCustomBmp != null -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    albumThemeFromBitmap(currentCustomBmp, seed = 42)
-                }
-                cardArt != null && (mixCoverBitmap != null || ambience != null || artwork != null) -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    albumThemeFromBitmap(cardArt, seed = artSeed)
-                }
-                firstTrack != null -> com.ikko.aura.ui.components.buildAlbumTheme(context, firstTrack)
-                detail != null -> com.ikko.aura.ui.components.AlbumTheme.Neutral
-                else -> null
-            }
+        val made = when {
+            currentCustomBmp != null -> com.ikko.aura.ui.components.PictureThemes.of(currentCustomBmp, seed = 42)
+            cardArt != null && (mixCoverBitmap != null || ambience != null || artwork != null) ->
+                com.ikko.aura.ui.components.PictureThemes.of(cardArt, seed = artSeed)
+            firstTrack != null -> com.ikko.aura.ui.components.buildAlbumTheme(context, firstTrack)
+            detail != null -> com.ikko.aura.ui.components.AlbumTheme.Neutral
+            else -> null
         }
+        if (made != null) theme = made
     }
     val pageTheme = LocalPageTheme.current
     val localPageThemeState = remember(theme) { mutableStateOf(theme) }
