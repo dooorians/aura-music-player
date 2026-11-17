@@ -1684,9 +1684,20 @@ private data class TextPlacement(val x: Float, val y: Float, val scaleX: Float, 
  * The width a copy is laid out in: the element's own. An element that hugs its text measured it at a fractional width
  * that rounds down; one pixel over keeps the copy on the same lines as the element, no more (more would let it wrap
  * differently and jump when the real one takes over).
+ *
+ * A title that has wrapped (its box is taller than a line, and it may take more than one) took its whole constraint, a whole number of
+ * pixels: it is laid out in that very width, with no pixel added. "Chansons tristes" is 304.x px on one line and takes two in the 304 of its
+ * card; the pixel more let the copy keep it on one line, for the moment before the trip, then the card's two lines came back.
  */
-private fun textWidth(t: HeroText): Int =
-    if (t.widthPx > 0) t.widthPx else kotlin.math.ceil(t.rect.width).toInt().coerceAtLeast(1) + 1
+internal fun heroTextWidth(widthPx: Int, rectWidth: Float, rectHeight: Float, maxLines: Int, lineHeightPx: Float): Int {
+    if (widthPx > 0) return widthPx
+    val width = kotlin.math.ceil(rectWidth).toInt().coerceAtLeast(1)
+    val wrapped = maxLines > 1 && lineHeightPx > 0f && rectHeight > lineHeightPx * 1.5f
+    return if (wrapped) width else width + 1
+}
+
+private fun textWidth(t: HeroText, lineHeightPx: Float): Int =
+    heroTextWidth(t.widthPx, t.rect.width, t.rect.height, t.maxLines, lineHeightPx)
 
 @Composable
 private fun HeroTextLayer(
@@ -1697,6 +1708,7 @@ private fun HeroTextLayer(
 ) {
     // Room round the words for their shadow (a blur of up to 24 px), so the smaller layer cuts nothing of what was drawn.
     val padPx = with(LocalDensity.current) { 24.dp.toPx() }.roundToInt()
+    val lineHeightPx = with(LocalDensity.current) { if (t.style.lineHeight.isSp) t.style.lineHeight.toPx() else 0f }
     Text(
         text = t.text,
         style = t.style.copy(textAlign = t.align),
@@ -1706,7 +1718,7 @@ private fun HeroTextLayer(
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .layout { m, c ->
-                val w = textWidth(t)
+                val w = textWidth(t, lineHeightPx)
                 val pl = m.measure(Constraints(minWidth = if (t.align == TextAlign.Start) 0 else w, maxWidth = w))
                 // The layer is the size of the words and their shadow, not of the screen: a copy of the title and of the artist, in and out,
                 // were four layers of the whole screen composed on every frame of a page opening (the GPU's whole budget).
