@@ -89,7 +89,19 @@ fun ActionBar(
 ) {
     val colors = rememberAlbumButtonColors()
     val u = designUnit()
-    androidx.compose.runtime.CompositionLocalProvider(LocalButtonScale provides (if (compact) 0.9f else 1f)) {
+    // The buttons' size follows the same 220 ms as the switch that turns into the check: the download button leaves and they grow back
+    // together, instead of jumping 10 % as the check lands. A bar that opens already one or the other starts at its size (no movement).
+    val buttonScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (compact) 0.9f else 1f,
+        animationSpec = androidx.compose.animation.core.tween(220),
+        label = "button-scale",
+    )
+    // The download button is not cut when the check takes its place: it fades and closes up as the switch turns into the check. The
+    // last one given is kept for the length of its exit (the page has already taken it away).
+    val kept = remember { arrayOfNulls<@Composable () -> Unit>(1) }
+    if (download != null) kept[0] = download
+    val lastDownload = kept[0]
+    androidx.compose.runtime.CompositionLocalProvider(LocalButtonScale provides buttonScale) {
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -117,7 +129,13 @@ fun ActionBar(
                 )
             }
             add?.invoke()
-            download?.invoke()
+            androidx.compose.animation.AnimatedVisibility(
+                visible = download != null,
+                enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) +
+                    androidx.compose.animation.expandHorizontally(androidx.compose.animation.core.tween(220)),
+                exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) +
+                    androidx.compose.animation.shrinkHorizontally(androidx.compose.animation.core.tween(220)),
+            ) { lastDownload?.invoke() }
             Box(Modifier.weight(1f))
             if (playback) GlassCircle(onShuffle) {
                 Icon(CupertinoIcons.Shuffle, contentDescription = "Aléatoire", tint = Color.White, modifier = Modifier.size(u * 52f))
