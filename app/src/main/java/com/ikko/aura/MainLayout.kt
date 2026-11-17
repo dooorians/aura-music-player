@@ -753,6 +753,8 @@ fun MainLayout() {
     val coverColors = com.ikko.aura.ui.theme.rememberCoverColors(backdrop.theme.hue)
     // Set by a page that is lit with colours of its own; the playing track's are used otherwise.
     val pageTheme = remember { mutableStateOf<AlbumTheme?>(null) }
+    // What a page held while it was on show (an album, an artist, a playlist): on the way back it is still held for a moment, and is not the background's any more.
+    val lastPageTheme = remember { arrayOfNulls<AlbumTheme>(1) }
     // The palette a page that is lit with one of its own asks the background for (Home's moods, an album, a card's playlist).
     val immersivePage = remember { mutableStateOf<com.ikko.aura.ui.components.ImmersivePalette?>(null) }
     // Remember the last Album/Playlist immersive palette so that when closing back to AMOLED black,
@@ -1004,13 +1006,20 @@ fun MainLayout() {
         val scrimAtZero by remember { androidx.compose.runtime.derivedStateOf { albumAuroraScrimState.value == 0f } }
         val scrimAboveZero by remember { androidx.compose.runtime.derivedStateOf { albumAuroraScrimState.value > 0f } }
         val albumAuroraVisible = !amoledBackgroundEnabled || (albumAuroraTheme != null && (isAlbumRoute || scrimBelowOne))
+        // The way back to Home or the Library: the page that is being left has not yet let its colours go (it does as it leaves, after the way back has
+        // begun), and the background waited for that, then faded for 450 ms. From the first moment of the way back they are the tracks' (see MeshFade).
+        val onTabsRoute = currentRoute == AuraDestination.Tabs.route
+        if (!onTabsRoute && pageTheme.value != null) lastPageTheme[0] = pageTheme.value
+        val pageThemeStale = com.ikko.aura.ui.components.MeshFade.isStale(onTabsRoute, pageTheme.value, lastPageTheme[0])
+        val livePageTheme = if (pageThemeStale) null else pageTheme.value
+        val meshFadeMs = com.ikko.aura.ui.components.MeshFade.of(returning = pageThemeStale)
         val currentTheme = if (amoledBackgroundEnabled) {
             pageTheme.value ?: albumAuroraTheme ?: backdrop.theme
         } else {
-            if (isAlbumRoute || scrimAtZero) {
-                pageTheme.value ?: albumAuroraTheme ?: backdrop.theme
+            if ((isAlbumRoute || scrimAtZero) && !pageThemeStale) {
+                livePageTheme ?: albumAuroraTheme ?: backdrop.theme
             } else {
-                pageTheme.value ?: backdrop.theme
+                livePageTheme ?: backdrop.theme
             }
         }.let { found ->
             // Nothing played (a fresh start, a profile that was reset) and no page with a cover of its own: the app's own colours, not grey.
@@ -1034,7 +1043,7 @@ fun MainLayout() {
         if (albumAuroraVisible && !miniPlayerGlass) {
             // One background for every page (the mesh of Home and Library): the colours of the cover it comes from,
             // and a change of page or cover fades them (see EctoMesh).
-            com.ikko.aura.ui.components.EctoMesh(meshPalette, drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes)
+            com.ikko.aura.ui.components.EctoMesh(meshPalette, drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes, fadeMs = meshFadeMs)
         }
         if (amoledBackgroundEnabled && scrimAboveZero) {
             Box(
@@ -1153,6 +1162,7 @@ fun MainLayout() {
         if (albumAuroraVisible && miniPlayerGlass) {
             com.ikko.aura.ui.components.EctoMesh(
                 meshPalette,
+                fadeMs = meshFadeMs,
                 // The mesh drifts a little at every frame; the glass buttons look through a picture of it that is taken once a second at most
                 // (what they bend is a slow colour field, which a second old is as good as live). Recording it at every frame cost the page its smoothness.
                 modifier = Modifier.layerBackdrop(wispBackdrop, enabledProvider = {
