@@ -96,6 +96,17 @@ object AlbumArtCache {
         }
     }
 
+    init {
+        com.ikko.aura.util.MemoryTrim.register(
+            onHidden = { trimTo(0.25f) },
+            onPressure = { trimTo(0f) },
+        )
+    }
+
+    fun trimTo(fraction: Float) {
+        cache.trimToSize((cache.maxSize() * fraction).toInt().coerceAtLeast(0))
+    }
+
     /**
      * A track's `artworkUri` is the audio file's own content URI, so decoding is per *track* —
      * every song on an album re-extracts the same embedded cover, at ~11ms a piece (measured via
@@ -154,6 +165,7 @@ object AlbumArtCache {
         targetSizePx: Int = DEFAULT_SIZE_PX,
         cacheKey: String? = uri?.toString(),
         shrink: Boolean = false,
+        keep: Boolean = true,
     ): Bitmap? {
         if (uri == null || cacheKey == null) return null
         val size = targetSizePx
@@ -162,7 +174,7 @@ object AlbumArtCache {
         val reduce = shrink && size != SOURCE_PICTURE_PX
         val fullKey = key(cacheKey, size)
         cache.get(fullKey)?.let { return it }
-        downscaledFromLarger(cacheKey, size)?.let { return store(cacheKey, size, it) }
+        downscaledFromLarger(cacheKey, size)?.let { return if (keep) store(cacheKey, size, it) else it }
         // After the cache, not before: a file with no picture of its own still shows its album's, when another
         // track of it has put one there.
         val file = uri.toString()
@@ -176,8 +188,8 @@ object AlbumArtCache {
                 // concurrent request for a bigger rung of the same cover may well have landed, and a
                 // track change asks for four sizes of one picture within a frame or two of each other.
                 cache.get(fullKey)
-                    ?: downscaledFromLarger(cacheKey, size)?.let { store(cacheKey, size, it) }
-                    ?: if (candidates == null && file in AbsentCovers) null else decodeAndStore(context, uri, file, cacheKey, size, reduce, candidates)
+                    ?: downscaledFromLarger(cacheKey, size)?.let { if (keep) store(cacheKey, size, it) else it }
+                    ?: if (candidates == null && file in AbsentCovers) null else decodeAndStore(context, uri, file, cacheKey, size, reduce, candidates, keep)
             }
         }
     }
@@ -190,6 +202,7 @@ object AlbumArtCache {
         size: Int,
         reduce: Boolean,
         candidates: List<String>?,
+        keep: Boolean = true,
     ): Bitmap? {
         // The files whose picture may be this cover, best first. A file with no picture lets the next one stand in; a
         // request that merely failed (the provider) does not: a later file answering for it would fix the cover to the
@@ -206,7 +219,10 @@ object AlbumArtCache {
             }
             // Cancelled while it was decoding: the result is for nobody and says nothing about the cover.
             currentCoroutineContext().ensureActive()
-            decoded.bitmap?.let { return store(cacheKey, size, if (reduce) reducedTo(it, size) else it) }
+            decoded.bitmap?.let {
+                val bmp = if (reduce) reducedTo(it, size) else it
+                return if (keep) store(cacheKey, size, bmp) else bmp
+            }
             // Only a local file that was read and has no picture; a failed request (the network, the provider) is
             // not "no cover" and is tried again.
             if (decoded.absent) AbsentCovers.add(candidate) else return null

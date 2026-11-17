@@ -43,4 +43,9 @@ class AuraApplication : Application() {
             launch { runCatching { jioSaavn.get().warmUp() } }
         }
     }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        com.ikko.aura.util.MemoryTrim.dispatch(level)
+    }
 }

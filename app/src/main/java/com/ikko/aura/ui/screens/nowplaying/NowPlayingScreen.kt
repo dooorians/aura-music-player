@@ -1283,8 +1283,15 @@ private val groundCache = object {
     private val map = object : LinkedHashMap<String, GroundPicture>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, GroundPicture>?) = size > 4
     }
+    init {
+        com.ikko.aura.util.MemoryTrim.register(
+            onHidden = { clear() },
+            onPressure = { clear() },
+        )
+    }
     @Synchronized fun get(key: String?): GroundPicture? = key?.let { map[it] }
     @Synchronized fun put(key: String, picture: GroundPicture) { map[key] = picture }
+    @Synchronized fun clear() { map.clear() }
 }
 
 /** The dissolve from one picture to the next. */

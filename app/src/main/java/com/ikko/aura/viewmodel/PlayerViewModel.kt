@@ -1049,6 +1049,7 @@ class PlayerViewModel @Inject constructor(
                 targetSizePx = NOTIFICATION_COVER_PX,
                 cacheKey = track.albumId.toString(),
                 shrink = true,
+                keep = false,
             ) ?: bitmap
             cover?.let {
                 val squaredCover = withContext(Dispatchers.Default) { squared(it) }

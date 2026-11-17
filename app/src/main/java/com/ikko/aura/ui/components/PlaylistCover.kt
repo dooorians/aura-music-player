@@ -33,7 +33,9 @@ import com.ikko.aura.ui.theme.CupertinoIcons
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private val playlistCustomArtCache = LruCache<String, Bitmap>(8)
+private val playlistCustomArtCache = LruCache<String, Bitmap>(8).also { cache ->
+    com.ikko.aura.util.MemoryTrim.register(onPressure = { cache.evictAll() })
+}
 
 /** In-memory cache of downsampled mix cover bitmaps to avoid decoding 1600x1600 images synchronously on UI thread. */
 object MixCoverCache {

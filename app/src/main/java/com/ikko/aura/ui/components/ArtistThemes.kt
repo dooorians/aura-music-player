@@ -17,6 +17,12 @@ internal object ArtistThemes {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, AlbumTheme>?) = size > KEPT
     }
 
+    init {
+        com.ikko.aura.util.MemoryTrim.register(onPressure = { clear() })
+    }
+
+    fun clear() = synchronized(map) { map.clear() }
+
     fun peek(uri: Uri): AlbumTheme? = synchronized(map) { map[uri.toString()] }
 
     /** The theme of [uri]'s picture: kept, or made from the picture at 192 px (the size the page makes it from). Null when the picture cannot be read. */

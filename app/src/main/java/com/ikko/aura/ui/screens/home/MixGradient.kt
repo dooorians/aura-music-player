@@ -228,7 +228,9 @@ internal object MixGradients {
     }
 }
 
-private val MixArtCache = LruCache<String, Bitmap>(12)
+private val MixArtCache = LruCache<String, Bitmap>(12).also { cache ->
+    com.ikko.aura.util.MemoryTrim.register(onPressure = { cache.evictAll() })
+}
 
 /**
  * The picture of a mix: the colours of its songs' covers set out in one of many ways (see [MixGradients]), different for each
