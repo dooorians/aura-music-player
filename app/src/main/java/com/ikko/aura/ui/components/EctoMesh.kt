@@ -242,20 +242,34 @@ internal object MeshTransition {
 }
 
 /**
- * When the background does not drift: while a cover goes to its page and while a page goes back to its cover, and for [GRACE_NS] after (the page's rows
- * arrive, one after the other, in the second that follows the trip). The field's own frames (about 19 a second more than the page needs, as measured)
- * landed on those frames, the slow part of which was the drawing: opening an album lost 4 to 19 frames of 108, and 2 to 7 of about 75 with the drift off
- * altogether; held during the trip alone it lost as many as before. A page that is open and every other screen keep the drift.
+ * How the background drifts while a page opens: it slows down, it does not stop. While a cover goes to its page and while a page goes back to its cover,
+ * and for [GRACE_NS] after (the page's rows arrive one after the other in the second that follows the trip), the field goes at a quarter of its speed
+ * ([SLOW]), eases down quickly and takes up again slowly, and is moved less often the slower it goes (every 110 ms at most). The field's own frames (about
+ * 19 a second more than the page needs, as measured) landed on those of the trip, the slow part of which was the drawing: opening an album lost 4 to 19
+ * frames of 108, and 2 to 7 of about 75 with the drift off altogether. Stopped altogether it was seen, and its starting again as well: it was ugly.
+ * A page that is open and every other screen keep the whole drift.
  */
 internal object MeshDrift {
     const val GRACE_NS = 1_000_000_000L
 
+    /** The speed the field goes at, as a part of the usual, in a trip. */
+    const val SLOW = 0.25f
+
     fun heldDuring(phase: HeroPhase): Boolean = phase == HeroPhase.Opening || phase == HeroPhase.Closing
 
-    /** The instant, in ns, until which the field holds: [GRACE_NS] after the last frame of a trip, else what it was. */
+    /** The instant, in ns, until which the field goes slowly: [GRACE_NS] after the last frame of a trip, else what it was. */
     fun holdUntil(tripping: Boolean, nowNs: Long, current: Long): Long = if (tripping) nowNs + GRACE_NS else current
 
     fun holds(nowNs: Long, holdUntilNs: Long): Boolean = nowNs < holdUntilNs
+
+    /** The speed after [dt] seconds, going from [speed] to [target]: down in about 0.12 s, up in about 0.35 s, never past it. */
+    fun easeSpeed(speed: Float, target: Float, dt: Float): Float {
+        val tau = if (target < speed) 0.12f else 0.35f
+        return speed + (target - speed) * (1f - kotlin.math.exp(-dt / tau))
+    }
+
+    /** How long, in seconds, between two moves of the field going at [speed]: [base] at full speed, never more than 1 / 0.3 of it. */
+    fun tickInterval(base: Float, speed: Float): Float = base / speed.coerceAtLeast(0.3f)
 }
 
 /**
@@ -266,8 +280,8 @@ internal object MeshDrift {
 internal object MeshSpeed {
     const val FACTOR = 0.65f
 
-    /** The clock [seconds] after [elapsed] real seconds: a long pause (the screen was off) is not caught up on. */
-    fun advance(seconds: Float, elapsed: Float): Float = (seconds + elapsed.coerceAtMost(0.1f) * FACTOR) % MESH_PERIOD_S
+    /** The clock [seconds] after [elapsed] real seconds, at [speed] of the usual: a long pause (the screen was off) is not caught up on. */
+    fun advance(seconds: Float, elapsed: Float, speed: Float = 1f): Float = (seconds + elapsed.coerceAtMost(0.1f) * FACTOR * speed) % MESH_PERIOD_S
 }
 
 /**
@@ -317,22 +331,22 @@ fun EctoMesh(
         androidx.compose.runtime.LaunchedEffect(Unit) {
             var last = 0L
             var holdUntil = 0L
+            var speed = 1f
             while (true) {
                 androidx.compose.runtime.withFrameNanos { now ->
                     holdUntil = MeshDrift.holdUntil(holdDrift(), now, holdUntil)
-                    if (last == 0L || MeshDrift.holds(now, holdUntil)) {
-                        // While a cover travels to its page (or back), and for a second after, the field holds and goes on from where it was: its own
-                        // frames came on top of the trip's and of the page's arrival, and with the drift off the frames lost opening an album fell
-                        // from 4 to 19 to 2 to 7 (of about 75).
+                    if (last == 0L) {
                         last = now
                     } else {
                         // The field is a slow, soft drift: it is moved thirty times a second (twenty while the screen is being touched, when the
                         // frames are wanted by what is moving under the finger), not on every frame of a 96 Hz screen. Redrawing it on every frame
                         // kept the screen rendering at 92 frames a second with nothing happening, and the GPU half busy before anything moved.
+                        // While a page opens it slows down (see MeshDrift) and is moved less often the slower it goes.
                         val busy = android.os.SystemClock.uptimeMillis() - AuroraPace.lastTouchAt < 1500L
                         val elapsed = (now - last) / 1e9f
-                        if (elapsed >= (if (busy) 0.045f else 0.033f)) {
-                            MeshClock.seconds.floatValue = MeshSpeed.advance(MeshClock.seconds.floatValue, elapsed)
+                        if (elapsed >= MeshDrift.tickInterval(if (busy) 0.045f else 0.033f, speed)) {
+                            speed = MeshDrift.easeSpeed(speed, if (MeshDrift.holds(now, holdUntil)) MeshDrift.SLOW else 1f, elapsed.coerceAtMost(0.25f))
+                            MeshClock.seconds.floatValue = MeshSpeed.advance(MeshClock.seconds.floatValue, elapsed, speed)
                             last = now
                         }
                     }
