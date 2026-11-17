@@ -67,11 +67,11 @@ class MeshByCoverTest {
         assertTrue(hueGap(hsl(pools[2]).first, 356f) < 6f)
     }
 
-    @Test fun `a cover with few hues has the missing ones taken a little round the wheel`() {
+    @Test fun `a cover with few hues makes up no hue and the missing pools take the cover's own`() {
         val pools = meshColoursOfCover(theme(350f, 0.8f, 0.4f, otherHues = listOf(285f)))!!.second
         assertTrue(hueGap(hsl(pools[1]).first, 285f) < 6f)
-        assertTrue(hueGap(hsl(pools[3]).first, 350f + 35f) < 6f)
-        assertTrue(hueGap(hsl(pools[4]).first, 350f - 40f) < 6f)
+        assertTrue(hueGap(hsl(pools[3]).first, 350f) < 6f)
+        assertTrue(hueGap(hsl(pools[4]).first, 350f) < 6f)
     }
 
     @Test fun `a cover with no colour keeps a slate that follows its lightness`() {

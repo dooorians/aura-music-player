@@ -95,7 +95,10 @@ fun meshColoursOfCover(theme: AlbumTheme): Pair<Color, List<Color>>? {
 
 private fun normHue(h: Float) = (h % 360f + 360f) % 360f
 
-/** The hue of each of the five pools: the cover's main one, then its other hues at least 30 degrees apart, the missing ones taken round the wheel. */
+/**
+ * The hue of each of the five pools: the cover's main one, then its other hues at least 30 degrees apart. The ones a cover lacks are not made up
+ * (a brown cover had a green pool, its main hue taken 35 degrees on): the pools that have no hue of their own take the main one.
+ */
 private fun coverPoolHues(theme: AlbumTheme, h0: Float): FloatArray {
     fun gap(a: Float, b: Float): Float { val d = kotlin.math.abs(a - b) % 360f; return minOf(d, 360f - d) }
     val others = mutableListOf<Float>()
@@ -104,8 +107,7 @@ private fun coverPoolHues(theme: AlbumTheme, h0: Float): FloatArray {
         if (gap(h, h0) >= OTHER_HUE_MIN_GAP && others.all { gap(h, it) >= OTHER_HUE_MIN_GAP }) others += h
         if (others.size == 3) break
     }
-    val taken = (others + listOf(h0 + 35f, h0 - 40f, h0 + 70f)).take(3)
-    return floatArrayOf(h0, taken[0], h0 + 6f, taken[1], taken[2])
+    return floatArrayOf(h0, others.getOrNull(0) ?: h0, h0 + 6f, others.getOrNull(1) ?: h0, others.getOrNull(2) ?: h0)
 }
 
 /** How much the light of an album's or an artist's background follows the cover's: x0.8 for a dark cover, up to x3.0 for a bright one (smoothly between 0.15 and 0.45). */
@@ -116,11 +118,16 @@ internal fun deepLightnessScale(coverLightness: Float): Float {
 
 private val DEEP_POOL_SATURATION = floatArrayOf(0.95f, 0.85f, 0.75f, 0.90f, 0.65f)
 
+/** How saturated a pool of this [light] may be: 0.92 when it is dark, falling to 0.71 at 0.42 and 0.60 at most-light: a bright and vivid pool is not neon. */
+internal fun saturationCap(light: Float): Float = (0.95f - 0.9f * (light - 0.15f)).coerceIn(0.60f, 0.92f)
+
 /**
- * The background of an album's page or an artist's (and of their own pages), deeper than the one of a list: the saturation is the cover's own
- * (x1.4, never under 0.5, so no pool is greyed: the list's pale pool, at 0.26, went from rich to a wash), and the light goes with the cover's, from
- * x0.8 for a dark cover to x3.0 for a bright one (pools up to 0.42, the ground up to 0.14: white type still reads on it). A bright, vivid cover (a red
- * one) gives a bright red page, a dark one a deep, dark one. A cover with no colour gives a neutral grey that follows its light, not black.
+ * The background of an album's page or an artist's (and of their own pages), deeper than the one of a list. Each pool takes the colour of its own
+ * part of the cover (its blue where the cover is blue, its red where it is red: see [AlbumTheme.regions]), so two covers do not give the same
+ * layout of colours, and no colour that the cover does not have is made up; a grey part of the cover gives a grey pool. The saturation is the part's
+ * own (x1.2), capped as the pool gets lighter ([saturationCap]), and the light goes with the part's, from x0.8 for a dark one to x3.0 for a bright one
+ * (pools up to 0.42, the ground up to 0.14: white type still reads on it). A theme read before the regions were kept (and so with none) takes the
+ * cover as a whole, with the pools' hues taken from its own hues. A cover with no colour gives a neutral grey that follows its light, not black.
  * Null when the cover has not been read: the old colours are used.
  */
 fun meshColoursOfDeepCover(theme: AlbumTheme): Pair<Color, List<Color>>? {
@@ -131,10 +138,23 @@ fun meshColoursOfDeepCover(theme: AlbumTheme): Pair<Color, List<Color>>? {
         fun lift(c: Color): Color { val h = hslOf(c); return hslColor(h[0], h[1], minOf(0.26f, h[2] * m)) }
         return lift(NeutralGround) to NeutralMesh.map(::lift)
     }
-    val k = (theme.coverSaturation * 1.4f).coerceIn(0.5f, 1f)
-    val hues = coverPoolHues(theme, h0)
-    val pools = List(5) { i -> hslColor(normHue(hues[i]), minOf(0.95f, DEEP_POOL_SATURATION[i] * k), minOf(0.42f, POOL_LIGHT[i] * m)) }
-    return hslColor(normHue(h0), minOf(0.95f, 0.80f * k), minOf(0.14f, 0.080f * m)) to pools
+    val k = (theme.coverSaturation * 1.25f).coerceIn(0.45f, 0.85f)
+    val pools = if (theme.regions.size == POOL_COVER_POINTS.size) {
+        List(5) { i ->
+            val region = hslOf(theme.regions[i])
+            val grey = region[1] < 0.10f
+            val light = minOf(0.42f, POOL_LIGHT[i] * deepLightnessScale(region[2]))
+            val sat = if (grey) region[1] else minOf(saturationCap(light), maxOf(0.35f, region[1] * 1.2f))
+            hslColor(normHue(if (grey) h0 else region[0]), sat, light)
+        }
+    } else {
+        val hues = coverPoolHues(theme, h0)
+        List(5) { i ->
+            val light = minOf(0.42f, POOL_LIGHT[i] * m)
+            hslColor(normHue(hues[i]), minOf(saturationCap(light), DEEP_POOL_SATURATION[i] * k), light)
+        }
+    }
+    return hslColor(normHue(h0), minOf(0.70f, 0.80f * k), minOf(0.14f, 0.080f * m)) to pools
 }
 
 /**
