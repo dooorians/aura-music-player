@@ -65,6 +65,43 @@ fun meshColoursOf(accent: Color, glows: List<Color>, colourful: Boolean): Pair<C
     )
 }
 
+/** How much the background's light follows the cover's: x0.70 for a dark cover, up to x1.60 for a light one. */
+internal fun lightnessScale(coverLightness: Float): Float = 0.70f + 0.90f * minOf(1f, coverLightness / 0.6f)
+
+private val POOL_SATURATION = floatArrayOf(0.85f, 0.62f, 0.48f, 0.70f, 0.26f)
+private val POOL_LIGHT = floatArrayOf(0.095f, 0.14f, 0.16f, 0.105f, 0.20f)
+private const val OTHER_HUE_MIN_GAP = 30f
+
+/**
+ * The background's colours from what the cover is as a whole, so that two covers do not give two backgrounds of the same depth and richness
+ * in two hues: its light moves the pools' light (x0.70 to x1.60, never past 0.30; the ground stays under 0.12, white type reads on it), its own
+ * saturation sets how rich they are (it was held between 0.48 and 0.84 for every cover), and each pool takes another hue of the cover (the hues
+ * it has at least 30 degrees from its main one; the ones it lacks are taken round the wheel). A cover with no colour keeps its slate, lighter
+ * or deeper with it, and not one slate for all. Null when the cover has not been read (the app's own themes): the old colours are used.
+ */
+fun meshColoursOfCover(theme: AlbumTheme): Pair<Color, List<Color>>? {
+    if (theme.coverLightness <= 0f) return null
+    val m = lightnessScale(theme.coverLightness)
+    val h0 = theme.hue
+    if (h0 == null) {
+        fun lift(c: Color): Color { val h = hslOf(c); return hslColor(h[0], h[1], minOf(0.26f, h[2] * m)) }
+        return lift(NeutralGround) to NeutralMesh.map(::lift)
+    }
+    val k = (theme.coverSaturation * 1.1f).coerceIn(0.15f, 0.95f)
+    fun gap(a: Float, b: Float): Float { val d = kotlin.math.abs(a - b) % 360f; return minOf(d, 360f - d) }
+    fun norm(h: Float) = (h % 360f + 360f) % 360f
+    val others = mutableListOf<Float>()
+    for (glow in theme.glows) {
+        val h = hslOf(glow)[0]
+        if (gap(h, h0) >= OTHER_HUE_MIN_GAP && others.all { gap(h, it) >= OTHER_HUE_MIN_GAP }) others += h
+        if (others.size == 3) break
+    }
+    val taken = (others + listOf(h0 + 35f, h0 - 40f, h0 + 70f)).take(3)
+    val hues = floatArrayOf(h0, taken[0], h0 + 6f, taken[1], taken[2])
+    val pools = List(5) { i -> hslColor(norm(hues[i]), minOf(0.85f, POOL_SATURATION[i] * k), minOf(0.30f, POOL_LIGHT[i] * m)) }
+    return hslColor(norm(h0), 0.55f * k, minOf(0.12f, 0.080f * m)) to pools
+}
+
 /**
  * A palette from a cover's [hue] and [saturation], in the proportions of the brief's "Hold The Girl" (a vivid cover): a
  * mid base, light and deep pools of its own hue and one warm counterpoint, a light ink and a pale accent. A cover with

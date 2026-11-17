@@ -1025,10 +1025,14 @@ fun MainLayout() {
             // Nothing played (a fresh start, a profile that was reset) and no page with a cover of its own: the app's own colours, not grey.
             if (!backdrop.hasTrack && found === AlbumTheme.Neutral) AlbumTheme.Default else found
         }
-        val ectoPalette = remember(currentTheme) {
+        // Home and the Library are lit by the track playing: its cover sets the depth and the richness of the background as well as its hue
+        // (see meshColoursOfCover). A page lit by a cover of its own (an album, an artist, a playlist) keeps the colours it had.
+        val litByTrack = currentTheme === backdrop.theme
+        val ectoPalette = remember(currentTheme, litByTrack) {
             val neutral = currentTheme === AlbumTheme.Neutral || currentTheme.hue == null
             val (h, sat) = com.ikko.aura.ui.components.hueAndSaturation(currentTheme.accent)
-            val (ground, mesh) = com.ikko.aura.ui.components.meshColoursOf(currentTheme.accent, currentTheme.glows, colourful = !neutral)
+            val (ground, mesh) = (if (litByTrack) com.ikko.aura.ui.components.meshColoursOfCover(currentTheme) else null)
+                ?: com.ikko.aura.ui.components.meshColoursOf(currentTheme.accent, currentTheme.glows, colourful = !neutral)
             com.ikko.aura.ui.components.ectoPaletteFromCover(if (neutral) null else h, sat).copy(ground = ground, mesh = mesh)
         }
         // While the player covers the pages the mesh under it keeps its colours: a change of cover would redraw it for
