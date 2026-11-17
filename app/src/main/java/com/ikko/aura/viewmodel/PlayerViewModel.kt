@@ -426,14 +426,27 @@ class PlayerViewModel @Inject constructor(
     /** Wakes the position ticker below at once, rather than at the end of its paused sleep. */
     private val tickerWake = Channel<Unit>(Channel.CONFLATED)
 
+    /** The song a queue just asked for, until the player names it: what it names before is the old song (see [PendingQueueGuard]). */
+    private val queueGuard = PendingQueueGuard()
+    private fun nowMs() = android.os.SystemClock.elapsedRealtime()
+
+    /** What the screens show of "playing": not interrupted by the moment the player loads the next song (see [shownAsPlaying]). */
+    private fun syncShownPlaying(player: Player, isPlaying: Boolean) {
+        val shown = shownAsPlaying(isPlaying, player.playWhenReady, player.playbackState)
+        _uiState.update { if (it.isPlaying == shown) it else it.copy(isPlaying = shown) }
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-            _uiState.update { it.copy(isPlaying = isPlaying) }
+            boundPlayer?.let { syncShownPlaying(it, isPlaying) } ?: _uiState.update { it.copy(isPlaying = isPlaying) }
             tickerWake.trySend(Unit)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             _uiState.update { it.copy(isBuffering = playbackState == Player.STATE_BUFFERING) }
+            // Leaving the loading of a song for the end or for nothing (an error): no "is playing" change follows, and the screens
+            // that were kept on "playing" for the loading must now say it is not.
+            boundPlayer?.let { syncShownPlaying(it, it.isPlaying) }
             tickerWake.trySend(Unit)
         }
 
@@ -451,6 +464,7 @@ class PlayerViewModel @Inject constructor(
             val player = boundPlayer ?: return
             val index = player.currentMediaItemIndex
             val mediaId = mediaItem?.mediaId ?: player.currentMediaItem?.mediaId
+            if (queueGuard.isStale(mediaId, nowMs())) return
             val track = _uiState.value.queue.getOrNull(index)?.takeIf { mediaId == null || it.id == mediaId }
                 ?: _uiState.value.queue.firstOrNull { it.id == mediaId }
             if (track == null || track.id == _uiState.value.currentTrack?.id) return
@@ -567,6 +581,7 @@ class PlayerViewModel @Inject constructor(
 
     private fun reconcileCurrentItem(player: Player) {
         val mediaId = player.currentMediaItem?.mediaId ?: return
+        if (queueGuard.isStale(mediaId, nowMs())) return
         val index = player.currentMediaItemIndex
         val track = _uiState.value.queue.getOrNull(index)?.takeIf { it.id == mediaId } ?: return
         val state = _uiState.value
@@ -738,6 +753,7 @@ class PlayerViewModel @Inject constructor(
 
         val safeStartIndex = startIndex.coerceIn(0, tracks.lastIndex)
         val startTrack = tracks[safeStartIndex]
+        queueGuard.expect(startTrack.id, nowMs())
         _positionMs.value = 0L
         _durationMs.value = startTrack.durationMs.coerceAtLeast(0L)
 
