@@ -1030,9 +1030,9 @@ class PlayerViewModel @Inject constructor(
                 )
             }
             prefetchPalettes()
-            // Long enough that a flick through the queue never runs it: the notification's cover (its decode, its encode, the rebuild that
+            // After the player's ground has finished changing: the notification's cover (its decode, its encode, the rebuild that
             // follows) is not made on the frames of the backdrop's swap.
-            delay(PALETTE_DEBOUNCE_MS)
+            delay(NOTIFICATION_COVER_DELAY_MS)
             // The notification's and lock screen's cover is not the palette's 192 px picture (which made it soft whatever the
             // source): it is read at its own size, and cut to a square — a video's 16:9 frame holds its art in the middle.
             val cover = AlbumArtCache.load(
@@ -1137,13 +1137,12 @@ class PlayerViewModel @Inject constructor(
         private const val NOTIFICATION_COVER_PX = 1024
 
         /**
-         * Long enough that a flick through the queue never runs it, and — since the backdrop
-         * settles at 320ms — late enough not to land its decode, its Palette pass, its JPEG
-         * encode and the notification rebuild that follows on the same frames as the backdrop
-         * swap, which is the most expensive frame the player has.
+         * After the player's ground has finished changing: its settle in a run of skips (140 ms), its dissolve (260 ms), and a
+         * margin. The notification's cover — a 1024 px decode, a JPEG encode, the session's rebuild that follows — is made once
+         * those frames are over, not on them.
          */
-        private const val PALETTE_DEBOUNCE_MS = 120L
-        private const val PALETTE_PREFETCH_DELAY_MS = 600L
+        private const val NOTIFICATION_COVER_DELAY_MS = 500L
+        private const val PALETTE_PREFETCH_DELAY_MS = 900L
         private const val PALETTE_CACHE_SIZE = 16
         private const val ALBUM_WARM_DELAY_MS = 1_500L
     }

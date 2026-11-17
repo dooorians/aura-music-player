@@ -1158,16 +1158,24 @@ private class GroundBackdrop(private val picture: androidx.compose.runtime.State
     }
 }
 
+/** One bake per record whoever asks: the player, for its next song, and the warmer ask for the same picture at the same moment. */
+private val groundFlights = com.ikko.aura.util.SingleFlight<String, GroundPicture>()
+
 private suspend fun loadGround(context: android.content.Context, track: Track, width: Int, height: Int): GroundPicture? {
     val key = track.albumId.toString()
     groundCache.get(key)?.let { return it }
-    val cover = AlbumArtCache.peek(key, GROUND_COVER_PX, derive = true)
-        ?: AlbumArtCache.load(context, track.artworkUri, GROUND_COVER_PX, key, shrink = true)
-    val art = AlbumArtCache.load(context, track.artworkUri, AURORA_ART_PX, key)
-    val baked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { bakeGround(art, cover, width, height) }
-    // Handed to the GPU now, off the main thread, rather than at the first frame that draws it — inside the opening.
-    baked.prepareToDraw()
-    return GroundPicture(baked.asImageBitmap()).also { groundCache.put(key, it) }
+    return groundFlights.run(key) {
+        // Whoever waited behind another caller finds the picture here.
+        groundCache.get(key) ?: run {
+            val cover = AlbumArtCache.peek(key, GROUND_COVER_PX, derive = true)
+                ?: AlbumArtCache.load(context, track.artworkUri, GROUND_COVER_PX, key, shrink = true)
+            val art = AlbumArtCache.load(context, track.artworkUri, AURORA_ART_PX, key)
+            val baked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { bakeGround(art, cover, width, height) }
+            // Handed to the GPU now, off the main thread, rather than at the first frame that draws it — inside the opening.
+            baked.prepareToDraw()
+            GroundPicture(baked.asImageBitmap()).also { groundCache.put(key, it) }
+        }
+    }
 }
 
 /**
