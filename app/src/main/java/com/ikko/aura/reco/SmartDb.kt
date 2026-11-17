@@ -41,7 +41,11 @@ data class TrackStatsEntity(
     val genres: String = "",
     /** [TrackIdentity.canonicalKey] of the song: the same recording under another id (a file, a stream) shares it. */
     val canonicalKey: String = "",
-)
+    /** When [affinityScore] was last set or updated; 0 means it fades from [lastPlayedTimestamp]. */
+    val affinityAtMs: Long = 0L,
+) {
+    val scoreClock: Long get() = if (affinityAtMs > 0L) affinityAtMs else lastPlayedTimestamp
+}
 
 /** What is known of an artist: the listener's affinity, and what Last.fm says of the sound (kept for 30 days). */
 @Entity(tableName = "artist_meta")
@@ -72,6 +76,11 @@ data class ArtistSimilarityEntity(
 
 /** How many playlists hold both songs, and in how many of them they stand next to each other. */
 data class Cooccurrence(val trackId: String, val shared: Int, val adjacent: Int)
+
+@Entity(tableName = "listen_transitions", primaryKeys = ["fromTrackId", "toTrackId"])
+data class ListenTransitionEntity(val fromTrackId: String, val toTrackId: String, val count: Int, val lastAtMs: Long)
+
+data class TransitionCount(val trackId: String, val count: Int)
 
 @Dao
 interface SmartDao {
@@ -136,6 +145,23 @@ interface SmartDao {
             "WHERE a.trackId = :trackId GROUP BY b.trackId",
     )
     suspend fun cooccurrence(trackId: String): List<Cooccurrence>
+
+    @Query(
+        "INSERT INTO listen_transitions (fromTrackId, toTrackId, count, lastAtMs) VALUES (:from, :to, 1, :atMs) " +
+            "ON CONFLICT(fromTrackId, toTrackId) DO UPDATE SET count = count + 1, lastAtMs = :atMs",
+    )
+    suspend fun bumpTransition(from: String, to: String, atMs: Long)
+
+    /** Prefix of the primary key: what the listener went on to after [trackId], most often first. */
+    @Query("SELECT toTrackId AS trackId, count FROM listen_transitions WHERE fromTrackId = :trackId ORDER BY count DESC LIMIT :limit")
+    suspend fun transitionsFrom(trackId: String, limit: Int): List<TransitionCount>
+
+    /** One join instead of one query per blocked artist. */
+    @Query(
+        "SELECT DISTINCT s.targetArtistKey FROM artist_similarity s JOIN artist_meta m ON m.artistKey = s.sourceArtistKey " +
+            "WHERE m.isBlocked = 1 AND s.similarityScore >= :min",
+    )
+    suspend fun blockedNeighbors(min: Double): List<String>
 }
 
 /** The smart recommendations' tables; additive only. */
@@ -168,5 +194,27 @@ val MIGRATION_12_13 = object : Migration(12, 13) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE track_stats ADD COLUMN playsWeekday INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE track_stats ADD COLUMN playsWeekend INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+internal val MIGRATION_21_22_SQL = listOf(
+    "ALTER TABLE `track_stats` ADD COLUMN `affinityAtMs` INTEGER NOT NULL DEFAULT 0",
+    "CREATE TABLE IF NOT EXISTS `listen_transitions` (`fromTrackId` TEXT NOT NULL, `toTrackId` TEXT NOT NULL, `count` INTEGER NOT NULL, `lastAtMs` INTEGER NOT NULL, PRIMARY KEY(`fromTrackId`, `toTrackId`))",
+    "INSERT OR REPLACE INTO `listen_transitions` (`fromTrackId`, `toTrackId`, `count`, `lastAtMs`) " +
+        "SELECT prevId, trackId, COUNT(*), MAX(endedAtMs) FROM (" +
+        "SELECT trackId, endedAtMs, playedMs, outcome, " +
+        "LAG(trackId) OVER (ORDER BY endedAtMs) AS prevId, " +
+        "LAG(outcome) OVER (ORDER BY endedAtMs) AS prevOutcome, " +
+        "LAG(endedAtMs) OVER (ORDER BY endedAtMs) AS prevEndedAtMs " +
+        "FROM reco_listens) " +
+        "WHERE prevId IS NOT NULL AND prevId != trackId " +
+        "AND outcome IN ('COMPLETED', 'PARTIAL') AND prevOutcome IN ('COMPLETED', 'PARTIAL') " +
+        "AND (endedAtMs - playedMs) - prevEndedAtMs < 1800000 " +
+        "GROUP BY prevId, trackId",
+)
+
+val MIGRATION_21_22 = object : Migration(21, 22) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        MIGRATION_21_22_SQL.forEach(db::execSQL)
     }
 }

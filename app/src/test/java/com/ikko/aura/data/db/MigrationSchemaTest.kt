@@ -60,4 +60,45 @@ class MigrationSchemaTest {
         val expected = (newIndices - oldIndices.keys).size + (oldIndices.keys - newIndices.keys).size + (newTables - oldTables.keys).size
         assertEquals(expected, statements.size)
     }
+
+    @Test
+    fun `21 to 22 adds the score's clock and the table of chains, and nothing else`() {
+        assertEquals(21, com.ikko.aura.reco.MIGRATION_21_22.startVersion)
+        assertEquals(22, com.ikko.aura.reco.MIGRATION_21_22.endVersion)
+        val (oldIndices, oldTables) = objects(schema(21))
+        val (newIndices, newTables) = objects(schema(22))
+        val statements = com.ikko.aura.reco.MIGRATION_21_22_SQL.map(::normalise)
+
+        assertEquals(oldIndices, newIndices)
+        assertEquals(setOf("listen_transitions"), newTables.keys - oldTables.keys)
+        assertTrue(normalise(newTables.getValue("listen_transitions")) in statements)
+        // The one table whose shape changes gains exactly the column the migration adds.
+        assertEquals(setOf("track_stats"), oldTables.keys.filterTo(HashSet()) { oldTables[it] != newTables[it] })
+        assertTrue("ALTER TABLE `track_stats` ADD COLUMN `affinityAtMs` INTEGER NOT NULL DEFAULT 0" in statements)
+        assertTrue(newTables.getValue("track_stats").contains("`affinityAtMs` INTEGER NOT NULL"))
+    }
+
+    @Test
+    fun `the migration rebuilds the chains of the listening history`() {
+        java.sql.DriverManager.getConnection("jdbc:sqlite::memory:").use { db ->
+            db.createStatement().use { s ->
+                s.execute("CREATE TABLE reco_listens (id INTEGER PRIMARY KEY AUTOINCREMENT, trackId TEXT NOT NULL, playedMs INTEGER NOT NULL, outcome TEXT NOT NULL, endedAtMs INTEGER NOT NULL)")
+                // a then b, twice, both heard. c is skipped: no chain into it nor out of it. d comes two hours later: no chain.
+                s.execute(
+                    "INSERT INTO reco_listens (trackId, outcome, playedMs, endedAtMs) VALUES " +
+                        "('a', 'COMPLETED', 200000, 1000000), ('b', 'COMPLETED', 200000, 1200000), ('c', 'SKIPPED_EARLY', 3000, 1203000), " +
+                        "('a', 'COMPLETED', 200000, 1403000), ('b', 'PARTIAL', 100000, 1503000), ('d', 'COMPLETED', 200000, 9000000)",
+                )
+                com.ikko.aura.reco.MIGRATION_21_22_SQL.filterNot { it.startsWith("ALTER") }.forEach { s.execute(it) }
+                s.executeQuery("SELECT fromTrackId, toTrackId, count, lastAtMs FROM listen_transitions").use { rows ->
+                    assertTrue(rows.next())
+                    assertEquals("a", rows.getString(1))
+                    assertEquals("b", rows.getString(2))
+                    assertEquals(2, rows.getInt(3))
+                    assertEquals(1503000L, rows.getLong(4))
+                    assertTrue("only one chain is expected", !rows.next())
+                }
+            }
+        }
+    }
 }

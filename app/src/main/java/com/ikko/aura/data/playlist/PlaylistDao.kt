@@ -149,8 +149,9 @@ interface PlaylistDao {
         com.ikko.aura.reco.SongFeaturesEntity::class,
         com.ikko.aura.data.cache.RemoteCacheEntity::class,
         com.ikko.aura.catalog.TrackSearchEntity::class,
+        com.ikko.aura.reco.ListenTransitionEntity::class,
     ],
-    version = 21,
+    version = 22,
     exportSchema = true,
 )
 abstract class AuraDatabase : RoomDatabase() {
