@@ -1,8 +1,10 @@
 package com.ikko.aura.reco
 
+import androidx.room.withTransaction
 import com.ikko.aura.data.AlbumPlaysDao
 import com.ikko.aura.data.MusicRepository
 import com.ikko.aura.data.model.Track
+import com.ikko.aura.data.playlist.AuraDatabase
 import com.ikko.aura.data.playlist.PlaylistRepository
 import com.ikko.aura.source.SourceOrder
 import com.ikko.aura.source.ytm.YtmLibrary
@@ -13,6 +15,7 @@ import kotlinx.coroutines.flow.first
 /** The device-side [RecoStore]: Room for what is learned, the library and playlists for what is already there. */
 @Singleton
 class RecoStoreImpl @Inject constructor(
+    private val database: AuraDatabase,
     private val dao: RecoDao,
     private val musicRepository: MusicRepository,
     private val ytmLibrary: YtmLibrary,
@@ -124,21 +127,23 @@ class RecoStoreImpl @Inject constructor(
         // The songs are named by the catalogue so the playlist, the queue and a restart can show them.
         ytmLibrary.remember(tracks)
         playlists.replaceAutoPlaylist(kind.key, kind.title, tracks, nowMs)
-        dao.clearItems(kind.key)
-        dao.putItems(
-            picks.mapIndexed { i, p ->
-                val c = p.candidate
-                RecoItemEntity(
-                    kindKey = kind.key, position = i, trackId = c.id, title = c.title, artist = c.artist, album = c.album,
-                    durationMs = c.durationMs, artworkUrl = c.artworkUrl.orEmpty(), albumRef = c.albumRef.orEmpty(),
-                    sourceId = c.sourceId, sourceName = c.sourceName, reason = p.reason.encode(),
-                    verified = c.playability == Playability.VERIFIED,
-                )
-            },
-        )
-        dao.putHistory(picks.map { HistoryEntity(it.candidate.identity, kind.key, nowMs) })
-        dao.pruneHistory(nowMs - 120L * 86_400_000L)
-        dao.putState(RecoStateEntity(kind.key, generatedAtMs = nowMs, attemptedAtMs = nowMs, status = "ok"))
+        database.withTransaction {
+            dao.clearItems(kind.key)
+            dao.putItems(
+                picks.mapIndexed { i, p ->
+                    val c = p.candidate
+                    RecoItemEntity(
+                        kindKey = kind.key, position = i, trackId = c.id, title = c.title, artist = c.artist, album = c.album,
+                        durationMs = c.durationMs, artworkUrl = c.artworkUrl.orEmpty(), albumRef = c.albumRef.orEmpty(),
+                        sourceId = c.sourceId, sourceName = c.sourceName, reason = p.reason.encode(),
+                        verified = c.playability == Playability.VERIFIED,
+                    )
+                },
+            )
+            dao.putHistory(picks.map { HistoryEntity(it.candidate.identity, kind.key, nowMs) })
+            dao.pruneHistory(nowMs - 120L * 86_400_000L)
+            dao.putState(RecoStateEntity(kind.key, generatedAtMs = nowMs, attemptedAtMs = nowMs, status = "ok"))
+        }
     }
 
     override suspend fun keep(kind: RecoKind, status: String, nowMs: Long) {

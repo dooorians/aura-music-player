@@ -123,14 +123,40 @@ interface SmartDao {
     @Query("DELETE FROM artist_similarity WHERE sourceArtistKey = :key")
     suspend fun clearSimilarities(key: String)
 
+    /** Creates the artist's row when it has none; never touches an existing one. */
+    @Query(
+        "INSERT OR IGNORE INTO artist_meta (artistKey, name, isBlocked, affinityScore, genresJson, lastFmFetchedTimestamp, affinityUpdatedAt) " +
+            "VALUES (:key, :name, 0, 0, '[]', 0, 0)",
+    )
+    suspend fun ensureArtist(key: String, name: String)
+
+    /** Column-level: what was learned from listening (affinity, block) is left alone. */
+    @Query("UPDATE artist_meta SET genresJson = :genresJson, lastFmFetchedTimestamp = :fetchedAtMs WHERE artistKey = :key")
+    suspend fun setArtistLastFm(key: String, genresJson: String, fetchedAtMs: Long)
+
+    /** Read, change, write in one transaction: Room lets one writer in at a time, so no change is lost between two classes. */
+    @Transaction
+    suspend fun updateArtist(key: String, name: String, change: (ArtistMetaEntity) -> ArtistMetaEntity) {
+        ensureArtist(key, name)
+        putArtist(change(artist(key) ?: ArtistMetaEntity(key, name)))
+    }
+
+    @Transaction
+    suspend fun updateStats(fresh: TrackStatsEntity, change: (TrackStatsEntity) -> TrackStatsEntity): TrackStatsEntity {
+        val after = change(stats(fresh.trackId) ?: fresh)
+        putStats(after)
+        return after
+    }
+
     /**
      * What Last.fm said of an artist, written in one transaction: before, a crash between clearing the artist's graph and
      * writing the new one left it with no neighbours until the next fetch, 30 days later.
      */
     @Transaction
-    suspend fun replaceArtistGraph(meta: ArtistMetaEntity, rows: List<ArtistSimilarityEntity>) {
-        putArtist(meta)
-        clearSimilarities(meta.artistKey)
+    suspend fun replaceArtistGraph(key: String, name: String, genresJson: String, fetchedAtMs: Long, rows: List<ArtistSimilarityEntity>) {
+        ensureArtist(key, name)
+        setArtistLastFm(key, genresJson, fetchedAtMs)
+        clearSimilarities(key)
         if (rows.isNotEmpty()) putSimilarities(rows)
     }
 

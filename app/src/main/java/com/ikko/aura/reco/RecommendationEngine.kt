@@ -1,6 +1,8 @@
 package com.ikko.aura.reco
 
+import androidx.room.withTransaction
 import com.ikko.aura.data.model.Track
+import com.ikko.aura.data.playlist.AuraDatabase
 import com.ikko.aura.data.playlist.PlaylistRepository
 import com.ikko.aura.reco.authority.CompilationTitles
 import javax.inject.Inject
@@ -48,6 +50,7 @@ data class RecoStatus(val generatedAtMs: Long, val attemptedAtMs: Long, val stat
  */
 @Singleton
 class RecommendationEngine @Inject constructor(
+    private val database: AuraDatabase,
     private val dao: RecoDao,
     private val store: RecoStoreImpl,
     private val sources: ExternalSources,
@@ -304,12 +307,14 @@ class RecommendationEngine @Inject constructor(
      * listener's own and keep informing the profile.
      */
     suspend fun resetProfile() {
-        dao.clearListens()
-        dao.clearOpinions()
-        dao.clearHistory()
-        dao.clearStates()
-        // What was proposed came from the profile that is gone: the playlists are made again from the next renewal.
-        dao.clearAllItems()
+        database.withTransaction {
+            dao.clearListens()
+            dao.clearOpinions()
+            dao.clearHistory()
+            dao.clearStates()
+            // What was proposed came from the profile that is gone: the playlists are made again from the next renewal.
+            dao.clearAllItems()
+        }
     }
 
     private companion object {

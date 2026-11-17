@@ -43,10 +43,11 @@ class SmartTracker @Inject constructor(
     /** An artist's score moves with its songs', by [RecommendationConfig.ARTIST_ECHO]. */
     private suspend fun echo(track: Track, artistKey: String, delta: Double, blocked: Boolean? = null) {
         if (artistKey.isEmpty()) return
-        val meta = dao.artist(artistKey) ?: ArtistMetaEntity(artistKey, ArtistNames.primary(track.artist))
         val now = System.currentTimeMillis()
-        val kept = AffinityDecay.of(meta.affinityScore, meta.affinityUpdatedAt, now)
-        dao.putArtist(meta.copy(affinityScore = kept + delta * RecommendationConfig.ARTIST_ECHO, affinityUpdatedAt = now, isBlocked = blocked ?: meta.isBlocked))
+        dao.updateArtist(artistKey, ArtistNames.primary(track.artist)) { meta ->
+            val kept = AffinityDecay.of(meta.affinityScore, meta.affinityUpdatedAt, now)
+            meta.copy(affinityScore = kept + delta * RecommendationConfig.ARTIST_ECHO, affinityUpdatedAt = now, isBlocked = blocked ?: meta.isBlocked)
+        }
     }
 
     /**
@@ -60,16 +61,21 @@ class SmartTracker @Inject constructor(
         scope.launch {
             runCatching {
                 mutex.withLock {
-                    val result = AffinityScorer.apply(statsOf(track, now), event)
-                    dao.putStats(result.stats)
-                    echo(track, result.stats.artistKey, result.delta)
-                    session.recordPlay(track.id, result.stats.artistKey)
+                    var delta = 0.0
+                    val updated = dao.updateStats(fresh(track, now)) { before ->
+                        val canonical = if (before.canonicalKey.isEmpty()) before.copy(canonicalKey = TrackIdentity.canonicalKey(track.artist, track.title)) else before
+                        val r = AffinityScorer.apply(canonical, event)
+                        delta = r.delta
+                        r.stats
+                    }
+                    echo(track, updated.artistKey, delta)
+                    session.recordPlay(track.id, updated.artistKey)
                     // What Last.fm says of this artist is fetched in the background, when it is old.
                     enricher.get().listened(track.artist)
-                    if (result.delta <= RecommendationConfig.QUICK_SKIP) {
-                        session.recordQuickSkip(genresOf(result.stats.artistKey))
+                    if (delta <= RecommendationConfig.QUICK_SKIP) {
+                        session.recordQuickSkip(genresOf(updated.artistKey))
                         // Left within seconds: this song and, a little, its artist rest for a while.
-                        session.recordFastSkip(track.id, result.stats.artistKey, now)
+                        session.recordFastSkip(track.id, updated.artistKey, now)
                     }
                     // A song heard enough to say what the session sounds like.
                     if (playedMs >= RecommendationConfig.QUICK_SKIP_MS) acoustics.of(track.id)?.let { session.recordAcoustics(it.bpm, it.energy) }
@@ -87,9 +93,14 @@ class SmartTracker @Inject constructor(
         scope.launch {
             runCatching {
                 mutex.withLock {
-                    val result = change(statsOf(track, now), now)
-                    dao.putStats(result.stats)
-                    echo(track, result.stats.artistKey, result.delta)
+                    var delta = 0.0
+                    val updated = dao.updateStats(fresh(track, now)) { before ->
+                        val canonical = if (before.canonicalKey.isEmpty()) before.copy(canonicalKey = TrackIdentity.canonicalKey(track.artist, track.title)) else before
+                        val r = change(canonical, now)
+                        delta = r.delta
+                        r.stats
+                    }
+                    echo(track, updated.artistKey, delta)
                 }
             }
         }
@@ -101,8 +112,9 @@ class SmartTracker @Inject constructor(
             runCatching {
                 mutex.withLock {
                     val key = ArtistNames.key(name)
-                    val meta = dao.artist(key) ?: ArtistMetaEntity(key, name)
-                    dao.putArtist(meta.copy(affinityScore = maxOf(meta.affinityScore, PICKED_AFFINITY), affinityUpdatedAt = System.currentTimeMillis(), isBlocked = false))
+                    dao.updateArtist(key, name) { meta ->
+                        meta.copy(affinityScore = maxOf(meta.affinityScore, PICKED_AFFINITY), affinityUpdatedAt = System.currentTimeMillis(), isBlocked = false)
+                    }
                 }
                 enricher.get().listened(name)
             }
@@ -115,9 +127,10 @@ class SmartTracker @Inject constructor(
             runCatching {
                 mutex.withLock {
                     val key = ArtistNames.key(name)
-                    val meta = dao.artist(key) ?: ArtistMetaEntity(key, name)
                     val now = System.currentTimeMillis()
-                    dao.putArtist(meta.copy(affinityScore = maxOf(AffinityDecay.of(meta.affinityScore, meta.affinityUpdatedAt, now), 0.0) + RecommendationConfig.LIKE, affinityUpdatedAt = now, isBlocked = false))
+                    dao.updateArtist(key, name) { meta ->
+                        meta.copy(affinityScore = maxOf(AffinityDecay.of(meta.affinityScore, meta.affinityUpdatedAt, now), 0.0) + RecommendationConfig.LIKE, affinityUpdatedAt = now, isBlocked = false)
+                    }
                 }
                 enricher.get().listened(name)
             }
@@ -130,8 +143,7 @@ class SmartTracker @Inject constructor(
             runCatching {
                 mutex.withLock {
                     val key = ArtistNames.key(name)
-                    val meta = dao.artist(key) ?: ArtistMetaEntity(key, name)
-                    dao.putArtist(meta.copy(isBlocked = blocked))
+                    dao.updateArtist(key, name) { meta -> meta.copy(isBlocked = blocked) }
                 }
                 // What Last.fm lists as close to a blocked artist is learned now: it weighs against those artists too.
                 if (blocked) enricher.get().listened(name)

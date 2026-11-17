@@ -100,8 +100,7 @@ class LastFmEnricher @Inject constructor(
             if (target != key && target in local) ArtistSimilarityEntity(key, target, score.coerceIn(0.0, 1.0)) else null
         }
         mutex.withLock {
-            val before = dao.artist(key) ?: ArtistMetaEntity(key, name)
-            dao.replaceArtistGraph(before.copy(genresJson = JSONArray(genres).toString(), lastFmFetchedTimestamp = System.currentTimeMillis()), rows)
+            dao.replaceArtistGraph(key, name, JSONArray(genres).toString(), System.currentTimeMillis(), rows)
         }
     }
 
@@ -186,27 +185,30 @@ class LastFmEnricher @Inject constructor(
                 val byId = tracks.associateBy { it.id }
                 val now = System.currentTimeMillis()
                 mutex.withLock {
-                    val stats = dao.allStats().associateBy { it.trackId }
-                    dao.putAllStats(seeds.values.mapNotNull { seed ->
-                        val t = byId[seed.trackId] ?: return@mapNotNull null
-                        val old = stats[t.id] ?: TrackStatsEntity(
+                    seeds.values.forEach { seed ->
+                        val t = byId[seed.trackId] ?: return@forEach
+                        val fresh = TrackStatsEntity(
                             trackId = t.id, addedTimestamp = if (t.addedAtSec > 0) t.addedAtSec * 1000 else now,
                             artistKey = ArtistNames.primaryKey(t.artist), albumKey = t.albumId.toString(),
+                            canonicalKey = TrackIdentity.canonicalKey(t.artist, t.title),
                         )
-                        if (old.isDisliked) return@mapNotNull null
-                        old.copy(
-                            affinityScore = maxOf(old.affinityScore, seed.affinity + if (seed.liked) RecommendationConfig.LIKE else 0.0),
-                            isLiked = old.isLiked || seed.liked,
-                        )
-                    })
+                        dao.updateStats(fresh) { old ->
+                            if (old.isDisliked) old
+                            else old.copy(
+                                affinityScore = maxOf(old.affinityScore, seed.affinity + if (seed.liked) RecommendationConfig.LIKE else 0.0),
+                                isLiked = old.isLiked || seed.liked,
+                            )
+                        }
+                    }
                     val local = libraryArtistKeys()
-                    val metas = dao.allArtists().associateBy { it.artistKey }
-                    dao.putArtists(profile.topArtists.mapNotNull { (n, plays) ->
+                    profile.topArtists.forEach { (n, plays) ->
                         val k = ArtistNames.key(n)
-                        if (k !in local) return@mapNotNull null
-                        val old = metas[k] ?: ArtistMetaEntity(k, local[k] ?: n)
-                        old.copy(affinityScore = maxOf(old.affinityScore, ScrobbleMatcher.artistAffinity(plays)))
-                    })
+                        if (k in local) {
+                            dao.updateArtist(k, local[k] ?: n) { old ->
+                                old.copy(affinityScore = maxOf(old.affinityScore, ScrobbleMatcher.artistAffinity(plays)))
+                            }
+                        }
+                    }
                 }
                 // The artists the account plays most get their tags and graph now, a few at a time.
                 profile.topArtists.take(25).forEach { (n, _) -> listened(n) }
