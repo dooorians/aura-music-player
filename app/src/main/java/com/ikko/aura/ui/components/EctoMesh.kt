@@ -222,6 +222,25 @@ private object MeshClock {
 private const val MESH_PERIOD_S = 70f
 private const val MESH_DOWN = 4
 
+/** The colour fade of the background, by steps (see [EctoMesh]). */
+internal object MeshTransition {
+    /** The number of steps of a fade of [fadeMs]: one for each frame of the drift, about 30 a second (at least two). */
+    fun stepsFor(fadeMs: Int): Int = kotlin.math.round(fadeMs / 33.3f).toInt().coerceAtLeast(2)
+
+    /** How far a fade at [progress] (0 to 1) is, held to the step it is in: 1 only at the very end. */
+    fun held(progress: Float, steps: Int): Float {
+        val p = progress.coerceIn(0f, 1f)
+        return if (p >= 1f) 1f else kotlin.math.floor(p * steps) / steps
+    }
+
+    /** The colours [fraction] of the way from [from] to [to] (the same number of each), taken the way a colour animation takes them. */
+    fun mix(from: List<Color>, to: List<Color>, fraction: Float): List<Color> = when {
+        fraction <= 0f -> from
+        fraction >= 1f -> to
+        else -> List(from.size) { androidx.compose.ui.graphics.lerp(from[it], to[it], fraction) }
+    }
+}
+
 /**
  * How fast the background drifts: [FACTOR] of real time. At real time the pools made a turn in 2.3 to 2.9 s and the warp had periods of 7 and 10 s,
  * a little too fast for a background; at 0.65 they take 3.5 to 4.5 s and 11 and 15 s. The clock wraps at 70 s of its own time, so every movement is still
@@ -244,13 +263,32 @@ internal object MeshSpeed {
  */
 @Composable
 fun EctoMesh(palette: EctoPalette, modifier: Modifier = Modifier, drifting: Boolean = true, fadeMs: Int = MeshFade.TRACK) {
-    val fade = tween<Color>(fadeMs)
-    val ground by animateColorAsState(palette.ground, fade, label = "mesh-ground")
-    val m0 by animateColorAsState(palette.mesh[0], fade, label = "mesh-0")
-    val m1 by animateColorAsState(palette.mesh[1], fade, label = "mesh-1")
-    val m2 by animateColorAsState(palette.mesh[2], fade, label = "mesh-2")
-    val m3 by animateColorAsState(palette.mesh[3], fade, label = "mesh-3")
-    val m4 by animateColorAsState(palette.mesh[4], fade, label = "mesh-4")
+    // The colours change by steps of the drift's rate (about 30 a second), not on every frame of the screen: each frame of a colour fade redrew the field
+    // (96 a second, three times the drift's), on the very frames of the trip of a cover to its page, where the draw commands were already the slow part
+    // (the frames lost opening an album were the "slow issue draw commands" ones). On a dark gradient a step of a fourteenth of the way is not seen.
+    val target = androidx.compose.runtime.remember(palette) { listOf(palette.ground) + palette.mesh }
+    val start = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(target) }
+    val goal = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(target) }
+    val steps = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(MeshTransition.stepsFor(fadeMs)) }
+    val progress = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
+    val latestFadeMs by androidx.compose.runtime.rememberUpdatedState(fadeMs)
+    androidx.compose.runtime.LaunchedEffect(target) {
+        if (target != goal.value) {
+            // The colours on show now are where the new fade starts from (a fade taken up half way does not jump).
+            start.value = MeshTransition.mix(start.value, goal.value, MeshTransition.held(progress.value, steps.intValue))
+            goal.value = target
+            steps.intValue = MeshTransition.stepsFor(latestFadeMs)
+            progress.snapTo(0f)
+            progress.animateTo(1f, tween(latestFadeMs))
+        }
+    }
+    val stepFraction by androidx.compose.runtime.remember {
+        androidx.compose.runtime.derivedStateOf { MeshTransition.held(progress.value, steps.intValue) }
+    }
+    // Made once per step, not once per draw.
+    val shown by androidx.compose.runtime.remember {
+        androidx.compose.runtime.derivedStateOf { MeshTransition.mix(start.value, goal.value, stepFraction) }
+    }
     if (drifting) {
         androidx.compose.runtime.LaunchedEffect(Unit) {
             var last = 0L
@@ -298,16 +336,18 @@ fun EctoMesh(palette: EctoPalette, modifier: Modifier = Modifier, drifting: Bool
             .drawBehind {
                 if (shader != null && android.os.Build.VERSION.SDK_INT >= 33) {
                     // Redrawn on every frame of the drift: the colours go in one by one (unboxed), so a frame allocates nothing.
-                    shader.update(size.width, size.height, MeshClock.seconds.floatValue, ground, m0, m1, m2, m3, m4)
+                    val c = shown
+                    shader.update(size.width, size.height, MeshClock.seconds.floatValue, c[0], c[1], c[2], c[3], c[4], c[5])
                     drawRect(shader.brush)
                 } else {
                     // Before Android 13: the five colours as soft pools on the ground, still.
-                    val cols = arrayOf(m0, m1, m2, m3, m4)
-                    drawRect(ground)
+                    val now = shown
+                    drawRect(now[0])
                     val w = size.width
                     MeshPoints.forEachIndexed { i, p ->
                         val c = Offset(p[0] * w, p[1] * w)
-                        drawCircle(Brush.radialGradient(listOf(cols[i], cols[i].copy(alpha = 0f)), c, p[2] * w * 1.6f), p[2] * w * 1.6f, c)
+                        val col = now[i + 1]
+                        drawCircle(Brush.radialGradient(listOf(col, col.copy(alpha = 0f)), c, p[2] * w * 1.6f), p[2] * w * 1.6f, c)
                     }
                 }
             },
