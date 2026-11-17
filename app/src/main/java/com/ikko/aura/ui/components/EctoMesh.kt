@@ -242,12 +242,20 @@ internal object MeshTransition {
 }
 
 /**
- * When the background does not drift: while a cover goes to its page and while a page goes back to its cover. The field's own frames (about 19 a second
- * more than the page needs, as measured) landed on the frames of the trip, the slow part of which was the drawing: opening an album lost 4 to 19 frames
- * of 108, and 2 to 7 of about 75 with the drift off. A page that is open (settled) and every other screen keep the drift.
+ * When the background does not drift: while a cover goes to its page and while a page goes back to its cover, and for [GRACE_NS] after (the page's rows
+ * arrive, one after the other, in the second that follows the trip). The field's own frames (about 19 a second more than the page needs, as measured)
+ * landed on those frames, the slow part of which was the drawing: opening an album lost 4 to 19 frames of 108, and 2 to 7 of about 75 with the drift off
+ * altogether; held during the trip alone it lost as many as before. A page that is open and every other screen keep the drift.
  */
 internal object MeshDrift {
+    const val GRACE_NS = 1_000_000_000L
+
     fun heldDuring(phase: HeroPhase): Boolean = phase == HeroPhase.Opening || phase == HeroPhase.Closing
+
+    /** The instant, in ns, until which the field holds: [GRACE_NS] after the last frame of a trip, else what it was. */
+    fun holdUntil(tripping: Boolean, nowNs: Long, current: Long): Long = if (tripping) nowNs + GRACE_NS else current
+
+    fun holds(nowNs: Long, holdUntilNs: Long): Boolean = nowNs < holdUntilNs
 }
 
 /**
@@ -308,11 +316,14 @@ fun EctoMesh(
     if (drifting) {
         androidx.compose.runtime.LaunchedEffect(Unit) {
             var last = 0L
+            var holdUntil = 0L
             while (true) {
                 androidx.compose.runtime.withFrameNanos { now ->
-                    if (last == 0L || holdDrift()) {
-                        // While a cover travels to its page (or back) the field holds, and goes on from where it was: its own frames came on top of the
-                        // trip's, and with the drift off the frames lost opening an album fell from 4 to 19 to 2 to 7 (of about 75).
+                    holdUntil = MeshDrift.holdUntil(holdDrift(), now, holdUntil)
+                    if (last == 0L || MeshDrift.holds(now, holdUntil)) {
+                        // While a cover travels to its page (or back), and for a second after, the field holds and goes on from where it was: its own
+                        // frames came on top of the trip's and of the page's arrival, and with the drift off the frames lost opening an album fell
+                        // from 4 to 19 to 2 to 7 (of about 75).
                         last = now
                     } else {
                         // The field is a slow, soft drift: it is moved thirty times a second (twenty while the screen is being touched, when the
