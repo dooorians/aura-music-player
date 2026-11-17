@@ -67,6 +67,7 @@ class AffinityScorerTest {
 
     @Test fun `a song put aside for another queue costs nothing`() {
         assertEquals(0.0, AffinityScorer.apply(stats(), ev(4_000, tr = Transition.QUEUE_REPLACED), zone).delta, 1e-9)
+        assertEquals(0.0, AffinityScorer.apply(stats(), ev(4_000, tr = Transition.UNKNOWN), zone).delta, 1e-9)
     }
 
     @Test fun `night plays are those between 23 and 5`() {

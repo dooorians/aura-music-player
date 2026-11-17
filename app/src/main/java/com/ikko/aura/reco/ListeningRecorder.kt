@@ -27,15 +27,14 @@ class ListeningRecorder @Inject constructor(
         smart.listenEnded(track, playedMs, durationMs, transition, manualStart, autoplay)
         // The same moment is a scrobble, when Last.fm is connected and the song was heard enough.
         lastFm.songLeft(track, playedMs, durationMs, System.currentTimeMillis() - playedMs)
-        // A glance of a second or two is not a listen nor much of a refusal.
-        if (playedMs < 1_500L && transition != Transition.USER_SKIP) return
-        val outcome = ListenClassifier.classify(playedMs, if (durationMs > 0) durationMs else track.durationMs, transition)
+        val effectiveDuration = if (durationMs > 0) durationMs else track.durationMs
+        val outcome = ListenRules.outcome(ListenRules.verdict(playedMs, effectiveDuration, transition)) ?: return
         scope.launch {
             runCatching {
                 dao.insertListen(
                     ListenEntity(
                         trackId = track.id, title = track.title, artist = track.artist, album = track.album, year = track.year,
-                        durationMs = if (durationMs > 0) durationMs else track.durationMs, playedMs = playedMs,
+                        durationMs = effectiveDuration, playedMs = playedMs,
                         outcome = outcome.name, endedAtMs = System.currentTimeMillis(), context = context, extra = "",
                         origin = PlayOrigin.of(manualStart, autoplay).name,
                     ),

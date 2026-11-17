@@ -46,42 +46,37 @@ object AffinityScorer {
     class Result(val stats: TrackStatsEntity, val delta: Double)
 
     fun isGlance(e: ListenEvent): Boolean =
-        e.playedMs < 1_500L && (e.transition == Transition.QUEUE_REPLACED || e.transition == Transition.UNKNOWN)
+        ListenRules.verdict(e.playedMs, e.durationMs, e.transition) == ListenRules.Verdict.GLANCE
 
     fun apply(before: TrackStatsEntity, e: ListenEvent, zone: ZoneId = ZoneId.systemDefault()): Result {
-        if (isGlance(e)) return Result(before, 0.0)
-        val fraction = if (e.durationMs > 0) (e.playedMs.toDouble() / e.durationMs).coerceIn(0.0, 1.0) else 0.0
-        val skipped = e.transition == Transition.USER_SKIP || e.transition == Transition.UNKNOWN
+        val verdict = ListenRules.verdict(e.playedMs, e.durationMs, e.transition)
+        if (verdict == ListenRules.Verdict.GLANCE) return Result(before, 0.0)
         // What was earned long ago has faded by now: the new listen adds to what is left of it.
         var s = before.copy(affinityScore = AffinityDecay.of(before.affinityScore, before.lastPlayedTimestamp, e.atMs))
         var delta = 0.0
-        when {
-            // Heard to the end, whatever the way out (or repeated).
-            e.transition == Transition.REPEAT -> {
+        when (verdict) {
+            ListenRules.Verdict.REPLAY -> {
                 delta += RecommendationConfig.REPLAY
                 s = s.copy(replayCount = s.replayCount + 1, completedCount = s.completedCount + 1, consecutiveSkips = 0)
             }
-            fraction >= RecommendationConfig.COMPLETED_FRACTION -> {
+            ListenRules.Verdict.COMPLETED -> {
                 delta += if (e.origin == PlayOrigin.AUTOPLAY) RecommendationConfig.COMPLETED_AUTOPLAY else RecommendationConfig.COMPLETED
                 if (e.origin == PlayOrigin.MANUAL) delta += RecommendationConfig.MANUAL_COMPLETED
                 s = s.copy(completedCount = s.completedCount + 1, consecutiveSkips = 0)
             }
-            e.transition == Transition.QUEUE_REPLACED -> {
-                // Put aside for another queue: only what was really heard counts, nothing counts against it.
-                if (fraction >= RecommendationConfig.PARTIAL_FRACTION) delta += RecommendationConfig.PARTIAL
-            }
-            fraction >= RecommendationConfig.PARTIAL_FRACTION -> delta += RecommendationConfig.PARTIAL
-            skipped && e.playedMs < RecommendationConfig.INSTANT_SKIP_MS -> {
+            ListenRules.Verdict.PARTIAL -> delta += RecommendationConfig.PARTIAL
+            ListenRules.Verdict.SKIPPED_INSTANT -> {
                 delta += RecommendationConfig.INSTANT_SKIP
                 s = s.copy(earlySkipCount = s.earlySkipCount + 1, consecutiveSkips = s.consecutiveSkips + 1)
             }
-            skipped && e.playedMs < RecommendationConfig.QUICK_SKIP_MS -> {
+            ListenRules.Verdict.SKIPPED_QUICK -> {
                 delta += RecommendationConfig.QUICK_SKIP
                 s = s.copy(earlySkipCount = s.earlySkipCount + 1, consecutiveSkips = s.consecutiveSkips + 1)
             }
-            else -> Unit
+            ListenRules.Verdict.SKIPPED, ListenRules.Verdict.INTERRUPTED, ListenRules.Verdict.GLANCE -> Unit
         }
-        if (e.manualStart && delta >= 0.0 || e.manualStart && fraction >= RecommendationConfig.PARTIAL_FRACTION) {
+        val heardPart = verdict == ListenRules.Verdict.REPLAY || verdict == ListenRules.Verdict.COMPLETED || verdict == ListenRules.Verdict.PARTIAL
+        if (e.manualStart && (delta >= 0.0 || heardPart)) {
             delta += RecommendationConfig.MANUAL_START
             s = s.copy(manualStartCount = s.manualStartCount + 1)
         }
