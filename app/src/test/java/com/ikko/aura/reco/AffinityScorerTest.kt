@@ -104,4 +104,25 @@ class AffinityScorerTest {
         assertEquals(1, r.stats.playsWeekday)
         assertEquals(0, r.stats.playsWeekend)
     }
+
+    @Test
+    fun `a like weighs the same on a song not heard for a year as on one heard yesterday`() {
+        val old = AffinityScorer.liked(TrackStatsEntity(trackId = "old", lastPlayedTimestamp = now - 365 * day), now).stats
+        val fresh = AffinityScorer.liked(TrackStatsEntity(trackId = "fresh", lastPlayedTimestamp = now - day), now).stats
+        assertEquals(RecommendationConfig.LIKE, SmartRanker.effectiveAffinity(old, now), 1e-6)
+        assertEquals(RecommendationConfig.LIKE, SmartRanker.effectiveAffinity(fresh, now), 1e-6)
+    }
+
+    @Test
+    fun `taking a like back puts the song where it was`() {
+        val before = TrackStatsEntity(trackId = "t", affinityScore = 40.0, lastPlayedTimestamp = now - 150 * day)
+        val after = AffinityScorer.unliked(AffinityScorer.liked(before, now).stats, now).stats
+        assertEquals(SmartRanker.effectiveAffinity(before, now), SmartRanker.effectiveAffinity(after, now), 1e-6)
+    }
+
+    @Test
+    fun `a row written before the clock existed fades from its last listen`() {
+        val legacy = TrackStatsEntity(trackId = "t", affinityScore = 40.0, lastPlayedTimestamp = now - 150 * day, affinityAtMs = 0L)
+        assertEquals(20.0, SmartRanker.effectiveAffinity(legacy, now), 1e-6)
+    }
 }

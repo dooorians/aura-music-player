@@ -78,16 +78,16 @@ class SmartTracker @Inject constructor(
         }
     }
 
-    fun liked(track: Track) = write(track) { AffinityScorer.liked(it) }
-    fun unliked(track: Track) = write(track) { AffinityScorer.unliked(it) }
-    fun disliked(track: Track) = write(track) { AffinityScorer.disliked(it) }
+    fun liked(track: Track) = write(track) { s, now -> AffinityScorer.liked(s, now) }
+    fun unliked(track: Track) = write(track) { s, now -> AffinityScorer.unliked(s, now) }
+    fun disliked(track: Track) = write(track) { s, now -> AffinityScorer.disliked(s, now) }
 
-    private fun write(track: Track, change: (TrackStatsEntity) -> AffinityScorer.Result) {
+    private fun write(track: Track, change: (TrackStatsEntity, Long) -> AffinityScorer.Result) {
         val now = System.currentTimeMillis()
         scope.launch {
             runCatching {
                 mutex.withLock {
-                    val result = change(statsOf(track, now))
+                    val result = change(statsOf(track, now), now)
                     dao.putStats(result.stats)
                     echo(track, result.stats.artistKey, result.delta)
                 }

@@ -30,6 +30,7 @@ class StatsIndex(rows: Collection<TrackStatsEntity>, private val canonOf: Map<St
         fun merge(primary: TrackStatsEntity, rows: List<TrackStatsEntity>): TrackStatsEntity {
             val latest = rows.maxByOrNull { it.lastPlayedTimestamp } ?: primary
             val last = latest.lastPlayedTimestamp
+            val latestClock = rows.maxOfOrNull { it.scoreClock } ?: last
             return primary.copy(
                 playCount = rows.sumOf { it.playCount },
                 completedCount = rows.sumOf { it.completedCount },
@@ -46,9 +47,10 @@ class StatsIndex(rows: Collection<TrackStatsEntity>, private val canonOf: Map<St
                 isLiked = rows.any { it.isLiked },
                 // An explicit "no" on any version is a "no" to the song.
                 isDisliked = rows.any { it.isDisliked },
-                affinityScore = rows.sumOf { AffinityDecay.of(it.affinityScore, it.lastPlayedTimestamp, last) },
+                affinityScore = rows.sumOf { AffinityDecay.of(it.affinityScore, it.scoreClock, latestClock) },
                 lastPlayedTimestamp = last,
                 addedTimestamp = rows.map { it.addedTimestamp }.filter { it > 0 }.minOrNull() ?: 0L,
+                affinityAtMs = latestClock,
             )
         }
     }

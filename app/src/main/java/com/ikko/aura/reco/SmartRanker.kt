@@ -119,9 +119,9 @@ object SmartRanker {
         return (here.coerceIn(0, total) + k * prior) / (total + k) - prior
     }
 
-    /** A song's score as it stands today: what it earned, faded by the time since it was last played. */
+    /** A song's score as it stands today: what it earned, faded by the time since its score was last updated. */
     fun effectiveAffinity(s: TrackStatsEntity?, nowMs: Long): Double =
-        if (s == null) 0.0 else finite(AffinityDecay.of(s.affinityScore, s.lastPlayedTimestamp, nowMs))
+        if (s == null) 0.0 else finite(AffinityDecay.of(s.affinityScore, s.scoreClock, nowMs))
 
     // --- phase 2 ---
 

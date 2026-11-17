@@ -52,7 +52,7 @@ object AffinityScorer {
         val verdict = ListenRules.verdict(e.playedMs, e.durationMs, e.transition)
         if (verdict == ListenRules.Verdict.GLANCE) return Result(before, 0.0)
         // What was earned long ago has faded by now: the new listen adds to what is left of it.
-        var s = before.copy(affinityScore = AffinityDecay.of(before.affinityScore, before.lastPlayedTimestamp, e.atMs))
+        var s = before.copy(affinityScore = AffinityDecay.of(before.affinityScore, before.scoreClock, e.atMs))
         var delta = 0.0
         when (verdict) {
             ListenRules.Verdict.REPLAY -> {
@@ -80,7 +80,7 @@ object AffinityScorer {
             delta += RecommendationConfig.MANUAL_START
             s = s.copy(manualStartCount = s.manualStartCount + 1)
         }
-        s = s.copy(playCount = s.playCount + 1, lastPlayedTimestamp = e.atMs)
+        s = s.copy(playCount = s.playCount + 1, lastPlayedTimestamp = e.atMs, affinityAtMs = e.atMs)
         s = when (DayPart.at(e.atMs, zone)) {
             DayPart.MORNING -> s.copy(playsMorning = s.playsMorning + 1)
             DayPart.AFTERNOON -> s.copy(playsAfternoon = s.playsAfternoon + 1)
@@ -94,19 +94,28 @@ object AffinityScorer {
     }
 
     /** A like: a fixed bonus, and the song is no longer a dislike. */
-    fun liked(before: TrackStatsEntity) = Result(
-        before.copy(isLiked = true, isDisliked = false, affinityScore = before.affinityScore + RecommendationConfig.LIKE, consecutiveSkips = 0),
-        RecommendationConfig.LIKE,
-    )
+    fun liked(before: TrackStatsEntity, nowMs: Long = before.scoreClock): Result {
+        val current = AffinityDecay.of(before.affinityScore, before.scoreClock, nowMs)
+        return Result(
+            before.copy(isLiked = true, isDisliked = false, affinityScore = current + RecommendationConfig.LIKE, consecutiveSkips = 0, affinityAtMs = nowMs),
+            RecommendationConfig.LIKE,
+        )
+    }
 
-    fun unliked(before: TrackStatsEntity) = Result(
-        before.copy(isLiked = false, affinityScore = before.affinityScore - RecommendationConfig.LIKE),
-        -RecommendationConfig.LIKE,
-    )
+    fun unliked(before: TrackStatsEntity, nowMs: Long = before.scoreClock): Result {
+        val current = AffinityDecay.of(before.affinityScore, before.scoreClock, nowMs)
+        return Result(
+            before.copy(isLiked = false, affinityScore = current - RecommendationConfig.LIKE, affinityAtMs = nowMs),
+            -RecommendationConfig.LIKE,
+        )
+    }
 
     /** "Je n'aime pas": out of the proposals, and what the song had earned is taken back. */
-    fun disliked(before: TrackStatsEntity) = Result(
-        before.copy(isDisliked = true, isLiked = false, affinityScore = minOf(before.affinityScore, 0.0) + RecommendationConfig.INSTANT_SKIP),
-        RecommendationConfig.INSTANT_SKIP,
-    )
+    fun disliked(before: TrackStatsEntity, nowMs: Long = before.scoreClock): Result {
+        val current = AffinityDecay.of(before.affinityScore, before.scoreClock, nowMs)
+        return Result(
+            before.copy(isDisliked = true, isLiked = false, affinityScore = minOf(current, 0.0) + RecommendationConfig.INSTANT_SKIP, affinityAtMs = nowMs),
+            RecommendationConfig.INSTANT_SKIP,
+        )
+    }
 }
