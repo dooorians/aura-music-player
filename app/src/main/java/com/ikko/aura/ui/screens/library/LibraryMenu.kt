@@ -77,10 +77,12 @@ import com.ikko.aura.ui.theme.CupertinoIcons
 import com.ikko.aura.viewmodel.LibraryFilter
 import com.ikko.aura.viewmodel.LibrarySort
 
-/** The validated language's ink: slightly tinted white, and its muted level (66 %). */
-// The pages' words are translucent: white at 62 % (what is read) and 42 % (what goes with it), over the mesh.
-internal val LibInk = Color.White.copy(alpha = 0.62f)
-internal val LibMuted = Color.White.copy(alpha = 0.42f)
+/**
+ * The Library's words: the title in white and what goes with it in the ground's own colour, lightened (see [com.ikko.aura.ui.theme.ListInk]).
+ * They follow the background, which follows the cover of the track playing: read where they are used.
+ */
+internal val LibInk: Color @Composable get() = com.ikko.aura.ui.theme.rememberListInk().title
+internal val LibMuted: Color @Composable get() = com.ikko.aura.ui.theme.rememberListInk().secondary
 
 @Composable
 private fun ts(sizePx: Float, linePx: Float, weight: FontWeight, spacingEm: Float = 0f): TextStyle =
@@ -159,17 +161,17 @@ internal fun LibraryRoot(
                         Box(Modifier.size(u * 58f).offset(x = -u * filterIconInset(filter)), contentAlignment = Alignment.Center) {
                             Icon(
                                 filterIcon(filter), null,
-                                tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(u * 50f),
+                                tint = com.ikko.aura.ui.theme.rememberListInk().secondary, modifier = Modifier.size(u * 50f),
                             )
                         }
                         // Translucent, as the page's title: white at its own alpha, added to the mesh (its vibrancy).
                         Text(
-                            filterLabel(filter), color = Color.White.copy(alpha = 0.62f), style = ts(54f, 62f, FontWeight.Bold),
+                            filterLabel(filter), color = com.ikko.aura.ui.theme.rememberListInk().title, style = ts(54f, 62f, FontWeight.Bold),
                             maxLines = 1, modifier = Modifier.weight(1f),
                         )
                         Text(
                             java.text.NumberFormat.getIntegerInstance(java.util.Locale.FRANCE).format(count),
-                            color = Color.White.copy(alpha = 0.42f),
+                            color = com.ikko.aura.ui.theme.rememberListInk().secondary,
                             style = ts(38f, 46f, FontWeight.SemiBold).copy(fontFeatureSettings = "tnum"),
                             maxLines = 1, modifier = Modifier,
                         )
@@ -177,7 +179,7 @@ internal fun LibraryRoot(
                         Box(Modifier.width(u * 34f).offset(x = u * 11f), contentAlignment = Alignment.Center) {
                             Icon(
                                 CupertinoIcons.ChevronRight, null,
-                                tint = Color.White.copy(alpha = 0.34f), modifier = Modifier.size(u * 46f),
+                                tint = com.ikko.aura.ui.theme.rememberListInk().meta, modifier = Modifier.size(u * 46f),
                             )
                         }
                     }
@@ -187,12 +189,14 @@ internal fun LibraryRoot(
 
         if (recent.isNotEmpty()) {
             Text(
-                "Ajoutés récemment", color = Color.White.copy(alpha = 0.62f), style = ts(46f, 54f, FontWeight.ExtraBold),
+                "Ajoutés récemment", color = com.ikko.aura.ui.theme.rememberListInk().title, style = ts(46f, 54f, FontWeight.ExtraBold),
                 maxLines = 1,
                 // Goes with the rest of the page when an album is opened from below it (and comes back with it).
                 modifier = Modifier.heroRipple(fast = true).padding(start = u * 40f, top = u * 56f, bottom = u * 24f),
             )
             val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
+            // The tiles' inks, and the very ones the words that fly to the page start from.
+            val listInk = com.ikko.aura.ui.theme.rememberListInk()
             val titleStyle = ts(34f, 42f, FontWeight.ExtraBold)
             val artistStyle = ts(30f, 38f, FontWeight.SemiBold)
             recent.chunked(3).forEachIndexed { row, trio ->
@@ -218,8 +222,8 @@ internal fun LibraryRoot(
                                                     cacheKey = album.id.toString(),
                                                     cover = coverAnchor,
                                                     radiusPx = with(tileDensity) { 8.dp.toPx() },
-                                                    title = titleAnchor to HeroText(album.title, Rect.Zero, titleStyle, Color.White.copy(alpha = 0.62f)),
-                                                    sub = subAnchor to HeroText(album.artist, Rect.Zero, artistStyle, Color.White.copy(alpha = 0.42f)),
+                                                    title = titleAnchor to HeroText(album.title, Rect.Zero, titleStyle, listInk.title),
+                                                    sub = subAnchor to HeroText(album.artist, Rect.Zero, artistStyle, listInk.secondary),
                                                     sizeDp = u * 316f,
                                                     visibleFromY = with(tileDensity) { (u * 236f).toPx() },
                                                 )
@@ -235,12 +239,12 @@ internal fun LibraryRoot(
                             }
                             Column {
                                 Text(
-                                    album.title, color = Color.White.copy(alpha = 0.62f), style = titleStyle, maxLines = 1,
+                                    album.title, color = listInk.title, style = titleStyle, maxLines = 1,
                                     softWrap = false, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
                                 )
                                 Text(
-                                    album.artist, color = Color.White.copy(alpha = 0.42f), style = artistStyle, maxLines = 1,
+                                    album.artist, color = listInk.secondary, style = artistStyle, maxLines = 1,
                                     softWrap = false, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.heroAnchor(heroKey, subAnchor, HeroState.ROLE_SUB),
                                 )

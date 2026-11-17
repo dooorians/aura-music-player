@@ -948,19 +948,22 @@ private fun AlbumGrid(
     val titleLineHeight = com.ikko.aura.ui.components.designSp(42f)
     val artistFontSize = com.ikko.aura.ui.components.designSp(30f)
     val artistLineHeight = com.ikko.aura.ui.components.designSp(38f)
-    val titleStyle = remember(titleFontSize, titleLineHeight) {
+    // The inks follow the background (the cover of the track playing): read here, and a change of them makes the styles anew.
+    val libInk = LibInk
+    val libMuted = LibMuted
+    val titleStyle = remember(titleFontSize, titleLineHeight, libInk) {
         androidx.compose.ui.text.TextStyle(
             fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-            color = LibInk,
+            color = libInk,
             fontSize = titleFontSize,
             lineHeight = titleLineHeight,
             fontWeight = FontWeight.ExtraBold,
         )
     }
-    val artistStyle = remember(artistFontSize, artistLineHeight) {
+    val artistStyle = remember(artistFontSize, artistLineHeight, libMuted) {
         androidx.compose.ui.text.TextStyle(
             fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-            color = LibMuted,
+            color = libMuted,
             fontSize = artistFontSize,
             lineHeight = artistLineHeight,
             fontWeight = FontWeight.SemiBold,
@@ -1014,19 +1017,22 @@ internal fun AlbumGridCell(
     val titleLineHeight = com.ikko.aura.ui.components.designSp(42f)
     val artistFontSize = com.ikko.aura.ui.components.designSp(30f)
     val artistLineHeight = com.ikko.aura.ui.components.designSp(38f)
-    val titleStyle = remember(titleFontSize, titleLineHeight) {
+    // The inks follow the background (the cover of the track playing): read here, and a change of them makes the styles anew.
+    val libInk = LibInk
+    val libMuted = LibMuted
+    val titleStyle = remember(titleFontSize, titleLineHeight, libInk) {
         androidx.compose.ui.text.TextStyle(
             fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-            color = LibInk,
+            color = libInk,
             fontSize = titleFontSize,
             lineHeight = titleLineHeight,
             fontWeight = FontWeight.ExtraBold,
         )
     }
-    val artistStyle = remember(artistFontSize, artistLineHeight) {
+    val artistStyle = remember(artistFontSize, artistLineHeight, libMuted) {
         androidx.compose.ui.text.TextStyle(
             fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-            color = LibMuted,
+            color = libMuted,
             fontSize = artistFontSize,
             lineHeight = artistLineHeight,
             fontWeight = FontWeight.SemiBold,
@@ -1078,8 +1084,8 @@ internal fun AlbumGridCell(
                                             cacheKey = album.id.toString(),
                                             cover = coverAnchor,
                                             radiusPx = with(tileDensity) { 8.dp.toPx() },
-                                            title = titleAnchor to com.ikko.aura.ui.components.HeroText(album.title, androidx.compose.ui.geometry.Rect.Zero, titleStyle, LibInk),
-                                            sub = subAnchor to com.ikko.aura.ui.components.HeroText(album.artist, androidx.compose.ui.geometry.Rect.Zero, artistStyle, LibMuted),
+                                            title = titleAnchor to com.ikko.aura.ui.components.HeroText(album.title, androidx.compose.ui.geometry.Rect.Zero, titleStyle, libInk),
+                                            sub = subAnchor to com.ikko.aura.ui.components.HeroText(album.artist, androidx.compose.ui.geometry.Rect.Zero, artistStyle, libMuted),
                                             sizeDp = targetArtDp,
                                             anyOfKind = album.remoteId != null,
                                         )) navController.navigate(album.route())
@@ -1206,6 +1212,7 @@ private fun ArtistList(
                     val coverAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
                     val titleAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
                     val rowDensity = androidx.compose.ui.platform.LocalDensity.current
+                    val libInk = LibInk
                     val nameStyle = androidx.compose.ui.text.TextStyle(
                         fontFamily = com.ikko.aura.ui.theme.AuraFontFamily, fontWeight = FontWeight.ExtraBold,
                         fontSize = com.ikko.aura.ui.components.designSp(36f), lineHeight = com.ikko.aura.ui.components.designSp(44f),
@@ -1222,7 +1229,7 @@ private fun ArtistList(
                                     cacheKey = null,
                                     cover = coverAnchor,
                                     radiusPx = with(rowDensity) { (u * 56f).toPx() },
-                                    title = titleAnchor to com.ikko.aura.ui.components.HeroText(artist.name, androidx.compose.ui.geometry.Rect.Zero, nameStyle, LibInk),
+                                    title = titleAnchor to com.ikko.aura.ui.components.HeroText(artist.name, androidx.compose.ui.geometry.Rect.Zero, nameStyle, libInk),
                                     sub = null,
                                     drawCover = false,
                                     // The online page has its own key: matched by kind, as an album of a source is.
@@ -1378,6 +1385,8 @@ internal fun PlaylistsList(
                     val titleAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
                     val subAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
                     val tileDensity = androidx.compose.ui.platform.LocalDensity.current
+                    val libInk = LibInk
+                    val libMuted = LibMuted
                     val countText = "${playlist.trackCount} titre${if (playlist.trackCount > 1) "s" else ""}"
                     Column(
                         Modifier
@@ -1390,8 +1399,8 @@ internal fun PlaylistsList(
                                     cacheKey = null,
                                     cover = coverAnchor,
                                     radiusPx = with(tileDensity) { 8.dp.toPx() },
-                                    title = titleAnchor to com.ikko.aura.ui.components.HeroText(playlist.name, androidx.compose.ui.geometry.Rect.Zero, titleStyle, LibInk),
-                                    sub = subAnchor to com.ikko.aura.ui.components.HeroText(countText, androidx.compose.ui.geometry.Rect.Zero, subStyle, LibMuted),
+                                    title = titleAnchor to com.ikko.aura.ui.components.HeroText(playlist.name, androidx.compose.ui.geometry.Rect.Zero, titleStyle, libInk),
+                                    sub = subAnchor to com.ikko.aura.ui.components.HeroText(countText, androidx.compose.ui.geometry.Rect.Zero, subStyle, libMuted),
                                     drawCover = false,
                                 )) onOpen(playlist.id)
                             },

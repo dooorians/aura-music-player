@@ -209,7 +209,7 @@ fun HomeScreen(
                     pair.forEach { album ->
                         RecentAlbumRect(
                             album = album,
-                            ink = Color.White.copy(alpha = 0.95f),
+                            ink = com.ikko.aura.ui.theme.rememberListInk().title,
                             modifier = Modifier.weight(1f),
                             // An album opens its page, and nothing else: it is the listener who starts the music from there.
                             onClick = { navController.navigate(album.route()) },
@@ -256,8 +256,10 @@ private fun HomeSectionBlock(
     onUnopenable: (com.ikko.aura.data.home.SectionAlbum) -> Unit = {},
 ) {
     val u = designUnit()
-    val ink = Color.White.copy(alpha = 0.62f)
-    val soft = Color.White.copy(alpha = 0.42f)
+    // The title in white, the lines under it in the ground's own colour lightened (see ListInk): not the grey of a translucent white.
+    val listInk = com.ikko.aura.ui.theme.rememberListInk()
+    val ink = listInk.title
+    val soft = listInk.secondary
     val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
     val titleFontSize = designSp(34f)
     val titleLineHeight = designSp(42f)
@@ -376,8 +378,10 @@ internal fun SectionTile(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val density = androidx.compose.ui.platform.LocalDensity.current
     val hero = LocalHero.current
-    val ink = Color.White.copy(alpha = 0.62f)
-    val soft = Color.White.copy(alpha = 0.42f)
+    // The same inks as the section's header, and the very ones the words that fly to the page start from.
+    val listInk = com.ikko.aura.ui.theme.rememberListInk()
+    val ink = listInk.title
+    val soft = listInk.secondary
     val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
     val titleFontSize = designSp(34f)
     val titleLineHeight = designSp(42f)
