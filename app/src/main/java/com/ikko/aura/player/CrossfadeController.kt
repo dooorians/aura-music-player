@@ -342,6 +342,7 @@ class CrossfadeController(
             // crossfade should survive. Nothing this class does registers here
             // any more: the handoff is a role swap, not a seek.
             if (reason == Player.DISCONTINUITY_REASON_SEEK) bail()
+            wake.trySend(Unit)
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -406,6 +407,15 @@ class CrossfadeController(
                 // changes; the long timeout is only a net under it.
                 if (phase == Phase.IDLE && !canArm()) {
                     withTimeoutOrNull(DISABLED_STEP_MS) { wake.receive() }
+                    continue
+                }
+                if (phase == Phase.IDLE) {
+                    val p = active()
+                    val dur = p.duration.takeIf { it != C.TIME_UNSET && it > 0L }
+                    val rem = dur?.let { (it - p.currentPosition).coerceAtLeast(0L) }
+                    val fade = maxOf(configuredFadeMs(), (DEFAULT_SMART_FALLBACK_SECONDS * 1000).toLong())
+                    val lead = fade + armLeadFor(p)
+                    withTimeoutOrNull(idleStepMs(rem, lead)) { wake.receive() }
                     continue
                 }
                 delay(
@@ -1482,7 +1492,7 @@ class CrossfadeController(
     // gain it applies is a gain against a genuinely different track, and
     // equal-power is right everywhere.
 
-    private companion object {
+    companion object {
         const val TAG = "AuraCrossfade"
 
         /**
@@ -1740,9 +1750,13 @@ class CrossfadeController(
         const val BLEND_EXIT_LOW_PASS_HZ = 2_200.0
 
         const val IDLE_STEP_MS = 250L
+        const val MAX_IDLE_STEP_MS = 2_000L
         // Only a net under onIsPlayingChanged, which wakes it at once: paused for an hour, it looks in 240 times, not 1800.
         const val PAUSED_STEP_MS = 15_000L
         const val DISABLED_STEP_MS = 30_000L
+
+        internal fun idleStepMs(remainingMs: Long?, leadMs: Long): Long =
+            if (remainingMs == null) IDLE_STEP_MS else ((remainingMs - leadMs) / 2).coerceIn(IDLE_STEP_MS, MAX_IDLE_STEP_MS)
 
         /**
          * Arming only waits on a buffer now — nothing is being converged — so

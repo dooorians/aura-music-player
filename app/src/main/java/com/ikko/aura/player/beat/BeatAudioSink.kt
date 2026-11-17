@@ -16,6 +16,7 @@ class BeatAudioSink(private val sink: AudioSink, private val detector: BeatDetec
     // handleBuffer is called again with the same buffer until the sink has taken all of it: it is heard once.
     private var heard: ByteBuffer? = null
     private var heardAt = Long.MIN_VALUE
+    private var wasWanted = false
 
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
         if (inputFormat.pcmEncoding != Format.NO_VALUE) {
@@ -27,6 +28,15 @@ class BeatAudioSink(private val sink: AudioSink, private val detector: BeatDetec
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        if (!BeatGrids.wanted) {
+            wasWanted = false
+            heard = null
+            return sink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+        }
+        if (!wasWanted) {
+            wasWanted = true
+            detector.flush()
+        }
         if (buffer !== heard || presentationTimeUs != heardAt) {
             heard = buffer
             heardAt = presentationTimeUs
