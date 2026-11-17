@@ -63,7 +63,7 @@ class TrackAnalyzer(private val context: Context) {
      */
     private val resolver by lazy { context.contentResolver }
 
-    private val results = ConcurrentHashMap<String, TrackAnalysis>()
+    private val results = com.ikko.aura.util.BoundedLruMap<String, TrackAnalysis>(64)
     private val running = ConcurrentHashMap.newKeySet<String>()
 
     /** When each song was last asked for (see [request]). */
@@ -169,6 +169,8 @@ class TrackAnalyzer(private val context: Context) {
      */
     fun request(trackId: String, uri: Uri, durationSeconds: Double) {
         if (trackId.isBlank()) return
+        val pm = context.getSystemService(android.os.PowerManager::class.java)
+        if (pm != null && (pm.isPowerSaveMode || pm.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_MODERATE)) return
         // The watcher asks again every tick for what it still wants: a song nobody asks for any more (skipped, the queue changed) is left out
         // of the line below instead of costing the seconds a measure takes ahead of the songs that are due.
         wantedAt[trackId] = android.os.SystemClock.elapsedRealtime()

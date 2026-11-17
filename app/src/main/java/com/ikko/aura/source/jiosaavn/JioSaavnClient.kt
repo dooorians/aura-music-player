@@ -24,7 +24,7 @@ class JioSaavnClient @Inject constructor() {
 
     private val baseUrl = String(Base64.decode("aHR0cHM6Ly93d3cuamlvc2Fhdm4uY29tL2FwaS5waHA=", Base64.DEFAULT), Charsets.UTF_8)
 
-    private val streamCache = java.util.concurrent.ConcurrentHashMap<String, SaavnStream>()
+    private val streamCache = com.ikko.aura.util.BoundedLruMap<String, SaavnStream>(256)
 
     private fun cacheStreams(items: List<RawSongItem>): List<RawSongItem> =
         items.filter { raw ->

@@ -95,7 +95,7 @@ class YtmClient @Inject constructor(
     private val settings: SettingsStore,
 ) {
 
-    private val streams = ConcurrentHashMap<String, YtmStream>()
+    private val streams = com.ikko.aura.util.BoundedLruMap<String, YtmStream>(256)
     private var initialised = false
 
     /** Hot from construction: read without suspending wherever the answer is needed. Null only until the store's first read. */
