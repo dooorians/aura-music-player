@@ -97,7 +97,26 @@ fun ectoPaletteFromCover(hue: Float?, saturation: Float): EctoPalette {
 /** The palette of Home and Library, for the pages' own text and accents. */
 val LocalEctoPalette = androidx.compose.runtime.staticCompositionLocalOf { ectoPaletteFromCover(null, 0f) }
 
-private const val MESH_FADE_MS = 450
+/**
+ * How long the background takes to change its colours, and when a page's colours are no longer the background's.
+ *
+ * A change of cover goes over in [TRACK] ms. The way back from an album, an artist or a playlist to Home or the Library goes over in
+ * [RETURN] ms, and starts as the way back does: it was the same slow fade, begun only once the page had left, so the Library waited for its
+ * own colours while the page of an album had them at once (its fade is hidden by the cover's trip).
+ */
+internal object MeshFade {
+    const val TRACK = 450
+    const val RETURN = 150
+
+    fun of(returning: Boolean): Int = if (returning) RETURN else TRACK
+
+    /**
+     * On the tabs, the colours that are still those of the page that was left ([lastOffTabs] is what a page held while it was on show): the page
+     * lets them go a moment after the way back began, and the background must not wait for it. Colours a tab asked for itself are others.
+     */
+    fun isStale(onTabs: Boolean, current: Any?, lastOffTabs: Any?): Boolean =
+        onTabs && current != null && current === lastOffTabs
+}
 
 /**
  * The time the background moves by, shared by every drawing of it (a page's own ground is the same picture as the one
@@ -116,11 +135,12 @@ private const val MESH_DOWN = 4
  * cover, each centred on a point that orbits the screen (about 3.5 s a turn, each at its own pace), the whole field gently
  * warped so the edges between colours ripple and stream instead of ringing round discs. It changes about half its look
  * in a second, never quite repeats within a minute, and keeps within a narrow band of light, so the type over it reads.
- * A change of cover goes over in 0.45 s. Drawn as one shader on its own layer: only it is redrawn as it moves.
+ * A change of cover goes over in 0.45 s, the way back to Home or the Library in [MeshFade.RETURN] ms ([fadeMs]). Drawn as one shader on its own layer:
+ * only it is redrawn as it moves.
  */
 @Composable
-fun EctoMesh(palette: EctoPalette, modifier: Modifier = Modifier, drifting: Boolean = true) {
-    val fade = tween<Color>(MESH_FADE_MS)
+fun EctoMesh(palette: EctoPalette, modifier: Modifier = Modifier, drifting: Boolean = true, fadeMs: Int = MeshFade.TRACK) {
+    val fade = tween<Color>(fadeMs)
     val ground by animateColorAsState(palette.ground, fade, label = "mesh-ground")
     val m0 by animateColorAsState(palette.mesh[0], fade, label = "mesh-0")
     val m1 by animateColorAsState(palette.mesh[1], fade, label = "mesh-1")
