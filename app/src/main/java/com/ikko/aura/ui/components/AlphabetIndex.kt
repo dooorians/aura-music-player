@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -153,6 +154,7 @@ fun AlphabetIndex(
             modifier = Modifier
                 .width(TOUCH_WIDTH)
                 .height(STRIP_HEIGHT)
+                .systemGestureExclusion()
                 .onSizeChanged { stripHeightPx = it.height }
                 .pointerInput(available) {
                     detectTapGestures(
@@ -206,9 +208,9 @@ fun AlphabetIndex(
     }
 }
 
-/** Where the strip was drawn — 13 dp wide, 10 dp in from the edge — still places the bubble; 253 dp tall. */
+/** Where the strip was drawn — 13 dp wide, 10 dp in from the edge — still places the bubble; 200 dp tall. */
 private val STRIP_WIDTH = 13.dp
-private val STRIP_HEIGHT = 253.dp
+private val STRIP_HEIGHT = 200.dp
 private val STRIP_MARGIN = 10.dp
 private val TOUCH_WIDTH = 40.dp
 private val BUBBLE_SIZE = 62.dp
