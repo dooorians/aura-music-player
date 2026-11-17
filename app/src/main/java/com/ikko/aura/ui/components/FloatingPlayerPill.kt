@@ -90,7 +90,7 @@ fun FloatingPlayerPill(
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    accentColor: Color = Color(0xFF2AD868),
+    accentColor: () -> Color = { Color(0xFF2AD868) },
     progressProvider: () -> Float = { 0f },
     /** The bar was scrubbed to this fraction of the track. */
     onSeek: (Float) -> Unit = {},
@@ -466,7 +466,7 @@ fun FloatingPlayerPill(
                 )
                 if (progress > 0.001f) {
                     drawRoundRect(
-                        color = accentColor,
+                        color = accentColor(),
                         topLeft = Offset(inset, top), size = Size(width * progress, h), cornerRadius = r,
                     )
                 }

@@ -3,7 +3,7 @@ package com.ikko.aura.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -13,13 +13,11 @@ import com.ikko.aura.ui.theme.LocalNowPlayingMesh
 import kotlin.math.abs
 
 /**
- * The colour of the player's text and controls: one of the cover's own colours, chosen to stand apart from the
- * backdrop that the cover also colours. The backdrop is the mean of the cover's swatches; the accent is the swatch
- * whose hue is furthest from it (weighted by how saturated it is), then moved in lightness until it contrasts with it:
- * light on a dark backdrop, dark on a light one. A cover with nothing but one hue gets a tint of it, pale or deep.
+ * The player's accent as a state: handed down and read where it is drawn (a leaf, a draw block, a click), so the 200 ms it
+ * takes to change recomposes that leaf and nothing above it.
  */
 @Composable
-fun rememberPlayerAccent(onDarkGlass: Boolean = true, followPage: Boolean = true): Color {
+fun rememberPlayerAccentState(onDarkGlass: Boolean = true, followPage: Boolean = true): State<Color> {
     val mesh = LocalNowPlayingMesh.current
     // A page lit with an album of its own (an album's page, a card's playlist) is coloured by that album, not by the
     // track playing: its controls take that album's soft accent.
@@ -31,9 +29,13 @@ fun rememberPlayerAccent(onDarkGlass: Boolean = true, followPage: Boolean = true
             playerAccentFor(listOf(pageTheme.accent) + pageTheme.glows, true)
         } else playerAccentFor(mesh, onDarkGlass)
     }
-    val animated by animateColorAsState(target, tween(200), label = "player-accent")
-    return animated
+    return animateColorAsState(target, tween(200), label = "player-accent")
 }
+
+/** The accent's value now. Reading it recomposes the caller on every frame of a change: call it from a leaf only. */
+@Composable
+fun rememberPlayerAccent(onDarkGlass: Boolean = true, followPage: Boolean = true): Color =
+    rememberPlayerAccentState(onDarkGlass, followPage).value
 
 /**
  * [onDarkGlass]: the control sits on a dark surface whatever the cover — the mini player's glass, and the foot of the player,

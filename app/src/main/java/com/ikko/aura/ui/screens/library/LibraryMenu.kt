@@ -306,7 +306,6 @@ internal fun GlassCircle(
 internal fun LibraryPageHeader(
     filter: LibraryFilter,
     count: Int,
-    accent: Color,
     sort: LibrarySort,
     sortMenu: GlassMenuState,
     profile: (@Composable () -> Unit)? = null,

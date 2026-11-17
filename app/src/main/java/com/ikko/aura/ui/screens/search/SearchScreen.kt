@@ -154,7 +154,7 @@ fun SearchPanel(
         if (closing) focusManager.clearFocus() else focusRequester.requestFocus()
     }
     val u = designUnit()
-    val accent = rememberPlayerAccent()
+    val accent = com.ikko.aura.ui.components.rememberPlayerAccentState()
 
     val clock = remember { Animatable(0f) }
     LaunchedEffect(closing) {
@@ -314,13 +314,7 @@ fun SearchPanel(
                                         "Recherches récentes", color = Color(0xFF7F7F89), fontFamily = AuraFontFamily,
                                         fontWeight = FontWeight.Bold, fontSize = designSp(32f), lineHeight = designSp(40f),
                                     )
-                                    Text(
-                                        "Effacer", color = accent, fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
-                                        fontSize = designSp(32f), lineHeight = designSp(40f),
-                                        modifier = Modifier.clickable(
-                                            interactionSource = remember { MutableInteractionSource() }, indication = null,
-                                        ) { searchViewModel.clearRecents() },
-                                    )
+                                    ClearRecentsText { searchViewModel.clearRecents() }
                                 }
                                 recents.forEachIndexed { idx, recent ->
                                     Row(
@@ -381,7 +375,7 @@ fun SearchPanel(
                                         Icon(
                                             if (kept) CupertinoIcons.Check else CupertinoIcons.ArrowDownCircle,
                                             contentDescription = if (kept) "Retirer de la bibliothèque" else "Ajouter à la bibliothèque",
-                                            tint = if (kept) accent else Color.White,
+                                            tint = if (kept) accent.value else Color.White,
                                             modifier = Modifier.size(u * 44f),
                                         )
                                     }
@@ -545,13 +539,25 @@ private fun sourceLabelOf(track: Track, sources: List<SearchSource>): String {
     }
 }
 
+@Composable
+private fun ClearRecentsText(onClick: () -> Unit) {
+    Text(
+        "Effacer", color = rememberPlayerAccent(), fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
+        fontSize = designSp(32f), lineHeight = designSp(40f),
+        modifier = Modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() }, indication = null,
+            onClick = onClick,
+        ),
+    )
+}
+
 /** One result: a cover, the name with the letters typed in the accent, and what it is. */
 @Composable
 private fun SearchRow(
     title: String,
     subtitle: String,
     query: String,
-    accent: Color,
+    accent: androidx.compose.runtime.State<Color>,
     cover: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
@@ -559,7 +565,6 @@ private fun SearchRow(
     onClick: () -> Unit,
 ) {
     val u = designUnit()
-    val highlighted = remember(title, query, accent) { highlight(title, query, accent) }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -573,10 +578,7 @@ private fun SearchRow(
     ) {
         Box(Modifier.size(u * 108f)) { cover() }
         Column(Modifier.weight(1f)) {
-            Text(
-                text = highlighted, color = Color.White, fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold,
-                fontSize = designSp(40f), lineHeight = designSp(48f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            SearchRowTitle(title = title, query = query, accent = accent)
             Text(
                 text = subtitle, color = Color(0xFF8B8B95), fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold,
                 fontSize = designSp(32f), lineHeight = designSp(40f), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -584,6 +586,18 @@ private fun SearchRow(
         }
         trailing?.invoke()
     }
+}
+
+@Composable
+private fun SearchRowTitle(title: String, query: String, accent: androidx.compose.runtime.State<Color>) {
+    val q = query.trim()
+    val hasMatch = q.isNotEmpty() && title.contains(q, ignoreCase = true)
+    val matchColor = if (hasMatch) accent.value else Color.Unspecified
+    val highlighted = remember(title, q, matchColor) { highlight(title, q, matchColor) }
+    Text(
+        text = highlighted, color = Color.White, fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold,
+        fontSize = designSp(40f), lineHeight = designSp(48f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -634,11 +648,11 @@ private fun InitialCover(name: String) {
 
 /** A chip of the design: 76 px tall, a pale pill; lit in the accent when it is the one in use. */
 @Composable
-private fun SearchFilterChip(text: String, selected: Boolean, accent: Color, onClick: () -> Unit) {
+private fun SearchFilterChip(text: String, selected: Boolean, accent: androidx.compose.runtime.State<Color>, onClick: () -> Unit) {
     val u = designUnit()
     // The fill is read while drawing: its 200 ms fade redraws the chip, it does not recompose it.
-    val bg = animateColorAsState(if (selected) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f), tween(200), label = "chip-bg")
-    val fg by animateColorAsState(if (selected) accent else Color(0xFFE6E6EC), tween(200), label = "chip-fg")
+    val bg = animateColorAsState(if (selected) accent.value.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f), tween(200), label = "chip-bg")
+    val fg by animateColorAsState(if (selected) accent.value else Color(0xFFE6E6EC), tween(200), label = "chip-fg")
     Box(
         modifier = Modifier
             .height(u * 76f)
@@ -654,10 +668,10 @@ private fun SearchFilterChip(text: String, selected: Boolean, accent: Color, onC
 
 /** A source in the online filter row: a coloured dot says whether it is searched (200 ms). */
 @Composable
-private fun SourceChip(name: String, on: Boolean, accent: Color, onClick: () -> Unit) {
+private fun SourceChip(name: String, on: Boolean, accent: androidx.compose.runtime.State<Color>, onClick: () -> Unit) {
     val u = designUnit()
-    val bg = animateColorAsState(if (on) accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f), tween(200), label = "src-bg")
-    val fg by animateColorAsState(if (on) accent else Color(0xFF8E93A1), tween(200), label = "src-fg")
+    val bg = animateColorAsState(if (on) accent.value.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f), tween(200), label = "src-bg")
+    val fg by animateColorAsState(if (on) accent.value else Color(0xFF8E93A1), tween(200), label = "src-fg")
     Row(
         modifier = Modifier
             .height(u * 76f)
@@ -736,7 +750,7 @@ private fun SearchField(
     timeline: SearchTimeline,
     placeholder: String,
     focusRequester: FocusRequester,
-    accent: Color,
+    accent: androidx.compose.runtime.State<Color>,
 ) {
     val u = designUnit()
     val unitPx = with(LocalDensity.current) { u.toPx() }
@@ -806,14 +820,12 @@ private fun SearchField(
                     },
                 ) { text -> Text(text, style = hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
-            BasicTextField(
-                value = query,
-                onValueChange = onQuery,
-                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                textStyle = style,
-                singleLine = true,
-                cursorBrush = SolidColor(accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            SearchCursorTextField(
+                query = query,
+                onQuery = onQuery,
+                focusRequester = focusRequester,
+                style = style,
+                accent = accent,
             )
         }
         // The clear cross comes in 200 ms (after 60) with the first letter.
@@ -848,6 +860,25 @@ private fun SearchField(
     }
 }
 
+@Composable
+private fun SearchCursorTextField(
+    query: String,
+    onQuery: (String) -> Unit,
+    focusRequester: FocusRequester,
+    style: TextStyle,
+    accent: androidx.compose.runtime.State<Color>,
+) {
+    BasicTextField(
+        value = query,
+        onValueChange = onQuery,
+        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+        textStyle = style,
+        singleLine = true,
+        cursorBrush = SolidColor(accent.value),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+    )
+}
+
 /**
  * The sheet of sources, rising from the bottom: the scrim comes in 300 ms, the panel in 440 (decelerating), and its
  * lines rise 16 px, 45 ms apart from 180 ms; going out the scrim goes in 260 (from 60) and the panel in 320. One switch
@@ -857,7 +888,7 @@ private fun SearchField(
 private fun SourcesSheet(
     open: Boolean,
     sources: List<SearchSource>,
-    accent: Color,
+    accent: androidx.compose.runtime.State<Color>,
     onToggle: (String, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -958,10 +989,10 @@ private fun androidx.compose.ui.graphics.GraphicsLayerScope.rise(
 
 /** The design's switch: a 112 x 64 pill, a 48 px knob that slides over in 220 ms. */
 @Composable
-private fun SourceSwitch(on: Boolean, accent: Color) {
+private fun SourceSwitch(on: Boolean, accent: androidx.compose.runtime.State<Color>) {
     val u = designUnit()
     // Both colours read while drawing, like the knob's slide: the switch's 220 ms turn recomposes nothing.
-    val bg = animateColorAsState(if (on) accent else Color(0xFF3A3A46), tween(220), label = "sw-bg")
+    val bg = animateColorAsState(if (on) accent.value else Color(0xFF3A3A46), tween(220), label = "sw-bg")
     val knob = animateColorAsState(if (on) Color(0xFF241810) else Color(0xFF9A9AA6), tween(220), label = "sw-knob")
     val x by animateDpAsState(if (on) u * 56f else u * 8f, tween(220, easing = Morph), label = "sw-x")
     Box(Modifier.size(u * 112f, u * 64f).clip(CircleShape).drawBehind { drawRect(bg.value) }) {

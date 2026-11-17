@@ -51,7 +51,6 @@ fun TrackListItem(
     /** A tighter row (a 104 high one, its cover 80): for a list that has to show many songs at once. */
     compact: Boolean = false,
 ) {
-    val accent = rememberPlayerAccent()
     // Made once per screen size, not on every composition of a row: a fling composes new rows on most of its frames.
     val u = designUnit()
     val coverShape = remember(u) { androidx.compose.foundation.shape.RoundedCornerShape(u * 32f) }
@@ -93,13 +92,7 @@ fun TrackListItem(
         )
         Spacer(Modifier.width(designUnit() * if (compact) 24f else 30f))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = track.title,
-                style = titleStyle,
-                color = if (isPlayingTrack) accent else Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            RowTitle(track.title, titleStyle, isPlayingTrack)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CoverText(
                     text = subtitle,
@@ -115,4 +108,16 @@ fun TrackListItem(
             trailingContent()
         }
     }
+}
+
+/** The row's title. Only the row of the song playing reads the accent, so only that one text follows its change. */
+@Composable
+private fun RowTitle(text: String, style: androidx.compose.ui.text.TextStyle, playing: Boolean) {
+    Text(
+        text = text,
+        style = style,
+        color = if (playing) rememberPlayerAccent() else Color.White,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }

@@ -1897,7 +1897,7 @@ private fun PlayerPillHost(
     val positionState = playerViewModel.positionMs.collectAsStateWithLifecycle()
     val durationState = playerViewModel.durationMs.collectAsStateWithLifecycle()
 
-    val dockAccent = com.ikko.aura.ui.components.rememberPlayerAccent(followPage = false)
+    val dockAccent = com.ikko.aura.ui.components.rememberPlayerAccentState(followPage = false)
 
     if (glass) {
         // The same slot as the docked bar (so the card's top edge and the pastille rise together as before), with the
@@ -1956,7 +1956,7 @@ private fun PlayerPillHost(
             onOpenDrag = onOpenDrag,
             onOpenDragEnd = onOpenDragEnd,
             enabled = enabled,
-            accentColor = dockAccent,
+            accentColor = { dockAccent.value },
             progressProvider = {
                 val dur = durationState.value
                 if (dur > 0L) (positionState.value.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f

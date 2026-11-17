@@ -283,7 +283,7 @@ fun NowPlayingScreen(
     }
     wasLeavingSidewaysRef[0] = leavingSideways
     val heroLyricStyle = MaterialTheme.typography.titleMedium
-    val heroAccent = rememberPlayerAccent()
+    val heroAccent = rememberPlayerAccentState()
     // The ground's cover is a picture of the whole screen; the copy starts as that very picture.
     fun groundCoverRect(): androidx.compose.ui.geometry.Rect {
         val dm = albumContext.resources.displayMetrics
@@ -302,7 +302,7 @@ fun NowPlayingScreen(
             playing.title, androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, Color.White, maxLines = 2,
         ),
         sub = heroSubAnchor to com.ikko.aura.ui.components.HeroText(
-            playing.artist, androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, heroAccent.copy(alpha = 0.8f),
+            playing.artist, androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, heroAccent.value.copy(alpha = 0.8f),
         ),
     )
     // The artist's name rises to the page's head; the cover slips into the card of this album among the artist's (or
@@ -315,7 +315,7 @@ fun NowPlayingScreen(
         cover = groundCoverRect(),
         picture = groundPicture.value?.baked,
         title = heroSubAnchor to com.ikko.aura.ui.components.HeroText(
-            playing.artist, androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, heroAccent.copy(alpha = 0.8f),
+            playing.artist, androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, heroAccent.value.copy(alpha = 0.8f),
         ),
         sub = heroTitleAnchor to com.ikko.aura.ui.components.HeroText(
             playing.title, androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, Color.White, maxLines = 2,

@@ -251,7 +251,6 @@ fun LibraryScreen(
     val albumsGridState = rememberLazyGridState()
     val artistsListState = rememberLazyListState()
     val playlistsListState = rememberLazyListState()
-    val accent = com.ikko.aura.ui.components.rememberPlayerAccent()
 
     // The 4 sub-menus' header goes (up and out) on a scroll down and comes back on a slight scroll up, and is always there at the very top of the list.
     // Built again after an album (the library is not kept while one is on screen), with its lists where they were left.
@@ -558,7 +557,6 @@ fun LibraryScreen(
                                     layoutMode = uiState.trackLayoutMode,
                                     gridState = tracksGridState,
                                     nowPlayingId = nowPlayingId,
-                                    accent = accent,
                                     onTrackClick = { index -> playerViewModel.playQueue(uiState.tracks, index) },
                                     onTrackLongPress = { context.show(it) },
                                     onJumped = ::settleHeaderAfterJump,
@@ -604,7 +602,6 @@ fun LibraryScreen(
                         LibraryPageHeader(
                             filter = page,
                             count = pageCount,
-                            accent = accent,
                             sort = uiState.sort,
                             sortMenu = sortMenu,
                             onBack = ::closePage,
@@ -639,20 +636,18 @@ fun LibraryScreen(
     }
     // Over the whole page and outside the header's clip: the glass has to be able to leave the header's bounds.
     // The design's sort menu: a check button above it, three rows, the chosen one on a lit bed in the accent.
-    val sortAccent = com.ikko.aura.ui.components.rememberPlayerAccent()
     com.ikko.aura.ui.components.DesignMenu(
         state = sortMenu,
         width = 240.dp,
         shade = 0.16f,
         closeIcon = CupertinoIcons.Check,
-        closeTint = sortAccent,
     ) {
         com.ikko.aura.ui.components.DesignMenuRow("Nom", { libraryViewModel.setSort(LibrarySort.NAME); sortMenu.close() },
-            selected = uiState.sort == LibrarySort.NAME, accent = sortAccent)
+            selected = uiState.sort == LibrarySort.NAME)
         com.ikko.aura.ui.components.DesignMenuRow("Artiste", { libraryViewModel.setSort(LibrarySort.ARTIST); sortMenu.close() },
-            selected = uiState.sort == LibrarySort.ARTIST, accent = sortAccent)
+            selected = uiState.sort == LibrarySort.ARTIST)
         com.ikko.aura.ui.components.DesignMenuRow("Date d'ajout", { libraryViewModel.setSort(LibrarySort.DATE_ADDED); sortMenu.close() },
-            selected = uiState.sort == LibrarySort.DATE_ADDED, accent = sortAccent)
+            selected = uiState.sort == LibrarySort.DATE_ADDED)
     }
     }
     }
@@ -696,7 +691,6 @@ private fun TrackList(
     layoutMode: TrackLayoutMode,
     gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
     nowPlayingId: String?,
-    accent: Color,
     onTrackClick: (Int) -> Unit,
     onTrackLongPress: (Track) -> Unit,
     onJumped: (Boolean) -> Unit,
@@ -727,7 +721,6 @@ private fun TrackList(
                 LibraryTrackRow(
                     track = track,
                     playing = track.id == nowPlayingId,
-                    accent = accent,
                     compact = columns > 1,
                     onClick = { onTrackClick(index) },
                     onLongClick = { onTrackLongPress(track) },
@@ -774,7 +767,7 @@ internal fun DownloadedMark(modifier: Modifier = Modifier) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryTrackRow(
-    track: Track, playing: Boolean, accent: Color, compact: Boolean,
+    track: Track, playing: Boolean, compact: Boolean,
     onClick: () -> Unit, onLongClick: () -> Unit,
 ) {
     // Worked out once per song, not on each composition of its row.
@@ -787,7 +780,7 @@ private fun LibraryTrackRow(
         coverUri = track.artworkUri, coverKey = coverKey, coverDescription = track.album,
         title = track.title, subtitle = track.artist,
         trailingText = length,
-        playing = playing, accent = accent, compact = compact,
+        playing = playing, accent = Color.Unspecified, compact = compact,
         onClick = onClick, onLongClick = onLongClick,
         offDevice = LocalOffDevice.current.track(track),
         downloaded = LocalOffDevice.current.trackDownloaded(track),
@@ -827,28 +820,12 @@ internal fun LibraryListRow(
                     modifier = Modifier.fillMaxSize(), targetSizeDp = u * 116f, cacheKey = coverKey,
                 )
                 if (playing) {
-                    Box(Modifier.fillMaxSize().background(Color(0x8C080E45)), contentAlignment = Alignment.Center) {
-                        androidx.compose.foundation.Canvas(Modifier.size(u * 44f)) {
-                            val k = size.width / 24f
-                            // The level's three bars, as the design draws them (a 24 grid, bottoms on 20).
-                            for (b in 0 until 3) {
-                                val x = LEVEL_BARS[b * 3]; val y = LEVEL_BARS[b * 3 + 1]; val h = LEVEL_BARS[b * 3 + 2]
-                                drawRoundRect(
-                                    accent, topLeft = Offset(x * k, y * k), size = androidx.compose.ui.geometry.Size(3.6f * k, h * k),
-                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.8f * k),
-                                )
-                            }
-                        }
-                    }
+                    PlayingLevelVeil(accent = accent, size = u * 44f)
                 }
             }
             Column(Modifier.weight(1f)) {
                 // On a page lit by a cover (the artist's ranking) the type takes that page's pastel; elsewhere it keeps the library's own ink.
-                Text(
-                    title, color = if (playing) accent else com.ikko.aura.ui.theme.vibrantTitle(LibInk), fontFamily = face, fontWeight = FontWeight.Bold,
-                    fontSize = com.ikko.aura.ui.components.designSp(40f), lineHeight = com.ikko.aura.ui.components.designSp(48f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                LibraryRowTitle(title = title, playing = playing, accent = accent, face = face)
                 Text(
                     subtitle, color = com.ikko.aura.ui.theme.vibrantSubtitle(LibMuted), fontFamily = face, fontWeight = FontWeight.Medium,
                     fontSize = com.ikko.aura.ui.components.designSp(32f), lineHeight = com.ikko.aura.ui.components.designSp(40f),
@@ -883,6 +860,38 @@ internal fun LibraryListRow(
                 .background(Color.White.copy(alpha = 0.16f)),
         )
     }
+}
+
+@Composable
+private fun PlayingLevelVeil(accent: Color, size: androidx.compose.ui.unit.Dp) {
+    val barColor = if (accent != Color.Unspecified) accent else com.ikko.aura.ui.components.rememberPlayerAccent()
+    Box(Modifier.fillMaxSize().background(Color(0x8C080E45)), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.size(size)) {
+            val k = this.size.width / 24f
+            // The level's three bars, as the design draws them (a 24 grid, bottoms on 20).
+            for (b in 0 until 3) {
+                val x = LEVEL_BARS[b * 3]; val y = LEVEL_BARS[b * 3 + 1]; val h = LEVEL_BARS[b * 3 + 2]
+                drawRoundRect(
+                    barColor, topLeft = Offset(x * k, y * k), size = androidx.compose.ui.geometry.Size(3.6f * k, h * k),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.8f * k),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryRowTitle(title: String, playing: Boolean, accent: Color, face: androidx.compose.ui.text.font.FontFamily) {
+    val color = if (playing) {
+        if (accent != Color.Unspecified) accent else com.ikko.aura.ui.components.rememberPlayerAccent()
+    } else {
+        com.ikko.aura.ui.theme.vibrantTitle(LibInk)
+    }
+    Text(
+        title, color = color, fontFamily = face, fontWeight = FontWeight.Bold,
+        fontSize = com.ikko.aura.ui.components.designSp(40f), lineHeight = com.ikko.aura.ui.components.designSp(48f),
+        maxLines = 1, overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
@@ -1249,7 +1258,6 @@ internal fun PlaylistsList(
     val u = com.ikko.aura.ui.components.designUnit()
     var newName by remember { mutableStateOf("") }
     val rows = remember(playlists) { playlists.chunked(3) }
-    val accent = com.ikko.aura.ui.components.rememberPlayerAccent()
     val activePageKey = pageKey ?: LocalLibraryPageKey.current
     val titleFontSize = com.ikko.aura.ui.components.designSp(34f)
     val titleLineHeight = com.ikko.aura.ui.components.designSp(42f)
@@ -1275,6 +1283,7 @@ internal fun PlaylistsList(
         verticalArrangement = Arrangement.spacedBy(u * 32f),
     ) {
         if (creating) item(key = "create_playlist", contentType = "create_playlist") {
+            val accent = com.ikko.aura.ui.components.rememberPlayerAccent()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     value = newName,
