@@ -268,8 +268,15 @@ internal object MeshDrift {
         return speed + (target - speed) * (1f - kotlin.math.exp(-dt / tau))
     }
 
-    /** How long, in seconds, between two moves of the field going at [speed]: [base] at full speed, never more than 1 / 0.3 of it. */
-    fun tickInterval(base: Float, speed: Float): Float = base / speed.coerceAtLeast(0.3f)
+    /** How long, in seconds, between two moves of the field going at [speed]: [base] at full speed, never more than twice that (66 ms). */
+    fun tickInterval(base: Float, speed: Float): Float = base / speed.coerceAtLeast(0.5f)
+
+    /**
+     * How long between two moves of the field: slower only in the trip itself, where the frames are the page's. After it the field is moved as often as
+     * ever and only its speed takes up again: spaced out over the second that followed it (110 to 155 ms), the field moved at six frames a second
+     * and was seen to stop and start.
+     */
+    fun pace(base: Float, speed: Float, tripping: Boolean): Float = if (tripping) tickInterval(base, speed) else base
 }
 
 /**
@@ -344,7 +351,7 @@ fun EctoMesh(
                         // While a page opens it slows down (see MeshDrift) and is moved less often the slower it goes.
                         val busy = android.os.SystemClock.uptimeMillis() - AuroraPace.lastTouchAt < 1500L
                         val elapsed = (now - last) / 1e9f
-                        if (elapsed >= MeshDrift.tickInterval(if (busy) 0.045f else 0.033f, speed)) {
+                        if (elapsed >= MeshDrift.pace(if (busy) 0.045f else 0.033f, speed, holdDrift())) {
                             speed = MeshDrift.easeSpeed(speed, if (MeshDrift.holds(now, holdUntil)) MeshDrift.SLOW else 1f, elapsed.coerceAtMost(0.25f))
                             MeshClock.seconds.floatValue = MeshSpeed.advance(MeshClock.seconds.floatValue, elapsed, speed)
                             last = now

@@ -56,11 +56,17 @@ class MeshDriftTest {
         assertEquals(0.6f, MeshDrift.easeSpeed(0.6f, 0.6f, 0.05f), 1e-6f)
     }
 
-    @Test fun `a slower field is moved less often, never less than every 110 ms`() {
+    @Test fun `in a trip a slower field is moved less often, never less than every 66 ms`() {
         assertEquals(0.033f, MeshDrift.tickInterval(0.033f, 1f), 1e-6f)
-        assertEquals(0.033f / 0.3f, MeshDrift.tickInterval(0.033f, 0.25f), 1e-5f)
-        assertEquals(0.033f / 0.3f, MeshDrift.tickInterval(0.033f, 0.05f), 1e-5f)
-        assertTrue(MeshDrift.tickInterval(0.033f, 0.25f) <= 0.111f)
+        assertEquals(0.033f / 0.5f, MeshDrift.tickInterval(0.033f, 0.25f), 1e-5f)
+        assertEquals(0.033f / 0.5f, MeshDrift.tickInterval(0.033f, 0.05f), 1e-5f)
+        assertTrue(MeshDrift.tickInterval(0.033f, 0.25f) <= 0.0661f)
+    }
+
+    @Test fun `after the trip the field is moved as often as ever, whatever its speed`() {
+        assertEquals(0.033f, MeshDrift.pace(0.033f, 0.25f, tripping = false), 1e-6f)
+        assertEquals(0.045f, MeshDrift.pace(0.045f, 0.4f, tripping = false), 1e-6f)
+        assertEquals(0.033f / 0.5f, MeshDrift.pace(0.033f, 0.25f, tripping = true), 1e-5f)
     }
 
     @Test fun `the clock goes at the speed it is given`() {
