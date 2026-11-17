@@ -17,6 +17,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ikko.aura.data.model.Track
+import com.ikko.aura.source.ytm.AlbumOnDevice
 import com.ikko.aura.source.ytm.YtmAlbumRef
 import com.ikko.aura.source.ytm.YtmClient
 import com.ikko.aura.source.ytm.YtmLibrary
@@ -61,6 +62,35 @@ data class YtmArtistState(
     val similar: List<SimilarArtist> = emptyList(),
 )
 
+/** What an album's page opens on, decided from the one read of what the device has of the album. */
+internal sealed interface AlbumOpening {
+    /** The page is the album on the device, final: its downloaded songs, no network. */
+    data class OnDevice(val tracks: List<Track>) : AlbumOpening
+
+    /** What the app knows of the album, shown while the source answers. */
+    data class Provisional(val tracks: List<Track>) : AlbumOpening
+
+    /** Nothing to show yet: grey rows until the source answers (or the page that is there stays, when only the source switch was pressed). */
+    data object Waiting : AlbumOpening
+
+    companion object {
+        fun of(view: AlbumOnDevice, online: Boolean, keepPage: Boolean): AlbumOpening = when {
+            !online && view.downloaded.isNotEmpty() -> OnDevice(view.downloaded)
+            !keepPage && view.known.isNotEmpty() -> Provisional(view.known)
+            else -> Waiting
+        }
+    }
+}
+
+/** An album's page made of these songs: named by the first of them. */
+private fun pageOf(tracks: List<Track>) = YtmAlbumState(
+    loading = false,
+    title = tracks.first().album,
+    artist = tracks.first().artist,
+    coverUrl = tracks.first().artworkUri?.toString(),
+    tracks = tracks,
+)
+
 @HiltViewModel
 class YtmAlbumViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
@@ -82,10 +112,16 @@ class YtmAlbumViewModel @Inject constructor(
     /** Whether every song of the album the app knows is downloaded: the page then shows the check in place of the source switch. */
     val complete: StateFlow<Boolean> = _complete.asStateFlow()
 
-    private suspend fun refreshLocal() {
-        val done = library.downloadedOfAlbum(albumId)
-        _hasLocal.value = done.isNotEmpty()
-        _complete.value = done.isNotEmpty() && done.size >= library.known().count { it.remoteAlbumId == albumId }
+    /**
+     * One read of what the device has of the album. What it says (whether any of it is there, whether all of it is) is published at once, before
+     * any of the page's songs, so the page that gets its songs already knows whether it shows the check or the source switch: it does not show
+     * one and then, a few frames later and in the middle of the page's arrival, change it for the other.
+     */
+    private suspend fun refreshLocal(): AlbumOnDevice {
+        val view = library.albumOnDevice(albumId)
+        _hasLocal.value = view.hasLocal
+        _complete.value = view.complete
+        return view
     }
 
     fun setOnline(on: Boolean) {
@@ -133,49 +169,27 @@ class YtmAlbumViewModel @Inject constructor(
     fun load(keepPage: Boolean = false) {
         if (!keepPage) _state.value = YtmAlbumState()
         viewModelScope.launch {
+            val opening = AlbumOpening.of(refreshLocal(), online = _online.value, keepPage = keepPage)
+            // Once any of it is downloaded, the album is the one on the device: its downloaded songs, no network, from
+            // wherever it is opened but the search. That is the page's final state: it does not first show the songs the app knows
+            // (not the same list, nor in the same order) to replace them a moment later.
+            if (opening is AlbumOpening.OnDevice) {
+                _state.value = pageOf(opening.tracks)
+                return@launch
+            }
             // What the app already knows of the album is on the page at once, while the source answers (a second or more for an album it
             // has not met): a page that opened on grey rows and then filled in all at once, as the trip ended, read as a stutter.
-            val provisional = if (keepPage) null else library.knownOfAlbum(albumId).takeIf { it.isNotEmpty() }
+            val provisional = (opening as? AlbumOpening.Provisional)?.tracks
             if (provisional != null && _state.value.tracks.isEmpty()) {
-                _state.value = YtmAlbumState(
-                    loading = false,
-                    title = provisional.first().album,
-                    artist = provisional.first().artist,
-                    coverUrl = provisional.first().artworkUri?.toString(),
-                    tracks = provisional,
-                )
-            }
-            val onDevice = library.downloadedOfAlbum(albumId)
-            refreshLocal()
-            // Once any of it is downloaded, the album is the one on the device: its downloaded songs, no network, from
-            // wherever it is opened but the search.
-            if (!_online.value) {
-                if (onDevice.isNotEmpty()) {
-                    _state.value = YtmAlbumState(
-                        loading = false,
-                        title = onDevice.first().album,
-                        artist = onDevice.first().artist,
-                        coverUrl = onDevice.first().artworkUri?.toString(),
-                        tracks = onDevice,
-                    )
-                    return@launch
-                }
+                _state.value = pageOf(provisional)
             }
             val album = runCatching { withContext(Dispatchers.IO) { client.album(albumId) } }.getOrNull()
             _state.value = if (album == null || album.songs.isEmpty()) {
                 // No answer (no network, the source off): the downloaded or known songs of this album are used so the page
                 // can still be drawn from them.
-                val saved = library.downloadedOfAlbum(albumId).ifEmpty {
-                    library.known().filter { it.remoteAlbumId == albumId }
-                }
+                val saved = library.albumOnDevice(albumId).let { it.downloaded.ifEmpty { it.known } }
                 if (saved.isEmpty()) YtmAlbumState(loading = false, failed = true)
-                else YtmAlbumState(
-                    loading = false,
-                    title = saved.first().album,
-                    artist = saved.first().artist,
-                    coverUrl = saved.first().artworkUri?.toString(),
-                    tracks = saved,
-                )
+                else pageOf(saved)
             } else {
                 val answered = album.songs.map(YtmLibrary::trackOf)
                 val shown = _state.value

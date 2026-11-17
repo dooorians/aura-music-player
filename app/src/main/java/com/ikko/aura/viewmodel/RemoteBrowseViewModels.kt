@@ -60,11 +60,12 @@ class RemoteAlbumViewModel @Inject constructor(
     /** Whether every song of the album the app knows is downloaded: the page then shows the check in place of the source switch. */
     val complete: StateFlow<Boolean> = _complete.asStateFlow()
 
-    private suspend fun refreshLocal() {
-        val ref = "$sourceId:$albumId"
-        val done = library.downloadedOfAlbum(ref)
-        _hasLocal.value = done.isNotEmpty()
-        _complete.value = done.isNotEmpty() && done.size >= library.known().count { it.remoteAlbumId == ref }
+    /** One read of what the device has of the album, published at once (see [YtmAlbumViewModel]): the whole catalogue is no longer rebuilt for each question. */
+    private suspend fun refreshLocal(): com.ikko.aura.source.ytm.AlbumOnDevice {
+        val view = library.albumOnDevice("$sourceId:$albumId")
+        _hasLocal.value = view.hasLocal
+        _complete.value = view.complete
+        return view
     }
     /** The album's reference on its source, for the page that lists all of it. */
     val ref: String get() = "$sourceId:$albumId"
@@ -107,8 +108,7 @@ class RemoteAlbumViewModel @Inject constructor(
     fun load(keepPage: Boolean = false) {
         if (!keepPage) _state.value = YtmAlbumState()
         viewModelScope.launch {
-            val onDevice = library.downloadedOfAlbum("$sourceId:$albumId")
-            refreshLocal()
+            val onDevice = refreshLocal().downloaded
             if (!_online.value) {
                 if (onDevice.isNotEmpty()) {
                     _state.value = YtmAlbumState(

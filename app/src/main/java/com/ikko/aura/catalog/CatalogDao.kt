@@ -41,8 +41,37 @@ data class TrackBindingEntity(
 
 data class StreamedTrackSeen(val trackKey: String, val seenAtMs: Long)
 
+/**
+ * What an album's page opens with: one album's rows, not the catalogue's. Reading the whole catalogue (up to 1 500 songs, a join on every
+ * binding and on every download, each song built into a track) to pick a dozen of them, six times in a row, was what an album's page waited
+ * for before it knew whether the album was all downloaded: the check, or the source switch.
+ */
+object CatalogAlbumSql {
+    /**
+     * The streamed songs met through the album `:albumRef`, in the order [CatalogDao.observeStreamed] lists them (what something keeps first,
+     * then the newest) and cut the same way, so the album's songs are the very rows that read would have given for it.
+     */
+    const val STREAMED_OF_ALBUM =
+        "SELECT `key`, title, artist, album, durationMs, substr(artworkUrl, 1, 1024) AS artworkUrl, inLibrary, albumRef " +
+            "FROM catalog_tracks WHERE albumRef = :albumRef AND `key` LIKE '%:%' " +
+            "ORDER BY (inLibrary = 1 OR `key` IN (SELECT trackId FROM playlist_tracks) OR `key` IN (SELECT `key` FROM ytm_downloads)) DESC, rowid DESC"
+
+    /** When these songs were last seen on a source, as [CatalogDao.observeStreamedSeenTimes] says it for all of them. */
+    const val SEEN_TIMES_OF =
+        "SELECT trackKey, MAX(lastSeenAt) AS seenAtMs FROM track_bindings WHERE sourceId != 'local' AND trackKey IN (:keys) GROUP BY trackKey"
+
+    /** When these songs finished downloading, as [DownloadDao.observeDoneTimes] says it for all of them. */
+    const val DONE_TIMES_OF = "SELECT `key`, updatedAt FROM ytm_downloads WHERE state = 'DONE' AND `key` IN (:keys)"
+}
+
 @Dao
 interface CatalogDao {
+    @Query(CatalogAlbumSql.STREAMED_OF_ALBUM)
+    suspend fun streamedOfAlbum(albumRef: String): List<CatalogTrackEntity>
+
+    @Query(CatalogAlbumSql.SEEN_TIMES_OF)
+    suspend fun seenTimesOf(keys: List<String>): List<StreamedTrackSeen>
+
     @Query("SELECT * FROM track_bindings WHERE sourceId = :sourceId")
     suspend fun bindingsOf(sourceId: String): List<TrackBindingEntity>
 

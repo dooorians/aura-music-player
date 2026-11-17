@@ -35,6 +35,10 @@ interface DownloadDao {
     @Query("SELECT `key`, updatedAt FROM ytm_downloads WHERE state = 'DONE'")
     fun observeDoneTimes(): Flow<List<DoneTime>>
 
+    /** The finished downloads among [keys] only: what one album's page asks, instead of every download there is. */
+    @Query(CatalogAlbumSql.DONE_TIMES_OF)
+    suspend fun doneTimesOf(keys: List<String>): List<DoneTime>
+
     @Query("SELECT * FROM ytm_downloads WHERE `key` = :key")
     suspend fun get(key: String): YtmDownloadEntity?
 

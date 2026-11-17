@@ -194,15 +194,34 @@ class YtmLibrary @Inject constructor(
      * What an album page can show without a network: the downloaded songs of the album [albumRef] (a playlist id, or
      * `<source>:<albumId>`), in album order. Files, so they are there whatever the source or the connection says.
      */
-    suspend fun downloadedOfAlbum(albumRef: String): List<Track> {
-        val done = downloads.observeDoneKeys().first().toHashSet()
-        return observeKnown().first()
-            .filter { it.id in done && it.remoteAlbumId == albumRef }
-            .sortedBy { it.trackNumber }
-    }
+    suspend fun downloadedOfAlbum(albumRef: String): List<Track> = albumOnDevice(albumRef).downloaded
 
     /** The songs of the album [albumRef] the app already knows (downloaded or not), in the order it keeps them: what a page can open on before its source answers. */
-    suspend fun knownOfAlbum(albumRef: String): List<Track> = observeKnown().first().filter { it.remoteAlbumId == albumRef }
+    suspend fun knownOfAlbum(albumRef: String): List<Track> = albumOnDevice(albumRef).known
+
+    /**
+     * What the app has of the album [albumRef], read once: its known songs, the downloaded ones among them, and whether that is all of it.
+     *
+     * Only the album's own rows are read. This used to be [observeKnown] again for each question (the known songs, the downloaded ones, how
+     * many there are), a cold flow that rebuilds the whole catalogue each time it is asked: an album's page asked six times in a row, while
+     * the page was opening, and did not know whether to show the check or the source switch until the last answer came.
+     */
+    suspend fun albumOnDevice(albumRef: String): AlbumOnDevice {
+        // A song met with no album has an empty reference; an empty reference is no album (the whole-catalogue read never matched it either).
+        if (albumRef.isEmpty()) return AlbumOnDevice.None
+        val rows = dao.streamedOfAlbum(albumRef)
+        if (rows.isEmpty()) return AlbumOnDevice.None
+        val keys = rows.map { it.key }
+        val doneMap = downloads.doneTimesOf(keys).associate { it.key to it.updatedAt }
+        val seenMap = dao.seenTimesOf(keys).associate { it.trackKey to it.seenAtMs }
+        val ytmOn = settings.ytmEnabled.first()
+        val others = remote.enabledIds.first()
+        val offeredOrDownloaded = rows.filter { offered(it.key, ytmOn, others) || it.key in doneMap }.map { row ->
+            val addedMs = maxOf(seenMap[row.key] ?: 0L, doneMap[row.key] ?: 0L)
+            trackOf(row).let { if (addedMs > 0L) it.copy(addedAtSec = addedMs / 1000L) else it }
+        }
+        return AlbumOnDevice.of(offeredOrDownloaded, doneMap.keys)
+    }
 
     fun observeKeptIds(): Flow<Set<String>> = observeKept().map { list -> list.mapTo(HashSet()) { it.id } }
 
