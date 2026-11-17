@@ -111,6 +111,12 @@ class YtmAlbumViewModel @Inject constructor(
     private val _complete = MutableStateFlow(false)
     /** Whether every song of the album the app knows is downloaded: the page then shows the check in place of the source switch. */
     val complete: StateFlow<Boolean> = _complete.asStateFlow()
+    private val _decided = MutableStateFlow(false)
+    /**
+     * Whether the page's first read of what the device has of the album is done. Until it is, the page is not drawn: drawn before, it would
+     * show the source switch and, as the read lands a few frames later, turn it into the check. Drawn after, it opens on the right buttons.
+     */
+    val decided: StateFlow<Boolean> = _decided.asStateFlow()
 
     /**
      * One read of what the device has of the album. What it says (whether any of it is there, whether all of it is) is published at once, before
@@ -121,6 +127,7 @@ class YtmAlbumViewModel @Inject constructor(
         val view = library.albumOnDevice(albumId)
         _hasLocal.value = view.hasLocal
         _complete.value = view.complete
+        _decided.value = true
         return view
     }
 

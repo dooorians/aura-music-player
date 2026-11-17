@@ -69,6 +69,7 @@ fun YtmAlbumScreen(
     val online by viewModel.onlineFlow.collectAsStateWithLifecycle()
     val hasLocal by viewModel.hasLocal.collectAsStateWithLifecycle()
     val complete by viewModel.complete.collectAsStateWithLifecycle()
+    val decided by viewModel.decided.collectAsStateWithLifecycle()
     // The last downloaded song going (the download removed from the check's menu) leaves nothing on the device to list: the page
     // goes to the whole album, where the plus is to download it again.
     val hadLocal = androidx.compose.runtime.remember { booleanArrayOf(hasLocal) }
@@ -107,7 +108,9 @@ fun YtmAlbumScreen(
                         ?: com.ikko.aura.ui.components.AlbumTheme.Neutral
                 }
             }
-            val effectivePage = page ?: fallbackTheme?.let { com.ikko.aura.viewmodel.AlbumPage(it, com.ikko.aura.viewmodel.FileTags()) }
+            // Not before the page's read of what is on the device is in (a few frames, inside the trip): it opens on the right buttons, the
+            // check or the switch, and does not turn one into the other as it opens.
+            val effectivePage = if (!decided) null else page ?: fallbackTheme?.let { com.ikko.aura.viewmodel.AlbumPage(it, com.ikko.aura.viewmodel.FileTags()) }
 
             val tracks = effectiveUiState.tracks
             AlbumPageContent(
@@ -172,6 +175,7 @@ fun RemoteAlbumScreen(
     val online by viewModel.onlineFlow.collectAsStateWithLifecycle()
     val hasLocal by viewModel.hasLocal.collectAsStateWithLifecycle()
     val complete by viewModel.complete.collectAsStateWithLifecycle()
+    val decided by viewModel.decided.collectAsStateWithLifecycle()
     // The last downloaded song going (the download removed from the check's menu) leaves nothing on the device to list: the page
     // goes to the whole album, where the plus is to download it again.
     val hadLocal = androidx.compose.runtime.remember { booleanArrayOf(hasLocal) }
@@ -210,7 +214,9 @@ fun RemoteAlbumScreen(
                         ?: com.ikko.aura.ui.components.AlbumTheme.Neutral
                 }
             }
-            val effectivePage = page ?: fallbackTheme?.let { com.ikko.aura.viewmodel.AlbumPage(it, com.ikko.aura.viewmodel.FileTags()) }
+            // Not before the page's read of what is on the device is in (a few frames, inside the trip): it opens on the right buttons, the
+            // check or the switch, and does not turn one into the other as it opens.
+            val effectivePage = if (!decided) null else page ?: fallbackTheme?.let { com.ikko.aura.viewmodel.AlbumPage(it, com.ikko.aura.viewmodel.FileTags()) }
 
             val tracks = effectiveUiState.tracks
             AlbumPageContent(
