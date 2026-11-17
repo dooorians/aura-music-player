@@ -80,6 +80,30 @@ data class PlayerUiState(
     val albumTheme: AlbumTheme = AlbumTheme.Neutral,
 )
 
+/** What only changes when playback itself does: the transport's buttons read this and nothing else. */
+@Immutable
+data class PlaybackFlags(
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val shuffleEnabled: Boolean = false,
+    val repeatMode: RepeatMode = RepeatMode.OFF,
+    val isFavorite: Boolean = false,
+    val automixEnabled: Boolean = false,
+    val autoplaySimilar: Boolean = false,
+)
+
+/** The queue and where the player is in it. */
+@Immutable
+data class QueueState(val queue: List<Track> = emptyList(), val keys: List<Long> = emptyList(), val index: Int = -1)
+
+/** The colours the playing cover gives the player. */
+@Immutable
+data class PlayerLook(
+    val meshColors: List<Color> = AuraColors.DefaultMesh,
+    val primaryColor: Color = AuraColors.DefaultPrimary,
+    val albumTheme: AlbumTheme = AlbumTheme.Neutral,
+)
+
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
     private val playerController: PlayerController,
@@ -166,6 +190,19 @@ class PlayerViewModel @Inject constructor(
     private var originalQueueKeys: List<Long> = emptyList()
     private val _uiState = MutableStateFlow(PlayerUiState())
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
+
+    private fun <T> narrow(initial: T, pick: (PlayerUiState) -> T): StateFlow<T> =
+        _uiState.map(pick).distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
+
+    val currentTrack: StateFlow<Track?> = narrow(null) { it.currentTrack }
+
+    val playback: StateFlow<PlaybackFlags> = narrow(PlaybackFlags()) {
+        PlaybackFlags(it.isPlaying, it.isBuffering, it.shuffleEnabled, it.repeatMode, it.isFavorite, it.automixEnabled, it.autoplaySimilar)
+    }
+
+    val queueState: StateFlow<QueueState> = narrow(QueueState()) { QueueState(it.queue, it.queueKeys, it.queueIndex) }
+
+    val look: StateFlow<PlayerLook> = narrow(PlayerLook()) { PlayerLook(it.meshColors, it.primaryColor, it.albumTheme) }
 
     /** The album page of a streamed song, looked up when the song does not carry its album (see [com.ikko.aura.source.StreamedAlbumResolver]). */
     suspend fun streamedAlbumRouteOf(track: Track): String? = albumResolver.routeOf(track)

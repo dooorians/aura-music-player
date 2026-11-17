@@ -1892,8 +1892,10 @@ private fun PlayerPillHost(
     onOpenDrag: (Float) -> Unit = {},
     onOpenDragEnd: (Boolean, Float) -> Unit = { _, _ -> },
 ) {
-    val uiState by playerViewModel.uiState.collectAsStateWithLifecycle()
-    val track = uiState.currentTrack ?: return
+    val currentTrack by playerViewModel.currentTrack.collectAsStateWithLifecycle()
+    val track = currentTrack ?: return
+    val queueState by playerViewModel.queueState.collectAsStateWithLifecycle()
+    val playback by playerViewModel.playback.collectAsStateWithLifecycle()
     val positionState = playerViewModel.positionMs.collectAsStateWithLifecycle()
     val durationState = playerViewModel.durationMs.collectAsStateWithLifecycle()
 
@@ -1913,8 +1915,8 @@ private fun PlayerPillHost(
             ) {
                 com.ikko.aura.ui.components.GlassPlayerPill(
                     track = track,
-                    queueIndex = uiState.queueIndex,
-                    isPlaying = uiState.isPlaying,
+                    queueIndex = queueState.index,
+                    isPlaying = playback.isPlaying,
                     onTogglePlay = playerViewModel::togglePlayPause,
                     onNext = playerViewModel::skipNext,
                     onPrevious = playerViewModel::skipPrevious,
@@ -1944,8 +1946,8 @@ private fun PlayerPillHost(
     ) {
         FloatingPlayerPill(
             track = track,
-            queueIndex = uiState.queueIndex,
-            isPlaying = uiState.isPlaying,
+            queueIndex = queueState.index,
+            isPlaying = playback.isPlaying,
             onTogglePlay = playerViewModel::togglePlayPause,
             onNext = playerViewModel::skipNext,
             onPrevious = playerViewModel::skipPrevious,

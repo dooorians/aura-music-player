@@ -129,9 +129,11 @@ val LocalImmersivePalette = compositionLocalOf<androidx.compose.runtime.MutableS
     mutableStateOf(null)
 }
 
-/** One design pixel, in dp: the design is 1080 px wide and the phone's width is that. */
+/** One design pixel, in dp: the design is 1080 px wide and the phone's width is that. Provided once in [com.ikko.aura.ui.theme.AuraTheme]. */
+val LocalDesignUnit = androidx.compose.runtime.staticCompositionLocalOf { 0.4.dp }
+
 @Composable
-fun designUnit(): Dp = (LocalConfiguration.current.screenWidthDp / 1080f).dp
+fun designUnit(): Dp = LocalDesignUnit.current
 
 // Blob boxes of the design: left, top, size, and opacity (design px).
 private val BlobBoxes = listOf(

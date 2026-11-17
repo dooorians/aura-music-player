@@ -9,7 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import com.ikko.aura.source.ytm.YtmLibrary
@@ -99,13 +99,13 @@ fun MediaContextHost(
         val request = MediaStore.createDeleteRequest(context.contentResolver, doomed.map { it.contentUri })
         deleteLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
     }
-    val keptStreamed by playerViewModel.keptStreamedIds.collectAsState()
-    val downloads by playerViewModel.downloadStates.collectAsState()
+    val keptStreamed by playerViewModel.keptStreamedIds.collectAsStateWithLifecycle()
+    val downloads by playerViewModel.downloadStates.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val albumsVm: com.ikko.aura.viewmodel.AlbumTracksViewModel = androidx.hilt.navigation.compose.hiltViewModel()
-    val favoriteAlbums by albumsVm.favoriteAlbumIds.collectAsState()
-    val likedIds by playerViewModel.likedTrackIds.collectAsState()
-    val likedAlbums by playerViewModel.likedAlbumKeys.collectAsState()
+    val favoriteAlbums by albumsVm.favoriteAlbumIds.collectAsStateWithLifecycle()
+    val likedIds by playerViewModel.likedTrackIds.collectAsStateWithLifecycle()
+    val likedAlbums by playerViewModel.likedAlbumKeys.collectAsStateWithLifecycle()
 
     var rootPos by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var pressAt by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }

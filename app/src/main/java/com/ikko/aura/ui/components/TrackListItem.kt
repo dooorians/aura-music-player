@@ -78,7 +78,7 @@ fun TrackListItem(
                     base.combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 }
             }
-            .heightIn(min = designUnit() * (if (compact) 112f else 170f))
+            .heightIn(min = u * (if (compact) 112f else 170f))
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -86,11 +86,11 @@ fun TrackListItem(
             uri = track.artworkUri,
             contentDescription = track.album,
             shape = coverShape,
-            modifier = Modifier.size(if (compact) designUnit() * 84f else artSize),
-            targetSizeDp = if (compact) designUnit() * 84f else artSize,
+            modifier = Modifier.size(if (compact) u * 84f else artSize),
+            targetSizeDp = if (compact) u * 84f else artSize,
             cacheKey = track.albumId.toString(),
         )
-        Spacer(Modifier.width(designUnit() * if (compact) 24f else 30f))
+        Spacer(Modifier.width(u * if (compact) 24f else 30f))
         Column(modifier = Modifier.weight(1f)) {
             RowTitle(track.title, titleStyle, isPlayingTrack)
             Row(verticalAlignment = Alignment.CenterVertically) {

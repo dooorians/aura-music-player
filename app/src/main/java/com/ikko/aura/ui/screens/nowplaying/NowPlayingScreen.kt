@@ -261,16 +261,27 @@ fun NowPlayingScreen(
     val heroState = com.ikko.aura.ui.components.LocalHero.current
     val heroTitleAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
     val heroSubAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
+    val titleLarge = MaterialTheme.typography.titleLarge
+    val bodyLarge = MaterialTheme.typography.bodyLarge
+    val heroTitleSize = designSp(60f)
+    val heroTitleLine = designSp(68f)
+    val heroTitleSpacing = designSp(60f * -0.02f)
+    val heroSubSize = designSp(38f)
+    val heroSubLine = designSp(46f)
     // Written exactly as the player writes them (shadows included), so that the copy leaves without a seam.
-    val heroTitleStyle = MaterialTheme.typography.titleLarge.copy(
-        fontWeight = FontWeight.ExtraBold, fontSize = designSp(60f), lineHeight = designSp(68f),
-        letterSpacing = designSp(60f * -0.02f),
-        shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 4f), 24f),
-    )
-    val heroSubStyle = MaterialTheme.typography.bodyLarge.copy(
-        fontWeight = FontWeight.Bold, fontSize = designSp(38f), lineHeight = designSp(46f),
-        shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 3f), 16f),
-    )
+    val heroTitleStyle = remember(titleLarge, heroTitleSize, heroTitleLine, heroTitleSpacing) {
+        titleLarge.copy(
+            fontWeight = FontWeight.ExtraBold, fontSize = heroTitleSize, lineHeight = heroTitleLine,
+            letterSpacing = heroTitleSpacing,
+            shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 4f), 24f),
+        )
+    }
+    val heroSubStyle = remember(bodyLarge, heroSubSize, heroSubLine) {
+        bodyLarge.copy(
+            fontWeight = FontWeight.Bold, fontSize = heroSubSize, lineHeight = heroSubLine,
+            shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 3f), 16f),
+        )
+    }
     val groundPicture = remember { androidx.compose.runtime.mutableStateOf<GroundPicture?>(null) }
     val heroLyricAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
     // Each time the player comes back from a page it opened, the parts that keep changing while it is away (the line

@@ -67,10 +67,13 @@ private val AuraDarkColorScheme = darkColorScheme(
 fun AuraTheme(
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = AuraDarkColorScheme,
-        typography = AuraTypography,
-        shapes = AuraMaterialShapes,
-        content = content,
-    )
+    val unit = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / 1080f).dp
+    CompositionLocalProvider(com.ikko.aura.ui.components.LocalDesignUnit provides unit) {
+        MaterialTheme(
+            colorScheme = AuraDarkColorScheme,
+            typography = AuraTypography,
+            shapes = AuraMaterialShapes,
+            content = content,
+        )
+    }
 }

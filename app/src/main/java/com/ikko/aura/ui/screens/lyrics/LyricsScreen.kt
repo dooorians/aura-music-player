@@ -115,9 +115,9 @@ fun LyricsScreen(
     lyricsViewModel: LyricsViewModel = hiltViewModel(),
     isTransitioning: Boolean = false,
 ) {
-    val playerState by playerViewModel.uiState.collectAsStateWithLifecycle()
+    val currentTrack by playerViewModel.currentTrack.collectAsStateWithLifecycle()
+    val playback by playerViewModel.playback.collectAsStateWithLifecycle()
     val lyricsState by lyricsViewModel.uiState.collectAsStateWithLifecycle()
-    val currentTrack = playerState.currentTrack
     val hero = com.ikko.aura.ui.components.LocalHero.current
 
     // Not while the player is open over this page: its own back closes the player, and this one would leave the page too
@@ -165,7 +165,7 @@ fun LyricsScreen(
                 is LyricsUiState.Available -> LyricsPanel(
                     lines = state.lines,
                     livePosition = playerViewModel::livePositionMs,
-                    isPlaying = playerState.isPlaying,
+                    isPlaying = playback.isPlaying,
                     onSeek = playerViewModel::seekTo,
                 )
             }
