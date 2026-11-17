@@ -47,6 +47,9 @@ interface CatalogDao {
     @Query("SELECT * FROM track_bindings WHERE trackKey = :key")
     suspend fun bindingsFor(key: String): List<TrackBindingEntity>
 
+    @Query("SELECT * FROM track_bindings WHERE trackKey IN (:keys)")
+    suspend fun bindingsForBatch(keys: List<String>): List<TrackBindingEntity>
+
     /**
      * The catalogue rows of one playlist's entries only, joined on the primary key, for naming the ones that can no
      * longer play. Reading the whole table there meant every row of the catalogue, decoded again at each write to it.

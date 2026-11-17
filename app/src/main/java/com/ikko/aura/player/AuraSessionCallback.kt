@@ -33,9 +33,21 @@ class AuraSessionCallback(
     ): ListenableFuture<MutableList<MediaItem>> {
         val result = SettableFuture.create<MutableList<MediaItem>>()
         scope.launch {
-            // Never completed exceptionally, whatever the resolver does. A few lookups at once: each is a database
-            // read, and a queue of hundreds resolved one after the other held the start of playback back.
-            result.set(ArrayList(mediaItems.mapBounded(RESOLVE_PARALLELISM) { resolveOrKeep(it) }))
+            val keys = mediaItems.map { TrackKey(it.mediaId) }.distinct()
+            val byKey = runCatching { resolver.candidatesForAll(keys) }.getOrDefault(emptyMap())
+            result.set(
+                ArrayList(
+                    mediaItems.mapBounded(RESOLVE_PARALLELISM) { item ->
+                        val preloaded = byKey[TrackKey(item.mediaId)]?.firstOrNull()
+                        if (preloaded != null) {
+                            if (item.localConfiguration?.uri?.toString() == preloaded.uri) item
+                            else item.buildUpon().setUri(preloaded.uri).setMimeType(preloaded.mimeType).build()
+                        } else {
+                            resolveOrKeep(item)
+                        }
+                    },
+                ),
+            )
         }.invokeOnCompletion {
             // The service went away mid-way (its scope cancelled): the items as they came, rather than a future that
             // never completes and a controller left waiting on it.
@@ -67,9 +79,10 @@ class AuraSessionCallback(
     private suspend fun resumable(): MediaSession.MediaItemsWithStartPosition? {
         val saved = snapshots.read() ?: return null
         val ids = saved.items.map { it.id }.distinct()
-        val addressOf = ids.mapBounded(RESOLVE_PARALLELISM) { id ->
-            id to runCatching { resolver.candidates(TrackKey(id)).firstOrNull()?.uri }.getOrNull()
-        }.mapNotNull { (id, uri) -> uri?.let { id to it } }.toMap()
+        val byKey = runCatching { resolver.candidatesForAll(ids.map(::TrackKey)) }.getOrDefault(emptyMap())
+        val addressOf = ids.mapNotNull { id ->
+            byKey[TrackKey(id)]?.firstOrNull()?.uri?.let { id to it }
+        }.toMap()
         val snapshot = saved.surviving { it in addressOf } ?: return null
         val items = snapshot.items.map { entry ->
             MediaItem.Builder()

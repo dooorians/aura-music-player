@@ -14,4 +14,7 @@ interface SourceProvider {
 /** Which sources hold a track. The catalogue will answer from a table; until it exists see LegacyLocalBindings. */
 fun interface TrackBindings {
     suspend fun bindingsFor(key: TrackKey): List<SourceTrackRef>
+
+    suspend fun bindingsForAll(keys: List<TrackKey>): Map<TrackKey, List<SourceTrackRef>> =
+        keys.associateWith { bindingsFor(it) }
 }

@@ -217,18 +217,18 @@ class PlayerViewModel @Inject constructor(
      * what JioSaavn and YouTube Music list as close to it, else the artist's other songs of the library.
      */
     fun startRadio(track: Track) {
-        // The song and some of the artist's own, at once: a queue of one song would be filled by the automix before the radio added anything.
-        val key = com.ikko.aura.reco.ArtistNames.primaryKey(track.artist)
-        val ownNow = musicRepository.tracks.value.filter { it.id != track.id && isOfArtist(it, key) }.shuffled().take(8)
-        playQueue(listOf(track) + ownNow, 0)
-        val shown = ownNow.mapTo(hashSetOf(track.id)) { it.id }
+        // The song plays at once; the artist's own songs and close candidates are gathered off the main thread.
+        playQueue(listOf(track), 0)
         viewModelScope.launch(Dispatchers.IO) {
+            val key = com.ikko.aura.reco.ArtistNames.primaryKey(track.artist)
+            val ownNow = musicRepository.tracks.value.filter { it.id != track.id && isOfArtist(it, key) }.shuffled().take(8)
+            val shown = ownNow.mapTo(hashSetOf(track.id)) { it.id }
             val own = runCatching { artistOwnSongs(track.artist) }.getOrDefault(emptyList()).filter { it.id !in shown }.shuffled()
             val close = ofSeedStyle(
                 track.artist,
                 runCatching { radioCandidates(track) }.getOrDefault(emptyList()).filter { it.id !in shown && !isOfArtist(it, key) },
             )
-            val more = com.ikko.aura.reco.RadioMix.mix(own, close).distinctBy { it.id }.take(RADIO_SIZE)
+            val more = (ownNow + com.ikko.aura.reco.RadioMix.mix(own, close)).distinctBy { it.id }.take(RADIO_SIZE)
             if (more.isEmpty()) return@launch
             withContext(Dispatchers.Main) {
                 // Not if something else was started meanwhile.
@@ -520,7 +520,6 @@ class PlayerViewModel @Inject constructor(
             ) { id, favorites -> id != null && id in favorites }
                 .collect { favorite -> _uiState.update { it.copy(isFavorite = favorite) } }
         }
-        audioOutputMonitor.start()
         viewModelScope.launch {
             audioOutputMonitor.state.collect { output ->
                 _uiState.update { it.copy(audioOutput = output) }
@@ -1120,7 +1119,6 @@ class PlayerViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        audioOutputMonitor.stop()
         boundPlayer?.removeListener(playerListener)
         super.onCleared()
     }

@@ -20,4 +20,20 @@ class CatalogBindings @Inject constructor(private val dao: CatalogDao) : TrackBi
         return rows.filter { it.availability == Availability.AVAILABLE.name }
             .map { SourceTrackRef(SourceId(it.sourceId), it.itemId) }
     }
+
+    override suspend fun bindingsForAll(keys: List<TrackKey>): Map<TrackKey, List<SourceTrackRef>> {
+        if (keys.isEmpty()) return emptyMap()
+        val distinct = keys.map { it.value }.distinct()
+        val byKey = HashMap<String, MutableList<SourceTrackRef>>(distinct.size)
+        for (chunk in distinct.chunked(900)) {
+            for (row in dao.bindingsForBatch(chunk)) {
+                if (row.availability == Availability.AVAILABLE.name) {
+                    byKey.getOrPut(row.trackKey) { ArrayList(1) }.add(SourceTrackRef(SourceId(row.sourceId), row.itemId))
+                }
+            }
+        }
+        return keys.associateWith { key ->
+            byKey[key.value]?.takeIf { it.isNotEmpty() } ?: LegacyLocalBindings.bindingsFor(key)
+        }
+    }
 }

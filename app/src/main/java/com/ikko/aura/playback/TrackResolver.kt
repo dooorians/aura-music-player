@@ -39,4 +39,15 @@ class TrackResolver(
 
             emptyList()
         }
+
+    suspend fun candidatesForAll(keys: List<TrackKey>): Map<TrackKey, List<PlayableSource>> =
+        withContext(resolveContext) {
+            if (keys.isEmpty()) return@withContext emptyMap()
+            val allBindings = bindings.bindingsForAll(keys)
+            keys.associateWith { key ->
+                order(allBindings[key].orEmpty())
+                    .mapNotNull { ref -> providerFor(ref.source)?.playable(ref.itemId) }
+                    .filter { it.mimeType == null || it.mimeType.startsWith("audio/") }
+            }
+        }
 }
