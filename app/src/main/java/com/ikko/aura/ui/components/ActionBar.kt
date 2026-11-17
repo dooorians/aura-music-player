@@ -96,7 +96,7 @@ fun ActionBar(
         animationSpec = androidx.compose.animation.core.tween(220),
         label = "button-scale",
     )
-    // The download button is not cut when the check takes its place: it fades and closes up as the switch turns into the check. The
+    // The download button is not cut when the check takes its place: it shrinks a little and fades as the switch turns into the check. The
     // last one given is kept for the length of its exit (the page has already taken it away).
     val kept = remember { arrayOfNulls<@Composable () -> Unit>(1) }
     if (download != null) kept[0] = download
@@ -131,10 +131,11 @@ fun ActionBar(
             add?.invoke()
             androidx.compose.animation.AnimatedVisibility(
                 visible = download != null,
-                enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) +
-                    androidx.compose.animation.expandHorizontally(androidx.compose.animation.core.tween(220)),
+                // It appears as it always did (no movement: a button opening from the left, cut, is not a morph). It leaves as the switch
+                // does, shrinking a little and fading, nothing cut.
+                enter = androidx.compose.animation.EnterTransition.None,
                 exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) +
-                    androidx.compose.animation.shrinkHorizontally(androidx.compose.animation.core.tween(220)),
+                    androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(140), targetScale = 0.82f),
             ) { lastDownload?.invoke() }
             Box(Modifier.weight(1f))
             if (playback) GlassCircle(onShuffle) {
