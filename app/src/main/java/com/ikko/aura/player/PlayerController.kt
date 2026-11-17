@@ -110,13 +110,6 @@ class PlayerController @Inject constructor(
      */
     private val player: Player? get() = controller
 
-    var isShuffleActive: Boolean = false
-        private set
-
-    fun setShuffleActive(active: Boolean) {
-        isShuffleActive = active
-    }
-
     // ---- the fade of a change of track ----------------------------------------------------------------------------
     //
     // The app's screens follow this controller's own idea of the state, and Media3 gives it the new track the moment a change is asked for, then corrects
@@ -225,7 +218,6 @@ class PlayerController @Inject constructor(
     fun restoreQueue(tracks: List<Track>, startIndex: Int, startPositionMs: Long, shuffle: Boolean, repeatMode: Int) {
         if (tracks.isEmpty()) return
         val player = player ?: return
-        isShuffleActive = shuffle
         player.shuffleModeEnabled = false
         player.repeatMode = repeatMode
         player.setMediaItems(tracks.map(::toMediaItem), startIndex, startPositionMs)
@@ -270,11 +262,6 @@ class PlayerController @Inject constructor(
         } else {
             changeTrack(changes = player.hasPreviousMediaItem()) { it.seekToPreviousMediaItem() }
         }
-    }
-
-    fun setShuffleEnabled(enabled: Boolean) {
-        isShuffleActive = enabled
-        player?.shuffleModeEnabled = false
     }
 
     /**

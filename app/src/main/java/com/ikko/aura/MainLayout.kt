@@ -2115,13 +2115,23 @@ private fun TabPager(
             // One header for Home and Library, outside the pager: it stays put while the pages slide under it.
             val settingsVm: SettingsViewModel = hiltViewModel()
             val profileUri by settingsVm.profileImageUri.collectAsStateWithLifecycle()
+            val profileFirstName by settingsVm.profileFirstName.collectAsStateWithLifecycle()
             // The bar's phrase, drawn once when the app opens: it follows the hour, and some times the track last played, or a playful one.
-            val barPhraseText = remember {
-                com.ikko.aura.ui.components.BarPhrase.text ?: com.ikko.aura.ui.components.barPhrase(
-                    hour = java.time.LocalTime.now().hour,
-                    lastTitle = playerViewModel.uiState.value.currentTrack?.title,
-                    random = kotlin.random.Random.Default,
-                ).also { com.ikko.aura.ui.components.BarPhrase.text = it }
+            val barPhraseText = remember(profileFirstName) {
+                val cached = com.ikko.aura.ui.components.BarPhrase.text
+                if (cached != null && com.ikko.aura.ui.components.BarPhrase.name == profileFirstName) {
+                    cached
+                } else {
+                    com.ikko.aura.ui.components.barPhrase(
+                        hour = java.time.LocalTime.now().hour,
+                        lastTitle = playerViewModel.uiState.value.currentTrack?.title,
+                        random = kotlin.random.Random.Default,
+                        firstName = profileFirstName,
+                    ).also {
+                        com.ikko.aura.ui.components.BarPhrase.text = it
+                        com.ikko.aura.ui.components.BarPhrase.name = profileFirstName
+                    }
+                }
             }
             // At the very top of the page the bar is always there, however the scroll came back.
             androidx.compose.runtime.LaunchedEffect(motion) {

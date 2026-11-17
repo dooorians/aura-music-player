@@ -509,7 +509,6 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch {
             settingsStore.shuffleEnabled.collect { enabled ->
                 _uiState.update { it.copy(shuffleEnabled = enabled) }
-                playerController.setShuffleActive(enabled)
             }
         }
         // The heart shows whether the track playing is in Favoris — for each track, and kept on disk. It used to be
@@ -731,7 +730,6 @@ class PlayerViewModel @Inject constructor(
             }
             extractPalette(startTrack)
             recentlyPlayedTracker.recordPlayed(startTrack.albumForPlays(), startTrack.id)
-            playerController.setShuffleActive(true)
             viewModelScope.launch { settingsStore.setShuffleEnabled(true) }
             playerController.playQueue(newQueue, newIndex, context = context)
             refillIfNeeded()
@@ -748,7 +746,6 @@ class PlayerViewModel @Inject constructor(
             }
             extractPalette(startTrack)
             recentlyPlayedTracker.recordPlayed(startTrack.albumForPlays(), startTrack.id)
-            playerController.setShuffleActive(false)
             viewModelScope.launch { settingsStore.setShuffleEnabled(false) }
             playerController.playQueue(tracks, safeStartIndex, context = context)
             refillIfNeeded()
@@ -820,12 +817,10 @@ class PlayerViewModel @Inject constructor(
                         shuffleEnabled = true,
                     )
                 }
-                playerController.setShuffleActive(true)
                 viewModelScope.launch { settingsStore.setShuffleEnabled(true) }
                 playerController.replaceUpcoming(upcomingStart, newUpcoming)
             } else {
                 _uiState.update { it.copy(shuffleEnabled = true) }
-                playerController.setShuffleActive(true)
                 viewModelScope.launch { settingsStore.setShuffleEnabled(true) }
             }
         } else {
@@ -853,12 +848,10 @@ class PlayerViewModel @Inject constructor(
                         shuffleEnabled = false,
                     )
                 }
-                playerController.setShuffleActive(false)
                 viewModelScope.launch { settingsStore.setShuffleEnabled(false) }
                 playerController.replaceUpcoming(upcomingStart, restoredUpcoming)
             } else {
                 _uiState.update { it.copy(shuffleEnabled = false) }
-                playerController.setShuffleActive(false)
                 viewModelScope.launch { settingsStore.setShuffleEnabled(false) }
             }
         }

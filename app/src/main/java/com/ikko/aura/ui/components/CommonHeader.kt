@@ -187,11 +187,12 @@ private fun ProfileOrb(profileUri: String?, onClick: () -> Unit, enabled: Boolea
  * The phrase of the bar: it follows the moment of the day (morning, afternoon, evening, night), and some times it is one that follows what the listener has
  * just played, or a playful one. Chosen when the app opens ([pick] draws one at random among them).
  */
-fun barPhrase(hour: Int, lastTitle: String?, random: kotlin.random.Random): String {
+fun barPhrase(hour: Int, lastTitle: String?, random: kotlin.random.Random, firstName: String? = null): String {
+    val name = firstName?.trim()?.takeIf { it.isNotEmpty() } ?: GREETING_NAME
     val moment = when (hour) {
         in 5..11 -> "Un petit son pour bien démarrer ?"
         in 12..17 -> "Besoin d’un coup de focus ?"
-        in 18..22 -> "Bonsoir $GREETING_NAME, on écoute quoi ?"
+        in 18..22 -> "Bonsoir $name, on écoute quoi ?"
         else -> "Encore debout ? Une ambiance douce ?"
     }
     val pool = buildList {
@@ -207,9 +208,10 @@ fun barPhrase(hour: Int, lastTitle: String?, random: kotlin.random.Random): Stri
 /** The phrase drawn for this run of the app, so it does not change while the pages are used. */
 object BarPhrase {
     var text: String? = null
+    var name: String? = null
 }
 
-/** The name the bar greets in the evening. */
+/** The fallback name the bar greets in the evening when no profile first name is set. */
 private const val GREETING_NAME = "Dorian"
 
 @Suppress("unused")
