@@ -1028,11 +1028,17 @@ fun MainLayout() {
         // Home and the Library are lit by the track playing: its cover sets the depth and the richness of the background as well as its hue
         // (see meshColoursOfCover). A page lit by a cover of its own (an album, an artist, a playlist) keeps the colours it had.
         val litByTrack = currentTheme === backdrop.theme
-        val ectoPalette = remember(currentTheme, litByTrack) {
+        // An album's page or an artist's (and the pages that are their own) is lit by its cover, deeper and richer than a list is
+        // (see meshColoursOfDeepCover). A playlist keeps the colours it had.
+        val litByAlbumOrArtist = !litByTrack && currentRoute?.startsWith("playlist/") != true
+        val ectoPalette = remember(currentTheme, litByTrack, litByAlbumOrArtist) {
             val neutral = currentTheme === AlbumTheme.Neutral || currentTheme.hue == null
             val (h, sat) = com.ikko.aura.ui.components.hueAndSaturation(currentTheme.accent)
-            val (ground, mesh) = (if (litByTrack) com.ikko.aura.ui.components.meshColoursOfCover(currentTheme) else null)
-                ?: com.ikko.aura.ui.components.meshColoursOf(currentTheme.accent, currentTheme.glows, colourful = !neutral)
+            val (ground, mesh) = (
+                if (litByTrack) com.ikko.aura.ui.components.meshColoursOfCover(currentTheme)
+                else if (litByAlbumOrArtist) com.ikko.aura.ui.components.meshColoursOfDeepCover(currentTheme)
+                else null
+            ) ?: com.ikko.aura.ui.components.meshColoursOf(currentTheme.accent, currentTheme.glows, colourful = !neutral)
             com.ikko.aura.ui.components.ectoPaletteFromCover(if (neutral) null else h, sat).copy(ground = ground, mesh = mesh)
         }
         // While the player covers the pages the mesh under it keeps its colours: a change of cover would redraw it for
