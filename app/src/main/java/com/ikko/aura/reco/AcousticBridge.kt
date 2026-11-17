@@ -20,7 +20,7 @@ class AcousticBridge @Inject constructor(private val reader: AnalysisReader, pri
 
     suspend fun of(id: String): Acoustic? = of(listOf(id))[id]
 
-    suspend fun of(ids: Collection<String>, nowMs: Long = System.currentTimeMillis()): Map<String, Acoustic> {
+    suspend fun of(ids: Collection<String>, nowMs: Long = System.currentTimeMillis(), taggedTempo: Map<String, Double>? = null): Map<String, Acoustic> {
         val missing = ids.filter { id ->
             val k = known[id]
             k == null || (k === NONE && nowMs - (missedAt[id] ?: 0L) >= RETRY_MISSING_MS)
@@ -28,7 +28,8 @@ class AcousticBridge @Inject constructor(private val reader: AnalysisReader, pri
         if (missing.isNotEmpty()) {
             val found = reader.analysesFor(missing)
             // A file with no analysis yet may still carry its tempo in its tags.
-            val tagged = runCatching { meta.allTags() }.getOrDefault(emptyList()).mapNotNull { t -> Tempo.sanitize(t.bpm)?.let { t.trackId to it } }.toMap()
+            val tagged = taggedTempo
+                ?: runCatching { meta.allTags() }.getOrDefault(emptyList()).mapNotNull { t -> Tempo.sanitize(t.bpm)?.let { t.trackId to it } }.toMap()
             missing.forEach { id ->
                 val a = found[id]?.let(::summarize) ?: tagged[id]?.let { Acoustic(it, 0.0) }
                 if (a == null) { known[id] = NONE; missedAt[id] = nowMs } else { known[id] = a; missedAt.remove(id) }

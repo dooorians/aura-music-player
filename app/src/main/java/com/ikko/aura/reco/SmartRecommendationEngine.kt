@@ -162,7 +162,7 @@ class SmartRecommendationEngine @Inject constructor(
                     dao.allStats(), artists.associateBy { it.artistKey },
                     currentKey?.let { dao.similarTo(it) }.orEmpty(), current?.let { dao.cooccurrence(it.id) }.orEmpty(),
                     // The library's artists Last.fm lists as close to a blocked one.
-                    artists.filter { it.isBlocked }.flatMap { dao.similarTo(it.artistKey) }.filter { it.similarityScore >= 0.3 }.mapTo(HashSet()) { it.targetArtistKey },
+                    dao.blockedNeighbors(0.3).toHashSet(),
                     meta.allTags(),
                     current?.let { dao.transitionsFrom(it.id, 100) }.orEmpty(),
                 )
@@ -170,7 +170,8 @@ class SmartRecommendationEngine @Inject constructor(
         }
         val stats = StatsIndex(snap.stats, index.canon)
         val tagGenres = snap.tags.filter { it.genres.isNotEmpty() }.associate { it.trackId to it.genres.split('\u0000').filter(String::isNotEmpty) }
-        val sound = acoustics.of(tracks.map { it.id })
+        val taggedTempo = snap.tags.mapNotNull { t -> Tempo.sanitize(t.bpm)?.let { t.trackId to it } }.toMap()
+        val sound = acoustics.of(tracks.map { it.id }, now, taggedTempo)
         val transitions = snap.transitions.associate { it.trackId to it.count }
         val partial = Loaded(
             ctx = SmartContext(

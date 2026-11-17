@@ -24,8 +24,8 @@ interface RemoteCacheDao {
     @Query("SELECT * FROM remote_cache WHERE `key` = :key")
     suspend fun get(key: String): RemoteCacheEntity?
 
-    @Query("SELECT * FROM remote_cache WHERE substr(`key`, 1, length(:prefix)) = :prefix")
-    suspend fun getByPrefix(prefix: String): List<RemoteCacheEntity>
+    @Query("SELECT * FROM remote_cache WHERE `key` >= :from AND `key` < :until")
+    suspend fun getByPrefix(from: String, until: String): List<RemoteCacheEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(row: RemoteCacheEntity)
@@ -33,7 +33,7 @@ interface RemoteCacheDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putAll(rows: List<RemoteCacheEntity>)
 
-    /** Forgets what [namespace] fetched before [before]: the rows that could only ever be read as stale. */
-    @Query("DELETE FROM remote_cache WHERE substr(`key`, 1, length(:namespace)) = :namespace AND fetchedAtMs < :before")
-    suspend fun prune(namespace: String, before: Long): Int
+    /** Forgets what [from]..[until] fetched before [before]: the rows that could only ever be read as stale. */
+    @Query("DELETE FROM remote_cache WHERE `key` >= :from AND `key` < :until AND fetchedAtMs < :before")
+    suspend fun prune(from: String, until: String, before: Long): Int
 }

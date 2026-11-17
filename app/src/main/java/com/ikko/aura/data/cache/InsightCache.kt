@@ -45,7 +45,7 @@ class InsightCache(
         ensureReady()
         val fullPrefix = namespace + subPrefix
         val now = clock()
-        return runCatching { dao.getByPrefix(fullPrefix) }.getOrDefault(emptyList())
+        return runCatching { dao.getByPrefix(fullPrefix, prefixEnd(fullPrefix)) }.getOrDefault(emptyList())
             .filter { now - it.fetchedAtMs < ttlMs }
             .associate { it.key.removePrefix(fullPrefix) to decode(it.value) }
     }
@@ -69,7 +69,7 @@ class InsightCache(
                     rows.chunked(MIGRATION_BATCH).forEach { dao.putAll(it) }
                     old.clear()
                 }
-                dao.prune(namespace, clock() - ttlMs)
+                dao.prune(namespace, prefixEnd(namespace), clock() - ttlMs)
             } }
             ready = true
         }
@@ -78,6 +78,9 @@ class InsightCache(
     companion object {
         private const val SEPARATOR = '\u0001'
         private const val MIGRATION_BATCH = 500
+
+        internal fun prefixEnd(prefix: String): String =
+            if (prefix.isEmpty()) "\uffff" else prefix.dropLast(1) + (prefix.last() + 1)
 
         fun encode(values: List<String>): String = values.joinToString(SEPARATOR.toString())
 

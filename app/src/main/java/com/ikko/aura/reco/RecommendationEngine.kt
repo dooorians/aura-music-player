@@ -97,8 +97,18 @@ class RecommendationEngine @Inject constructor(
     val consent: Flow<Boolean> = prefs.consent
     val seedArtists: Flow<List<String>> = prefs.seedArtists
 
+    /** Every answer's kind and subject, asked once however many screens read it. */
+    private val feedbackKeys: kotlinx.coroutines.flow.SharedFlow<List<FeedbackKey>> =
+        dao.observeFeedbackKeys().let { f ->
+            kotlinx.coroutines.flow.shareIn(f, scope, kotlinx.coroutines.flow.SharingStarted.WhileSubscribed(5_000), replay = 1)
+        }
+
+    private fun subjectsOf(kind: FeedbackKind): Flow<Set<String>> =
+        feedbackKeys.map { rows -> rows.filter { it.kind == kind.name }.mapTo(HashSet()) { it.subject } }
+            .let { kotlinx.coroutines.flow.distinctUntilChanged(it) }
+
     /** The last generated songs of each playlist, without the artists blocked since. */
-    val items: Flow<Map<String, List<RecoItem>>> = kotlinx.coroutines.flow.combine(dao.observeAllItems(), dao.observeBlocked(), dao.observeFeedback()) { rows, blocked, feedback ->
+    val items: Flow<Map<String, List<RecoItem>>> = kotlinx.coroutines.flow.combine(dao.observeAllItems(), dao.observeBlocked(), feedbackKeys) { rows, blocked, feedback ->
         val keys = blocked.mapTo(HashSet()) { it.subject }
         // What was refused stays out of what is shown, whatever a renewal put back: the albums, and the songs one by one.
         val refusedAlbums = feedback.filter { it.kind == FeedbackKind.DISLIKE_ALBUM.name }.mapTo(HashSet()) { it.subject }
@@ -120,14 +130,10 @@ class RecommendationEngine @Inject constructor(
     }
 
     /** The albums the listener refused as a whole: what must stay out of every row, whoever offers it. */
-    val refusedAlbumKeys: Flow<Set<String>> = dao.observeFeedback().map { rows ->
-        rows.filter { it.kind == FeedbackKind.DISLIKE_ALBUM.name }.mapTo(HashSet()) { it.subject }
-    }
+    val refusedAlbumKeys: Flow<Set<String>> = subjectsOf(FeedbackKind.DISLIKE_ALBUM)
 
     /** The albums the listener liked as a whole: the keys each answers to, for the menu to show a liked album as liked. */
-    val likedAlbumKeys: Flow<Set<String>> = dao.observeFeedback().map { rows ->
-        rows.filter { it.kind == FeedbackKind.LIKE_ALBUM.name }.mapTo(HashSet()) { it.subject }
-    }
+    val likedAlbumKeys: Flow<Set<String>> = subjectsOf(FeedbackKind.LIKE_ALBUM)
 
     val blockedArtists: Flow<List<BlockedArtist>> = dao.observeBlocked().map { rows -> rows.map { BlockedArtist(it.subject, it.artist, it.atMs) } }
 
@@ -219,9 +225,7 @@ class RecommendationEngine @Inject constructor(
     }
 
     /** The ids of the songs the listener liked: the heart in the player. */
-    val likedTrackIds: Flow<Set<String>> = dao.observeFeedback().map { rows ->
-        rows.filter { it.kind == FeedbackKind.LIKE.name }.mapTo(HashSet()) { it.subject }
-    }
+    val likedTrackIds: Flow<Set<String>> = subjectsOf(FeedbackKind.LIKE)
 
     /** A like: a strong, lasting sign of taste — its artist and the song itself weigh in the profile from the next renewal. */
     suspend fun like(track: Track, context: String?) {

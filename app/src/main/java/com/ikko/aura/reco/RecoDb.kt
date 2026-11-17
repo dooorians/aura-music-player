@@ -74,6 +74,9 @@ data class RecoStateEntity(
     val status: String,
 )
 
+/** What the screens need of an answer: its kind and what it is about. */
+data class FeedbackKey(val kind: String, val subject: String)
+
 @Dao
 interface RecoDao {
     @Insert
@@ -82,7 +85,7 @@ interface RecoDao {
     @Query("SELECT * FROM reco_listens WHERE endedAtMs >= :since ORDER BY endedAtMs DESC LIMIT :limit")
     suspend fun listensSince(since: Long, limit: Int): List<ListenEntity>
 
-    @Query("DELETE FROM reco_listens WHERE id NOT IN (SELECT id FROM reco_listens ORDER BY endedAtMs DESC LIMIT :keep)")
+    @Query("DELETE FROM reco_listens WHERE endedAtMs < (SELECT endedAtMs FROM reco_listens ORDER BY endedAtMs DESC LIMIT 1 OFFSET :keep)")
     suspend fun pruneListens(keep: Int)
 
     @Query("DELETE FROM reco_listens")
@@ -102,6 +105,9 @@ interface RecoDao {
 
     @Query("SELECT * FROM reco_feedback")
     fun observeFeedback(): Flow<List<FeedbackEntity>>
+
+    @Query("SELECT kind, subject FROM reco_feedback")
+    fun observeFeedbackKeys(): Flow<List<FeedbackKey>>
 
     /** Everything the listener told, but the artists they blocked: those are settings, not taste. */
     @Query("DELETE FROM reco_feedback WHERE kind != 'BLOCK_ARTIST'")
