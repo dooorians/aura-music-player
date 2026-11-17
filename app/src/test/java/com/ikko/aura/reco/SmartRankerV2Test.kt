@@ -160,4 +160,28 @@ class SmartRankerV2Test {
         assertTrue(out.zipWithNext().all { (a, b) -> a.artistKey != b.artistKey })
         assertTrue("20 000 songs, 10 picks: $ms ms", ms < 4_000)
     }
+
+    @Test
+    fun `compression keeps the order and the sign, and bends the top`() {
+        assertEquals(0.0, SmartRanker.compressed(0.0), 0.0)
+        assertEquals(5.25, SmartRanker.compressed(6.0), 0.01)
+        assertEquals(46.8, SmartRanker.compressed(188.0), 0.1)
+        assertEquals(-SmartRanker.compressed(12.0), SmartRanker.compressed(-12.0), 1e-9)
+        assertTrue(SmartRanker.compressed(31.0) < SmartRanker.compressed(32.0))
+        assertEquals(0.0, SmartRanker.compressed(Double.NaN), 0.0)
+    }
+
+    @Test
+    fun `what is close to the song playing can pass a favourite played by hand every week`() {
+        val now = 1_800_000_000_000L
+        val favourite = SmartEntry("fav", "a", "al1", emptySet(), TrackStatsEntity(trackId = "fav", affinityScore = 188.0, playCount = 40, completedCount = 40, lastPlayedTimestamp = now - 4 * 86_400_000L))
+        val close = SmartEntry("close", "b", "al2", emptySet(), TrackStatsEntity(trackId = "close", affinityScore = 40.0, playCount = 10, completedCount = 10, lastPlayedTimestamp = now - 4 * 86_400_000L))
+        val current = SmartEntry("cur", "c", "al3", emptySet(), null)
+        val ctx = SmartContext(
+            nowMs = now, dayPart = DayPart.at(now), current = current, artistAffinity = emptyMap(), blockedArtists = emptySet(),
+            similarToCurrent = mapOf("b" to 1.0), cooccurrence = mapOf("close" to 3.0), session = SessionContext(),
+        )
+        val scored = SmartRanker.score(listOf(favourite, close), ctx).associate { it.entry.trackId to it.score }
+        assertTrue(scored.getValue("close") > scored.getValue("fav"))
+    }
 }

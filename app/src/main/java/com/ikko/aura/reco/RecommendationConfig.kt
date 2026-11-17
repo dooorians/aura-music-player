@@ -60,6 +60,7 @@ object RecommendationConfig {
     const val MIN_ARTISTS_FOR_ARTIST_FILTER = 5
 
     // --- phase 2: score ---
+    const val AFFINITY_KNEE = 20.0
     const val W_TRACK = 0.35
     const val W_ARTIST_ALBUM = 0.15
     const val W_CONTEXT = 30.0

@@ -123,6 +123,16 @@ object SmartRanker {
     fun effectiveAffinity(s: TrackStatsEntity?, nowMs: Long): Double =
         if (s == null) 0.0 else finite(AffinityDecay.of(s.affinityScore, s.scoreClock, nowMs))
 
+    /**
+     * Affinity points as the score weighs them: close to the points themselves while they are few, growing as their logarithm past
+     * [RecommendationConfig.AFFINITY_KNEE], so a song played by hand every week cannot outweigh everything the context says. Odd and increasing.
+     */
+    fun compressed(points: Double): Double {
+        if (!points.isFinite()) return 0.0
+        val k = RecommendationConfig.AFFINITY_KNEE
+        return kotlin.math.signum(points) * k * ln(1.0 + abs(points) / k)
+    }
+
     // --- phase 2 ---
 
     /** 0..1: how ready a song is to be heard again; a song never heard is fully available. */
@@ -223,8 +233,8 @@ object SmartRanker {
             val playCount = s?.playCount ?: 0
             val completion = smoothedCompletion(s)
             val like = if (s?.isLiked == true) c.LIKE_BONUS else 0.0
-            val trackPart = ((effectiveAffinity(s, ctx.nowMs) + like) * (0.5 + completion)) * c.W_TRACK
-            val artistPart = (finite(ctx.artistAffinity[e.artistKey] ?: 0.0) * c.ARTIST_PART + (albumAffinity[e.albumKey] ?: 0.0) * c.ALBUM_PART) * c.W_ARTIST_ALBUM
+            val trackPart = ((compressed(effectiveAffinity(s, ctx.nowMs)) + like) * (0.5 + completion)) * c.W_TRACK
+            val artistPart = (compressed(finite(ctx.artistAffinity[e.artistKey] ?: 0.0)) * c.ARTIST_PART + compressed(albumAffinity[e.albumKey] ?: 0.0) * c.ALBUM_PART) * c.W_ARTIST_ALBUM
             // Affinity is what the listener loves for good; availability is how long it has been since they heard it. A favourite
             // just heard keeps only part of its score until the hours bring it back, so the same few never loop.
             val availability = availability(s?.lastPlayedTimestamp ?: 0L, ctx.nowMs)
