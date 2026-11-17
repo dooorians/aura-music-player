@@ -223,6 +223,18 @@ private const val MESH_PERIOD_S = 70f
 private const val MESH_DOWN = 4
 
 /**
+ * How fast the background drifts: [FACTOR] of real time. At real time the pools made a turn in 2.3 to 2.9 s and the warp had periods of 7 and 10 s,
+ * a little too fast for a background; at 0.65 they take 3.5 to 4.5 s and 11 and 15 s. The clock wraps at 70 s of its own time, so every movement is still
+ * back where it was at the wrap whatever the speed.
+ */
+internal object MeshSpeed {
+    const val FACTOR = 0.65f
+
+    /** The clock [seconds] after [elapsed] real seconds: a long pause (the screen was off) is not caught up on. */
+    fun advance(seconds: Float, elapsed: Float): Float = (seconds + elapsed.coerceAtMost(0.1f) * FACTOR) % MESH_PERIOD_S
+}
+
+/**
  * The animated background (reconstructed from the reference recordings): a dark mesh of five colours drawn from the
  * cover, each centred on a point that orbits the screen (about 3.5 s a turn, each at its own pace), the whole field gently
  * warped so the edges between colours ripple and stream instead of ringing round discs. It changes about half its look
@@ -253,7 +265,7 @@ fun EctoMesh(palette: EctoPalette, modifier: Modifier = Modifier, drifting: Bool
                         val busy = android.os.SystemClock.uptimeMillis() - AuroraPace.lastTouchAt < 1500L
                         val elapsed = (now - last) / 1e9f
                         if (elapsed >= (if (busy) 0.045f else 0.033f)) {
-                            MeshClock.seconds.floatValue = (MeshClock.seconds.floatValue + elapsed.coerceAtMost(0.1f)) % MESH_PERIOD_S
+                            MeshClock.seconds.floatValue = MeshSpeed.advance(MeshClock.seconds.floatValue, elapsed)
                             last = now
                         }
                     }
