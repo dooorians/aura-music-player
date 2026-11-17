@@ -91,8 +91,20 @@ class YtmClient @Inject constructor(
     private val streams = ConcurrentHashMap<String, YtmStream>()
     private var initialised = false
 
+    /** Hot from construction: read without suspending wherever the answer is needed. Null only until the store's first read. */
+    private val enabledState: kotlinx.coroutines.flow.StateFlow<Boolean?> = settings.ytmEnabled
+        .let { f -> kotlinx.coroutines.flow.map(f) { it as Boolean? } }
+        .let { f ->
+            kotlinx.coroutines.flow.stateIn(
+                f,
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO),
+                kotlinx.coroutines.flow.SharingStarted.Eagerly,
+                null,
+            )
+        }
+
     /** Read where it is needed, on the loader thread: the DataStore answers from memory once it has been read. */
-    fun isEnabled(): Boolean = runBlocking { settings.ytmEnabled.first() }
+    fun isEnabled(): Boolean = enabledState.value ?: runBlocking { settings.ytmEnabled.first() }
 
     @Synchronized
     private fun ensureInit() {
