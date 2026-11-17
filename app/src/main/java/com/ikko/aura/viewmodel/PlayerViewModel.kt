@@ -35,7 +35,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -209,7 +211,7 @@ class PlayerViewModel @Inject constructor(
     /** Whether the song playing is one the listener liked (the player's heart, which feeds the recommendations). */
     val isLiked: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(
         _uiState.map { it.currentTrack?.id }.distinctUntilChanged(),
-        kotlinx.coroutines.flow.flow { kotlinx.coroutines.flow.emitAll(recommendations.get().likedTrackIds) },
+        flow { emitAll(recommendations.get().likedTrackIds) },
     ) { id, liked -> id != null && id in liked }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
@@ -361,12 +363,12 @@ class PlayerViewModel @Inject constructor(
     }
 
     /** Every song the listener liked (the long-press menu's "J'aime"). */
-    val likedTrackIds: StateFlow<Set<String>> = kotlinx.coroutines.flow.flow { kotlinx.coroutines.flow.emitAll(recommendations.get().likedTrackIds) }
+    val likedTrackIds: StateFlow<Set<String>> = flow { emitAll(recommendations.get().likedTrackIds) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** Likes any song, or takes its like back. */
     /** The albums liked as a whole, by every key each answers to (see [com.ikko.aura.reco.AlbumKeys]). */
-    val likedAlbumKeys: StateFlow<Set<String>> = kotlinx.coroutines.flow.flow { kotlinx.coroutines.flow.emitAll(recommendations.get().likedAlbumKeys) }
+    val likedAlbumKeys: StateFlow<Set<String>> = flow { emitAll(recommendations.get().likedAlbumKeys) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** Likes an album as a whole, or takes the like back: it counts for the album even when none of its songs is known. */
@@ -682,7 +684,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     /** The streamed songs kept in the library. */
-    val keptStreamedIds: StateFlow<Set<String>> = kotlinx.coroutines.flow.flow { kotlinx.coroutines.flow.emitAll(ytmLibrary.get().observeKeptIds()) }
+    val keptStreamedIds: StateFlow<Set<String>> = flow { emitAll(ytmLibrary.get().observeKeptIds()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** Remembered first when a streamed song is about to be named by something else (the add-to-playlist dialog). */
@@ -702,7 +704,7 @@ class PlayerViewModel @Inject constructor(
 
     /** Every streamed song's download state, for the pages that show it. */
     val downloadStates: StateFlow<Map<String, com.ikko.aura.source.ytm.DownloadEntry>> =
-        kotlinx.coroutines.flow.flow { kotlinx.coroutines.flow.emitAll(ytmDownloads.get().entries) }
+        flow { emitAll(ytmDownloads.get().entries) }
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     fun downloadStreamed(tracks: List<Track>) {

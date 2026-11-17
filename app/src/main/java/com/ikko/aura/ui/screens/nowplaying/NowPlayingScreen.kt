@@ -294,7 +294,7 @@ fun NowPlayingScreen(
     }
     wasLeavingSidewaysRef[0] = leavingSideways
     val heroLyricStyle = MaterialTheme.typography.titleMedium
-    val heroAccent = rememberPlayerAccentState()
+    val heroAccent = com.ikko.aura.ui.components.rememberPlayerAccentState()
     // The ground's cover is a picture of the whole screen; the copy starts as that very picture.
     fun groundCoverRect(): androidx.compose.ui.geometry.Rect {
         val dm = albumContext.resources.displayMetrics
