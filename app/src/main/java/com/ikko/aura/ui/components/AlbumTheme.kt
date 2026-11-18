@@ -34,18 +34,8 @@ class AlbumTheme(
     val art: Bitmap? = null,
     /** The hue, in degrees, the cover has as a whole — what the library's accent is made from; null for a grey cover. */
     val hue: Float? = null,
-    /** How colourful the cover is as a whole (0 to 1, as the aurora reads it); 0 when it has not been read (the app's own themes). */
-    val coverSaturation: Float = 0f,
-    /** How light the cover is as a whole (0 to 1); 0 when it has not been read. The background's depth and richness follow these two (see [meshColoursOfCover]). */
-    val coverLightness: Float = 0f,
-    /** The colour the cover has where each of the background's five pools of light sits (see [POOL_COVER_POINTS]): empty when it has not been read. */
-    val regions: List<Color> = emptyList(),
 ) {
-    fun withArt(seed: Int, art: Bitmap) = AlbumTheme(accent, accentSoft, onAccent, solid, glows, seed, art, hue, coverSaturation, coverLightness, regions)
-
-    /** The same theme, with what the cover is as a whole and in each of its regions. */
-    fun withLook(saturation: Float, lightness: Float, regions: List<Color> = this.regions) =
-        AlbumTheme(accent, accentSoft, onAccent, solid, glows, seed, art, hue, saturation, lightness, regions)
+    fun withArt(seed: Int, art: Bitmap) = AlbumTheme(accent, accentSoft, onAccent, solid, glows, seed, art, hue)
 
     /**
      * Whether this theme lights the background exactly as [other] does. Every track change builds a new theme object,
@@ -114,10 +104,8 @@ suspend fun buildAlbumTheme(context: Context, track: Track): AlbumTheme =
 /** The theme of an already-decoded cover; the player view model reads it off the bitmap it has. */
 fun albumThemeFromBitmap(bitmap: Bitmap, seed: Int): AlbumTheme {
     val theme = themeFrom(bitmap)
-    val look = coverLook(bitmap)
-    if (theme === AlbumTheme.Neutral) return theme.withArt(seed, bitmap).withLook(look.saturation, look.lightness, look.regions)
-    val aurora = look.hue ?: return theme.withArt(seed, bitmap).withLook(look.saturation, look.lightness, look.regions)
-    val hue = aurora to look.saturation
+    if (theme === AlbumTheme.Neutral) return theme.withArt(seed, bitmap)
+    val hue = auroraHue(bitmap) ?: return theme.withArt(seed, bitmap)
     // What the record looks like as a whole — the colour of the aurora behind the app — is the colour
     // everything else takes: the buttons, the artist's name, the flat colour an album page rests on.
     // Picked from a single swatch instead, they could be any colour of the sleeve (a teal button on a
@@ -136,46 +124,14 @@ fun albumThemeFromBitmap(bitmap: Bitmap, seed: Int): AlbumTheme {
         solid = solid,
         glows = theme.glows,
         hue = hue.first,
-        coverSaturation = look.saturation,
-        coverLightness = look.lightness,
-        regions = look.regions,
     ).withArt(seed, bitmap)
 }
 
-/** What a cover is as a whole: its hue (null when it is essentially grey), how colourful it is and how light, and its colour in each region. */
-private class CoverLook(val hue: Float?, val saturation: Float, val lightness: Float, val regions: List<Color>)
-
 /**
- * Where the five pools of the background rest, in the cover's own coordinates (0 to 1 across, 0 to 1 down): the pools' rest points of the mesh
- * (see MeshPoints in EctoMesh), the height taken in widths (1.15 of them for a phone's screen) and brought back to the cover's square.
+ * The hue and saturation the aurora made from this cover has as a whole, weighted towards its
+ * coloured parts; null when it is essentially grey.
  */
-internal val POOL_COVER_POINTS = listOf(0.20f to 0.16f, 0.84f to 0.31f, 0.28f to 0.71f, 0.78f to 0.89f, 0.52f to 0.51f)
-
-/**
- * The colour a 24 x 24 picture has round each of [POOL_COVER_POINTS]: the mean of the pixels within 6 of it, weighted by the square of their chroma as the
- * aurora does the whole (what is coloured counts for more than the grey round it). The background's pools take these: its blue where the cover is blue,
- * its red where it is red, and no colour the cover does not have there.
- */
-internal fun regionColors(pixels: IntArray): List<Color> = POOL_COVER_POINTS.map { (u, v) ->
-    val cx = u * 23f; val cy = v * 23f
-    var r = 0.0; var g = 0.0; var b = 0.0; var weight = 0.0
-    for (y in 0 until 24) for (x in 0 until 24) {
-        val dx = x - cx; val dy = y - cy
-        if (dx * dx + dy * dy > 36f) continue
-        val px = pixels[y * 24 + x]
-        val cr = (px ushr 16) and 0xFF; val cg = (px ushr 8) and 0xFF; val cb = px and 0xFF
-        val chroma = (maxOf(cr, cg, cb) - minOf(cr, cg, cb)).toDouble()
-        val w = chroma * chroma + 1.0
-        r += cr * w; g += cg * w; b += cb * w; weight += w
-    }
-    if (weight <= 0.0) Color.Black else Color((r / weight / 255.0).toFloat(), (g / weight / 255.0).toFloat(), (b / weight / 255.0).toFloat())
-}
-
-/**
- * The hue, saturation and lightness the aurora made from this cover has as a whole, weighted towards its
- * coloured parts; the hue is null when it is essentially grey.
- */
-private fun coverLook(art: Bitmap): CoverLook {
+private fun auroraHue(art: Bitmap): Pair<Float, Float>? {
     val small = if (art.width == 24 && art.height == 24) art else Bitmap.createScaledBitmap(art, 24, 24, true)
     val pixels = IntArray(24 * 24)
     small.getPixels(pixels, 0, 24, 0, 0, 24, 24)
@@ -188,10 +144,10 @@ private fun coverLook(art: Bitmap): CoverLook {
         val w = chroma * chroma + 1.0
         r += cr * w; g += cg * w; b += cb * w; weight += w
     }
-    if (weight <= 0.0) return CoverLook(null, 0f, 0f, emptyList())
+    if (weight <= 0.0) return null
     val hsl = FloatArray(3)
     ColorUtils.RGBToHSL((r / weight).toInt(), (g / weight).toInt(), (b / weight).toInt(), hsl)
-    return CoverLook(if (hsl[1] < 0.12f) null else hsl[0], hsl[1], hsl[2], regionColors(pixels))
+    return if (hsl[1] < 0.12f) null else hsl[0] to hsl[1]
 }
 
 private fun themeFrom(bitmap: Bitmap): AlbumTheme {

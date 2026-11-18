@@ -65,98 +65,6 @@ fun meshColoursOf(accent: Color, glows: List<Color>, colourful: Boolean): Pair<C
     )
 }
 
-/** How much the background's light follows the cover's: x0.70 for a dark cover, up to x1.60 for a light one. */
-internal fun lightnessScale(coverLightness: Float): Float = 0.70f + 0.90f * minOf(1f, coverLightness / 0.6f)
-
-private val POOL_SATURATION = floatArrayOf(0.85f, 0.62f, 0.48f, 0.70f, 0.26f)
-private val POOL_LIGHT = floatArrayOf(0.095f, 0.14f, 0.16f, 0.105f, 0.20f)
-private const val OTHER_HUE_MIN_GAP = 30f
-
-/**
- * The background's colours from what the cover is as a whole, so that two covers do not give two backgrounds of the same depth and richness
- * in two hues: its light moves the pools' light (x0.70 to x1.60, never past 0.30; the ground stays under 0.12, white type reads on it), its own
- * saturation sets how rich they are (it was held between 0.48 and 0.84 for every cover), and each pool takes another hue of the cover (the hues
- * it has at least 30 degrees from its main one; the ones it lacks are taken round the wheel). A cover with no colour keeps its slate, lighter
- * or deeper with it, and not one slate for all. Null when the cover has not been read (the app's own themes): the old colours are used.
- */
-fun meshColoursOfCover(theme: AlbumTheme): Pair<Color, List<Color>>? {
-    if (theme.coverLightness <= 0f) return null
-    val m = lightnessScale(theme.coverLightness)
-    val h0 = theme.hue
-    if (h0 == null) {
-        fun lift(c: Color): Color { val h = hslOf(c); return hslColor(h[0], h[1], minOf(0.26f, h[2] * m)) }
-        return lift(NeutralGround) to NeutralMesh.map(::lift)
-    }
-    val k = (theme.coverSaturation * 1.1f).coerceIn(0.15f, 0.95f)
-    val hues = coverPoolHues(theme, h0)
-    val pools = List(5) { i -> hslColor(normHue(hues[i]), minOf(0.85f, POOL_SATURATION[i] * k), minOf(0.30f, POOL_LIGHT[i] * m)) }
-    return hslColor(normHue(h0), 0.55f * k, minOf(0.12f, 0.080f * m)) to pools
-}
-
-private fun normHue(h: Float) = (h % 360f + 360f) % 360f
-
-/**
- * The hue of each of the five pools: the cover's main one, then its other hues at least 30 degrees apart. The ones a cover lacks are not made up
- * (a brown cover had a green pool, its main hue taken 35 degrees on): the pools that have no hue of their own take the main one.
- */
-private fun coverPoolHues(theme: AlbumTheme, h0: Float): FloatArray {
-    fun gap(a: Float, b: Float): Float { val d = kotlin.math.abs(a - b) % 360f; return minOf(d, 360f - d) }
-    val others = mutableListOf<Float>()
-    for (glow in theme.glows) {
-        val h = hslOf(glow)[0]
-        if (gap(h, h0) >= OTHER_HUE_MIN_GAP && others.all { gap(h, it) >= OTHER_HUE_MIN_GAP }) others += h
-        if (others.size == 3) break
-    }
-    return floatArrayOf(h0, others.getOrNull(0) ?: h0, h0 + 6f, others.getOrNull(1) ?: h0, others.getOrNull(2) ?: h0)
-}
-
-/** How much the light of an album's or an artist's background follows the cover's: x0.8 for a dark cover, up to x3.0 for a bright one (smoothly between 0.15 and 0.45). */
-internal fun deepLightnessScale(coverLightness: Float): Float {
-    val t = ((coverLightness - 0.15f) / 0.30f).coerceIn(0f, 1f)
-    return 0.8f + 2.2f * (t * t * (3f - 2f * t))
-}
-
-private val DEEP_POOL_SATURATION = floatArrayOf(0.95f, 0.85f, 0.75f, 0.90f, 0.65f)
-
-/** How saturated a pool of this [light] may be: 0.92 when it is dark, falling to 0.71 at 0.42 and 0.60 at most-light: a bright and vivid pool is not neon. */
-internal fun saturationCap(light: Float): Float = (0.95f - 0.9f * (light - 0.15f)).coerceIn(0.60f, 0.92f)
-
-/**
- * The background of an album's page or an artist's (and of their own pages), deeper than the one of a list. Each pool takes the colour of its own
- * part of the cover (its blue where the cover is blue, its red where it is red: see [AlbumTheme.regions]), so two covers do not give the same
- * layout of colours, and no colour that the cover does not have is made up; a grey part of the cover gives a grey pool. The saturation is the part's
- * own (x1.2), capped as the pool gets lighter ([saturationCap]), and the light goes with the part's, from x0.8 for a dark one to x3.0 for a bright one
- * (pools up to 0.42, the ground up to 0.14: white type still reads on it). A theme read before the regions were kept (and so with none) takes the
- * cover as a whole, with the pools' hues taken from its own hues. A cover with no colour gives a neutral grey that follows its light, not black.
- * Null when the cover has not been read: the old colours are used.
- */
-fun meshColoursOfDeepCover(theme: AlbumTheme): Pair<Color, List<Color>>? {
-    if (theme.coverLightness <= 0f) return null
-    val m = deepLightnessScale(theme.coverLightness)
-    val h0 = theme.hue
-    if (h0 == null) {
-        fun lift(c: Color): Color { val h = hslOf(c); return hslColor(h[0], h[1], minOf(0.26f, h[2] * m)) }
-        return lift(NeutralGround) to NeutralMesh.map(::lift)
-    }
-    val k = (theme.coverSaturation * 1.25f).coerceIn(0.45f, 0.85f)
-    val pools = if (theme.regions.size == POOL_COVER_POINTS.size) {
-        List(5) { i ->
-            val region = hslOf(theme.regions[i])
-            val grey = region[1] < 0.10f
-            val light = minOf(0.42f, POOL_LIGHT[i] * deepLightnessScale(region[2]))
-            val sat = if (grey) region[1] else minOf(saturationCap(light), maxOf(0.35f, region[1] * 1.2f))
-            hslColor(normHue(if (grey) h0 else region[0]), sat, light)
-        }
-    } else {
-        val hues = coverPoolHues(theme, h0)
-        List(5) { i ->
-            val light = minOf(0.42f, POOL_LIGHT[i] * m)
-            hslColor(normHue(hues[i]), minOf(saturationCap(light), DEEP_POOL_SATURATION[i] * k), light)
-        }
-    }
-    return hslColor(normHue(h0), minOf(0.70f, 0.80f * k), minOf(0.14f, 0.080f * m)) to pools
-}
-
 /**
  * A palette from a cover's [hue] and [saturation], in the proportions of the brief's "Hold The Girl" (a vivid cover): a
  * mid base, light and deep pools of its own hue and one warm counterpoint, a light ink and a pale accent. A cover with
@@ -189,36 +97,7 @@ fun ectoPaletteFromCover(hue: Float?, saturation: Float): EctoPalette {
 /** The palette of Home and Library, for the pages' own text and accents. */
 val LocalEctoPalette = androidx.compose.runtime.staticCompositionLocalOf { ectoPaletteFromCover(null, 0f) }
 
-/**
- * How long the background takes to change its colours, and when a page's colours are no longer the background's.
- *
- * A change of cover goes over in [TRACK] ms. The way back from an album, an artist or a playlist to Home or the Library goes over in
- * [RETURN] ms, and starts as the way back does: it was the same slow fade, begun only once the page had left, so the Library waited for its
- * own colours while the page of an album had them at once (its fade is hidden by the cover's trip).
- */
-internal object MeshFade {
-    const val TRACK = 450
-    const val RETURN = 150
-
-    fun of(returning: Boolean): Int = if (returning) RETURN else TRACK
-
-    /**
-     * On the tabs, the colours that are still those of the page that was left ([lastOffTabs] is what a page held while it was on show): the page
-     * lets them go a moment after the way back began, and the background must not wait for it. Colours a tab asked for itself are others.
-     */
-    fun isStale(onTabs: Boolean, current: Any?, lastOffTabs: Any?): Boolean =
-        onTabs && current != null && current === lastOffTabs
-
-    /**
-     * An album's page that has not yet said what colours it has (its cover is still being read): until it does the background keeps the colours it
-     * has. It took, in the meantime, those of the album before it, then a grey the page holds its place with, then the real ones: each a fade toward
-     * what the page was not, the way it had gone by the time the cover came, and so a blink. Only for an album's page, which always ends by saying: an
-     * artist with no photo or a playlist may never, and the background must not hold for them.
-     */
-    fun waitingForAlbum(route: String?, onTabs: Boolean, pageTheme: Any?): Boolean =
-        !onTabs && pageTheme == null && route != null &&
-            (route.startsWith("album/") || route.startsWith("ytm_album/") || route.startsWith("remote_album/"))
-}
+private const val MESH_FADE_MS = 450
 
 /**
  * The time the background moves by, shared by every drawing of it (a page's own ground is the same picture as the one
@@ -232,73 +111,22 @@ private object MeshClock {
 private const val MESH_PERIOD_S = 70f
 private const val MESH_DOWN = 4
 
-/** The colour fade of the background, by steps (see [EctoMesh]). */
-internal object MeshTransition {
-    /** The number of steps of a fade of [fadeMs]: one for each frame of the drift, about 30 a second (at least two). */
-    fun stepsFor(fadeMs: Int): Int = kotlin.math.round(fadeMs / 33.3f).toInt().coerceAtLeast(2)
-
-    /** How far a fade at [progress] (0 to 1) is, held to the step it is in: 1 only at the very end. */
-    fun held(progress: Float, steps: Int): Float {
-        val p = progress.coerceIn(0f, 1f)
-        return if (p >= 1f) 1f else kotlin.math.floor(p * steps) / steps
-    }
-
-    /** The colours [fraction] of the way from [from] to [to] (the same number of each), taken the way a colour animation takes them. */
-    fun mix(from: List<Color>, to: List<Color>, fraction: Float): List<Color> = when {
-        fraction <= 0f -> from
-        fraction >= 1f -> to
-        else -> List(from.size) { androidx.compose.ui.graphics.lerp(from[it], to[it], fraction) }
-    }
-}
-
-/**
- * How fast the background drifts: [FACTOR] of real time. At real time the pools made a turn in 2.3 to 2.9 s and the warp had periods of 7 and 10 s,
- * a little too fast for a background; at 0.65 they take 3.5 to 4.5 s and 11 and 15 s. The clock wraps at 70 s of its own time, so every movement is still
- * back where it was at the wrap whatever the speed.
- */
-internal object MeshSpeed {
-    const val FACTOR = 0.65f
-
-    /** The clock [seconds] after [elapsed] real seconds: a long pause (the screen was off) is not caught up on. */
-    fun advance(seconds: Float, elapsed: Float): Float = (seconds + elapsed.coerceAtMost(0.1f) * FACTOR) % MESH_PERIOD_S
-}
-
 /**
  * The animated background (reconstructed from the reference recordings): a dark mesh of five colours drawn from the
  * cover, each centred on a point that orbits the screen (about 3.5 s a turn, each at its own pace), the whole field gently
  * warped so the edges between colours ripple and stream instead of ringing round discs. It changes about half its look
  * in a second, never quite repeats within a minute, and keeps within a narrow band of light, so the type over it reads.
- * A change of cover goes over in 0.45 s, the way back to Home or the Library in [MeshFade.RETURN] ms ([fadeMs]). Drawn as one shader on its own layer:
- * only it is redrawn as it moves.
+ * A change of cover goes over in 0.45 s. Drawn as one shader on its own layer: only it is redrawn as it moves.
  */
 @Composable
-fun EctoMesh(palette: EctoPalette, modifier: Modifier = Modifier, drifting: Boolean = true, fadeMs: Int = MeshFade.TRACK) {
-    // The colours change by steps of the drift's rate (about 30 a second), not on every frame of the screen: each frame of a colour fade redrew the field
-    // (96 a second, three times the drift's), on the very frames of the trip of a cover to its page, where the draw commands were already the slow part
-    // (the frames lost opening an album were the "slow issue draw commands" ones). On a dark gradient a step of a fourteenth of the way is not seen.
-    val target = androidx.compose.runtime.remember(palette) { listOf(palette.ground) + palette.mesh }
-    val start = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(target) }
-    val goal = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(target) }
-    val steps = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(MeshTransition.stepsFor(fadeMs)) }
-    val progress = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
-    val latestFadeMs by androidx.compose.runtime.rememberUpdatedState(fadeMs)
-    androidx.compose.runtime.LaunchedEffect(target) {
-        if (target != goal.value) {
-            // The colours on show now are where the new fade starts from (a fade taken up half way does not jump).
-            start.value = MeshTransition.mix(start.value, goal.value, MeshTransition.held(progress.value, steps.intValue))
-            goal.value = target
-            steps.intValue = MeshTransition.stepsFor(latestFadeMs)
-            progress.snapTo(0f)
-            progress.animateTo(1f, tween(latestFadeMs))
-        }
-    }
-    val stepFraction by androidx.compose.runtime.remember {
-        androidx.compose.runtime.derivedStateOf { MeshTransition.held(progress.value, steps.intValue) }
-    }
-    // Made once per step, not once per draw.
-    val shown by androidx.compose.runtime.remember {
-        androidx.compose.runtime.derivedStateOf { MeshTransition.mix(start.value, goal.value, stepFraction) }
-    }
+fun EctoMesh(palette: EctoPalette, modifier: Modifier = Modifier, drifting: Boolean = true) {
+    val fade = tween<Color>(MESH_FADE_MS)
+    val ground by animateColorAsState(palette.ground, fade, label = "mesh-ground")
+    val m0 by animateColorAsState(palette.mesh[0], fade, label = "mesh-0")
+    val m1 by animateColorAsState(palette.mesh[1], fade, label = "mesh-1")
+    val m2 by animateColorAsState(palette.mesh[2], fade, label = "mesh-2")
+    val m3 by animateColorAsState(palette.mesh[3], fade, label = "mesh-3")
+    val m4 by animateColorAsState(palette.mesh[4], fade, label = "mesh-4")
     if (drifting) {
         androidx.compose.runtime.LaunchedEffect(Unit) {
             var last = 0L
@@ -313,7 +141,7 @@ fun EctoMesh(palette: EctoPalette, modifier: Modifier = Modifier, drifting: Bool
                         val busy = android.os.SystemClock.uptimeMillis() - AuroraPace.lastTouchAt < 1500L
                         val elapsed = (now - last) / 1e9f
                         if (elapsed >= (if (busy) 0.045f else 0.033f)) {
-                            MeshClock.seconds.floatValue = MeshSpeed.advance(MeshClock.seconds.floatValue, elapsed)
+                            MeshClock.seconds.floatValue = (MeshClock.seconds.floatValue + elapsed.coerceAtMost(0.1f)) % MESH_PERIOD_S
                             last = now
                         }
                     }
@@ -346,18 +174,16 @@ fun EctoMesh(palette: EctoPalette, modifier: Modifier = Modifier, drifting: Bool
             .drawBehind {
                 if (shader != null && android.os.Build.VERSION.SDK_INT >= 33) {
                     // Redrawn on every frame of the drift: the colours go in one by one (unboxed), so a frame allocates nothing.
-                    val c = shown
-                    shader.update(size.width, size.height, MeshClock.seconds.floatValue, c[0], c[1], c[2], c[3], c[4], c[5])
+                    shader.update(size.width, size.height, MeshClock.seconds.floatValue, ground, m0, m1, m2, m3, m4)
                     drawRect(shader.brush)
                 } else {
                     // Before Android 13: the five colours as soft pools on the ground, still.
-                    val now = shown
-                    drawRect(now[0])
+                    val cols = arrayOf(m0, m1, m2, m3, m4)
+                    drawRect(ground)
                     val w = size.width
                     MeshPoints.forEachIndexed { i, p ->
                         val c = Offset(p[0] * w, p[1] * w)
-                        val col = now[i + 1]
-                        drawCircle(Brush.radialGradient(listOf(col, col.copy(alpha = 0f)), c, p[2] * w * 1.6f), p[2] * w * 1.6f, c)
+                        drawCircle(Brush.radialGradient(listOf(cols[i], cols[i].copy(alpha = 0f)), c, p[2] * w * 1.6f), p[2] * w * 1.6f, c)
                     }
                 }
             },
