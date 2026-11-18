@@ -45,7 +45,15 @@ data class AlbumUiState(
 
 /** Everything the album page needs before it can be drawn in one go. See [AlbumViewModel.page]. */
 @Immutable
-data class AlbumPage(val theme: AlbumTheme, val tags: FileTags)
+data class AlbumPage(val theme: AlbumTheme, val tags: FileTags, val settled: Boolean = true) {
+    companion object {
+        /**
+         * The page held in its place, grey, until the cover has been read: the page is there at touch for the trip to its places, but the colours
+         * in it are not the album's. Nothing outside the page is to take them: the background went toward this grey, then back toward the real colours.
+         */
+        fun placeholder(year: Int = 0) = AlbumPage(AlbumTheme.Neutral, FileTags(null, year), settled = false)
+    }
+}
 
 /** Pages already worked out, so opening an album a second time is instant. */
 private object AlbumPageCache {
@@ -136,8 +144,8 @@ class AlbumViewModel @Inject constructor(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
             AlbumPageCache.get(albumId) ?: uiState.value.tracks.firstOrNull()?.let {
-                AlbumPage(AlbumTheme.Neutral, FileTags(null, it.year))
-            } ?: AlbumPage(AlbumTheme.Neutral, FileTags()),
+                AlbumPage.placeholder(it.year)
+            } ?: AlbumPage.placeholder(),
         )
 
     fun toggleFavorite() = favoritesStore.toggle(albumId)

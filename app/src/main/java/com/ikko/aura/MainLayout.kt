@@ -1013,7 +1013,13 @@ fun MainLayout() {
         val pageThemeStale = com.ikko.aura.ui.components.MeshFade.isStale(onTabsRoute, pageTheme.value, lastPageTheme[0])
         val livePageTheme = if (pageThemeStale) null else pageTheme.value
         val meshFadeMs = com.ikko.aura.ui.components.MeshFade.of(returning = pageThemeStale)
-        val currentTheme = if (amoledBackgroundEnabled) {
+        // An album's page that has not yet said what colours it has: the background keeps the ones it has (see MeshFade.waitingForAlbum). It took the
+        // last album's, then a grey, before the real ones: a blink, on the first opening of an album.
+        val heldTheme = remember { arrayOfNulls<AlbumTheme>(1) }
+        val waitingForAlbum = com.ikko.aura.ui.components.MeshFade.waitingForAlbum(currentRoute, onTabsRoute, pageTheme.value)
+        val currentTheme = if (waitingForAlbum && heldTheme[0] != null) {
+            heldTheme[0]!!
+        } else if (amoledBackgroundEnabled) {
             pageTheme.value ?: albumAuroraTheme ?: backdrop.theme
         } else {
             if ((isAlbumRoute || scrimAtZero) && !pageThemeStale) {
@@ -1025,6 +1031,7 @@ fun MainLayout() {
             // Nothing played (a fresh start, a profile that was reset) and no page with a cover of its own: the app's own colours, not grey.
             if (!backdrop.hasTrack && found === AlbumTheme.Neutral) AlbumTheme.Default else found
         }
+        if (!waitingForAlbum) heldTheme[0] = currentTheme
         // Home and the Library are lit by the track playing: its cover sets the depth and the richness of the background as well as its hue
         // (see meshColoursOfCover). A page lit by a cover of its own (an album, an artist, a playlist) keeps the colours it had.
         val litByTrack = currentTheme === backdrop.theme
@@ -1053,7 +1060,7 @@ fun MainLayout() {
         if (albumAuroraVisible && !miniPlayerGlass) {
             // One background for every page (the mesh of Home and Library): the colours of the cover it comes from,
             // and a change of page or cover fades them (see EctoMesh).
-            com.ikko.aura.ui.components.EctoMesh(meshPalette, drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes, fadeMs = meshFadeMs, holdDrift = { com.ikko.aura.ui.components.MeshDrift.heldDuring(hero.phase) })
+            com.ikko.aura.ui.components.EctoMesh(meshPalette, drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes, fadeMs = meshFadeMs)
         }
         if (amoledBackgroundEnabled && scrimAboveZero) {
             Box(
@@ -1173,7 +1180,6 @@ fun MainLayout() {
             com.ikko.aura.ui.components.EctoMesh(
                 meshPalette,
                 fadeMs = meshFadeMs,
-                holdDrift = { com.ikko.aura.ui.components.MeshDrift.heldDuring(hero.phase) },
                 // The mesh drifts a little at every frame; the glass buttons look through a picture of it that is taken once a second at most
                 // (what they bend is a slow colour field, which a second old is as good as live). Recording it at every frame cost the page its smoothness.
                 modifier = Modifier.layerBackdrop(wispBackdrop, enabledProvider = {

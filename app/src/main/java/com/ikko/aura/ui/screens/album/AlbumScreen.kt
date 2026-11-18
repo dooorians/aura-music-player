@@ -295,8 +295,9 @@ fun AlbumPageContent(
     // The background behind this page is lit with this album, not with what is playing.
     val pageTheme = LocalPageTheme.current
     val localPageThemeState = remember(theme) { mutableStateOf<com.ikko.aura.ui.components.AlbumTheme?>(theme) }
-    DisposableEffect(theme) {
-        pageTheme.value = theme
+    // Not the grey the page holds its place with: the background keeps the colours it has until the album's own arrive (see MeshFade.waitingForAlbum).
+    DisposableEffect(theme, current.settled) {
+        if (current.settled) pageTheme.value = theme
         onDispose { if (pageTheme.value === theme) pageTheme.value = null }
     }
 

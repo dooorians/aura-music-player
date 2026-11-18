@@ -38,4 +38,28 @@ class MeshFadeTest {
     @Test fun `with no page seen before nothing is stale`() {
         assertFalse(MeshFade.isStale(onTabs = true, current = Theme(), lastOffTabs = null))
     }
+
+    // --- an album's page that has not yet said what colours it has: the background keeps the ones it has
+
+    @Test fun `an album's page with no colours yet is waited for`() {
+        assertTrue(MeshFade.waitingForAlbum("album/12", onTabs = false, pageTheme = null))
+        assertTrue(MeshFade.waitingForAlbum("ytm_album/abc", onTabs = false, pageTheme = null))
+        assertTrue(MeshFade.waitingForAlbum("remote_album/x", onTabs = false, pageTheme = null))
+    }
+
+    @Test fun `an album's page with its colours is not waited for`() {
+        assertFalse(MeshFade.waitingForAlbum("album/12", onTabs = false, pageTheme = Theme()))
+    }
+
+    @Test fun `no wait on the tabs, where the page that was left lets its colours go`() {
+        assertFalse(MeshFade.waitingForAlbum("album/12", onTabs = true, pageTheme = null))
+    }
+
+    @Test fun `no wait on a page that may never have colours`() {
+        // An artist with no photo, a playlist, a setting: they never say, and the background must not hold for them.
+        assertFalse(MeshFade.waitingForAlbum("artist/9", onTabs = false, pageTheme = null))
+        assertFalse(MeshFade.waitingForAlbum("playlist/3", onTabs = false, pageTheme = null))
+        assertFalse(MeshFade.waitingForAlbum("settings", onTabs = false, pageTheme = null))
+        assertFalse(MeshFade.waitingForAlbum(null, onTabs = false, pageTheme = null))
+    }
 }
