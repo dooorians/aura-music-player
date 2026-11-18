@@ -49,6 +49,13 @@ class LayerBackdrop internal constructor(
 
     override val isCoordinatesDependent: Boolean = true
 
+    private var recordings = 0
+
+    /** Another number each time the layer was recorded again or the place it is at changed: what a surface sees through it is not the same. */
+    override val version: Int get() = recordings
+
+    internal fun changed() { recordings++ }
+
     internal var layerCoordinates: LayoutCoordinates? by mutableStateOf(null)
     internal var invalidateTick: Int by mutableIntStateOf(0)
 

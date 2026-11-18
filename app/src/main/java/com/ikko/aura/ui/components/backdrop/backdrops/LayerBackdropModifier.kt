@@ -125,6 +125,7 @@ private class LayerBackdropNode(
         }
         recordLayer(this@LayerBackdropNode, backdrop.graphicsLayer) { backdrop.onDraw(this@draw) }
         drawLayer(backdrop.graphicsLayer)
+        backdrop.changed()
         if (!wasRecording) {
             wasRecording = true
             backdrop.invalidateTick++
@@ -141,12 +142,14 @@ private class LayerBackdropNode(
                 lastPositionInWindow = position
                 lastSize = coordinates.size
                 backdrop.layerCoordinates = coordinates
+                backdrop.changed()
             }
         }
     }
 
     override fun onDetach() {
         backdrop.layerCoordinates = null
+        backdrop.changed()
         resetCoordinatesCache()
     }
 

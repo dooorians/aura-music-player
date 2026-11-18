@@ -337,6 +337,12 @@ private class DrawBackdropNode(
     private var graphicsLayer: GraphicsLayer? = null
     private var hasRecordedLayer = false
 
+    // What the last recording was made from (see BackdropRecording): the backdrop's version, the layer's size, and whether this surface moved or
+    // changed its effects since.
+    private var lastRecordedVersion = BackdropRecording.UNKNOWN
+    private var lastRecordSize = IntSize.Zero
+    private var recordDirty = true
+
     private val layoutLayerBlock: GraphicsLayerScope.() -> Unit = {
         clip = true
         shape = shapeProvider.shape
@@ -399,16 +405,26 @@ private class DrawBackdropNode(
             val frozen = settle?.frozen == true && hasRecordedLayer
 
             if (!frozen) {
-                recordLayer(
-                    this@DrawBackdropNode,
-                    layer,
-                    size = IntSize(
-                        ((size.width * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1),
-                        ((size.height * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1)
-                    ),
-                    block = recordBackdropBlock
+                val recordSize = IntSize(
+                    ((size.width * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1),
+                    ((size.height * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1)
                 )
-                hasRecordedLayer = true
+                val version = backdrop.version
+                // What also shapes the picture and is not in the version: a layer block, a backdrop drawn another way, the shift while a screen travels.
+                val alwaysRecord = layerBlock != null || onDrawBackdrop !== DefaultOnDrawBackdrop ||
+                    currentValueOf(LocalGlassSettle)?.let { it.offset != Offset.Zero } == true
+                if (BackdropRecording.needsRecord(hasRecordedLayer, version, lastRecordedVersion, recordSize, lastRecordSize, recordDirty, alwaysRecord)) {
+                    recordLayer(
+                        this@DrawBackdropNode,
+                        layer,
+                        size = recordSize,
+                        block = recordBackdropBlock
+                    )
+                    hasRecordedLayer = true
+                    lastRecordedVersion = version
+                    lastRecordSize = recordSize
+                    recordDirty = false
+                }
             }
 
             layer.topLeft =
@@ -439,6 +455,7 @@ private class DrawBackdropNode(
     override fun ContentDrawScope.draw() {
         if (effectScope.update(this, backdropScale)) {
             updateEffects()
+            recordDirty = true
         }
 
         onDrawBehind?.invoke(this)
@@ -468,6 +485,7 @@ private class DrawBackdropNode(
                     val disableCache = settle != null && settle.isClosing
                     if (disableCache) {
                         layoutCoordinates = coordinates
+                        recordDirty = true
                     } else {
                         // Only when the surface has really moved or changed size. The state never compares equal
                         // (the coordinates are the same object from call to call), so every write redraws this
@@ -478,12 +496,14 @@ private class DrawBackdropNode(
                             lastPositionInWindow = position
                             lastSize = coordinates.size
                             layoutCoordinates = coordinates
+                            recordDirty = true
                         }
                     }
                 }
             } else {
                 if (layoutCoordinates != null) {
                     layoutCoordinates = null
+                    recordDirty = true
                 }
             }
             exportedBackdrop?.layerCoordinates = coordinates
@@ -525,6 +545,7 @@ private class DrawBackdropNode(
         }
 
         hasRecordedLayer = false
+        recordDirty = true
         effectScope.reset()
         layoutCoordinates = null
         lastPositionInWindow = Offset.Unspecified

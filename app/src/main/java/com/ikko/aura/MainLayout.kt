@@ -732,8 +732,10 @@ fun MainLayout() {
     // Records only the artwork backdrop, not the page on top of it — see LocalAuraBackdrop.
     val glassBackdrop = rememberLayerBackdrop()
     // What the glass buttons of the pages look through: the page's own mesh, and none of what is drawn on it.
-    val wispBackdrop = rememberLayerBackdrop()
-    val wispRecordedAt = remember { longArrayOf(0L) }
+    // What the glass looks through: a picture of the background taken apart from it (see MeshSnapshot), and, for what is over the page, the page
+    // recorded without the background (pillBackdrop) over it.
+    val meshSnapshot = com.ikko.aura.ui.components.rememberMeshSnapshot()
+    val pageGlassBackdrop = com.ikko.aura.ui.components.backdrop.backdrops.rememberCombinedBackdrop(meshSnapshot, pillBackdrop)
     val playerViewModel: PlayerViewModel = hiltViewModel()
     val lyricsViewModel: com.ikko.aura.viewmodel.LyricsViewModel = hiltViewModel()
     // Makes the player's ground ahead of time, so its opening has nothing to build.
@@ -744,6 +746,7 @@ fun MainLayout() {
     val pageSwitchButton by settingsViewModel.pageSwitchButton.collectAsStateWithLifecycle()
     // The mini player as a floating pastille of liquid glass (the setting) instead of the docked black bar.
     val miniPlayerGlass by settingsViewModel.miniPlayerGlass.collectAsStateWithLifecycle()
+    val sampleBackdrop: com.ikko.aura.ui.components.backdrop.Backdrop = if (miniPlayerGlass) pageGlassBackdrop else pillBackdrop
     androidx.compose.runtime.SideEffect { pageMotion.swipeEnabled = !pageSwitchButton }
     // Narrowed on purpose. Collecting the whole PlayerUiState here subscribed MainLayout — and so
     // the entire NavHost under it — to `positionMs`, which ticks every 500ms during playback, so
@@ -961,8 +964,8 @@ fun MainLayout() {
             com.ikko.aura.ui.theme.LocalAmoledBackgroundEnabled provides amoledBackgroundEnabled,
             LocalPlayerPillHeight provides reservedPillHeight,
             LocalAuraBackdrop provides glassBackdrop,
-            com.ikko.aura.ui.components.LocalWispBackdrop provides wispBackdrop,
-            com.ikko.aura.ui.components.LocalMeshBackdrop provides wispBackdrop,
+            com.ikko.aura.ui.components.LocalWispBackdrop provides meshSnapshot,
+            com.ikko.aura.ui.components.LocalMeshBackdrop provides meshSnapshot,
             LocalSearchOpener provides ::openSearch,
             com.ikko.aura.ui.theme.LocalWispDeckOpener provides ::openDeck,
             com.ikko.aura.ui.components.LocalHero provides hero,
@@ -1135,6 +1138,17 @@ fun MainLayout() {
                     },
             )
         }
+        // With the glass pastille the background is drawn under the page, not inside the page's recorded layer: the glass looks through a picture of it
+        // (meshSnapshot), and the layer the page is recorded in has nothing that moves thirty times a second in it, which made every pane of glass
+        // over it render again at that rate.
+        if (albumAuroraVisible && miniPlayerGlass) {
+            com.ikko.aura.ui.components.EctoMesh(
+                meshPalette,
+                fadeMs = meshFadeMs,
+                snapshot = meshSnapshot,
+                drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes,
+            )
+        }
         Box(
             Modifier
                 .fillMaxSize()
@@ -1159,19 +1173,6 @@ fun MainLayout() {
                     enabledProvider = { miniPlayerGlass && showPill && !playerOpen && sheetCard.owner == null && !sheetCard.frozen },
                 ),
         ) {
-        if (albumAuroraVisible && miniPlayerGlass) {
-            com.ikko.aura.ui.components.EctoMesh(
-                meshPalette,
-                fadeMs = meshFadeMs,
-                // The mesh drifts a little at every frame; the glass buttons look through a picture of it that is taken once a second at most
-                // (what they bend is a slow colour field, which a second old is as good as live). Recording it at every frame cost the page its smoothness.
-                modifier = Modifier.layerBackdrop(wispBackdrop, enabledProvider = {
-                    val now = android.os.SystemClock.uptimeMillis()
-                    if (now - wispRecordedAt[0] >= 1000L) { wispRecordedAt[0] = now; true } else false
-                }),
-                drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes,
-            )
-        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1522,12 +1523,12 @@ fun MainLayout() {
             )
             headerSlot.value?.let { headerContent ->
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = headerHostAlpha }) {
-                    CompositionLocalProvider(LocalAuraBackdrop provides pillBackdrop) { headerContent() }
+                    CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop) { headerContent() }
                 }
             }
             buttonsSlot.value?.let { buttonsContent ->
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = headerHostAlpha }) {
-                    CompositionLocalProvider(LocalAuraBackdrop provides pillBackdrop) { buttonsContent() }
+                    CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop) { buttonsContent() }
                 }
             }
 
@@ -1751,7 +1752,7 @@ fun MainLayout() {
                     PlayerPillHost(
                         playerViewModel = playerViewModel,
                         glass = miniPlayerGlass,
-                        glassBackdrop = pillBackdrop,
+                        glassBackdrop = sampleBackdrop,
                         enabled = pillInteractive,
                         showPageSwitch = pageSwitchButton,
                         onPageSwitch = {
@@ -1890,7 +1891,7 @@ private fun rememberBackdropState(playerViewModel: PlayerViewModel): State<Backd
 private fun PlayerPillHost(
     playerViewModel: PlayerViewModel,
     glass: Boolean,
-    glassBackdrop: LayerBackdrop,
+    glassBackdrop: com.ikko.aura.ui.components.backdrop.Backdrop,
     onOpenNowPlaying: () -> Unit,
     onPrewarm: () -> Unit,
     onPrewarmCancel: () -> Unit,

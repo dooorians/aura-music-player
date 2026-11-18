@@ -18,6 +18,12 @@ interface Backdrop {
 
     val isCoordinatesDependent: Boolean
 
+    /**
+     * Another number each time what this backdrop draws has changed, so that a surface need not record it again when it has not
+     * (see [BackdropRecording]). [BackdropRecording.UNKNOWN] for one that cannot say: it is recorded every time.
+     */
+    val version: Int get() = BackdropRecording.UNKNOWN
+
     fun DrawScope.drawBackdrop(
         density: Density,
         coordinates: LayoutCoordinates?,

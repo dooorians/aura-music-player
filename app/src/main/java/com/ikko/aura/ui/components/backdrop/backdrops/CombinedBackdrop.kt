@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.unit.Density
 import com.ikko.aura.ui.components.backdrop.Backdrop
+import com.ikko.aura.ui.components.backdrop.BackdropRecording
 
 @Composable
 fun rememberCombinedBackdrop(
@@ -55,6 +56,8 @@ private class Combined2Backdrops(
     override val isCoordinatesDependent: Boolean =
         backdrop1.isCoordinatesDependent || backdrop2.isCoordinatesDependent
 
+    override val version: Int get() = BackdropRecording.combine(backdrop1.version, backdrop2.version)
+
     override fun DrawScope.drawBackdrop(
         density: Density,
         coordinates: LayoutCoordinates?,
@@ -77,6 +80,8 @@ private class Combined3Backdrops(
                 backdrop2.isCoordinatesDependent ||
                 backdrop3.isCoordinatesDependent
 
+    override val version: Int get() = BackdropRecording.combine(backdrop1.version, backdrop2.version, backdrop3.version)
+
     override fun DrawScope.drawBackdrop(
         density: Density,
         coordinates: LayoutCoordinates?,
@@ -95,6 +100,8 @@ private class CombinedBackdrops(
 
     override val isCoordinatesDependent: Boolean =
         backdrops.any { it.isCoordinatesDependent }
+
+    override val version: Int get() = BackdropRecording.combine(*IntArray(backdrops.size) { backdrops[it].version })
 
     override fun DrawScope.drawBackdrop(
         density: Density,

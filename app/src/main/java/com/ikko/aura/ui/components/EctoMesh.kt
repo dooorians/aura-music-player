@@ -14,6 +14,8 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 
@@ -128,7 +130,8 @@ private object MeshClock {
 }
 
 private const val MESH_PERIOD_S = 70f
-private const val MESH_DOWN = 4
+
+internal const val MESH_DOWN = 4
 
 /**
  * The animated background (reconstructed from the reference recordings): a dark mesh of five colours drawn from the
@@ -139,7 +142,14 @@ private const val MESH_DOWN = 4
  * only it is redrawn as it moves.
  */
 @Composable
-fun EctoMesh(palette: EctoPalette, modifier: Modifier = Modifier, drifting: Boolean = true, fadeMs: Int = MeshFade.TRACK) {
+fun EctoMesh(
+    palette: EctoPalette,
+    modifier: Modifier = Modifier,
+    drifting: Boolean = true,
+    fadeMs: Int = MeshFade.TRACK,
+    /** Where the glass's picture of the background is taken (see [MeshSnapshot]). */
+    snapshot: MeshSnapshot? = null,
+) {
     val fade = tween<Color>(fadeMs)
     val ground by animateColorAsState(palette.ground, fade, label = "mesh-ground")
     val m0 by animateColorAsState(palette.mesh[0], fade, label = "mesh-0")
@@ -172,9 +182,48 @@ fun EctoMesh(palette: EctoPalette, modifier: Modifier = Modifier, drifting: Bool
     val shader = androidx.compose.runtime.remember {
         if (android.os.Build.VERSION.SDK_INT >= 33) runCatching { MeshShader() }.getOrNull() else null
     }
+    val screen = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    if (snapshot != null && android.os.Build.VERSION.SDK_INT >= 33) {
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        androidx.compose.runtime.LaunchedEffect(snapshot) {
+            // Its own shader: the one that draws the live background is set again at every frame.
+            val own = runCatching { MeshShader() }.getOrNull() ?: return@LaunchedEffect
+            var shownColours: List<Color>? = null
+            androidx.compose.runtime.snapshotFlow {
+                MeshClock.seconds.floatValue
+                listOf(ground, m0, m1, m2, m3, m4)
+            }.collect { colours ->
+                val px = screen.value
+                if (px.width <= 0 || px.height <= 0) return@collect
+                val now = android.os.SystemClock.uptimeMillis()
+                val changed = colours != shownColours
+                if (MeshSnapshot.due(now, snapshot.lastMs, changed)) {
+                    val t = MeshClock.seconds.floatValue
+                    snapshot.graphicsLayer.record(
+                        density, androidx.compose.ui.unit.LayoutDirection.Ltr,
+                        androidx.compose.ui.unit.IntSize(MeshSnapshot.sizeOf(px.width), MeshSnapshot.sizeOf(px.height)),
+                    ) {
+                        own.update(size.width, size.height, t, colours[0], colours[1], colours[2], colours[3], colours[4], colours[5])
+                        drawRect(own.brush)
+                    }
+                    shownColours = colours
+                    snapshot.lastMs = now
+                    snapshot.recorded()
+                }
+            }
+        }
+    }
     // Drawn a quarter of the screen's size into a layer of its own, then enlarged: the field has no detail to lose, and the
     // shader runs for one pixel in sixteen (at full size it took the GPU 14 ms a frame on this device).
-    Box(modifier.fillMaxSize()) {
+    Box(
+        modifier.fillMaxSize().then(
+            if (snapshot != null) {
+                Modifier
+                    .onSizeChanged { screen.value = it }
+                    .onGloballyPositioned { snapshot.layerCoordinates = it }
+            } else Modifier,
+        ),
+    ) {
     Box(
         Modifier
             .layout { measurable, constraints ->
