@@ -43,7 +43,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ikko.aura.data.model.Track
-import com.ikko.aura.ui.components.AuraButton
 import com.ikko.aura.ui.components.AuraIconButton
 import com.ikko.aura.ui.components.ButtonTone
 import com.ikko.aura.ui.components.designUnit
@@ -300,7 +299,7 @@ internal fun QueuePanel(
     }
 }
 
-/** "À suivre", the automatic radio, "Vider" and the button that closes the queue: its own controls, one row above the list. */
+/** "À suivre", the automatic radio, the bin (empties the queue) and the button that closes the queue: its own controls, one row above the list. */
 @Composable
 private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel, onClose: () -> Unit) {
     val u = designUnit()
@@ -340,13 +339,8 @@ private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel, onC
         }
         // Only offered when there is something to clear beyond the track playing.
         if (uiState.queue.size > 1) {
-            AuraButton(
-                onClick = viewModel::clearQueue,
-                tone = ButtonTone.Neutral,
-                minHeight = 36.dp,
-                contentPadding = PaddingValues(horizontal = 16.dp),
-            ) {
-                Text(text = "Vider", style = MaterialTheme.typography.labelLarge)
+            AuraIconButton(onClick = viewModel::clearQueue, tone = ButtonTone.Neutral, size = u * 88f) {
+                Icon(CupertinoIcons.Delete, contentDescription = "Vider la file d'attente", modifier = Modifier.size(u * 40f))
             }
         }
         // The way out, at the end of the row: the names and the menu are gone while the queue is up, so it is the one button that puts it away.
