@@ -1,0 +1,308 @@
+package com.ikko.aura.ui.screens.nowplaying
+
+import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.ikko.aura.data.model.Track
+import com.ikko.aura.ui.components.AuraButton
+import com.ikko.aura.ui.components.AuraIconButton
+import com.ikko.aura.ui.components.ButtonTone
+import com.ikko.aura.ui.components.designUnit
+import com.ikko.aura.ui.screens.queue.QueueList
+import com.ikko.aura.ui.theme.AuraColors
+import com.ikko.aura.ui.theme.CupertinoIcons
+import com.ikko.aura.viewmodel.PlayerUiState
+import com.ikko.aura.viewmodel.PlayerViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/** How long the names take to travel the whole way between the player and the queue's head; a part of the way takes that part. */
+internal const val QUEUE_TRAVEL_MS = 420
+
+/**
+ * How far up the names have to have been dragged for a release to go on and open the queue. Well under half: the gesture is only ever
+ * started on purpose (nothing else an upward drag on the player means), so the doubt a halfway line is for is not there.
+ */
+internal const val QUEUE_CARRY = 0.3f
+
+/** The same, the other way: a queue that is open stays so unless it was pulled most of the way back down. */
+internal const val QUEUE_KEEP_OPEN = 0.7f
+
+/** A release this fast (px/s) decides on its own, up or down, whatever the distance. */
+internal const val QUEUE_FLICK_PX_S = 450f
+
+/**
+ * Where the queue stands (0 the player, 1 the queue) after a finger has pulled it [pulledPx] up from [startProgress] (a pull down is
+ * negative). A queue with nowhere to travel (the player not measured yet) does not move: dividing by nothing would open it on the
+ * first pixel.
+ */
+internal fun queueProgressAfterDrag(startProgress: Float, pulledPx: Float, travelPx: Float): Float =
+    if (travelPx < 1f) startProgress else (startProgress + pulledPx / travelPx).coerceIn(0f, 1f)
+
+/**
+ * What a released drag settles on: the queue open (true) or the player. A flick decides alone, up or down; slower, it is the end the
+ * drag got nearest to — measured from where it started, so a queue that was open needs a real pull to close ([QUEUE_KEEP_OPEN]).
+ */
+internal fun queueSettlesOpen(progress: Float, upwardPxPerS: Float, wasOpen: Boolean): Boolean = when {
+    upwardPxPerS >= QUEUE_FLICK_PX_S -> true
+    upwardPxPerS <= -QUEUE_FLICK_PX_S -> false
+    else -> progress >= if (wasOpen) QUEUE_KEEP_OPEN else QUEUE_CARRY
+}
+
+/**
+ * Where the queue is in the player: one number from 0 (the player as it is) to 1 (the names at the top of the page, the list under
+ * them), and everything that moves reads it — the names, the scrim over the ground, the list. A finger sets it outright and a toggle
+ * animates it, so the two never write it at once ([dragging] parks the animation).
+ *
+ * Read [progress] only inside layout, draw and graphics-layer lambdas: it changes at every frame of the travel, and read in composition
+ * it would rebuild the whole player at each of them.
+ */
+@Stable
+class QueueSlide(private val scope: CoroutineScope, private val animations: () -> Boolean) {
+    /** 0 the player, 1 the queue. */
+    var progress by mutableFloatStateOf(0f)
+        private set
+
+    /** Where it is going (or has got to): the queue open. */
+    var open by mutableStateOf(false)
+        private set
+
+    /** A finger is on it right now. */
+    var dragging by mutableStateOf(false)
+        private set
+
+    /** The room the names and the list share, and what the names take of it. What is left is the distance the names travel. */
+    var regionPx by mutableIntStateOf(0)
+    var namesPx by mutableIntStateOf(0)
+
+    val travelPx: Float get() = (regionPx - namesPx).coerceAtLeast(0).toFloat()
+
+    private var job: Job? = null
+
+    fun toggle() = if (open) close() else open()
+
+    fun open() {
+        open = true
+        settle()
+    }
+
+    fun close() {
+        open = false
+        settle()
+    }
+
+    /** Gone at once, for when the player itself is leaving. */
+    fun snapClosed() {
+        job?.cancel()
+        dragging = false
+        open = false
+        progress = 0f
+    }
+
+    fun beginDrag() {
+        job?.cancel()
+        dragging = true
+    }
+
+    fun dragTo(value: Float) {
+        progress = value.coerceIn(0f, 1f)
+    }
+
+    /** The finger let go: on to [toOpen] from wherever it left off. */
+    fun endDrag(toOpen: Boolean) {
+        dragging = false
+        open = toOpen
+        settle()
+    }
+
+    private fun settle() {
+        job?.cancel()
+        val target = if (open) 1f else 0f
+        val from = progress
+        if (from == target) return
+        job = scope.launch {
+            if (animations()) {
+                animate(
+                    initialValue = from,
+                    targetValue = target,
+                    animationSpec = tween((QUEUE_TRAVEL_MS * abs(target - from)).roundToInt(), easing = FastOutSlowInEasing),
+                ) { value, _ -> progress = value }
+            }
+            progress = target
+        }
+    }
+}
+
+@Composable
+fun rememberQueueSlide(): QueueSlide {
+    val scope = rememberCoroutineScope()
+    val resolver = LocalContext.current.contentResolver
+    // The system's own "remove animations": the queue then jumps between its two places.
+    return remember(scope) {
+        QueueSlide(scope) { Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f }
+    }
+}
+
+/** How far the list has faded up while a finger is pulling it in: nothing until the names are almost half way. */
+private fun pullAlpha(progress: Float): Float = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+
+/**
+ * The queue's own part of the player: a line of titles and two actions, then the whole queue, opened on what comes next (what was
+ * played is above it, greyed).
+ *
+ * The list is composed only once the names have arrived (or while a finger is pulling it in): a lazy list with a drag state per row
+ * is the heaviest thing this page can compose, and composed on the frame the travel starts it landed on the one animation the eye is
+ * following. Held back, it is built while nothing moves, and fades up over 200 ms.
+ */
+@Composable
+internal fun QueuePanel(
+    slide: QueueSlide,
+    uiState: PlayerUiState,
+    viewModel: PlayerViewModel,
+    onRowLongClick: (Track) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val fade = remember { Animatable(0f) }
+    LaunchedEffect(slide) {
+        snapshotFlow { Triple(slide.dragging, slide.open, slide.progress >= 1f) }.collectLatest { (dragging, open, full) ->
+            when {
+                // Followed while the finger pulls, so a release at the end finds it already up.
+                dragging -> snapshotFlow { pullAlpha(slide.progress) }.collect { fade.snapTo(it) }
+                open && full -> fade.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
+                else -> fade.snapTo(0f)
+            }
+        }
+    }
+    val shown by remember(slide) { derivedStateOf { slide.dragging || (slide.open && slide.progress >= 1f) } }
+    if (!shown) return
+
+    Column(
+        modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = fade.value
+                // Rises the last few dp as it fades up.
+                translationY = (1f - slide.progress) * 26.dp.toPx()
+            }
+            .semantics { paneTitle = "À suivre" },
+    ) {
+        QueueHeading(uiState, viewModel)
+        if (uiState.queue.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Rien en cours de lecture", style = MaterialTheme.typography.bodyLarge, color = AuraColors.TextSecondary)
+            }
+            return@Column
+        }
+        // Opens on what comes next; the played tracks are above it.
+        val listState = rememberLazyListState(
+            initialFirstVisibleItemIndex = (uiState.queueIndex + 1).coerceIn(0, uiState.queue.lastIndex),
+        )
+        // Follows the playing track when the list was resting on "next" — and only then: someone browsing the history, or the end of a
+        // long queue, is not pulled back.
+        var lastIndex by remember { mutableIntStateOf(uiState.queueIndex) }
+        LaunchedEffect(uiState.queueIndex) {
+            val atNext = listState.firstVisibleItemIndex == lastIndex + 1 && listState.firstVisibleItemScrollOffset == 0
+            lastIndex = uiState.queueIndex
+            if (atNext) listState.animateScrollToItem((uiState.queueIndex + 1).coerceIn(0, uiState.queue.lastIndex))
+        }
+        QueueList(
+            uiState = uiState,
+            playerViewModel = viewModel,
+            listState = listState,
+            contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 4.dp, bottom = 12.dp),
+            onRowLongClick = onRowLongClick,
+            dimPlayed = true,
+        )
+    }
+}
+
+/** "À suivre", the automatic radio and "Vider": the queue's own controls, one row above the list. */
+@Composable
+private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel) {
+    val u = designUnit()
+    val context = LocalContext.current
+    val autoplay = uiState.autoplaySimilar
+    Row(
+        Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(u * 16f),
+    ) {
+        Text(
+            text = "À suivre",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = AuraColors.TextPrimary,
+            modifier = Modifier.weight(1f),
+        )
+        // "Lecture automatique de musique similaire": lit when the queue goes on by itself once it runs out.
+        AuraIconButton(
+            onClick = {
+                viewModel.toggleAutoplaySimilar()
+                android.widget.Toast.makeText(
+                    context,
+                    if (autoplay) "Lecture automatique de musique similaire désactivée" else "Lecture automatique de musique similaire activée",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            },
+            tone = if (autoplay) ButtonTone.Primary else ButtonTone.Neutral,
+            size = u * 88f,
+        ) {
+            Icon(
+                CupertinoIcons.Radio,
+                contentDescription = "Lecture automatique de musique similaire : " + if (autoplay) "activée" else "désactivée",
+                modifier = Modifier.size(u * 40f),
+            )
+        }
+        // Only offered when there is something to clear beyond the track playing.
+        if (uiState.queue.size > 1) {
+            AuraButton(
+                onClick = viewModel::clearQueue,
+                tone = ButtonTone.Neutral,
+                minHeight = 36.dp,
+                contentPadding = PaddingValues(horizontal = 16.dp),
+            ) {
+                Text(text = "Vider", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}

@@ -125,7 +125,6 @@ import com.ikko.aura.ui.screens.library.LibraryScreen
 import com.ikko.aura.ui.screens.lyrics.LyricsScreen
 import com.ikko.aura.ui.screens.nowplaying.NowPlayingScreen
 import com.ikko.aura.ui.screens.playlist.PlaylistScreen
-import com.ikko.aura.ui.screens.queue.QueueScreen
 import com.ikko.aura.ui.screens.search.SearchPanel
 import com.ikko.aura.ui.screens.settings.SourceOrderScreen
 import com.ikko.aura.ui.screens.ytm.RemoteAlbumScreen
@@ -263,7 +262,7 @@ class SheetCard {
         internal set
 
     /**
-     * True while the player is coming back from one of its own pages (the lyrics, the queue, an album) by a dissolve.
+     * True while the player is coming back from one of its own pages (the lyrics, an album) by a dissolve.
      * The page under the card is cut out wherever the card is, and a returning player claims the card at the very top
      * in its first frame: the page it was dissolving into vanished at once, and for the frames the player took to
      * fade in there was nothing on screen but the cover's wash — the blink on the way back.
@@ -271,7 +270,7 @@ class SheetCard {
     var passing by mutableStateOf(false)
 
     /**
-     * The player is leaving sideways (for the lyrics, the queue, an album) and [topRoute] is where it is going. The pages
+     * The player is leaving sideways (for the lyrics, an album) and [topRoute] is where it is going. The pages
      * kept under the player are put away for that time: with the card gone to the edge they were drawn whole, and for a
      * tap soon after the player had opened — before the page under it had been let go — the home page showed through the
      * player as it faded, over the background it was dissolving into.
@@ -362,7 +361,7 @@ private class SheetFlags(private val card: SheetCard) {
     var closing = false
 
     /**
-     * Set when the player leaves for a page of its own (the lyrics, the queue, an album), cleared when it is opened
+     * Set when the player leaves for a page of its own (the lyrics, an album), cleared when it is opened
      * from the pill or comes back. `opening` is only written when a transition is worked out, and stays true from the
      * last time the pill opened the player: the player coming back from the lyrics read it, took itself for a player
      * being opened from the pill, and held the card hidden at the pill — drawing the pill — until it had shown.
@@ -599,7 +598,7 @@ private fun setToCard(path: androidx.compose.ui.graphics.Path, edge: Float, size
 /** A page a trip of the hero ends on: an album, a playlist, an artist (of any source), the lyrics. */
 private fun isHeroPageRoute(route: String?): Boolean {
     if (route == null) return false
-    return route == AuraDestination.Lyrics.route || route == AuraDestination.Queue.route || HERO_PAGE_PREFIXES.any { route.startsWith(it) } ||
+    return route == AuraDestination.Lyrics.route || HERO_PAGE_PREFIXES.any { route.startsWith(it) } ||
         com.ikko.aura.navigation.isSettingsPageRoute(route)
 }
 
@@ -620,7 +619,7 @@ private fun isSheet(entry: NavBackStackEntry) = entry.destination.route == AuraD
 
 // A page that opens or closes with no trip of the hero (from the search, a menu's option, a link) does a plain, quick fade: nothing
 // slides, so nothing of the page it leaves can show through as a ghost while the other comes back. The pages that do have a trip
-// are moved by it (see HeroState); the player, the lyrics and the queue keep their own transitions below.
+// are moved by it (see HeroState); the player and the lyrics keep their own transitions below.
 private const val QUICK_FADE_MS = 150
 
 private fun quickFadeIn() = fadeIn(tween(QUICK_FADE_MS, easing = LinearEasing))
@@ -641,9 +640,9 @@ private fun pushEnter() =
 private fun isLyrics(entry: NavBackStackEntry) = entry.destination.route == AuraDestination.Lyrics.route
 private fun isLyricsOrAlbum(entry: NavBackStackEntry): Boolean {
     val route = entry.destination.route ?: return false
-    // Every page the player opens over itself: the queue, the lyrics, an album or an artist of any source. Not the settings: the
+    // Every page the player opens over itself: the lyrics, an album or an artist of any source. Not the settings: the
     // player never opens them, and what is said of these pages' transitions with the player does not apply to them.
-    return route == AuraDestination.Queue.route || (isHeroPageRoute(route) && !com.ikko.aura.navigation.isSettingsPageRoute(route))
+    return isHeroPageRoute(route) && !com.ikko.aura.navigation.isSettingsPageRoute(route)
 }
 
 // The incoming page's first frame is the heavy one (it is composed there), and the transition's clock runs through it:
@@ -819,7 +818,7 @@ fun MainLayout() {
     val playerSidewaysAlpha = remember { Animatable(1f) }
     // Whether anything of the player shows while it steps aside: the host's layout reads this (it changes once), not the fade (every frame).
     val playerSidewaysShows by remember { androidx.compose.runtime.derivedStateOf { playerSidewaysAlpha.value > 0f } }
-    // The player steps aside for a page it opens (the queue, the lyrics, an album, an artist) and comes back over it.
+    // The player steps aside for a page it opens (the lyrics, an album, an artist) and comes back over it.
     // It fades in place: it used to slide a quarter of the width as well, and on the way back that left a quarter of the
     // screen uncovered on the right (a black band) while it came in. When a trip of the hero goes with it (its cover,
     // title, artist travel), it goes and comes at once, on the copy's clock, instead of waiting out the pages' own delay.
@@ -1086,7 +1085,7 @@ fun MainLayout() {
                     if (sheetCard.owner == null && !onPlayerScreen && !isFadingRoute) return@drawWithContent
                     val comingBack = sheetCard.passing
                     // The player's card carries its own opaque ground (PlayerCoverGround) over every pixel this would
-                    // draw on during open, settled, and close. Only draw for the player's sub-screens (lyrics, queue, equaliser)
+                    // draw on during open, settled, and close. Only draw for the player's sub-screens (lyrics, equaliser)
                     // or when dissolving back from them.
                     if ((currentRoute == AuraDestination.NowPlaying.route || (sheetCard.owner != null && !sheetCard.leavingSideways)) && !comingBack) {
                         return@drawWithContent
@@ -1359,9 +1358,6 @@ fun MainLayout() {
                             TabPager(navController = navController, playerViewModel = playerViewModel, motion = pageMotion, palette = ectoPalette)
                         }
                     }
-                }
-                composable(AuraDestination.Queue.route) {
-                    UnderSheet { QueueScreen(navController = navController, playerViewModel = playerViewModel) }
                 }
                 composable(AuraDestination.Lyrics.route) {
                     val sliding = transition.currentState != androidx.compose.animation.EnterExitState.Visible ||

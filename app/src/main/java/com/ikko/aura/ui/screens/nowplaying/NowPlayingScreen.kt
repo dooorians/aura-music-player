@@ -74,6 +74,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
+import com.ikko.aura.ui.components.MediaContextHost
 import com.ikko.aura.ui.components.backdrop.GlassSettle
 import com.ikko.aura.ui.components.backdrop.LocalGlassSettle
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -206,6 +207,9 @@ private val TRANSPORT_HEIGHT = 96.dp
 private val TRANSPORT_EXTRA = TRANSPORT_HEIGHT - 56.dp - 12.dp
 /** A flick's speed, in px/s, standing in for "fast enough" when a swipe is counted by its length. */
 private const val FLICK_PX_S = 2000f
+
+/** How dark the ground is when the queue is all the way in. */
+private const val QUEUE_SCRIM_ALPHA = 0.55f
 
 /** How far a transport button sinks under the finger. */
 private const val PRESSED_SCALE = 0.96f
@@ -343,7 +347,8 @@ fun NowPlayingScreen(
     val automixOn = uiState.automixEnabled
 
     val outputMenuState = rememberGlassMenuState()
-    val queueSheet = rememberQueueSheetState()
+    // The queue lives in the player: the names travel up to the head of the page and the list comes in under them (see InlineQueue.kt).
+    val queue = rememberQueueSlide()
 
     LaunchedEffect(uiState.currentTrack?.id) {
         lyricsViewModel.loadFor(uiState.currentTrack)
@@ -444,14 +449,19 @@ fun NowPlayingScreen(
     settle.isClosing = phase == SheetPhase.Closing || phase == SheetPhase.Away
     // The system back button, the same way: without this it went to NavHost's own pop and waited like the swipe.
     BackHandler(enabled = active && phase == SheetPhase.Settled && sheetCard.owner === token) { close() }
+    // Back takes the queue away first and the player second (this handler is registered after the player's own, so it is asked first).
+    BackHandler(enabled = active && phase == SheetPhase.Settled && queue.open) { queue.close() }
     LaunchedEffect(active, phase) {
         if (!active) {
             landedRef[0] = false
+            // The queue is put away once the player is gone, so it opens on the player as it was left, not on a queue.
+            queue.snapClosed()
             return@LaunchedEffect
         }
         if (phase != SheetPhase.Settled) {
             landedRef[0] = false
-            queueSheet.snapClosed()
+            // Leaving for a page of its own, the player leaves as it is drawn at rest (the trips measure it there). Closing to the pill, it sinks as it is.
+            if (phase == SheetPhase.Away) queue.snapClosed()
             sheetCard.markReady()
         }
         sheetCard.sinking = phase == SheetPhase.Closing
@@ -627,6 +637,16 @@ fun NowPlayingScreen(
         nextTrack = uiState.queue.getOrNull(uiState.queueIndex + 1),
         solid = uiState.albumTheme.solid,
     )
+    // The ground goes darker as the queue comes in, so the list reads on any cover. Drawn, not composed: it follows the queue's progress.
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawBehind {
+                val a = queue.progress * QUEUE_SCRIM_ALPHA
+                if (a > 0f) drawRect(Color.Black.copy(alpha = a))
+            },
+    )
+    MediaContextHost(navController = navController, playerViewModel = viewModel) { queueMenu ->
     GradientScreenScaffold(applyContentInsets = true) {
         Column(
             modifier = Modifier
@@ -645,9 +665,12 @@ fun NowPlayingScreen(
                         var dx = 0f
                         var dy = 0f
                         var started = false
-                        // Set once a vertical drag has taken hold of the queue sheet: it follows the finger up, and
-                        // what the gesture means is then decided by the sheet, not by the swipe-down-to-close below.
-                        var sheetDrag = false
+                        // Set once a vertical drag has taken hold of the queue: the names follow the finger up (or back down),
+                        // and what the gesture means is then decided by the queue, not by the swipe-down-to-close below.
+                        var queueDrag = false
+                        var queueStart = 0f
+                        // Where the queue stood when the finger came down: a swipe down closes it when it is up, the player when it is not.
+                        val queueWasOpen = queue.open || queue.progress > 0.001f
                         // Set while the card follows the finger down: the player closes under it (as it opened under it),
                         // and what happens on release depends on how far and how fast it went.
                         var followClose = false
@@ -661,9 +684,17 @@ fun NowPlayingScreen(
                             if (!started && hypot(dx, dy) > slop) started = true
                             if (started) {
                                 change.consume()
-                                if (!sheetDrag && dy < 0f && abs(dy) > abs(dx)) sheetDrag = true
-                                if (sheetDrag) queueSheet.dragBy(delta.y)
-                                if (!sheetDrag && !followClose && dy > 0f && dy > abs(dx) && activeState.value && !closeRequested) {
+                                if (!queueDrag && !followClose && abs(dy) > abs(dx) && (dy < 0f || queueWasOpen) && activeState.value && !closeRequested) {
+                                    queueDrag = true
+                                    queueStart = queue.progress
+                                    queue.beginDrag()
+                                }
+                                if (queueDrag) {
+                                    // From where the slop was crossed, so the names do not jump by it at the first pixel.
+                                    val pulled = -(dy - Math.signum(dy) * slop)
+                                    queue.dragTo(queueProgressAfterDrag(queueStart, pulled, queue.travelPx))
+                                }
+                                if (!queueDrag && !followClose && dy > 0f && dy > abs(dx) && activeState.value && !closeRequested) {
                                     followClose = true
                                     sheetCard.holding = true
                                 }
@@ -671,6 +702,12 @@ fun NowPlayingScreen(
                                     sheetCard.dragTo((dy / composeView.height.coerceAtLeast(1)).coerceIn(0f, sheetCard.restEdge))
                                 }
                             }
+                        }
+                        if (queueDrag) {
+                            // Up is positive here: the queue opens when the finger was going up.
+                            val upward = -tracker.calculateVelocity().y
+                            queue.endDrag(if (lifted) queueSettlesOpen(queue.progress, upward, queueWasOpen) else queueWasOpen)
+                            return@awaitEachGesture
                         }
                         if (followClose) {
                             val vy = tracker.calculateVelocity().y
@@ -698,8 +735,7 @@ fun NowPlayingScreen(
                         }
                         if (!started) return@awaitEachGesture
                         when {
-                            !lifted -> if (sheetDrag) queueSheet.settle(0f)
-                            sheetDrag -> queueSheet.settle(if (dy <= -threshold) -FLICK_PX_S else 0f)
+                            !lifted -> Unit
                             abs(dx) > abs(dy) && dx <= -threshold -> viewModel.skipNext()
                             abs(dx) > abs(dy) && dx >= threshold -> viewModel.skipPrevious()
                             dy >= threshold -> close()
@@ -708,7 +744,7 @@ fun NowPlayingScreen(
                 }
                 .semantics {
                     customActions = listOf(
-                        CustomAccessibilityAction("Ouvrir la file d'attente") { queueSheet.open(); true },
+                        CustomAccessibilityAction(if (queue.open) "Fermer la file d'attente" else "Ouvrir la file d'attente") { queue.toggle(); true },
                     )
                 }
                 // The side margin is on each block rather than here, so the seek bar alone can span the screen's
@@ -740,29 +776,28 @@ fun NowPlayingScreen(
                 )
                 PlayerRoundButton(
                     icon = CupertinoIcons.Queue,
-                    contentDescription = "Ouvrir la file d'attente",
-                    onClick = QueueClick@{
-                        if (sheetCard.cardTop <= 10f) {
-                            val playing = uiState.currentTrack
-                            if (playing != null && !heroState.beginFromPlayer(
-                                    key = "queue",
-                                    uri = playing.artworkUri,
-                                    cacheKey = playing.albumId.toString(),
-                                    cover = groundCoverRect(),
-                                    picture = groundPicture.value?.baked,
-                                    title = null,
-                                    sub = null,
-                                )
-                            ) return@QueueClick
-                            onNavigateFromPlayerState.value(AuraDestination.Queue.route)
-                        }
-                    },
+                    contentDescription = if (queue.open) "Fermer la file d'attente" else "Ouvrir la file d'attente",
+                    onClick = { if (sheetCard.cardTop <= 10f) queue.toggle() },
                     left = false,
                 )
             }
 
-            Box(Modifier.weight(1f).padding(horizontal = SCREEN_PADDING).offset(y = TRANSPORT_EXTRA), contentAlignment = Alignment.BottomStart) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .padding(horizontal = SCREEN_PADDING)
+                    .offset(y = TRANSPORT_EXTRA)
+                    // The room the names and the queue share: the names travel its height, less their own, to stand at its head.
+                    .onSizeChanged { queue.regionPx = it.height },
+                contentAlignment = Alignment.BottomStart,
+            ) {
                 androidx.compose.runtime.key(backEpoch) {
+                // Wraps the names only, so that what moves is the block and not the panel's own layout.
+                Box(
+                    Modifier
+                        .onSizeChanged { queue.namesPx = it.height }
+                        .graphicsLayer { translationY = -queue.progress * queue.travelPx },
+                ) {
                 HeroPanel(
                     currentTrack = uiState.currentTrack,
                     queueIndex = uiState.queueIndex,
@@ -775,6 +810,8 @@ fun NowPlayingScreen(
                     onAutomixToggle = viewModel::toggleAutomix,
                     onOpenAlbum = HeroPanelOpenAlbum@{ albumId ->
                         val playing = uiState.currentTrack
+                        // With the queue up, the names are its head: a tap on them takes the queue away (the trips leave from the player at rest).
+                        if (queue.open || queue.progress > 0.001f) { queue.close(); return@HeroPanelOpenAlbum }
                         if (sheetCard.cardTop <= 10f) {
                             if (playing != null && YtmLibrary.isStreamed(playing)) {
                                 // A streamed song's album is the source's: the one it came through, or else the one found by its name.
@@ -800,6 +837,7 @@ fun NowPlayingScreen(
                     heroUiAlpha = { heroState.playerUiAlpha() },
                     onOpenArtist = HeroPanelOpenArtist@{ artistId ->
                         val playing = uiState.currentTrack
+                        if (queue.open || queue.progress > 0.001f) { queue.close(); return@HeroPanelOpenArtist }
                         if (sheetCard.cardTop <= 10f) {
                             if (playing != null && YtmLibrary.isStreamed(playing)) {
                                 if (!startArtistTrip(playing, artistId)) return@HeroPanelOpenArtist
@@ -812,6 +850,15 @@ fun NowPlayingScreen(
                     },
                 )
                 }
+                }
+                // The queue, under the names where they have travelled to.
+                QueuePanel(
+                    slide = queue,
+                    uiState = uiState,
+                    viewModel = viewModel,
+                    onRowLongClick = queueMenu::show,
+                    modifier = Modifier.padding(top = with(androidx.compose.ui.platform.LocalDensity.current) { queue.namesPx.toDp() }),
+                )
             }
 
             // Above the playback row in the stacking order: where their touch areas overlap — the transport reaches up under
@@ -837,6 +884,7 @@ fun NowPlayingScreen(
                         pauseAnimation = { !activeState.value || sheetCard.frozen || leavingSidewaysState.value },
                         heroAnchor = null,
                         onClick = LyricStripClick@{
+                            if (queue.open || queue.progress > 0.001f) { queue.close(); return@LyricStripClick }
                             if (sheetCard.cardTop <= 10f) {
                                 val playing = uiState.currentTrack
                                 if (playing != null && !heroState.beginFromPlayer(
@@ -899,8 +947,8 @@ fun NowPlayingScreen(
 
         }
     }
+    }
         }
-    QueueSheet(queueSheet, uiState, viewModel, navController)
     }
     }
 }
