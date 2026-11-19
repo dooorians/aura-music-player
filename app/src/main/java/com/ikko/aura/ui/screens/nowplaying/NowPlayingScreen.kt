@@ -32,7 +32,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -1284,6 +1284,9 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
             groundCache.trimTo(GROUND_KEPT_CLOSED)
             return@LaunchedEffect
         }
+        // Not while the player is opening: with the cache emptied by a run of skips behind it, the eight pictures made at once took the cores the
+        // opening animation needs (a tenth of its frames late, against one in fifty with them ready).
+        kotlinx.coroutines.delay(GROUND_OPEN_SETTLE_MS)
         androidx.compose.runtime.snapshotFlow { tracks }.conflate().collect { (_, ahead) ->
             // Together, and without waiting for them: a picture takes 80 to 100 ms to make, and a run of skips asks for more than one in that time (and
             // for the one after them before these are done).
@@ -1317,6 +1320,9 @@ private val groundCache = object {
 
 /** Long enough that the work is not done in the middle of a track change. */
 private const val GROUND_PREFETCH_DELAY_MS = 300L
+
+/** How long the player has been open before the pictures ahead are made: longer than its opening animation. */
+private const val GROUND_OPEN_SETTLE_MS = 900L
 
 /** How long after the player closes the pictures made ahead are given up, and how many are kept then. */
 private const val GROUND_TRIM_DELAY_MS = 3_000L
@@ -1410,6 +1416,9 @@ private fun HeroPanel(
                             maxLines = 1,
                             overflow = TextOverflow.Clip,
                             modifier = Modifier
+                                // The line is as tall as its line height whatever the script: a font that stands in for
+                                // the letters (Japanese...) is taller, and it raised the names and the buttons beside them.
+                                .height(designUnit() * 76f)
                                 .then(
                                     if (shown != null) {
                                         Modifier
@@ -1440,6 +1449,7 @@ private fun HeroPanel(
                             maxLines = 1,
                             overflow = TextOverflow.Clip,
                             modifier = Modifier
+                                .height(designUnit() * 46f)
                                 .then(
                                     if (shown != null) {
                                         Modifier
