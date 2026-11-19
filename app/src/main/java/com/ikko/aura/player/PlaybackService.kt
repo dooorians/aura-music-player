@@ -452,7 +452,36 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
+    private val notificationHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var notificationUpdatedAt = 0L
+    private var pendingNotification: Runnable? = null
+
+    /**
+     * The notification is built at most once in [NotificationBurst.GAP_MS] while the songs change, the last request of a burst being the one that is
+     * made (see [NotificationBurst]).
+     */
+    @androidx.annotation.OptIn(UnstableApi::class)
+    override fun onUpdateNotificationAsync(session: MediaSession, startInForegroundRequired: Boolean): com.google.common.util.concurrent.ListenableFuture<Void?> {
+        val now = android.os.SystemClock.uptimeMillis()
+        pendingNotification?.let(notificationHandler::removeCallbacks)
+        pendingNotification = null
+        val wait = NotificationBurst.waitMs(now, notificationUpdatedAt)
+        if (wait <= 0L) {
+            notificationUpdatedAt = now
+            return super.onUpdateNotificationAsync(session, startInForegroundRequired)
+        }
+        val later = Runnable {
+            pendingNotification = null
+            notificationUpdatedAt = android.os.SystemClock.uptimeMillis()
+            super.onUpdateNotificationAsync(session, startInForegroundRequired)
+        }
+        pendingNotification = later
+        notificationHandler.postDelayed(later, wait)
+        return com.google.common.util.concurrent.Futures.immediateVoidFuture()
+    }
+
     override fun onDestroy() {
+        notificationHandler.removeCallbacksAndMessages(null)
         audioOutputMonitor.stop()
         clearListener()
         recovery.release()

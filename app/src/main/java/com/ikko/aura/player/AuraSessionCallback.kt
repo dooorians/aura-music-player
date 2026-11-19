@@ -26,6 +26,25 @@ class AuraSessionCallback(
     private val scope: CoroutineScope,
 ) : MediaSession.Callback {
 
+    /**
+     * Everything to every controller, as the default is, except the queue to the one that makes the notification.
+     *
+     * The commands of that controller are the ones media3 gives to the platform's session (the lock screen, the output switcher, a Bluetooth car
+     * stereo), and with the queue among them it republishes the whole queue there at every change of the timeline, which is at every song skipped: a
+     * description of each song through a parcel and a call to the system, on the main thread, and the longer the queue the longer it takes (a ninth of
+     * the main thread's time while skipping a library of a thousand songs, in frames of 30 to 60 ms). What those show is the song playing, its buttons and
+     * its progress, which they keep getting; only a list of what comes next, which a car stereo might have offered, is not told. The notification itself
+     * needs no queue: it is made of the song playing and of what the player can do.
+     */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+        if (!session.isMediaNotificationController(controller)) return super.onConnect(session, controller)
+        return MediaSession.ConnectionResult.accept(
+            MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS,
+            MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon().remove(androidx.media3.common.Player.COMMAND_GET_TIMELINE).build(),
+        )
+    }
+
     override fun onAddMediaItems(
         mediaSession: MediaSession,
         controller: MediaSession.ControllerInfo,
