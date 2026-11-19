@@ -43,7 +43,13 @@ object AlbumIdentity {
      * The record an album is, whatever edition it is listed in: "Album", "Album (Deluxe Edition)", "Album - Remastered 2011" and "Album (Expanded)"
      * share a key, "Album (Live)" and "Album (Remixes)" do not. What the Home shows once, and what the library already has.
      */
-    fun recordKey(title: String): String {
+    fun recordKey(title: String): String = RECORD_KEYS.getOrPut(title, ::workOutRecordKey)
+
+    // The same titles are asked about again and again (each Home is arranged anew at every change of song, from albums made anew): a pure function of the
+    // title, with a Normalizer and five regular expressions in it, which took more than a quarter of the processor while skipping.
+    private val RECORD_KEYS = com.ikko.aura.util.BoundedCache<String, String>(8192)
+
+    private fun workOutRecordKey(title: String): String {
         var s = java.text.Normalizer.normalize(title, java.text.Normalizer.Form.NFKD).replace(FOLD, "").lowercase()
         s = BRACKETS.replace(s) { m -> if (isEditionNote(m.value)) " " else m.value }
         s = DASH_SUFFIX.replace(s) { m -> if (isEditionNote(m.groupValues[1])) "" else m.value }

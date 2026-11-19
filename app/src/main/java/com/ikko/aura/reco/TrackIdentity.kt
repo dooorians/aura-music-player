@@ -38,7 +38,12 @@ object TrackIdentity {
      * The title with every bracketed part and "- suffix" removed: "Alterlife (Seiho Remix)" and "Alterlife" share a base.
      * Used to tell a remix, a live cut or an acoustic take of a song the listener has from a song they do not.
      */
-    fun baseKey(title: String): String {
+    fun baseKey(title: String): String = BASE_KEYS.getOrPut(title, ::workOutBaseKey)
+
+    // Asked again and again about the same titles (see AlbumIdentity.recordKey).
+    private val BASE_KEYS = com.ikko.aura.util.BoundedCache<String, String>(8192)
+
+    private fun workOutBaseKey(title: String): String {
         var s = Normalizer.normalize(HtmlText.decode(title), Normalizer.Form.NFKD).replace(DIACRITICS, "").lowercase()
         s = BRACKETED.replace(s, " ")
         s = SUFFIX_DASH.replace(s, "")

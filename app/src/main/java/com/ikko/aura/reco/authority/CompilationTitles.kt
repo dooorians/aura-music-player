@@ -50,10 +50,13 @@ object CompilationTitles {
 
     fun isBlacklisted(title: String): Boolean = BLACKLIST.containsMatchIn(title)
 
-    fun matches(title: String): Boolean {
+    fun matches(title: String): Boolean = MATCHES.getOrPut(title) {
         val t = title.lowercase().trim()
-        return t.isNotEmpty() && (KEYWORDS.any { t.contains(it) } || isBlacklisted(t))
+        t.isNotEmpty() && (KEYWORDS.any { t.contains(it) } || isBlacklisted(t))
     }
+
+    // Asked again and again about the same titles (see AlbumIdentity.recordKey): every keyword, then a regular expression.
+    private val MATCHES = com.ikko.aura.util.BoundedCache<String, Boolean>(8192)
 
     /** Like [matches], except for a blacklisted form [requested] itself carries: asking for "Cover Songs" is not asking for it to be hidden. */
     fun matches(title: String, requested: String): Boolean {

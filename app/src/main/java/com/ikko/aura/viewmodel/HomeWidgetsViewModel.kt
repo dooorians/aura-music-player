@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import com.ikko.aura.util.coalesced
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
@@ -719,10 +720,12 @@ class HomeWidgetsViewModel @Inject constructor(
     val uiState: StateFlow<ForYouUiState> = combine(
         repository.tracks,
         repository.albums,
-        recentlyPlayedTracker.recentAlbumIds,
+        // At most once a second while the songs change (a few a second when skipping): the whole Home is arranged anew at each of these, and that
+        // took a third of the processor, on the very threads the screen needs.
+        recentlyPlayedTracker.recentAlbumIds.coalesced(RECENTS_GAP_MS),
         favoritesStore.favoriteAlbumIds,
-        recentlyPlayedTracker.playCounts,
-        recentlyPlayedTracker.recentTrackIds,
+        recentlyPlayedTracker.playCounts.coalesced(RECENTS_GAP_MS),
+        recentlyPlayedTracker.recentTrackIds.coalesced(RECENTS_GAP_MS),
         ytmLibrary.observeDoneKeys(),
         ytmLibrary.observeKept(),
         playlistRepository.playlists,
@@ -1388,6 +1391,9 @@ class HomeWidgetsViewModel @Inject constructor(
 private val CHART_GENRES = listOf(132, 152, 116, 106, 113, 169, 464, 144, 466, 98, 153, 2)
 
 /** How many of the chosen artists have their albums looked up. */
+/** How often the Home may be arranged anew for the songs the listener plays, in milliseconds. */
+private const val RECENTS_GAP_MS = 1_000L
+
 private const val CHOSEN_ARTISTS_ASKED = 48
 
 /** The artists the listener plays beyond the chosen ones, how many anchors and rotated neighbours are asked. */

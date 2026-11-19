@@ -53,7 +53,13 @@ object ArtistNames {
      * names that come from a source's credit line ("A & B"); a library's own artist field keeps it ("Simon & Garfunkel").
      * The one place this is decided, so every table that is keyed by artist agrees on who the artist is.
      */
-    fun primary(raw: String, beforeAmpersand: Boolean = false): String {
+    fun primary(raw: String, beforeAmpersand: Boolean = false): String =
+        PRIMARIES.getOrPut(if (beforeAmpersand) "&$raw" else "=$raw") { workOutPrimary(raw, beforeAmpersand) }
+
+    // Asked about again and again with the same names (see AlbumIdentity.recordKey).
+    private val PRIMARIES = com.ikko.aura.util.BoundedCache<String, String>(8192)
+
+    private fun workOutPrimary(raw: String, beforeAmpersand: Boolean): String {
         var s = raw.substringBefore(',').replace(FEATURING, "")
         if (beforeAmpersand) s = s.substringBefore(" &")
         return s.trim()
@@ -77,8 +83,10 @@ object ArtistNames {
     }
 
     /** The artists a raw artist field names, as keys, without duplicates and without blanks. */
-    fun split(raw: String): List<String> =
-        raw.split(SEPARATORS).map(::key).filter { it.isNotEmpty() }.distinct()
+    fun split(raw: String): List<String> = SPLITS.getOrPut(raw) { raw.split(SEPARATORS).map(::key).filter { it.isNotEmpty() }.distinct() }
+
+    // Asked again and again with the same fields (see AlbumIdentity.recordKey): a regular expression for each, and a key for each of its artists.
+    private val SPLITS = com.ikko.aura.util.BoundedCache<String, List<String>>(8192)
 
     /** The artists a title credits ("Song (feat. B & C)"), as keys. */
     fun featuredIn(title: String): List<String> =

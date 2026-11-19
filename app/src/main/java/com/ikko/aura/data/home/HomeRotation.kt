@@ -429,8 +429,9 @@ object HomeRotation {
 
     /** Discovery rows (`scene:*`, `family:*`, `tag:*`, `mood:*`, `decade`, `tastemix`): place new/unknown artists ahead of already-known ones. */
     private fun discoveryRanked(albums: List<SectionAlbum>, c: RotationContext, key: String, fitOf: (SectionAlbum) -> Double): List<SectionAlbum> =
-        albums.sortedWith(
-            compareByDescending<SectionAlbum> {
+        rankedOnce(
+            albums,
+            rank = {
                 val isKnown = creditKeys(it).any { k -> k in c.knownArtists }
                 val tier = when {
                     !isKnown && tie(it, c) >= 0.8 -> 3
@@ -438,13 +439,25 @@ object HomeRotation {
                     else -> 0
                 }
                 tier * 10 + (fitOf(it) * 3).toInt()
-            }.thenBy { hash(c.seed, key + it.key) },
+            },
+            tie = { hash(c.seed, key + it.key) },
         )
+
+    /**
+     * [items] best [rank] first, equals by [tie] (lowest first). Each is ranked once: a sort asks for the rank of both of the two it compares, about
+     * n·log n times, and ranking an album is a handful of regular expressions (its artists' keys, their tags): opening the Home again at each change
+     * of song, a few songs a second when skipping, it took more than a third of the processor and made the screen lose frames.
+     */
+    internal fun <T> rankedOnce(items: List<T>, rank: (T) -> Int, tie: (T) -> Long): List<T> {
+        val keyed = items.map { Triple(it, rank(it), tie(it)) }
+        return keyed.sortedWith(compareByDescending<Triple<T, Int, Long>> { it.second }.thenBy { it.third }).map { it.first }
+    }
 
     /** The albums best first (used for rows like "En concert" where known artists come first), rotating equals by [key]. */
     private fun ranked(albums: List<SectionAlbum>, c: RotationContext, key: String, fitOf: (SectionAlbum) -> Double): List<SectionAlbum> =
-        albums.sortedWith(
-            compareByDescending<SectionAlbum> {
+        rankedOnce(
+            albums,
+            rank = {
                 val score = 0.5 * tie(it, c) + 0.5 * fitOf(it)
                 when {
                     score >= 0.90 -> 3
@@ -452,7 +465,8 @@ object HomeRotation {
                     score >= 0.55 -> 1
                     else -> 0
                 }
-            }.thenBy { hash(c.seed, key + it.key) },
+            },
+            tie = { hash(c.seed, key + it.key) },
         )
 
     private fun artistKey(artist: String) = ArtistNames.primaryKey(artist)
