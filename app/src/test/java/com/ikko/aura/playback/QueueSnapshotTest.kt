@@ -17,6 +17,18 @@ class QueueSnapshotTest {
     }
 
     @Test
+    fun `the songs the automatic playback added are still told apart after a round trip, and an old snapshot has none`() {
+        val written = QueueSnapshot(
+            listOf(QueueSnapshot.Entry("a"), QueueSnapshot.Entry("b", autoplay = true), QueueSnapshot.Entry("c", autoplay = true)),
+            index = 0, positionMs = 0L,
+        )
+        assertEquals(listOf(false, true, true), QueueSnapshot.fromJson(written.toJson())!!.items.map { it.autoplay })
+        // Written before the flag existed: nothing in it, nothing recommended.
+        val old = """{"items":[{"id":"a","title":"t"},{"id":"b"}],"index":0,"positionMs":0}"""
+        assertEquals(listOf(false, false), QueueSnapshot.fromJson(old)!!.items.map { it.autoplay })
+    }
+
+    @Test
     fun `nothing written, garbage and an empty queue are all no snapshot`() {
         assertNull(QueueSnapshot.fromJson(null))
         assertNull(QueueSnapshot.fromJson(""))

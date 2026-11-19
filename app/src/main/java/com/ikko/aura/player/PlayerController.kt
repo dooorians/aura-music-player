@@ -215,12 +215,26 @@ class PlayerController @Inject constructor(
     /**
      * Puts a saved queue back without playing it: loaded, and paused where it was left. [playQueue] always plays.
      */
-    fun restoreQueue(tracks: List<Track>, startIndex: Int, startPositionMs: Long, shuffle: Boolean, repeatMode: Int) {
+    fun restoreQueue(
+        tracks: List<Track>,
+        startIndex: Int,
+        startPositionMs: Long,
+        shuffle: Boolean,
+        repeatMode: Int,
+        /** Whether the entry at an index was added by the automatic playback of similar music: its origin is kept. */
+        autoplay: (Int) -> Boolean = { false },
+    ) {
         if (tracks.isEmpty()) return
         val player = player ?: return
         player.shuffleModeEnabled = false
         player.repeatMode = repeatMode
-        player.setMediaItems(tracks.map(::toMediaItem), startIndex, startPositionMs)
+        player.setMediaItems(
+            tracks.mapIndexed { i, track ->
+                toMediaItem(track, if (autoplay(i)) com.ikko.aura.reco.PlayOrigin.AUTOPLAY else com.ikko.aura.reco.PlayOrigin.QUEUE)
+            },
+            startIndex,
+            startPositionMs,
+        )
         player.prepare()
     }
 

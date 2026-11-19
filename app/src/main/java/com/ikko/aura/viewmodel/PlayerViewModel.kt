@@ -153,7 +153,8 @@ class PlayerViewModel @Inject constructor(
                         .getOrDefault(emptyList())
                 }
                 // Not if something else was started meanwhile.
-                if (next.isNotEmpty() && _uiState.value.currentTrack?.id == state.currentTrack.id) {
+                // (and not if the option was turned off while they were being found)
+                if (next.isNotEmpty() && _uiState.value.currentTrack?.id == state.currentTrack.id && _uiState.value.autoplaySimilar) {
                     addToQueue(next, origin = com.ikko.aura.reco.PlayOrigin.AUTOPLAY)
                 }
             } finally { refilling = false }
@@ -557,10 +558,14 @@ class PlayerViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            var wasOn: Boolean? = null
             settingsStore.autoplaySimilarEnabled.collect { enabled ->
                 _uiState.update { it.copy(autoplaySimilar = enabled) }
                 // Turned on mid-queue: the queue is topped up now, not at the next song.
                 if (enabled) refillIfNeeded()
+                // Turned off: what it had added and has not played yet goes (the song playing goes on). Not at start-up, where the setting is only read.
+                if (wasOn == true && !enabled) removeUpcomingRecommendations()
+                wasOn = enabled
             }
         }
         viewModelScope.launch {
@@ -621,6 +626,10 @@ class PlayerViewModel @Inject constructor(
     private suspend fun adoptExistingQueue(player: Player) {
         if (player.mediaItemCount == 0) return
         val ids = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+        // Which of them the automatic playback added (the player's items carry it): kept, so the queue's list can set them apart.
+        val addedByAutoplay = (0 until player.mediaItemCount).map {
+            player.getMediaItemAt(it).mediaMetadata.extras?.getString(com.ikko.aura.player.ListenExtras.ORIGIN) == com.ikko.aura.reco.PlayOrigin.AUTOPLAY.name
+        }
         val byId = resolveQueueEntries(
             ids = ids,
             idOf = Track::id,
@@ -637,10 +646,13 @@ class PlayerViewModel @Inject constructor(
         val keys = entryKeys.fresh(queue.size)
         originalQueue = queue
         originalQueueKeys = keys
+        // The entries that stayed, in order, are the ones `queue` holds: their flags, the same way.
+        val keptFlags = ids.indices.filter { ids[it] in byId }.map { addedByAutoplay[it] }
         _uiState.update {
             it.copy(
                 queue = queue,
                 queueKeys = keys,
+                autoplayKeys = keys.filterIndexed { i, _ -> keptFlags.getOrNull(i) == true }.toSet(),
                 queueIndex = index,
                 currentTrack = queue[index],
                 isPlaying = player.isPlaying,
@@ -685,6 +697,7 @@ class PlayerViewModel @Inject constructor(
             it.copy(
                 queue = queue,
                 queueKeys = keys,
+                autoplayKeys = keys.filterIndexed { i, _ -> snapshot.items[i].autoplay }.toSet(),
                 queueIndex = snapshot.index,
                 currentTrack = track,
                 isPlaying = false,
@@ -694,7 +707,7 @@ class PlayerViewModel @Inject constructor(
         }
         _positionMs.value = snapshot.positionMs
         _durationMs.value = track.durationMs
-        playerController.restoreQueue(queue, snapshot.index, snapshot.positionMs, snapshot.shuffle, snapshot.repeat)
+        playerController.restoreQueue(queue, snapshot.index, snapshot.positionMs, snapshot.shuffle, snapshot.repeat, autoplay = { snapshot.items[it].autoplay })
         extractPalette(track)
     }
 
@@ -1036,6 +1049,18 @@ class PlayerViewModel @Inject constructor(
             originalQueueKeys = listOf(key)
             state.copy(queue = listOf(current), queueKeys = listOf(key), queueIndex = 0)
         }
+    }
+
+    /**
+     * The songs the automatic playback of similar music added and that have not played yet, out of the queue: the option is off, and they are not wanted.
+     * From the last to the first, so that every index still holds when it is used.
+     */
+    private fun removeUpcomingRecommendations() {
+        val state = _uiState.value
+        (state.queueIndex + 1 until state.queue.size)
+            .filter { state.queueKeys.keyAt(it) in state.autoplayKeys }
+            .asReversed()
+            .forEach(::removeFromQueue)
     }
 
     fun removeFromQueue(index: Int) {

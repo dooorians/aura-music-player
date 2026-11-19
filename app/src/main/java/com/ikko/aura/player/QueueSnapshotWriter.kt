@@ -99,6 +99,7 @@ class QueueSnapshotWriter(
                 title = item.mediaMetadata.title?.toString().orEmpty(),
                 artist = item.mediaMetadata.artist?.toString().orEmpty(),
                 album = item.mediaMetadata.albumTitle?.toString().orEmpty(),
+                autoplay = item.mediaMetadata.extras?.getString(ListenExtras.ORIGIN) == com.ikko.aura.reco.PlayOrigin.AUTOPLAY.name,
             )
         }
         entriesDirty = false

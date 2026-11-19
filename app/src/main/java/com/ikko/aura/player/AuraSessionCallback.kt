@@ -112,6 +112,12 @@ class AuraSessionCallback(
                         .setTitle(entry.title.ifEmpty { null })
                         .setArtist(entry.artist.ifEmpty { null })
                         .setAlbumTitle(entry.album.ifEmpty { null })
+                        // Kept, so that what the automatic playback added is still told apart once the queue is written again.
+                        .apply {
+                            if (entry.autoplay) {
+                                setExtras(android.os.Bundle().apply { putString(ListenExtras.ORIGIN, com.ikko.aura.reco.PlayOrigin.AUTOPLAY.name) })
+                            }
+                        }
                         .build(),
                 )
                 .build()

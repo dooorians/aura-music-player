@@ -24,6 +24,8 @@ data class QueueSnapshot(
         val title: String = "",
         val artist: String = "",
         val album: String = "",
+        /** Added by the automatic playback of similar music: the queue's list sets these apart as recommendations, and must still after a restart. */
+        val autoplay: Boolean = false,
     )
 
     /**
