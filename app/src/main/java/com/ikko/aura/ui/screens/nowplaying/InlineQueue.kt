@@ -113,6 +113,14 @@ class QueueSlide(private val scope: CoroutineScope, private val animations: () -
     var dragging by mutableStateOf(false)
         private set
 
+    /**
+     * The queue was pulled in or out by a finger and has not yet got back to the player: the list is then built and shown by the progress
+     * itself (up with it, down with it), and not held back until the names have arrived. Dropping out when the finger lets go, and coming back
+     * when the travel ends, was a blink.
+     */
+    var follows by mutableStateOf(false)
+        private set
+
     /** The room the names and the list share, and what the names take of it. What is left is the distance the names travel. */
     var regionPx by mutableIntStateOf(0)
     var namesPx by mutableIntStateOf(0)
@@ -137,6 +145,7 @@ class QueueSlide(private val scope: CoroutineScope, private val animations: () -
     fun snapClosed() {
         job?.cancel()
         dragging = false
+        follows = false
         open = false
         progress = 0f
     }
@@ -144,6 +153,7 @@ class QueueSlide(private val scope: CoroutineScope, private val animations: () -
     fun beginDrag() {
         job?.cancel()
         dragging = true
+        follows = true
     }
 
     fun dragTo(value: Float) {
@@ -161,7 +171,10 @@ class QueueSlide(private val scope: CoroutineScope, private val animations: () -
         job?.cancel()
         val target = if (open) 1f else 0f
         val from = progress
-        if (from == target) return
+        if (from == target) {
+            if (target == 0f) follows = false
+            return
+        }
         job = scope.launch {
             if (animations()) {
                 animate(
@@ -171,6 +184,7 @@ class QueueSlide(private val scope: CoroutineScope, private val animations: () -
                 ) { value, _ -> progress = value }
             }
             progress = target
+            if (target == 0f) follows = false
         }
     }
 }
@@ -206,16 +220,21 @@ internal fun QueuePanel(
 ) {
     val fade = remember { Animatable(0f) }
     LaunchedEffect(slide) {
-        snapshotFlow { Triple(slide.dragging, slide.open, slide.progress >= 1f) }.collectLatest { (dragging, open, full) ->
+        snapshotFlow { slide.follows to (slide.open && slide.progress >= 1f) }.collectLatest { (follows, settled) ->
             when {
-                // Followed while the finger pulls, so a release at the end finds it already up.
-                dragging -> snapshotFlow { pullAlpha(slide.progress) }.collect { fade.snapTo(it) }
-                open && full -> fade.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
+                // Pulled by a finger (and until it is back at the player): up and down with the progress, with no step between the drag and the travel.
+                follows -> snapshotFlow { pullAlpha(slide.progress) }.collect { fade.snapTo(it) }
+                // Opened by the menu or the button: built once the names have arrived, then faded up.
+                settled -> fade.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
                 else -> fade.snapTo(0f)
             }
         }
     }
-    val shown by remember(slide) { derivedStateOf { slide.dragging || (slide.open && slide.progress >= 1f) } }
+    val shown by remember(slide) {
+        derivedStateOf {
+            if (slide.follows) slide.dragging || slide.progress > 0.01f else slide.open && slide.progress >= 1f
+        }
+    }
     if (!shown) return
 
     Column(
@@ -247,10 +266,14 @@ internal fun QueuePanel(
             lastIndex = uiState.queueIndex
             if (atNext) listState.animateScrollToItem((uiState.queueIndex + 1).coerceIn(0, uiState.queue.lastIndex))
         }
+        // Taking touches only once it has arrived: the finger that pulled the queue in is still on it, and the list, built under that finger,
+        // scrolled with the pull.
+        val arrived by remember(slide) { derivedStateOf { !slide.dragging && slide.open && slide.progress >= 1f } }
         QueueList(
             uiState = uiState,
             playerViewModel = viewModel,
             listState = listState,
+            userScrollEnabled = arrived,
             contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = 56.dp),
             onRowLongClick = onRowLongClick,
             modifier = Modifier.fadingEdges(top = 10.dp, bottom = 72.dp),

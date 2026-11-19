@@ -61,6 +61,8 @@ fun QueueList(
     modifier: Modifier = Modifier,
     /** Greys what is behind the playing entry: heard, until it is played again (then it is the playing one). */
     dimPlayed: Boolean = false,
+    /** False while the queue is still coming in under a finger: the list then must not scroll with the pull that brings it. */
+    userScrollEnabled: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
 
@@ -86,6 +88,7 @@ fun QueueList(
         state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = contentPadding,
+        userScrollEnabled = userScrollEnabled,
     ) {
         itemsIndexed(uiState.queue, key = { index, _ -> uiState.queueKeys.keyAt(index) }, contentType = { _, _ -> "queue_entry" }) { index, track ->
             // The row's position as it is now: the drag below outlives the moves it makes, and its gesture block is

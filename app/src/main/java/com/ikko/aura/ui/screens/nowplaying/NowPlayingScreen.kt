@@ -208,6 +208,9 @@ private val TRANSPORT_EXTRA = TRANSPORT_HEIGHT - 56.dp - 12.dp
 /** A flick's speed, in px/s, standing in for "fast enough" when a swipe is counted by its length. */
 private const val FLICK_PX_S = 2000f
 
+/** How far the names rise as they leave. */
+private val QUEUE_NAMES_RISE = 24.dp
+
 /** How far the lyric line and the bar sink towards the buttons as they leave. */
 private val QUEUE_BARS_DROP = 28.dp
 
@@ -751,25 +754,28 @@ fun NowPlayingScreen(
                 Modifier
                     .weight(1f)
                     .padding(horizontal = SCREEN_PADDING)
-                    .offset(y = TRANSPORT_EXTRA)
-                    // The room the names and the queue share: the names travel its height, less their own, to stand at its head.
+                    // The room the names and the queue share. The queue has all of it, from just under the status bar to just above the buttons.
                     .onSizeChanged { queue.regionPx = it.height },
                 contentAlignment = Alignment.BottomStart,
             ) {
                 androidx.compose.runtime.key(backEpoch) {
-                // Wraps the names only, so that what moves is the block and not the panel's own layout.
+                // Wraps the names only (title, artist and the two buttons), so that what moves is the block and not the panel's own layout.
+                // Drawn TRANSPORT_EXTRA lower than it is laid out, as the room always was.
                 Box(
                     Modifier
+                        .offset(y = TRANSPORT_EXTRA)
                         .onSizeChanged { queue.namesPx = it.height }
-                        // The height it travels is read from the constraints of the very pass that places it (the room it has, less its own),
-                        // so a change in the room — the lyric line and the bar leaving it — never shows a frame of the names in the wrong place.
+                        // They leave as the queue comes in: faded out (a little ahead of it) and lifted a few dp, and once it is all the way in
+                        // they are not placed at all, so nothing of them can take a touch meant for the list.
                         .layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints)
-                            // The room is drawn TRANSPORT_EXTRA lower than it is laid out (its own offset): that too is travelled, so the names
-                            // stand at the very top of the page, under the status bar.
-                            val travel = (constraints.maxHeight - placeable.height).coerceAtLeast(0).toFloat() + TRANSPORT_EXTRA.toPx()
                             layout(placeable.width, placeable.height) {
-                                placeable.placeWithLayer(0, 0) { translationY = -queue.progress * travel }
+                                if (!queueBarsGone.value) {
+                                    placeable.placeWithLayer(0, 0) {
+                                        alpha = (1f - queue.progress * 1.6f).coerceIn(0f, 1f)
+                                        translationY = -queue.progress * QUEUE_NAMES_RISE.toPx()
+                                    }
+                                }
                             }
                         },
                 ) {
@@ -830,14 +836,12 @@ fun NowPlayingScreen(
                 )
                 }
                 }
-                // The queue, under the names where they have travelled to.
+                // The queue, in the whole room the names have left.
                 QueuePanel(
                     slide = queue,
                     uiState = uiState,
                     viewModel = viewModel,
                     onRowLongClick = queueMenu::show,
-                    // Under the names, which stand TRANSPORT_EXTRA higher than the room is drawn.
-                    modifier = Modifier.padding(top = (with(androidx.compose.ui.platform.LocalDensity.current) { queue.namesPx.toDp() } - TRANSPORT_EXTRA).coerceAtLeast(0.dp)),
                 )
             }
 
@@ -916,11 +920,12 @@ fun NowPlayingScreen(
             // line up with the page margin.
             Box(
                 Modifier
-                    // With the queue in, the empty margin above the buttons is the list's: the box is shorter by it and the buttons stay
-                    // where they are (placed above their box), so the list runs down to just above them.
+                    // With the queue in, the empty margin above the buttons is the list's (twice TRANSPORT_EXTRA now that the room is no longer
+                    // drawn lower than it is laid out): the box is shorter by it and the buttons stay where they are (placed above their box),
+                    // so the list runs down to just above them.
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
-                        val give = if (queueBarsGone.value) TRANSPORT_EXTRA.roundToPx() else 0
+                        val give = if (queueBarsGone.value) (TRANSPORT_EXTRA * 2).roundToPx() else 0
                         layout(placeable.width, placeable.height - give) { placeable.place(0, -give) }
                     }
                     .padding(horizontal = designUnit() * 40f)
