@@ -117,7 +117,8 @@ private fun RowTitle(text: String, style: androidx.compose.ui.text.TextStyle, pl
     Text(
         text = text,
         style = style,
-        color = if (playing) rememberPlayerAccent() else Color.White,
+        // The tint of the page's titles where a page is lit by a cover (the player's queue), white elsewhere.
+        color = if (playing) rememberPlayerAccent() else com.ikko.aura.ui.theme.vibrantTitle(Color.White),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )

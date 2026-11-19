@@ -63,6 +63,12 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/**
+ * What a song's row holds back from its own edge: TrackListItem's 4 dp and the queue row's 8 dp, inside the highlight of the playing one. The list is as
+ * much wider than the page's margin, so that the covers start on it, as the heading and the names do.
+ */
+internal val QUEUE_ROW_INSET = 12.dp
+
 /** How long the names take to travel the whole way between the player and the queue's head; a part of the way takes that part. */
 internal const val QUEUE_TRAVEL_MS = 420
 
@@ -318,7 +324,8 @@ private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel, onC
     val accent = rememberPlayerAccent()
     Row(
         // The room under it is the list's margin: no padding in the list itself, where the row above the first would show through it.
-        Modifier.fillMaxWidth().padding(bottom = 4.dp),
+        // Room above and at the sides: the buttons swell and stretch under the finger, and must not meet the edge of what holds them.
+        Modifier.fillMaxWidth().padding(horizontal = QUEUE_ROW_INSET).padding(top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Text(

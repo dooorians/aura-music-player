@@ -756,8 +756,7 @@ fun NowPlayingScreen(
             Box(
                 Modifier
                     .weight(1f)
-                    .padding(horizontal = SCREEN_PADDING)
-                    // The room the names and the queue share. The queue has all of it, from just under the status bar to just above the buttons.
+                    // The room the names and the queue share (the page's margin is on each of them: the queue's rows run wider than it, see QUEUE_ROW_INSET). The queue has all of it, from just under the status bar to just above the buttons.
                     .onSizeChanged { queue.regionPx = it.height },
                 contentAlignment = Alignment.BottomStart,
             ) {
@@ -766,6 +765,7 @@ fun NowPlayingScreen(
                 // Drawn TRANSPORT_EXTRA lower than it is laid out, as the room always was.
                 Box(
                     Modifier
+                        .padding(horizontal = SCREEN_PADDING)
                         .offset(y = TRANSPORT_EXTRA)
                         .onSizeChanged { queue.namesPx = it.height }
                         // They leave as the queue comes in: faded out (a little ahead of it) and lifted a few dp, and once it is all the way in
@@ -845,6 +845,8 @@ fun NowPlayingScreen(
                     uiState = uiState,
                     viewModel = viewModel,
                     onRowLongClick = queueMenu::show,
+                    // A row's own inset (its highlight is wider than what it holds) comes out of the page's margin: the covers and the heading stand on it.
+                    modifier = Modifier.padding(horizontal = SCREEN_PADDING - QUEUE_ROW_INSET),
                     extraBelowPx = { if (queueBarsGone.value) 0 else queue.barsPx + queue.givePx },
                 )
             }
