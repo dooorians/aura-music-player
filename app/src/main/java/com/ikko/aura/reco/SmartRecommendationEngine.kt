@@ -121,8 +121,18 @@ class SmartRecommendationEngine @Inject constructor(
 
     private val styleCache = StyleCache()
 
-    /** [count] songs to follow [current]; the library only when offline or when [allowStreaming] is off. */
-    suspend fun nextTracks(current: Track?, count: Int, allowStreaming: Boolean, rng: Random = Random.Default): List<Track> =
+    /**
+     * [count] songs to follow [current]; the library only when offline or when [allowStreaming] is off.
+     * [streamedOnly]: none of the library's own songs, whatever happens (the listener has them already): the songs found online, or fewer, or none
+     * when offline — no library song takes the place of a stream that found nothing.
+     */
+    suspend fun nextTracks(
+        current: Track?,
+        count: Int,
+        allowStreaming: Boolean,
+        rng: Random = Random.Default,
+        streamedOnly: Boolean = false,
+    ): List<Track> =
         withContext(Dispatchers.Default) {
             val job = coroutineContext[Job]
             // The choice is in memory and can take a while on a large library: a queue nobody waits for any more stops where it is.
@@ -132,15 +142,15 @@ class SmartRecommendationEngine @Inject constructor(
             val canStream = allowStreaming && online()
             val streamCount = when {
                 !canStream -> 0
-                tracks.isEmpty() -> count
+                tracks.isEmpty() || streamedOnly -> count
                 else -> Math.round(count * RecommendationConfig.STREAM_SHARE).toInt()
             }
             val loaded = load(tracks, current, cancel)
-            val local = pickLocal(loaded, tracks, count - streamCount, rng)
+            val local = if (streamedOnly) emptyList() else pickLocal(loaded, tracks, count - streamCount, rng)
             val streamed = if (streamCount > 0) pickStreamed(loaded, tracks, streamCount, rng, exclude = local.map { it.id }.toSet()) else emptyList()
             // A stream that found nothing leaves its place to the library.
             val missing = count - local.size - streamed.size
-            val more = if (missing > 0) pickLocal(loaded, tracks, missing, rng, exclude = local.map { it.id }.toSet()) else emptyList()
+            val more = if (missing > 0 && !streamedOnly) pickLocal(loaded, tracks, missing, rng, exclude = local.map { it.id }.toSet()) else emptyList()
             // The ranker's order is kept (its best is next); the streamed songs come at even intervals among them.
             Interleave.spread(local + more, streamed)
         }

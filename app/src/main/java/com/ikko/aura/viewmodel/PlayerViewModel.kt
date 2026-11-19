@@ -136,6 +136,9 @@ class PlayerViewModel @Inject constructor(
     private var listeningContext: String? = null
     private var refilling = false
 
+    /** When a search for songs to add found none (nothing online, or offline): not tried again for a minute — it reads the whole library each time. */
+    private var refillFoundNothingAtMs = Long.MIN_VALUE
+
     /**
      * Automix keeps the queue going: with fewer than three songs to come, the recommendations add the next ones (the library's,
      * chosen on the listener's taste and on Last.fm, and a share of streamed ones when online). Never on the main thread.
@@ -145,15 +148,18 @@ class PlayerViewModel @Inject constructor(
         if (!state.autoplaySimilar || refilling || state.currentTrack == null) return
         val remaining = state.queue.size - state.queueIndex - 1
         if (remaining >= com.ikko.aura.reco.RecommendationConfig.REFILL_BELOW) return
+        if (nowMs() - refillFoundNothingAtMs < REFILL_RETRY_MS) return
         refilling = true
         viewModelScope.launch {
             try {
                 val next = withContext(Dispatchers.Default) {
-                    runCatching { smartEngine.get().nextTracks(state.currentTrack, com.ikko.aura.reco.RecommendationConfig.REFILL_COUNT, allowStreaming = true) }
+                    // Never the library's own songs: the listener has them already, and the same ones came back every time.
+                    runCatching { smartEngine.get().nextTracks(state.currentTrack, com.ikko.aura.reco.RecommendationConfig.REFILL_COUNT, allowStreaming = true, streamedOnly = true) }
                         .getOrDefault(emptyList())
                 }
                 // Not if something else was started meanwhile.
                 // (and not if the option was turned off while they were being found)
+                if (next.isEmpty()) refillFoundNothingAtMs = nowMs()
                 if (next.isNotEmpty() && _uiState.value.currentTrack?.id == state.currentTrack.id && _uiState.value.autoplaySimilar) {
                     addToQueue(next, origin = com.ikko.aura.reco.PlayOrigin.AUTOPLAY)
                 }
@@ -1249,6 +1255,7 @@ class PlayerViewModel @Inject constructor(
         private const val NOTIFICATION_COVER_DELAY_MS = 500L
         private const val PALETTE_PREFETCH_DELAY_MS = 900L
         private const val PALETTE_CACHE_SIZE = 16
+        private const val REFILL_RETRY_MS = 60_000L
         private const val ALBUM_WARM_DELAY_MS = 1_500L
     }
 }
