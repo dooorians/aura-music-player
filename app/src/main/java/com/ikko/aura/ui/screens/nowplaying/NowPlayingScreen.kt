@@ -1372,17 +1372,13 @@ private fun HeroPanel(
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Bottom) {
             // Only the names change with the track, so only they fade: the toolbar beside them stays as it is.
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(designUnit() * 25f)) {
-            AnimatedContent(
-                targetState = queueIndex to currentTrack,
-                // The names of the next song take the place of the ones before at once (it was a 150 ms cross-fade).
-                transitionSpec = {
-                    (androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None)
-                        .using(SizeTransform(clip = false) { _, _ -> androidx.compose.animation.core.snap() })
-                },
+            // The names of the next song take the place of the ones before at once. No AnimatedContent: even with no
+            // transition it keeps the old names composed for a frame or two, and spamming "next" they showed over the new ones.
+            Box(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.BottomStart,
-                label = "hero-label",
-            ) { (_, shown) ->
+            ) {
+                val shown = currentTrack
                 // The names at the left, the toolbar (Automix, favourite) at the right, its top at the title's.
                     // On the way to the lyrics or queue (or when returning to the player) the names step aside and settle with the controls.
                     val namesHero = com.ikko.aura.ui.components.LocalHero.current
