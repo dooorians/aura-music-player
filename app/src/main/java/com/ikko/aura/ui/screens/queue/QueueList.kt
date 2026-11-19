@@ -9,8 +9,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -44,6 +53,7 @@ import com.ikko.aura.ui.theme.AuraShapes
 import com.ikko.aura.ui.theme.CupertinoIcons
 import com.ikko.aura.viewmodel.PlayerUiState
 import com.ikko.aura.viewmodel.PlayerViewModel
+import com.ikko.aura.ui.screens.nowplaying.QUEUE_ROW_INSET
 import com.ikko.aura.viewmodel.keyAt
 import kotlin.math.roundToInt
 
@@ -84,13 +94,20 @@ fun QueueList(
         }
     }
 
+    // Where the songs the automatic playback of similar music added begin: a heading stands in front of them (and takes a place in the list of its own).
+    val autoplayFrom = remember(uiState.queueKeys, uiState.autoplayKeys, uiState.queueIndex) {
+        autoplayRunStart(uiState.queueKeys, uiState.autoplayKeys, uiState.queueIndex)
+    }
+    val autoplayFromNow by rememberUpdatedState(autoplayFrom)
+
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = contentPadding,
         userScrollEnabled = userScrollEnabled,
     ) {
-        itemsIndexed(uiState.queue, key = { index, _ -> uiState.queueKeys.keyAt(index) }, contentType = { _, _ -> "queue_entry" }) { index, track ->
+        val queueRow: @Composable LazyItemScope.(Int) -> Unit = { index ->
+            val track = uiState.queue[index]
             // The row's position as it is now: the drag below outlives the moves it makes, and its gesture block is
             // keyed on the entry, not on where the entry was when the block was made.
             val rowIndex by rememberUpdatedState(index)
@@ -119,6 +136,8 @@ fun QueueList(
                     // The rows being displaced animate into their new places; the one being
                     // dragged must not, or it would fight the finger for its position.
                     .then(if (isDragged) Modifier else Modifier.animateItem())
+                    // A little air between the rows (outside their highlight): the last pixels of the row above the first one, under the list's top fade, are then clear.
+                    .padding(vertical = 3.dp)
                     .clip(AuraShapes.SquircleSmall)
                     .background(
                         when {
@@ -127,12 +146,7 @@ fun QueueList(
                             else -> AuraColors.Black.copy(alpha = 0f)
                         },
                     )
-                    // The playing entry is told apart by more than its fill: a bar on its edge, and a state for readers.
-                    .drawBehind {
-                        if (isCurrent) {
-                            drawRect(AuraColors.AccentPink, Offset.Zero, Size(3.dp.toPx(), size.height))
-                        }
-                    }
+                    // The playing entry is told apart by its fill, and by a state for readers.
                     .semantics {
                         if (isCurrent) stateDescription = "En cours de lecture" else if (isPlayed) stateDescription = "Déjà écouté"
                     }
@@ -172,7 +186,7 @@ fun QueueList(
                                         dragOffset += drag.y
                                         val from = draggedIndex ?: return@detectDragGestures
                                         val row = listState.layoutInfo.visibleItemsInfo
-                                            .firstOrNull { it.index == from }
+                                            .firstOrNull { it.index == listIndexOfEntry(from, autoplayFromNow) }
                                         val rowHeight = row?.size?.takeIf { it > 0 }
                                             ?: return@detectDragGestures
 
@@ -207,6 +221,48 @@ fun QueueList(
                     }
                 },
             )
+        }
+        val before = autoplayFrom ?: uiState.queue.size
+        items(count = before, key = { uiState.queueKeys.keyAt(it) }, contentType = { "queue_entry" }) { queueRow(it) }
+        if (autoplayFrom != null) {
+            item(key = "autoplay-heading", contentType = "autoplay_heading") { AutoplayHeading(Modifier.animateItem()) }
+            items(
+                count = uiState.queue.size - autoplayFrom,
+                key = { uiState.queueKeys.keyAt(autoplayFrom + it) },
+                contentType = { "queue_entry" },
+            ) { queueRow(autoplayFrom + it) }
+        }
+    }
+}
+
+/**
+ * The line that sets the recommended songs apart in the queue — "Lecture automatique": what comes under it was not chosen, the automatic playback of similar music added it.
+ * Its text starts where the rows' covers do.
+ */
+@Composable
+private fun AutoplayHeading(modifier: Modifier = Modifier) {
+    val accent = com.ikko.aura.ui.components.rememberPlayerAccent()
+    Column(modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(AuraColors.GlassFill))
+        Row(
+            Modifier.fillMaxWidth().padding(start = QUEUE_ROW_INSET, end = QUEUE_ROW_INSET, top = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(CupertinoIcons.Radio, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(
+                    text = "Lecture automatique",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = com.ikko.aura.ui.theme.vibrantTitle(Color.White),
+                )
+                Text(
+                    text = "Recommandations de musique similaire",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = com.ikko.aura.ui.theme.vibrantSubtitle(Color.White.copy(alpha = 0.6f)),
+                )
+            }
         }
     }
 }

@@ -65,6 +65,8 @@ data class PlayerUiState(
     val queue: List<Track> = emptyList(),
     /** One stable key per entry of [queue], same order (see [QueueKeys]): the same song can be queued twice. */
     val queueKeys: List<Long> = emptyList(),
+    /** The entries of [queue] (by their [queueKeys]) that the automatic playback of similar music added: the queue's list sets them apart as recommendations. */
+    val autoplayKeys: Set<Long> = emptySet(),
     val queueIndex: Int = -1,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
@@ -964,7 +966,10 @@ class PlayerViewModel @Inject constructor(
                 val keys = entryKeys.fresh(tracks.size)
                 originalQueue = tracks
                 originalQueueKeys = keys
-                state.copy(queue = tracks, queueKeys = keys, queueIndex = 0)
+                state.copy(
+                    queue = tracks, queueKeys = keys, queueIndex = 0,
+                    autoplayKeys = if (origin == com.ikko.aura.reco.PlayOrigin.AUTOPLAY) keys.toSet() else emptySet(),
+                )
             } else {
                 val newKeys = entryKeys.appended(state.queueKeys, tracks.size)
                 val newQueue = state.queue + tracks
@@ -972,7 +977,10 @@ class PlayerViewModel @Inject constructor(
                     originalQueue = originalQueue + tracks
                     originalQueueKeys = entryKeys.appended(originalQueueKeys, tracks.size)
                 }
-                state.copy(queue = newQueue, queueKeys = newKeys)
+                state.copy(
+                    queue = newQueue, queueKeys = newKeys,
+                    autoplayKeys = if (origin == com.ikko.aura.reco.PlayOrigin.AUTOPLAY) state.autoplayKeys + newKeys.takeLast(tracks.size) else state.autoplayKeys,
+                )
             }
         }
     }

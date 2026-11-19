@@ -95,10 +95,12 @@ fun TrackListItem(
         Column(modifier = Modifier.weight(1f)) {
             RowTitle(track.title, titleStyle, isPlayingTrack)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CoverText(
+                // The artist's tint where a page is lit by a cover (the player's queue: the same as the artist in the player), white elsewhere.
+                val subtitleColor = com.ikko.aura.ui.theme.vibrantSubtitle(Color.White.copy(alpha = 0.78f))
+                androidx.compose.foundation.text.BasicText(
                     text = subtitle,
                     style = subtitleStyle,
-                    alpha = 0.78f,
+                    color = remember(subtitleColor) { androidx.compose.ui.graphics.ColorProducer { subtitleColor } },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.ikko.aura.data.model.Track
 import com.ikko.aura.ui.components.designSp
@@ -52,6 +53,8 @@ import com.ikko.aura.ui.components.wispGlassButton
 import com.ikko.aura.ui.theme.vibrantTitle
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.screens.queue.QueueList
+import com.ikko.aura.ui.screens.queue.autoplayRunStart
+import com.ikko.aura.ui.screens.queue.scrollTargetOfEntry
 import com.ikko.aura.ui.theme.AuraColors
 import com.ikko.aura.ui.theme.CupertinoIcons
 import com.ikko.aura.viewmodel.PlayerUiState
@@ -68,6 +71,13 @@ import kotlin.math.roundToInt
  * much wider than the page's margin, so that the covers start on it, as the heading and the names do.
  */
 internal val QUEUE_ROW_INSET = 12.dp
+
+/** How long after the player is up the queue's panel is built ahead, and how far off the screen it waits. */
+private const val QUEUE_PREWARM_MS = 1_500L
+private const val QUEUE_AWAY_PX = 100_000
+
+/** How far down the list's top fade goes, and the room the list leaves above its first row. */
+private val LIST_FADE_TOP = 10.dp
 
 /** How long the names take to travel the whole way between the player and the queue's head; a part of the way takes that part. */
 internal const val QUEUE_TRAVEL_MS = 420
@@ -240,8 +250,22 @@ internal fun QueuePanel(
      * final height from the first frame. Laid out at the room it has, the two rows that the growth brings in came in all at once at the end.
      */
     extraBelowPx: () -> Int = { 0 },
+    /** The player is up (or about to be): the panel is built ahead then, out of sight, so that opening the queue builds nothing. */
+    prewarm: Boolean = false,
 ) {
     val fade = remember { Animatable(0f) }
+    // Built a moment after the player is up, and then kept: a lazy list with a drag state per row is the heaviest thing this page composes, and built on the
+    // frame the queue starts to come in it was a frame of 65 ms in the middle of the one animation the eye follows. Out of sight (placed far off the screen,
+    // where nothing is drawn or touched) it costs nothing but the recompositions of the rows it shows.
+    var prewarmed by remember { mutableStateOf(false) }
+    LaunchedEffect(prewarm) {
+        if (prewarm) {
+            kotlinx.coroutines.delay(QUEUE_PREWARM_MS)
+            prewarmed = true
+        } else {
+            prewarmed = false
+        }
+    }
     LaunchedEffect(slide) {
         snapshotFlow { slide.follows to (slide.open && slide.progress >= 1f) }.collectLatest { (follows, settled) ->
             when {
@@ -258,41 +282,58 @@ internal fun QueuePanel(
             if (slide.follows) slide.dragging || slide.progress > 0.01f else slide.open && slide.progress >= 1f
         }
     }
-    if (!shown) return
+    if (!shown && !prewarmed) return
 
     Column(
         modifier
+            // Far off the screen while it is only built ahead.
+            .offset { if (shown) IntOffset.Zero else IntOffset(QUEUE_AWAY_PX, 0) }
             .layout { measurable, constraints ->
                 val height = constraints.maxHeight + extraBelowPx()
                 val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
                 layout(placeable.width, constraints.maxHeight) { placeable.place(0, 0) }
             }
             .fillMaxSize()
-            .graphicsLayer {
-                alpha = fade.value
-                // Rises the last few dp as it fades up.
-                translationY = (1f - slide.progress) * 26.dp.toPx()
-            }
+            // Rises the last few dp as it fades up. No alpha here: the heading and the list each fade in their own layer (the list in the one its fade
+            // already needs), where this made a third full pass over everything for every frame of the travel.
+            .graphicsLayer { translationY = (1f - slide.progress) * 26.dp.toPx() }
             .semantics { paneTitle = "À suivre" },
     ) {
-        QueueHeading(uiState, viewModel, onClose = slide::close)
+        Box(
+            Modifier.graphicsLayer {
+                // Each glyph and glass button faded as it is drawn, with no layer of its own around the heading (they do not overlap).
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                alpha = if (shown) fade.value else 0f
+            },
+        ) { QueueHeading(uiState, viewModel, onClose = slide::close) }
         if (uiState.queue.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Rien en cours de lecture", style = MaterialTheme.typography.bodyLarge, color = AuraColors.TextSecondary)
             }
             return@Column
         }
-        // Opens on what comes next; the played tracks are above it.
+        // Where the recommended songs begin: the list has a heading in front of them, and every entry from there on sits one place lower in it.
+        val autoplayFrom = autoplayRunStart(uiState.queueKeys, uiState.autoplayKeys, uiState.queueIndex)
+        val listSize = uiState.queue.size + if (autoplayFrom != null) 1 else 0
+        // Opens on what comes next (its heading, when that is where the recommendations begin); the played tracks are above it.
         val listState = rememberLazyListState(
-            initialFirstVisibleItemIndex = (uiState.queueIndex + 1).coerceIn(0, uiState.queue.lastIndex),
+            initialFirstVisibleItemIndex = scrollTargetOfEntry(uiState.queueIndex + 1, autoplayFrom).coerceIn(0, listSize - 1),
         )
         // Follows the playing track when the list was resting on "next" — and only then: someone browsing the history, or the end of a
         // long queue, is not pulled back.
         var lastIndex by remember { mutableIntStateOf(uiState.queueIndex) }
         LaunchedEffect(uiState.queueIndex) {
-            val atNext = listState.firstVisibleItemIndex == lastIndex + 1 && listState.firstVisibleItemScrollOffset == 0
+            val atNext = listState.firstVisibleItemIndex == scrollTargetOfEntry(lastIndex + 1, autoplayFrom) && listState.firstVisibleItemScrollOffset == 0
             lastIndex = uiState.queueIndex
-            if (atNext) listState.animateScrollToItem((uiState.queueIndex + 1).coerceIn(0, uiState.queue.lastIndex))
+            val target = scrollTargetOfEntry(uiState.queueIndex + 1, autoplayFrom).coerceIn(0, listSize - 1)
+            if (atNext) { if (shown) listState.animateScrollToItem(target) else listState.scrollToItem(target) }
+        }
+        // Each time the queue comes in it opens on what comes next, whatever it was left on (it is kept built between two visits).
+        LaunchedEffect(shown) {
+            if (shown) {
+                lastIndex = uiState.queueIndex
+                listState.scrollToItem(scrollTargetOfEntry(uiState.queueIndex + 1, autoplayFrom).coerceIn(0, listSize - 1))
+            }
         }
         // Taking touches only once it has arrived: the finger that pulled the queue in is still on it, and the list, built under that finger,
         // scrolled with the pull.
@@ -302,9 +343,11 @@ internal fun QueuePanel(
             playerViewModel = viewModel,
             listState = listState,
             userScrollEnabled = arrived,
-            contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = 56.dp),
+            // As much room above the first row as the fade takes, so that a row at rest at the top (the playing one, with its highlight) is whole under it: the fade is
+            // for what scrolls under it. (The row above it, in that room, shows only its last few pixels, where the fade is all but clear.)
+            contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = LIST_FADE_TOP, bottom = 56.dp),
             onRowLongClick = onRowLongClick,
-            modifier = Modifier.fadingEdges(top = 10.dp, bottom = 72.dp),
+            modifier = Modifier.fadingEdges(top = LIST_FADE_TOP, bottom = 72.dp, fadeAlpha = { if (shown) fade.value else 0f }),
             dimPlayed = true,
         )
     }
@@ -390,15 +433,28 @@ private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel, onC
  * Melts the list into the page at its two ends instead of cutting it: the rows fade out over [top] under the heading and over [bottom]
  * above the buttons. An offscreen layer and a mask: the list is composited once and erased towards its edges.
  */
-private fun Modifier.fadingEdges(top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp): Modifier = this
-    .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
+private fun Modifier.fadingEdges(
+    top: androidx.compose.ui.unit.Dp,
+    bottom: androidx.compose.ui.unit.Dp,
+    /** The whole list's opacity, applied to the layer the fade already needs. */
+    fadeAlpha: () -> Float = { 1f },
+): Modifier = this
+    .graphicsLayer {
+        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        alpha = fadeAlpha()
+    }
     .drawWithContent {
         drawContent()
         val fadeTop = top.toPx()
         val fadeBottom = bottom.toPx()
+        // Not a straight ramp: all but clear over the first half, so that what shows of the row above the first one (in the room the list leaves) is faint,
+        // and whole again at the end of it, where the first row stands.
         drawRect(
             brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                colors = listOf(Color.Transparent, Color.Black),
+                0f to Color.Transparent,
+                0.5f to Color.Black.copy(alpha = 0.06f),
+                0.8f to Color.Black.copy(alpha = 0.45f),
+                1f to Color.Black,
                 startY = 0f,
                 endY = fadeTop,
             ),

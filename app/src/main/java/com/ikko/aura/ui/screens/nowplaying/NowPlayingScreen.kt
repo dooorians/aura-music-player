@@ -848,6 +848,7 @@ fun NowPlayingScreen(
                     // A row's own inset (its highlight is wider than what it holds) comes out of the page's margin: the covers and the heading stand on it.
                     modifier = Modifier.padding(horizontal = SCREEN_PADDING - QUEUE_ROW_INSET),
                     extraBelowPx = { if (queueBarsGone.value) 0 else queue.barsPx + queue.givePx },
+                    prewarm = active && !leavingSideways,
                 )
             }
 
