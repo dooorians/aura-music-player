@@ -467,7 +467,7 @@ class PlayerViewModel @Inject constructor(
             val index = player.currentMediaItemIndex
             val mediaId = mediaItem?.mediaId ?: player.currentMediaItem?.mediaId
             if (queueGuard.isStale(mediaId, nowMs())) return
-            if (skipGuard.isStaleBackward(index, _uiState.value.queueIndex, _uiState.value.queue.lastIndex, nowMs())) return
+            if (skipGuard.isStale(index, _uiState.value.queueIndex, _uiState.value.queue.lastIndex, nowMs())) return
             val track = _uiState.value.queue.getOrNull(index)?.takeIf { mediaId == null || it.id == mediaId }
                 ?: _uiState.value.queue.firstOrNull { it.id == mediaId }
             if (track == null || track.id == _uiState.value.currentTrack?.id) return
@@ -588,7 +588,7 @@ class PlayerViewModel @Inject constructor(
         val index = player.currentMediaItemIndex
         val track = _uiState.value.queue.getOrNull(index)?.takeIf { it.id == mediaId } ?: return
         val state = _uiState.value
-        if (skipGuard.isStaleBackward(index, state.queueIndex, state.queue.lastIndex, nowMs())) return
+        if (skipGuard.isStale(index, state.queueIndex, state.queue.lastIndex, nowMs())) return
         if (track.id == state.currentTrack?.id && index == state.queueIndex) return
         _uiState.update {
             it.copy(
@@ -824,7 +824,8 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun skipPrevious() {
-        skipGuard.pressedOther()
+        // A press that only starts the song again (past the first seconds) goes nowhere: nothing to guard.
+        if (playerController.previousRestartsSong()) skipGuard.pressedOther() else skipGuard.pressedPrevious(nowMs())
         playerController.skipPrevious()
     }
     fun seekTo(positionMs: Long) {

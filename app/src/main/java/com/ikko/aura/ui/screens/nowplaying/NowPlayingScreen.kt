@@ -1374,15 +1374,33 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
     val context = androidx.compose.ui.platform.LocalContext.current
     val metrics = context.resources.displayMetrics
     val tracks by remember(playerViewModel) {
+        // Which way the listener is going, kept from one state to the next: the pictures are made nearest first along that way, and then the other (both
+        // sides as deep, since "previous" pressed again and again goes as fast as "next" does, and a picture made when it is wanted takes 80 to 100 ms).
+        var backwards = false
+        var lastIndex = -1
         playerViewModel.uiState
-            .map { s -> s.currentTrack to (1..GROUND_AHEAD).mapNotNull { s.queue.getOrNull(s.queueIndex + it) } }
-            .distinctUntilChanged { a, b -> a.first?.albumId == b.first?.albumId && a.second.map { it.albumId } == b.second.map { it.albumId } }
-    }.collectAsStateWithLifecycle(null to emptyList())
+            .map { s ->
+                if (s.queueIndex != lastIndex) {
+                    if (lastIndex >= 0) backwards = s.queueIndex < lastIndex
+                    lastIndex = s.queueIndex
+                }
+                val ahead = (1..GROUND_AHEAD).mapNotNull { s.queue.getOrNull(s.queueIndex + it) }
+                val behind = (1..GROUND_AHEAD).mapNotNull { s.queue.getOrNull(s.queueIndex - it) }
+                GroundTargets(
+                    current = s.currentTrack,
+                    next = s.queue.getOrNull(s.queueIndex + 1),
+                    ordered = if (backwards) interleaved(behind, ahead) else interleaved(ahead, behind),
+                )
+            }
+            .distinctUntilChanged { a, b ->
+                a.current?.albumId == b.current?.albumId && a.ordered.map { it.albumId } == b.ordered.map { it.albumId }
+            }
+    }.collectAsStateWithLifecycle(GroundTargets(null, null, emptyList()))
     LaunchedEffect(tracks) {
         // Once the track change has settled, and the rest of the screen with it.
         kotlinx.coroutines.delay(GROUND_PREFETCH_DELAY_MS)
-        tracks.first?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels) }
-        tracks.second.firstOrNull()?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels) }
+        tracks.current?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels) }
+        tracks.next?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels) }
     }
     // While the player is open, the pictures of the songs the next skips may land on, nearest first: a skip, even a run of them, finds its picture made,
     // where a picture made when it is wanted takes 80 to 100 ms. Not in the effect above, which each skip cancels: a run of skips would never let it
@@ -1397,7 +1415,7 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
         // Not while the player is opening: with the cache emptied by a run of skips behind it, the eight pictures made at once took the cores the
         // opening animation needs (a tenth of its frames late, against one in fifty with them ready).
         kotlinx.coroutines.delay(GROUND_OPEN_SETTLE_MS)
-        androidx.compose.runtime.snapshotFlow { tracks }.conflate().collect { (_, ahead) ->
+        androidx.compose.runtime.snapshotFlow { tracks }.conflate().collect { (_, _, ahead) ->
             // Together, and without waiting for them: a picture takes 80 to 100 ms to make, and a run of skips asks for more than one in that time (and
             // for the one after them before these are done).
             ahead.forEach { track ->
@@ -1410,7 +1428,7 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
 /** The last few pictures, by album: the next one made ahead, and the ones just left, so going back is free. */
 private val groundCache = object {
     private val map = object : LinkedHashMap<String, GroundPicture>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, GroundPicture>?) = size > GROUND_AHEAD + 3
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, GroundPicture>?) = size > GROUND_KEPT
     }
     init {
         com.ikko.aura.util.MemoryTrim.register(
@@ -1438,8 +1456,18 @@ private const val GROUND_OPEN_SETTLE_MS = 900L
 private const val GROUND_TRIM_DELAY_MS = 3_000L
 private const val GROUND_KEPT_CLOSED = 3
 
-/** How many songs ahead have their picture made while the player is open (and how many pictures are kept: those, this one, the one before, and a spare). */
+/** How many songs, on each side of this one (next, previous), have their picture made while the player is open. */
 private const val GROUND_AHEAD = 8
+
+/** How many pictures are kept: those of both sides, this one, and a spare. */
+private const val GROUND_KEPT = 2 * GROUND_AHEAD + 3
+
+/** [first] and [second] taken one after the other, so the nearest of both come first. */
+private fun <T> interleaved(first: List<T>, second: List<T>): List<T> =
+    (0 until maxOf(first.size, second.size)).flatMap { i -> listOfNotNull(first.getOrNull(i), second.getOrNull(i)) }
+
+/** The songs the pictures are made for: this one, the next, and the ones around it, nearest first along the way being gone. */
+private data class GroundTargets(val current: Track?, val next: Track?, val ordered: List<Track>)
 
 /** The size the cover is read at for the ground: matches PlayerViewModel.NOTIFICATION_COVER_PX so the cache hits 100%. */
 private const val GROUND_COVER_PX = 1024

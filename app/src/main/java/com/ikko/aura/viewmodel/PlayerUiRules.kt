@@ -49,19 +49,38 @@ internal class PendingQueueGuard(private val windowMs: Long = WINDOW_MS) {
  * named, in between, songs it had already gone past (position 163, then 161, 162, 163; 167, 166, 167): the queue's list stepped back and forth, and the
  * names and the covers were drawn again at every step, one over the other. After a press on "next" a position behind the one shown is one of those late
  * pictures, not a request: it is let go (for [windowMs] after the last press, so that a screen that is really behind is corrected afterwards), unless something
- * else was asked for since (previous, a row of the queue, a new queue), or the queue goes round from its last song to its first.
+ * else was asked for since (a row of the queue, a new queue), or the queue goes round from its last song to its first.
+ *
+ * The same, the other way, for "previous": a position ahead of the one shown is a late picture (and the queue goes round from its first song to its last).
  */
 internal class SkipRegressionGuard(private val windowMs: Long = WINDOW_MS) {
-    private var nextAtMs = NONE
+    private var pressedAtMs = NONE
+    private var direction = 0
 
-    fun pressedNext(nowMs: Long) { nextAtMs = nowMs }
+    fun pressedNext(nowMs: Long) {
+        pressedAtMs = nowMs
+        direction = 1
+    }
 
-    /** Something that may take the player back was asked for. */
-    fun pressedOther() { nextAtMs = NONE }
+    /** A press on "previous" that takes the player to the song before (one that only starts the song again moves nothing, and is [pressedOther]). */
+    fun pressedPrevious(nowMs: Long) {
+        pressedAtMs = nowMs
+        direction = -1
+    }
 
-    fun isStaleBackward(newIndex: Int, shownIndex: Int, lastIndex: Int, nowMs: Long): Boolean {
-        if (nextAtMs == NONE || nowMs - nextAtMs >= windowMs || newIndex >= shownIndex) return false
-        return !(shownIndex == lastIndex && newIndex == 0)
+    /** Something that may take the player somewhere else was asked for. */
+    fun pressedOther() {
+        pressedAtMs = NONE
+        direction = 0
+    }
+
+    fun isStale(newIndex: Int, shownIndex: Int, lastIndex: Int, nowMs: Long): Boolean {
+        if (pressedAtMs == NONE || nowMs - pressedAtMs >= windowMs) return false
+        return when (direction) {
+            1 -> newIndex < shownIndex && !(shownIndex == lastIndex && newIndex == 0)
+            -1 -> newIndex > shownIndex && !(shownIndex == 0 && newIndex == lastIndex)
+            else -> false
+        }
     }
 
     private companion object {

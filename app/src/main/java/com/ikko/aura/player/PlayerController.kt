@@ -255,9 +255,12 @@ class PlayerController @Inject constructor(
         changeTrack(changes = player.hasNextMediaItem()) { it.seekToNextMediaItem() }
     }
 
+    /** Whether "previous" now only starts the song again (it is past its first seconds) rather than going to the song before. */
+    fun previousRestartsSong(): Boolean = (player?.currentPosition ?: 0L) > SKIP_PREVIOUS_RESTART_THRESHOLD_MS
+
     fun skipPrevious() {
         val player = player ?: return
-        if (player.currentPosition > SKIP_PREVIOUS_RESTART_THRESHOLD_MS) {
+        if (previousRestartsSong()) {
             player.seekTo(0)
         } else {
             changeTrack(changes = player.hasPreviousMediaItem()) { it.seekToPreviousMediaItem() }
