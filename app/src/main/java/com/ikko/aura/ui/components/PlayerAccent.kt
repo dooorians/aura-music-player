@@ -44,6 +44,8 @@ fun rememberPlayerAccent(onDarkGlass: Boolean = true, followPage: Boolean = true
  */
 internal fun playerAccentFor(mesh: List<Color>, onDarkGlass: Boolean = false): Color {
     if (mesh.isEmpty()) return Color.White
+    // A cover with no colour at all has no hue to take (its swatches' hues are noise, or zero: a red tint): pale grey, as its type is white.
+    if (mesh.maxOf { hslOf(it)[1] } < com.ikko.aura.ui.theme.VibrantInk.COLOURLESS) return hslColor(0f, 0f, if (!onDarkGlass && mesh.map { it.luminance() }.average() > 0.38) 0.20f else 0.82f)
     val choice = hueChoiceOf(mesh)
     val bgLum = (mesh.map { it.luminance() }.average()).toFloat()
     val bgIsLight = !onDarkGlass && bgLum > 0.38f

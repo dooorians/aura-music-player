@@ -39,6 +39,19 @@ class HctTest {
         assertEquals(VibrantInk.Neutral, t)
     }
 
+    @Test fun `a cover that only looks grey is set in the tint its controls wear, not in white`() {
+        // Warm greys: low saturation, but a hue (a cover the controls tint).
+        val swatches = listOf(Color(0xFF4A4540), Color(0xFF6B635A), Color(0xFF2A2724), Color(0xFF8A8176))
+        val t = VibrantInk.targetsFor(swatches, Color(0xFF1A1816))
+        assertTrue("not the neutral white", t != VibrantInk.Neutral)
+        assertTrue("a pastel is light", Hct.of(t.title.copy(alpha = 1f)).tone > 80.0)
+        // The hue is the one of the controls: the mean hue of the swatches (moved on by the HCT shift).
+        val meanHue = com.ikko.aura.ui.components.hueChoiceOf(swatches).bgHue
+        val expected = Hct.of(com.ikko.aura.ui.components.hslColor(meanHue, 0.6f, 0.5f)).hue + 8.0
+        val diff = Math.abs(Hct.of(t.title.copy(alpha = 1f)).hue - expected).let { if (it > 180) 360 - it else it }
+        assertTrue("hue within 8 degrees of the controls' (was $diff)", diff < 8.0)
+    }
+
     @Test fun `a coloured cover is set in a pastel of three strengths`() {
         val t = VibrantInk.targetsFor(listOf(Color(0xFFB03020), Color(0xFF8A2A1C)), Color(0xFF2A100C))
         assertEquals(0.88f, t.title.alpha, 0.01f)

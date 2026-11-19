@@ -43,8 +43,14 @@ class VibrantInk internal constructor(private val targets: Targets) {
         /** How far the hue of a cover with no second colour is moved on, so that the type is not the very colour of its ground. */
         private const val HUE_SHIFT = 8.0
 
-        /** WCAG contrast of the faintest line, over the ground, under which the type is set in neutral white instead. */
+        /** WCAG contrast of the faintest line, over the ground, under which the pastel is made paler still (and, last, white). */
         private const val MIN_CONTRAST = 3.0
+
+        /**
+         * The strongest saturation among a cover's colours under which it has no colour at all (a pure grey): its type is white, as its controls are
+         * pale grey. Above it, even a cover that looks grey is given the very tint its controls wear (see [com.ikko.aura.ui.components.playerAccentFor]).
+         */
+        internal const val COLOURLESS = 0.03f
 
         /** White, translucent as the pastel is: what a grey cover, and a cover whose colours cannot be read on its ground, wear. */
         val Neutral = Targets(
@@ -63,21 +69,23 @@ class VibrantInk internal constructor(private val targets: Targets) {
 
         /**
          * The inks for a page whose colours are [swatches], on a [ground]: the pastel of the swatch of a hue other than the ground's when the cover
-         * has one, else of the ground's own hue, moved on a little; white when the cover is grey or the faintest line would not read on the ground.
+         * has one, else of the ground's own hue, moved on a little. The hue is the one the page's controls take (the same choice, [hueChoiceOf]), a
+         * grey-looking cover included: type and controls are never of two different colours. White only for a cover with no colour at all.
          */
         fun targetsFor(swatches: List<Color>, ground: Color): Targets {
             if (swatches.isEmpty()) return Neutral
-            // A cover with no colour (black and white, or nearly) is not given one.
+            // A cover with no colour (black and white) is not given one.
             val vivid = swatches.maxOf { c -> hslOf(c)[1] }
-            if (vivid < 0.12f) return Neutral
+            if (vivid < COLOURLESS) return Neutral
             val choice = hueChoiceOf(swatches)
             val hue = if (choice.secondaryColor != null) {
                 Hct.of(choice.secondaryColor).hue
             } else {
                 Hct.of(hslColor(choice.bgHue, 0.6f, 0.5f)).hue + HUE_SHIFT
             }
-            for (tone in doubleArrayOf(TONE, 94.0)) {
-                val t = targetsAt(hue, CHROMA, tone)
+            // Paler and paler, always of the same hue, until the faintest line reads on the ground.
+            for ((tone, chroma) in listOf(TONE to CHROMA, 94.0 to CHROMA, 98.0 to CHROMA / 2)) {
+                val t = targetsAt(hue, chroma, tone)
                 if (contrast(t.meta.compositeOver(ground), ground) >= MIN_CONTRAST) return t
             }
             return Neutral
