@@ -139,6 +139,7 @@ import com.ikko.aura.ui.components.backdrop.backdrops.layerBackdrop
 import com.ikko.aura.ui.components.backdrop.backdrops.LayerBackdrop
 import com.ikko.aura.ui.components.LocalAuraBackdrop
 import com.ikko.aura.ui.components.AlbumArtCache
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.ikko.aura.ui.components.AURORA_H
 import com.ikko.aura.ui.components.AlbumTheme
@@ -553,7 +554,7 @@ fun NowPlayingScreen(
     }
     // What the glass buttons of the player look through: the cover's own picture (the ground), at the place of each button. The player records no
     // layer of the page behind it; the picture it draws is what there is.
-    val groundBackdrop = remember(groundPicture) { GroundBackdrop(groundPicture) }
+    val groundBackdrop = remember(groundPicture, queue) { GroundBackdrop(groundPicture) { queue.progress } }
     val playerInk = com.ikko.aura.ui.theme.rememberMeshVibrantInk()
     CompositionLocalProvider(
         LocalGlassSettle provides settle, LocalPlayerGlassTint provides playerTint, LocalGroundPicture provides groundPicture,
@@ -632,6 +633,8 @@ fun NowPlayingScreen(
         track = uiState.currentTrack,
         nextTrack = uiState.queue.getOrNull(uiState.queueIndex + 1),
         solid = uiState.albumTheme.solid,
+        // Blurred as the queue comes in, by the progress itself (a blurred picture made once and faded up over the sharp one).
+        blur = { queue.progress },
     )
     // The ground goes darker as the queue comes in, so the list reads on any cover. Drawn, not composed: it follows the queue's progress.
     Box(
@@ -1108,7 +1111,7 @@ private fun List<LyricLine>.currentLineAt(positionMs: Long): LyricLine? =
  * dissolves away over the new.
  */
 @Composable
-private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color) {
+private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, blur: () -> Float) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // The picture is baked at the size of the screen, once per record, so that drawing it is one image and nothing else.
     val metrics = context.resources.displayMetrics
@@ -1137,8 +1140,10 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color) {
         loadGround(context, nextTrack, groundW, groundH)
     }
 
-    // The two round buttons at the top take their blurred backdrop from the picture itself (see PlayerRoundButton).
-    val holder = LocalGroundPicture.current
+    // The blurred version the queue fades in is made as soon as the picture is the one shown (a few milliseconds, off the main thread), well
+    // before anyone pulls the queue in.
+    LaunchedEffect(current) { current?.let { ensureBlurred(it) } }
+        val holder = LocalGroundPicture.current
     androidx.compose.runtime.SideEffect { if (holder != null && holder.value !== current) holder.value = current }
     // A trip from the player that is still out (on a page it opened) goes back as the player's ground of now.
     val heroForGround = com.ikko.aura.ui.components.LocalHero.current
@@ -1153,25 +1158,57 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color) {
             .drawBehind { if (hero.playerGroundAlpha() < 1f && !hero.lyricsMode) drawRect(solid) },
     ) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = hero.playerGroundAlpha() }) {
-            current?.let { GroundLayer(it) }
+            current?.let { GroundLayer(it, blur) }
         }
     }
 }
 
-/** One picture of the ground: a single, already-composed image. */
+/** One picture of the ground: a single, already-composed image, and over it, as far as [blur] says (0 to 1), its blurred twin. */
 @Composable
-private fun GroundLayer(picture: GroundPicture) {
+private fun GroundLayer(picture: GroundPicture, blur: () -> Float) {
     Box(
         Modifier
             .fillMaxSize()
             .drawBehind {
-                drawImage(
-                    picture.baked,
-                    dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()),
-                    filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
-                )
+                val to = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())
+                drawImage(picture.baked, dstSize = to, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
+                // Faded up over the sharp one by the queue's progress: a progressive blur for the price of one more textured quad.
+                val amount = blur()
+                val blurred = picture.blurred
+                if (amount > 0f && blurred != null) {
+                    drawImage(blurred, dstSize = to, alpha = amount.coerceAtMost(1f), filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
+                }
             },
     )
+}
+
+/** The picture a tenth of its size and blurred, which drawn up to the screen's size is a blur of tens of pixels (see [boxBlur]). */
+private const val GROUND_BLUR_DIVISOR = 10
+private const val GROUND_BLUR_RADIUS = 3
+
+/** Makes [GroundPicture.blurred] once, off the main thread. */
+private suspend fun ensureBlurred(picture: GroundPicture) {
+    if (picture.blurred != null) return
+    val made = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        val source = picture.baked.asAndroidBitmap()
+        val w = (source.width / GROUND_BLUR_DIVISOR).coerceAtLeast(1)
+        val h = (source.height / GROUND_BLUR_DIVISOR).coerceAtLeast(1)
+        // Halved step by step: one jump of ten times, even filtered, skips most of the pixels it should average.
+        var small = source
+        while (small.width / 2 >= w && small.height / 2 >= h) {
+            val next = android.graphics.Bitmap.createScaledBitmap(small, small.width / 2, small.height / 2, true)
+            if (small !== source) small.recycle()
+            small = next
+        }
+        val fitted = android.graphics.Bitmap.createScaledBitmap(small, w, h, true)
+        if (small !== source && small !== fitted) small.recycle()
+        val pixels = IntArray(w * h)
+        fitted.getPixels(pixels, 0, w, 0, 0, w, h)
+        if (fitted !== source) fitted.recycle()
+        com.ikko.aura.util.boxBlur(pixels, w, h, GROUND_BLUR_RADIUS)
+        android.graphics.Bitmap.createBitmap(pixels, w, h, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+    picture.blurred = made
 }
 
 /**
@@ -1180,11 +1217,21 @@ private fun GroundLayer(picture: GroundPicture) {
  * offscreen layer with an erasing pass — it was several full-screen passes per frame of the card's travel, and that is what
  * made opening and closing the player stutter. As one bitmap it is a single textured quad.
  */
-@androidx.compose.runtime.Immutable
-private class GroundPicture(val baked: androidx.compose.ui.graphics.ImageBitmap)
+@androidx.compose.runtime.Stable
+private class GroundPicture(val baked: androidx.compose.ui.graphics.ImageBitmap) {
+    /**
+     * The picture a tenth of its size and blurred (see [ensureBlurred]); null until it is made. State, so that what draws it is redrawn
+     * the moment it arrives: a picture that came in while the queue was up stayed sharp until something else moved.
+     */
+    var blurred by androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+}
 
 /** The player's ground picture as a backdrop: drawn at the window's origin, so a glass surface looks through the piece of it that is behind it. */
-private class GroundBackdrop(private val picture: androidx.compose.runtime.State<GroundPicture?>) : com.ikko.aura.ui.components.backdrop.Backdrop {
+private class GroundBackdrop(
+    private val picture: androidx.compose.runtime.State<GroundPicture?>,
+    /** How far the ground is blurred (0 to 1): what the glass looks through is blurred with it. */
+    private val blur: () -> Float = { 0f },
+) : com.ikko.aura.ui.components.backdrop.Backdrop {
     override val isCoordinatesDependent: Boolean = true
 
     override fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBackdrop(
@@ -1192,9 +1239,21 @@ private class GroundBackdrop(private val picture: androidx.compose.runtime.State
         coordinates: androidx.compose.ui.layout.LayoutCoordinates?,
         layerBlock: (androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit)?,
     ) {
-        val image = picture.value?.baked ?: return
+        val shown = picture.value ?: return
+        val image = shown.baked
         val at = coordinates?.takeIf { it.isAttached }?.positionInWindow() ?: return
         drawImage(image, topLeft = androidx.compose.ui.geometry.Offset(-at.x, -at.y))
+        val amount = blur()
+        val blurred = shown.blurred
+        if (amount > 0f && blurred != null) {
+            drawImage(
+                blurred,
+                dstOffset = androidx.compose.ui.unit.IntOffset(-at.x.toInt(), -at.y.toInt()),
+                dstSize = androidx.compose.ui.unit.IntSize(image.width, image.height),
+                alpha = amount.coerceAtMost(1f),
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+            )
+        }
     }
 }
 
@@ -1213,7 +1272,8 @@ private suspend fun loadGround(context: android.content.Context, track: Track, w
             val baked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { bakeGround(art, cover, width, height) }
             // Handed to the GPU now, off the main thread, rather than at the first frame that draws it — inside the opening.
             baked.prepareToDraw()
-            GroundPicture(baked.asImageBitmap()).also { groundCache.put(key, it) }
+            // Its blurred twin is made with it, so a picture is never shown without one (a change of song while the queue is up).
+            GroundPicture(baked.asImageBitmap()).also { ensureBlurred(it); groundCache.put(key, it) }
         }
     }
 }
