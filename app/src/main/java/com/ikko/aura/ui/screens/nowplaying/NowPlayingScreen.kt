@@ -1024,7 +1024,8 @@ private fun LyricStrip(
                 indication = null,
                 onClick = onClick,
             ),
-        contentAlignment = Alignment.Center,
+        // On the left, on the same margin as the title and the bar.
+        contentAlignment = Alignment.CenterStart,
     ) {
         AnimatedContent(
             targetState = currentLine,
@@ -1044,7 +1045,7 @@ private fun LyricStrip(
                     .using(SizeTransform(clip = false) { _, _ -> androidx.compose.animation.core.snap() })
             },
             contentKey = { it?.timeMs },
-            contentAlignment = Alignment.Center,
+            contentAlignment = Alignment.CenterStart,
             label = "lyric-line",
         ) { shown ->
             when {
@@ -1067,7 +1068,7 @@ private fun LyricStrip(
                     // BitChord's: unsung words at 55% white, sung ones plain white, the sung part simply filling in.
                     litColor = rememberPlayerAccent(),
                     dimColor = rememberPlayerAccent().copy(alpha = 0.55f),
-                    textAlign = TextAlign.Center,
+                    textAlign = TextAlign.Start,
                     maxLines = 1,
                     plain = true,
                     modifier = Modifier
