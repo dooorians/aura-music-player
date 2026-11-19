@@ -53,7 +53,8 @@ fun TrackListItem(
 ) {
     // Made once per screen size, not on every composition of a row: a fling composes new rows on most of its frames.
     val u = designUnit()
-    val coverShape = remember(u) { androidx.compose.foundation.shape.RoundedCornerShape(u * 32f) }
+    // The cover's corners are the library's, the same everywhere an album's cover is drawn (see AuraShapes.AlbumCover).
+    val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
     val titleSize = designSp(40f)
     val titleLine = designSp(48f)
     val subtitleSize = designSp(32f)

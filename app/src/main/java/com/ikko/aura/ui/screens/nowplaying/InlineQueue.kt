@@ -7,6 +7,9 @@ import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -43,8 +46,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ikko.aura.data.model.Track
-import com.ikko.aura.ui.components.AuraIconButton
-import com.ikko.aura.ui.components.ButtonTone
+import com.ikko.aura.ui.components.designSp
+import com.ikko.aura.ui.components.rememberPlayerAccent
+import com.ikko.aura.ui.components.wispGlassButton
+import com.ikko.aura.ui.theme.vibrantTitle
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.screens.queue.QueueList
 import com.ikko.aura.ui.theme.AuraColors
@@ -299,53 +304,77 @@ internal fun QueuePanel(
     }
 }
 
-/** "À suivre", the automatic radio, the bin (empties the queue) and the button that closes the queue: its own controls, one row above the list. */
+/**
+ * "À suivre", the automatic radio, the bin (empties the queue) and the button that closes the queue: its own controls, one row above the list.
+ *
+ * Drawn as the player draws its own title and toolbar: the same 60 design px type (in the tint of the titles), in the same 76 design px line, and the same
+ * glass buttons (96 across, 16 apart, 112 for their row, raised by 8), so the heading and the buttons keep the proportions the player's have.
+ */
 @Composable
 private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel, onClose: () -> Unit) {
     val u = designUnit()
     val context = LocalContext.current
     val autoplay = uiState.autoplaySimilar
+    val accent = rememberPlayerAccent()
     Row(
         // The room under it is the list's margin: no padding in the list itself, where the row above the first would show through it.
-        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(u * 16f),
+        Modifier.fillMaxWidth().padding(bottom = 4.dp),
+        verticalAlignment = Alignment.Top,
     ) {
         Text(
             text = "À suivre",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = AuraColors.TextPrimary,
-            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleLarge.copy(
+                shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.35f), androidx.compose.ui.geometry.Offset(0f, 4f), 24f),
+            ),
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = designSp(60f),
+            lineHeight = designSp(68f),
+            letterSpacing = designSp(60f * -0.02f),
+            color = vibrantTitle(Color.White),
+            maxLines = 1,
+            modifier = Modifier.weight(1f).height(u * 76f),
         )
-        // "Lecture automatique de musique similaire": lit when the queue goes on by itself once it runs out.
-        AuraIconButton(
-            onClick = {
-                viewModel.toggleAutoplaySimilar()
-                android.widget.Toast.makeText(
-                    context,
-                    if (autoplay) "Lecture automatique de musique similaire désactivée" else "Lecture automatique de musique similaire activée",
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
-            },
-            tone = if (autoplay) ButtonTone.Primary else ButtonTone.Neutral,
-            size = u * 88f,
+        Row(
+            modifier = Modifier.height(u * 112f).offset(y = u * -8f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(u * 16f),
         ) {
-            Icon(
-                CupertinoIcons.Radio,
-                contentDescription = "Lecture automatique de musique similaire : " + if (autoplay) "activée" else "désactivée",
-                modifier = Modifier.size(u * 40f),
-            )
-        }
-        // Only offered when there is something to clear beyond the track playing.
-        if (uiState.queue.size > 1) {
-            AuraIconButton(onClick = viewModel::clearQueue, tone = ButtonTone.Neutral, size = u * 88f) {
-                Icon(CupertinoIcons.Delete, contentDescription = "Vider la file d'attente", modifier = Modifier.size(u * 40f))
+            // "Lecture automatique de musique similaire": lit (filled with the accent) when the queue goes on by itself once it runs out.
+            Box(
+                Modifier
+                    .size(u * 96f)
+                    .wispGlassButton(
+                        CircleShape,
+                        onClick = {
+                            viewModel.toggleAutoplaySimilar()
+                            android.widget.Toast.makeText(
+                                context,
+                                if (autoplay) "Lecture automatique de musique similaire désactivée" else "Lecture automatique de musique similaire activée",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                        flat = autoplay,
+                        flatFill = accent,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    CupertinoIcons.Radio,
+                    contentDescription = "Lecture automatique de musique similaire : " + if (autoplay) "activée" else "désactivée",
+                    tint = if (autoplay) AuraColors.Black else accent,
+                    modifier = Modifier.size(u * 44f),
+                )
             }
-        }
-        // The way out, at the end of the row: the names and the menu are gone while the queue is up, so it is the one button that puts it away.
-        AuraIconButton(onClick = onClose, tone = ButtonTone.Neutral, size = u * 88f) {
-            Icon(CupertinoIcons.ChevronDown, contentDescription = "Fermer la file d'attente", modifier = Modifier.size(u * 40f))
+            // Only offered when there is something to clear beyond the track playing.
+            if (uiState.queue.size > 1) {
+                Box(Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = viewModel::clearQueue), contentAlignment = Alignment.Center) {
+                    Icon(CupertinoIcons.Delete, contentDescription = "Vider la file d'attente", tint = accent, modifier = Modifier.size(u * 44f))
+                }
+            }
+            // The way out, at the end of the row: the names and the menu are gone while the queue is up, so it is the one button that puts it away.
+            Box(Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onClose), contentAlignment = Alignment.Center) {
+                Icon(CupertinoIcons.ChevronDown, contentDescription = "Fermer la file d'attente", tint = accent, modifier = Modifier.size(u * 44f))
+            }
         }
     }
 }
