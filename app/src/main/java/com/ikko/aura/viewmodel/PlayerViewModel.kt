@@ -404,6 +404,7 @@ class PlayerViewModel @Inject constructor(
     fun dislikeCurrent() {
         val track = _uiState.value.currentTrack ?: return
         dislike(track)
+        skipGuard.pressedNext(nowMs())
         playerController.skipNext()
     }
 
@@ -428,6 +429,7 @@ class PlayerViewModel @Inject constructor(
 
     /** The song a queue just asked for, until the player names it: what it names before is the old song (see [PendingQueueGuard]). */
     private val queueGuard = PendingQueueGuard()
+    private val skipGuard = SkipRegressionGuard()
     private fun nowMs() = android.os.SystemClock.elapsedRealtime()
 
     /** What the screens show of "playing": not interrupted by the moment the player loads the next song (see [shownAsPlaying]). */
@@ -465,6 +467,7 @@ class PlayerViewModel @Inject constructor(
             val index = player.currentMediaItemIndex
             val mediaId = mediaItem?.mediaId ?: player.currentMediaItem?.mediaId
             if (queueGuard.isStale(mediaId, nowMs())) return
+            if (skipGuard.isStaleBackward(index, _uiState.value.queueIndex, _uiState.value.queue.lastIndex, nowMs())) return
             val track = _uiState.value.queue.getOrNull(index)?.takeIf { mediaId == null || it.id == mediaId }
                 ?: _uiState.value.queue.firstOrNull { it.id == mediaId }
             if (track == null || track.id == _uiState.value.currentTrack?.id) return
@@ -585,6 +588,7 @@ class PlayerViewModel @Inject constructor(
         val index = player.currentMediaItemIndex
         val track = _uiState.value.queue.getOrNull(index)?.takeIf { it.id == mediaId } ?: return
         val state = _uiState.value
+        if (skipGuard.isStaleBackward(index, state.queueIndex, state.queue.lastIndex, nowMs())) return
         if (track.id == state.currentTrack?.id && index == state.queueIndex) return
         _uiState.update {
             it.copy(
@@ -745,6 +749,7 @@ class PlayerViewModel @Inject constructor(
         alreadyShuffled: Boolean = false,
     ) {
         if (tracks.isEmpty()) return
+        skipGuard.pressedOther()
         listeningContext = context
         rememberStreamed(tracks)
         originalQueue = tracks
@@ -813,8 +818,15 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun togglePlayPause() = playerController.togglePlayPause()
-    fun skipNext() = playerController.skipNext()
-    fun skipPrevious() = playerController.skipPrevious()
+    fun skipNext() {
+        skipGuard.pressedNext(nowMs())
+        playerController.skipNext()
+    }
+
+    fun skipPrevious() {
+        skipGuard.pressedOther()
+        playerController.skipPrevious()
+    }
     fun seekTo(positionMs: Long) {
         // Against the player's own length for the track now loaded, not the one last copied into the UI state.
         val length = boundPlayer?.duration?.takeIf { it > 0L && it != androidx.media3.common.C.TIME_UNSET }
@@ -911,7 +923,10 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
-    fun jumpToQueueIndex(index: Int) = playerController.seekToQueueIndex(index)
+    fun jumpToQueueIndex(index: Int) {
+        skipGuard.pressedOther()
+        playerController.seekToQueueIndex(index)
+    }
 
     fun playNext(tracks: List<Track>) {
         if (tracks.isEmpty()) return
@@ -1015,6 +1030,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun removeFromQueue(index: Int) {
+        skipGuard.pressedOther()
         playerController.removeFromQueue(index)
         _uiState.update { state ->
             val removedKey = state.queueKeys.getOrNull(index)

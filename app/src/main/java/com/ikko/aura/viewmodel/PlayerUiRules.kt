@@ -43,3 +43,29 @@ internal class PendingQueueGuard(private val windowMs: Long = WINDOW_MS) {
         const val WINDOW_MS = 3_000L
     }
 }
+
+/**
+ * The screens read the song playing from a controller that receives the service's state a little late. Pressing "next" a few times a second, the controller
+ * named, in between, songs it had already gone past (position 163, then 161, 162, 163; 167, 166, 167): the queue's list stepped back and forth, and the
+ * names and the covers were drawn again at every step, one over the other. After a press on "next" a position behind the one shown is one of those late
+ * pictures, not a request: it is let go (for [windowMs] after the last press, so that a screen that is really behind is corrected afterwards), unless something
+ * else was asked for since (previous, a row of the queue, a new queue), or the queue goes round from its last song to its first.
+ */
+internal class SkipRegressionGuard(private val windowMs: Long = WINDOW_MS) {
+    private var nextAtMs = NONE
+
+    fun pressedNext(nowMs: Long) { nextAtMs = nowMs }
+
+    /** Something that may take the player back was asked for. */
+    fun pressedOther() { nextAtMs = NONE }
+
+    fun isStaleBackward(newIndex: Int, shownIndex: Int, lastIndex: Int, nowMs: Long): Boolean {
+        if (nextAtMs == NONE || nowMs - nextAtMs >= windowMs || newIndex >= shownIndex) return false
+        return !(shownIndex == lastIndex && newIndex == 0)
+    }
+
+    private companion object {
+        const val NONE = Long.MIN_VALUE
+        const val WINDOW_MS = 1_500L
+    }
+}
