@@ -1066,14 +1066,8 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color) {
     val nextKey = nextTrack?.albumId?.toString()
 
     var current by remember { mutableStateOf(groundCache.get(key)) }
-    var outgoing by remember { mutableStateOf<GroundPicture?>(null) }
-    val fade = remember { androidx.compose.animation.core.Animatable(0f) }
     val lastGroundChange = remember { longArrayOf(0L) }
-    // A fade that has begun always runs to its end, whatever comes after it: it is not in the effect below (which a new
-    // track cancels) but in a scope of its own, and the next picture waits for it before beginning its own.
-    val fadeScope = androidx.compose.runtime.rememberCoroutineScope()
-    val fadeJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
-
+    // The picture of a new song takes the place of the one before at once: no cross-fade (it was 260 ms).
     LaunchedEffect(key) {
         if (track == null) return@LaunchedEffect
         // Not made yet (a skip past what was ready ahead): after a breath, so that a run of skips makes only the last one
@@ -1083,20 +1077,8 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color) {
         lastGroundChange[0] = android.os.SystemClock.uptimeMillis()
         if (groundCache.get(key) == null && sinceLast < GROUND_RUN_MS) kotlinx.coroutines.delay(GROUND_SKIP_SETTLE_MS)
         val picture = groundCache.get(key) ?: loadGround(context, track, groundW, groundH) ?: return@LaunchedEffect
-        // Two pictures at most at any time: the one going and the one coming. A third waits its turn.
-        fadeJob[0]?.join()
         if (picture === current) return@LaunchedEffect
-        val before = current
-        // No suspension from here to the launch: once the swap is made, its fade is sure to be run, and to end.
-        outgoing = before
         current = picture
-        fadeJob[0] = fadeScope.launch {
-            if (before != null) {
-                fade.snapTo(1f)
-                fade.animateTo(0f, tween(GROUND_FADE_MS, easing = androidx.compose.animation.core.LinearEasing))
-            }
-            outgoing = null
-        }
     }
     // While this one plays: after the change has settled, so the work is not done in the middle of it.
     LaunchedEffect(nextKey) {
@@ -1122,9 +1104,6 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color) {
     ) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = hero.playerGroundAlpha() }) {
             current?.let { GroundLayer(it) }
-            outgoing?.let { old ->
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }) { GroundLayer(old) }
-            }
         }
     }
 }
@@ -1314,7 +1293,6 @@ private val groundCache = object {
 }
 
 /** The dissolve from one picture to the next. */
-private const val GROUND_FADE_MS = 260
 
 /** Long enough that the work is not done in the middle of a track change. */
 private const val GROUND_PREFETCH_DELAY_MS = 600L
@@ -1375,8 +1353,9 @@ private fun HeroPanel(
             Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(designUnit() * 25f)) {
             AnimatedContent(
                 targetState = queueIndex to currentTrack,
+                // The names of the next song take the place of the ones before at once (it was a 150 ms cross-fade).
                 transitionSpec = {
-                    (fadeIn(tween(150)) togetherWith fadeOut(tween(150)))
+                    (androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None)
                         .using(SizeTransform(clip = false) { _, _ -> androidx.compose.animation.core.snap() })
                 },
                 modifier = Modifier.weight(1f),

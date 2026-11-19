@@ -159,24 +159,9 @@ fun AlbumArtBackground(
     }
 
     var shown by remember { mutableStateOf(bitmap) }
-    var outgoing by remember { mutableStateOf<Bitmap?>(null) }
-    // 1 while the outgoing cover is still fully there, 0 once it has gone.
-    val leaving = remember { Animatable(0f) }
+    // A new cover takes the place of the one before at once: no cross-fade (it was 150 ms, and the player now cuts from one song to the next).
     LaunchedEffect(bitmap) {
-        val current = bitmap ?: return@LaunchedEffect
-        // No rapid-change guard any more: the settle delay above means a burst of track changes
-        // only ever produces one new bitmap, so there is no burst left here to defend against.
-        if (shown == null) {
-            outgoing = null
-            shown = current
-            leaving.snapTo(0f)
-        } else {
-            outgoing = shown
-            shown = current
-            leaving.snapTo(1f)
-            leaving.animateTo(0f, tween(ARTWORK_CROSSFADE_MS, easing = LinearEasing))
-            outgoing = null
-        }
+        shown = bitmap ?: return@LaunchedEffect
     }
 
     val settled = shown
@@ -204,20 +189,6 @@ fun AlbumArtBackground(
                 }
                 // Inside the record, so the glass refracts the backdrop at the brightness it is
                 // actually drawn at rather than the raw cover.
-                Box(Modifier.fillMaxSize().background(AuraColors.GlassScrim))
-            }
-        }
-
-        // The cover being left behind: opaque at the start of the fade, gone at the end, carrying
-        // its own scrim so the two are dissolving between like for like.
-        val leavingArt = outgoing
-        if (artComposed && leavingArt != null) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = leaving.value },
-            ) {
-                PannedArt(leavingArt, pan)
                 Box(Modifier.fillMaxSize().background(AuraColors.GlassScrim))
             }
         }
@@ -275,7 +246,6 @@ private const val BLUR_PASSES = 3
 // Shortened from 650ms: the crossfade draws two full-screen images at once and Haze re-samples
 // all of it every frame, so its length is also the length of the app's most expensive draw. A
 // swipe through the queue triggers one per track, and at 650ms they were overlapping.
-private const val ARTWORK_CROSSFADE_MS = 150
 
 /** How long after a track change the backdrop waits before moving. See [AlbumArtBackground]. */
 private const val BACKDROP_SETTLE_MS = 320L
