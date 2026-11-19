@@ -32,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -249,8 +251,9 @@ internal fun QueuePanel(
             uiState = uiState,
             playerViewModel = viewModel,
             listState = listState,
-            contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 4.dp, bottom = 12.dp),
+            contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = 0.dp, bottom = 56.dp),
             onRowLongClick = onRowLongClick,
+            modifier = Modifier.fadingEdges(top = 10.dp, bottom = 72.dp),
             dimPlayed = true,
         )
     }
@@ -263,7 +266,8 @@ private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel) {
     val context = LocalContext.current
     val autoplay = uiState.autoplaySimilar
     Row(
-        Modifier.fillMaxWidth().padding(top = 4.dp),
+        // The room under it is the list's margin: no padding in the list itself, where the row above the first would show through it.
+        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(u * 16f),
     ) {
@@ -306,3 +310,31 @@ private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel) {
         }
     }
 }
+
+/**
+ * Melts the list into the page at its two ends instead of cutting it: the rows fade out over [top] under the heading and over [bottom]
+ * above the buttons. An offscreen layer and a mask: the list is composited once and erased towards its edges.
+ */
+private fun Modifier.fadingEdges(top: androidx.compose.ui.unit.Dp, bottom: androidx.compose.ui.unit.Dp): Modifier = this
+    .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val fadeTop = top.toPx()
+        val fadeBottom = bottom.toPx()
+        drawRect(
+            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                colors = listOf(Color.Transparent, Color.Black),
+                startY = 0f,
+                endY = fadeTop,
+            ),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+        drawRect(
+            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                colors = listOf(Color.Black, Color.Transparent),
+                startY = size.height - fadeBottom,
+                endY = size.height,
+            ),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    }

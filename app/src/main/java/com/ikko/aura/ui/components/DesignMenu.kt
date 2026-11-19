@@ -48,11 +48,13 @@ fun DesignMenuRow(
     danger: Boolean = false,
     selected: Boolean? = null,
     @Suppress("UNUSED_PARAMETER") accent: Color = Color.White,
+    /** The menu stays open when the row is chosen: for a row that changes the menu's own rows (a second page). */
+    keepOpen: Boolean = false,
 ) {
     val shape = rememberRowShape(icon)
     MenuRowMarker(
-        remember(label, onClick, shape, subtitle, danger, selected) {
-            GlassMenuItemRecord(id = label, title = label, subtitle = subtitle, iconShape = shape, checked = selected, destructive = danger, onSelect = onClick)
+        remember(label, onClick, shape, subtitle, danger, selected, keepOpen) {
+            GlassMenuItemRecord(id = label, title = label, subtitle = subtitle, iconShape = shape, checked = selected, destructive = danger, keepOpen = keepOpen, onSelect = onClick)
         },
     )
 }

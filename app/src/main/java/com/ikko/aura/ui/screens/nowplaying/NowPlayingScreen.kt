@@ -765,7 +765,9 @@ fun NowPlayingScreen(
                         // so a change in the room — the lyric line and the bar leaving it — never shows a frame of the names in the wrong place.
                         .layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints)
-                            val travel = (constraints.maxHeight - placeable.height).coerceAtLeast(0).toFloat()
+                            // The room is drawn TRANSPORT_EXTRA lower than it is laid out (its own offset): that too is travelled, so the names
+                            // stand at the very top of the page, under the status bar.
+                            val travel = (constraints.maxHeight - placeable.height).coerceAtLeast(0).toFloat() + TRANSPORT_EXTRA.toPx()
                             layout(placeable.width, placeable.height) {
                                 placeable.placeWithLayer(0, 0) { translationY = -queue.progress * travel }
                             }
@@ -834,7 +836,8 @@ fun NowPlayingScreen(
                     uiState = uiState,
                     viewModel = viewModel,
                     onRowLongClick = queueMenu::show,
-                    modifier = Modifier.padding(top = with(androidx.compose.ui.platform.LocalDensity.current) { queue.namesPx.toDp() }),
+                    // Under the names, which stand TRANSPORT_EXTRA higher than the room is drawn.
+                    modifier = Modifier.padding(top = (with(androidx.compose.ui.platform.LocalDensity.current) { queue.namesPx.toDp() } - TRANSPORT_EXTRA).coerceAtLeast(0.dp)),
                 )
             }
 
@@ -913,6 +916,13 @@ fun NowPlayingScreen(
             // line up with the page margin.
             Box(
                 Modifier
+                    // With the queue in, the empty margin above the buttons is the list's: the box is shorter by it and the buttons stay
+                    // where they are (placed above their box), so the list runs down to just above them.
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        val give = if (queueBarsGone.value) TRANSPORT_EXTRA.roundToPx() else 0
+                        layout(placeable.width, placeable.height - give) { placeable.place(0, -give) }
+                    }
                     .padding(horizontal = designUnit() * 40f)
                     .graphicsLayer { alpha = heroState.playerUiAlpha(); translationY = heroState.playerUiRise() * 12.dp.toPx() },
                 contentAlignment = Alignment.Center,
@@ -1851,7 +1861,7 @@ private fun PlayerToolbar(
         val go: (() -> Unit) -> () -> Unit = { action -> { moreMenu.close(); action() } }
         if (showOutputs) {
             // The way back is the first row, as it is on the pages of the settings.
-            DesignMenuRow(label = "Sortie audio", icon = CupertinoIcons.ChevronLeft, onClick = { showOutputs = false })
+            DesignMenuRow(label = "Sortie audio", icon = CupertinoIcons.ChevronLeft, keepOpen = true, onClick = { showOutputs = false })
             DesignMenuDivider()
             DesignMenuRow(
                 label = "Automatique",
@@ -1885,13 +1895,13 @@ private fun PlayerToolbar(
             DesignMenuDivider()
             // The queue and where the sound goes used to be two buttons above the cover; they are here now, and the queue also opens by a pull up.
             DesignMenuRow(
-                label = if (queueOpen) "Masquer la file d'attente" else "File d'attente",
+                label = if (queueOpen) "Masquer la file" else "File d'attente",
                 icon = CupertinoIcons.Queue, onClick = go(onQueueToggle),
             )
             DesignMenuRow(
                 label = "Sortie audio",
                 subtitle = audioOutput.deviceName ?: audioOutput.type.label(),
-                icon = CupertinoIcons.Headphones, onClick = { showOutputs = true },
+                icon = CupertinoIcons.Headphones, keepOpen = true, onClick = { showOutputs = true },
             )
             DesignMenuDivider()
             // The song goes on, and is never proposed again: it counts against it in what the recommendations learn.
