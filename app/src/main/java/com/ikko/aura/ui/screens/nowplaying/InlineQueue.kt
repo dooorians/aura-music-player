@@ -265,7 +265,7 @@ internal fun QueuePanel(
             }
             .semantics { paneTitle = "À suivre" },
     ) {
-        QueueHeading(uiState, viewModel)
+        QueueHeading(uiState, viewModel, onClose = slide::close)
         if (uiState.queue.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Rien en cours de lecture", style = MaterialTheme.typography.bodyLarge, color = AuraColors.TextSecondary)
@@ -300,9 +300,9 @@ internal fun QueuePanel(
     }
 }
 
-/** "À suivre", the automatic radio and "Vider": the queue's own controls, one row above the list. */
+/** "À suivre", the automatic radio, "Vider" and the button that closes the queue: its own controls, one row above the list. */
 @Composable
-private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel) {
+private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel, onClose: () -> Unit) {
     val u = designUnit()
     val context = LocalContext.current
     val autoplay = uiState.autoplaySimilar
@@ -348,6 +348,10 @@ private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel) {
             ) {
                 Text(text = "Vider", style = MaterialTheme.typography.labelLarge)
             }
+        }
+        // The way out, at the end of the row: the names and the menu are gone while the queue is up, so it is the one button that puts it away.
+        AuraIconButton(onClick = onClose, tone = ButtonTone.Neutral, size = u * 88f) {
+            Icon(CupertinoIcons.ChevronDown, contentDescription = "Fermer la file d'attente", modifier = Modifier.size(u * 40f))
         }
     }
 }
