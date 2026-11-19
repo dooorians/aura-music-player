@@ -455,6 +455,7 @@ class PlaybackService : MediaSessionService() {
     private val notificationHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var notificationUpdatedAt = 0L
     private var pendingNotification: Runnable? = null
+    private var pendingForeground = false
 
     /**
      * The notification is built at most once in [NotificationBurst.GAP_MS] while the songs change, the last request of a burst being the one that is
@@ -463,19 +464,25 @@ class PlaybackService : MediaSessionService() {
     @androidx.annotation.OptIn(UnstableApi::class)
     override fun onUpdateNotificationAsync(session: MediaSession, startInForegroundRequired: Boolean): com.google.common.util.concurrent.ListenableFuture<Void?> {
         val now = android.os.SystemClock.uptimeMillis()
+        // A request to start in the foreground that is merged into a later one is not lost: the service was started to be a foreground one, and
+        // has to say so within seconds (play, then pause, inside the gap, must not leave it unsaid).
+        val foreground = startInForegroundRequired || (pendingNotification != null && pendingForeground)
         pendingNotification?.let(notificationHandler::removeCallbacks)
         pendingNotification = null
+        pendingForeground = false
         val wait = NotificationBurst.waitMs(now, notificationUpdatedAt)
         if (wait <= 0L) {
             notificationUpdatedAt = now
-            return super.onUpdateNotificationAsync(session, startInForegroundRequired)
+            return super.onUpdateNotificationAsync(session, foreground)
         }
         val later = Runnable {
             pendingNotification = null
+            pendingForeground = false
             notificationUpdatedAt = android.os.SystemClock.uptimeMillis()
-            super.onUpdateNotificationAsync(session, startInForegroundRequired)
+            super.onUpdateNotificationAsync(session, foreground)
         }
         pendingNotification = later
+        pendingForeground = foreground
         notificationHandler.postDelayed(later, wait)
         return com.google.common.util.concurrent.Futures.immediateVoidFuture()
     }

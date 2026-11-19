@@ -12,19 +12,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The fade of a change of track, on the side of the service: the track that was playing goes down, the change is made at silence, and the new one comes
- * up, so a press on "next" is a transition and not a cut. A volume ramp on the player that is playing, not a blend of two tracks: the point of pressing
- * next is usually to stop hearing the current track, so it is not left under the new one (a natural end of a track is [CrossfadeController]'s).
- *
- * The whole change lasts [AutomixSettings.smoothSkipSeconds]: half to go down, half to come up.
- *
- * Two kinds of change reach it. One from outside the app (the notification, a headset, a car) is faded here, down and up. One from the app itself has
- * already been faded down by [PlayerController] (the app's screens follow the controller's own idea of the state, which a delayed change here made swing
- * back and forth: the cover of the next track, then of the old one, then of the next one again): it arrives at silence, and only the way up is left to
- * do. Whoever else takes the volume while a ramp runs here (the app starting its own descent) is let have it: the ramp stops, and gives nothing back.
- * Nothing is faded while the music is paused, when a crossfade of the Automix is running (it owns the volume then), or when the setting is off.
- */
-/**
  * The descent of the volume before a change of song. It was half of the smooth skip's length (a second, at two seconds): the title and the cover
  * of the next song came when it ended, so each press on "next" while music was playing was a wait. It is now just long enough that the volume does not
  * drop in a step (a click), and the change is made at once, the new song coming up from silence over the whole of the setting's half.
@@ -35,6 +22,19 @@ internal object SkipFade {
     fun descentMs(volume: Float): Long = (DOWN_MS * volume.coerceIn(0f, 1f)).toLong()
 }
 
+/**
+ * The fade of a change of track, on the side of the service: the track that was playing goes down, the change is made at silence, and the new one comes
+ * up, so a press on "next" is a transition and not a cut. A volume ramp on the player that is playing, not a blend of two tracks: the point of pressing
+ * next is usually to stop hearing the current track, so it is not left under the new one (a natural end of a track is [CrossfadeController]'s).
+ *
+ * The new track comes up over half of [AutomixSettings.smoothSkipSeconds]; the one before goes down over [SkipFade.DOWN_MS] only (the change is made at once).
+ *
+ * Two kinds of change reach it. One from outside the app (the notification, a headset, a car) is faded here, down and up. One from the app itself has
+ * already been faded down by [PlayerController] (the app's screens follow the controller's own idea of the state, which a delayed change here made swing
+ * back and forth: the cover of the next track, then of the old one, then of the next one again): it arrives at silence, and only the way up is left to
+ * do. Whoever else takes the volume while a ramp runs here (the app starting its own descent) is let have it: the ramp stops, and gives nothing back.
+ * Nothing is faded while the music is paused, when a crossfade of the Automix is running (it owns the volume then), or when the setting is off.
+ */
 class SmoothSkip(
     private val scope: CoroutineScope,
     private val player: () -> ExoPlayer,

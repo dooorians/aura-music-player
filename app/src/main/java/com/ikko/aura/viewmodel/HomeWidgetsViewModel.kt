@@ -1390,10 +1390,10 @@ class HomeWidgetsViewModel @Inject constructor(
 /** Deezer's ids of the genres whose chart fills a row (see HomeRotation): pop, rock, rap, electro, dance, jazz, funk, metal, reggae, folk, classical, blues, African music. */
 private val CHART_GENRES = listOf(132, 152, 116, 106, 113, 169, 464, 144, 466, 98, 153, 2)
 
-/** How many of the chosen artists have their albums looked up. */
 /** How often the Home may be arranged anew for the songs the listener plays, in milliseconds. */
 private const val RECENTS_GAP_MS = 1_000L
 
+/** How many of the chosen artists have their albums looked up. */
 private const val CHOSEN_ARTISTS_ASKED = 48
 
 /** The artists the listener plays beyond the chosen ones, how many anchors and rotated neighbours are asked. */
