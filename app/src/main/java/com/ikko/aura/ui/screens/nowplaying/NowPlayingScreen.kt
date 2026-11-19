@@ -208,6 +208,9 @@ private val TRANSPORT_EXTRA = TRANSPORT_HEIGHT - 56.dp - 12.dp
 /** A flick's speed, in px/s, standing in for "fast enough" when a swipe is counted by its length. */
 private const val FLICK_PX_S = 2000f
 
+/** How far the lyric line and the bar sink towards the buttons as they leave. */
+private val QUEUE_BARS_DROP = 28.dp
+
 /** How dark the ground is when the queue is all the way in. */
 private const val QUEUE_SCRIM_ALPHA = 0.55f
 
@@ -346,23 +349,13 @@ fun NowPlayingScreen(
     val windowState = com.ikko.aura.player.smart.AutomixSettings.smartTransitionWindow.collectAsStateWithLifecycle()
     val automixOn = uiState.automixEnabled
 
-    val outputMenuState = rememberGlassMenuState()
     // The queue lives in the player: the names travel up to the head of the page and the list comes in under them (see InlineQueue.kt).
     val queue = rememberQueueSlide()
+    val queueBarsGone = remember(queue) { androidx.compose.runtime.derivedStateOf { queue.open && queue.progress >= 1f } }
 
     LaunchedEffect(uiState.currentTrack?.id) {
         lyricsViewModel.loadFor(uiState.currentTrack)
     }
-
-    AudioOutputPicker(
-        state = outputMenuState,
-        outputs = uiState.audioOutput.available,
-        selectedDeviceId = uiState.audioOutput.selectedDeviceId,
-        activeName = uiState.audioOutput.deviceName,
-        onSelect = {
-            viewModel.selectAudioOutput(it)
-        },
-    )
 
     // The player as a card, in Apple's way (see AuraMotion). [sheetCard] says where the card's top edge is,
     // as a fraction of the screen's height — 0 up, 1 no card — and the rest of the app arranges itself
@@ -754,34 +747,6 @@ fun NowPlayingScreen(
             verticalArrangement = Arrangement.spacedBy(GROUP_GAP),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Where the sound goes, top left, and the queue, top right: under the status bar (the scaffold keeps the
-            // inset), at the page margins, over the cover's dark fade.
-            // At 110 design px from the top, as drawn (the column starts under the status bar, and 10 dp lower).
-            val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = designUnit() * 40f)
-                    .offset(y = designUnit() * 110f - statusTop - 10.dp)
-                    // The player's own controls go while the cover, the title and the artist travel, and come back after.
-                    .graphicsLayer { alpha = heroState.playerUiAlpha(); translationY = heroState.playerUiRise() * 12.dp.toPx() },
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                PlayerRoundButton(
-                    icon = CupertinoIcons.Headphones,
-                    contentDescription = "Sortie audio : ${uiState.audioOutput.deviceName ?: uiState.audioOutput.type.label()}",
-                    onClick = { outputMenuState.open() },
-                    left = true,
-                    glassModifier = Modifier.glassMenuAnchor(outputMenuState),
-                )
-                PlayerRoundButton(
-                    icon = CupertinoIcons.Queue,
-                    contentDescription = if (queue.open) "Fermer la file d'attente" else "Ouvrir la file d'attente",
-                    onClick = { if (sheetCard.cardTop <= 10f) queue.toggle() },
-                    left = false,
-                )
-            }
-
             Box(
                 Modifier
                     .weight(1f)
@@ -796,7 +761,15 @@ fun NowPlayingScreen(
                 Box(
                     Modifier
                         .onSizeChanged { queue.namesPx = it.height }
-                        .graphicsLayer { translationY = -queue.progress * queue.travelPx },
+                        // The height it travels is read from the constraints of the very pass that places it (the room it has, less its own),
+                        // so a change in the room — the lyric line and the bar leaving it — never shows a frame of the names in the wrong place.
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            val travel = (constraints.maxHeight - placeable.height).coerceAtLeast(0).toFloat()
+                            layout(placeable.width, placeable.height) {
+                                placeable.placeWithLayer(0, 0) { translationY = -queue.progress * travel }
+                            }
+                        },
                 ) {
                 HeroPanel(
                     currentTrack = uiState.currentTrack,
@@ -808,6 +781,10 @@ fun NowPlayingScreen(
                     onDislike = viewModel::dislikeCurrent,
                     automixEnabled = uiState.automixEnabled,
                     onAutomixToggle = viewModel::toggleAutomix,
+                    audioOutput = uiState.audioOutput,
+                    onSelectAudioOutput = viewModel::selectAudioOutput,
+                    queueOpen = queue.open,
+                    onQueueToggle = { if (sheetCard.cardTop <= 10f) queue.toggle() },
                     onOpenAlbum = HeroPanelOpenAlbum@{ albumId ->
                         val playing = uiState.currentTrack
                         // With the queue up, the names are its head: a tap on them takes the queue away (the trips leave from the player at rest).
@@ -866,12 +843,19 @@ fun NowPlayingScreen(
             androidx.compose.runtime.key(backEpoch) {
             Column(
                 Modifier
+                    // With the queue all the way in, the lyric line and the bar are gone and take no room: the list has it. Decided once,
+                    // when the names have arrived and nothing moves, never frame by frame.
+                    .layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        layout(placeable.width, if (queueBarsGone.value) 0 else placeable.height) { placeable.place(0, 0) }
+                    }
                     .zIndex(1f)
                     .offset(y = TRANSPORT_EXTRA)
                     .graphicsLayer {
                         compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                        alpha = heroState.playerUiAlpha()
-                        translationY = heroState.playerUiRise() * 12.dp.toPx()
+                        // They leave with the queue's own progress: faded out, and sunk a little towards the buttons.
+                        alpha = heroState.playerUiAlpha() * (1f - queue.progress)
+                        translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx()
                     },
             ) {
                 // Nudged down into the bar's own touch margin, so the line reads as sitting on it.
@@ -1408,6 +1392,10 @@ private fun HeroPanel(
     onDislike: () -> Unit,
     automixEnabled: Boolean,
     onAutomixToggle: () -> Unit,
+    audioOutput: com.ikko.aura.data.model.AudioOutputState,
+    onSelectAudioOutput: (Int?) -> Unit,
+    queueOpen: Boolean,
+    onQueueToggle: () -> Unit,
 ) {
     // The cover, title and artist slide through the queue as one block across the panel's whole width.
     var panelWidthPx by remember { mutableIntStateOf(0) }
@@ -1526,6 +1514,10 @@ private fun HeroPanel(
                         onDislike = onDislike,
                         isFavorite = isFavorite,
                         onFavoriteToggle = onFavoriteToggle,
+                        audioOutput = audioOutput,
+                        onSelectAudioOutput = onSelectAudioOutput,
+                        queueOpen = queueOpen,
+                        onQueueToggle = onQueueToggle,
                         modifier = Modifier
                             .offset(y = designUnit() * -8f)
                             .graphicsLayer {
@@ -1808,35 +1800,6 @@ private fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.drawGlassRim
 private fun Modifier.androidx_shadow(elevation: Dp, shape: androidx.compose.ui.graphics.Shape): Modifier =
     this.shadow(elevation, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
 
-/**
- * A round frosted button of the design, 112 across, its glyph 44: what is behind it is the ground's own picture, blurred
- * by 26 px and saturated 1.6 times (the design's backdrop-filter), under the dark wash, the white gradient, the rim and the
- * light along the top. Only these two buttons look through; the picture they take is the one at their place, drawn behind
- * them, so nothing is recorded.
- */
-@Composable
-private fun PlayerRoundButton(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    left: Boolean,
-    modifier: Modifier = Modifier,
-    /** For the glass itself (96 design px), inside the 112 of the touch area: where a menu anchors, so its bead goes back into the button, not into the area. */
-    glassModifier: Modifier = Modifier,
-) {
-    // The same dark glass as the pages' round buttons (search, sort, shuffle), in a 112 design px touch area.
-    @Suppress("UNUSED_PARAMETER") val unusedSide = left
-    val u = designUnit()
-    Box(modifier = modifier.size(u * 112f), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier.size(u * 96f).then(glassModifier).wispGlassButton(CircleShape, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription, tint = rememberPlayerAccent(), modifier = Modifier.size(u * 44f))
-        }
-    }
-}
-
 /** The title's two actions: a menu (the like, Automix) and the favourite, each on the dark glass of the pages' round buttons. */
 @Composable
 private fun PlayerToolbar(
@@ -1847,11 +1810,18 @@ private fun PlayerToolbar(
     onDislike: () -> Unit,
     isFavorite: Boolean,
     onFavoriteToggle: () -> Unit,
+    audioOutput: com.ikko.aura.data.model.AudioOutputState,
+    onSelectAudioOutput: (Int?) -> Unit,
+    queueOpen: Boolean,
+    onQueueToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val u = designUnit()
     val accent = rememberPlayerAccent()
     val moreMenu = rememberGlassMenuState()
+    // The menu's second page: the outputs, in the menu itself. Back on the first page every time the menu is closed.
+    var showOutputs by remember { mutableStateOf(false) }
+    LaunchedEffect(moreMenu.isOpen) { if (!moreMenu.isOpen) showOutputs = false }
     Row(
         modifier = modifier.height(u * 112f),
         verticalAlignment = Alignment.CenterVertically,
@@ -1879,19 +1849,54 @@ private fun PlayerToolbar(
     }
     DesignMenu(state = moreMenu, width = 250.dp, shade = 0.24f) {
         val go: (() -> Unit) -> () -> Unit = { action -> { moreMenu.close(); action() } }
-        // The like tells the recommendations "more of this" (kept on the device); it is not the favourite, which is a playlist.
-        DesignMenuRow(
-            label = if (isLiked) "Je n'aime plus" else "J'aime bien",
-            icon = if (isLiked) CupertinoIcons.HeartFilled else CupertinoIcons.Heart,
-            selected = isLiked, accent = accent, onClick = go(onLikeToggle),
-        )
-        DesignMenuRow(
-            label = "Automix", subtitle = if (automixEnabled) "Activé" else "Désactivé",
-            icon = CupertinoIcons.AutoAwesome, selected = automixEnabled, accent = accent, onClick = go(onAutomixToggle),
-        )
-        DesignMenuDivider()
-        // The song goes on, and is never proposed again: it counts against it in what the recommendations learn.
-        DesignMenuRow(label = "Je n'aime pas", subtitle = "Passe au suivant", icon = CupertinoIcons.Close, onClick = go(onDislike))
+        if (showOutputs) {
+            // The way back is the first row, as it is on the pages of the settings.
+            DesignMenuRow(label = "Sortie audio", icon = CupertinoIcons.ChevronLeft, onClick = { showOutputs = false })
+            DesignMenuDivider()
+            DesignMenuRow(
+                label = "Automatique",
+                subtitle = audioOutput.deviceName.takeIf { audioOutput.selectedDeviceId == null },
+                icon = CupertinoIcons.Headphones,
+                selected = audioOutput.selectedDeviceId == null,
+                accent = accent,
+                onClick = go { onSelectAudioOutput(null) },
+            )
+            audioOutput.available.forEach { output ->
+                DesignMenuRow(
+                    label = output.name,
+                    subtitle = if (output.supportsHiRes) "Haute résolution" else null,
+                    icon = if (output.type == AudioOutputType.USB_DAC) CupertinoIcons.MusicNote else CupertinoIcons.Headphones,
+                    selected = output.deviceId == audioOutput.selectedDeviceId,
+                    accent = accent,
+                    onClick = go { onSelectAudioOutput(output.deviceId) },
+                )
+            }
+        } else {
+            // The like tells the recommendations "more of this" (kept on the device); it is not the favourite, which is a playlist.
+            DesignMenuRow(
+                label = if (isLiked) "Je n'aime plus" else "J'aime bien",
+                icon = if (isLiked) CupertinoIcons.HeartFilled else CupertinoIcons.Heart,
+                selected = isLiked, accent = accent, onClick = go(onLikeToggle),
+            )
+            DesignMenuRow(
+                label = "Automix", subtitle = if (automixEnabled) "Activé" else "Désactivé",
+                icon = CupertinoIcons.AutoAwesome, selected = automixEnabled, accent = accent, onClick = go(onAutomixToggle),
+            )
+            DesignMenuDivider()
+            // The queue and where the sound goes used to be two buttons above the cover; they are here now, and the queue also opens by a pull up.
+            DesignMenuRow(
+                label = if (queueOpen) "Masquer la file d'attente" else "File d'attente",
+                icon = CupertinoIcons.Queue, onClick = go(onQueueToggle),
+            )
+            DesignMenuRow(
+                label = "Sortie audio",
+                subtitle = audioOutput.deviceName ?: audioOutput.type.label(),
+                icon = CupertinoIcons.Headphones, onClick = { showOutputs = true },
+            )
+            DesignMenuDivider()
+            // The song goes on, and is never proposed again: it counts against it in what the recommendations learn.
+            DesignMenuRow(label = "Je n'aime pas", subtitle = "Passe au suivant", icon = CupertinoIcons.Close, onClick = go(onDislike))
+        }
     }
 }
 
@@ -1942,56 +1947,4 @@ private fun AudioOutputType.label(): String = when (this) {
     AudioOutputType.WIRED_HEADSET -> "Casque filaire"
     AudioOutputType.BLUETOOTH -> "Bluetooth"
     AudioOutputType.USB_DAC -> "DAC USB-C"
-}
-
-/**
- * The audio output picker, styled as a [DesignMenu] anchored to the headphone button.
- * "Automatique" is a first-class choice, not the absence of one. Picking a device pins playback
- * to it; the system's own routing — which follows a headset being plugged in — is what Aura does
- * otherwise, and there has to be a way back to it.
- */
-@Composable
-private fun AudioOutputPicker(
-    state: GlassMenuState,
-    outputs: List<AudioOutput>,
-    selectedDeviceId: Int?,
-    activeName: String?,
-    onSelect: (Int?) -> Unit,
-) {
-    val accent = rememberPlayerAccent()
-    DesignMenu(
-        state = state,
-        width = 250.dp,
-        shade = 0.24f,
-        alignStart = true,
-    ) {
-        val choose: (Int?) -> () -> Unit = { id -> { state.close(); onSelect(id) } }
-        DesignMenuRow(
-            label = "Automatique",
-            subtitle = activeName?.takeIf { selectedDeviceId == null },
-            icon = CupertinoIcons.Headphones,
-            selected = selectedDeviceId == null,
-            accent = accent,
-            onClick = choose(null),
-        )
-        if (outputs.isNotEmpty()) {
-            DesignMenuDivider()
-        }
-        outputs.forEach { output ->
-            val icon = when (output.type) {
-                AudioOutputType.BLUETOOTH -> CupertinoIcons.Headphones
-                AudioOutputType.WIRED_HEADSET -> CupertinoIcons.Headphones
-                AudioOutputType.USB_DAC -> CupertinoIcons.MusicNote
-                AudioOutputType.PHONE_SPEAKER -> CupertinoIcons.Headphones
-            }
-            DesignMenuRow(
-                label = output.name,
-                subtitle = if (output.supportsHiRes) "Haute résolution" else null,
-                icon = icon,
-                selected = output.deviceId == selectedDeviceId,
-                accent = accent,
-                onClick = choose(output.deviceId),
-            )
-        }
-    }
 }
