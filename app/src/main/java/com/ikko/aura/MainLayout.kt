@@ -739,7 +739,6 @@ fun MainLayout() {
     val playerViewModel: PlayerViewModel = hiltViewModel()
     val lyricsViewModel: com.ikko.aura.viewmodel.LyricsViewModel = hiltViewModel()
     // Makes the player's ground ahead of time, so its opening has nothing to build.
-    com.ikko.aura.ui.screens.nowplaying.PlayerGroundWarmer(playerViewModel)
     val settingsViewModel: SettingsViewModel = hiltViewModel()
     val amoledBackgroundEnabled by settingsViewModel.amoledBackgroundEnabled.collectAsStateWithLifecycle()
     // The navigation the listener chose: a button beside the mini player, or the pages swiped between.
@@ -774,6 +773,7 @@ fun MainLayout() {
     // Persistent player hosting state: opening and closing from the mini player never pushes or pops NavHost,
     // so neither the underlying page (Tabs/Album/Playlist) nor NowPlayingScreen is ever disposed or rebuilt.
     var playerOpen by remember { mutableStateOf(false) }
+    com.ikko.aura.ui.screens.nowplaying.PlayerGroundWarmer(playerViewModel, quickAhead = playerOpen)
     var playerFromPill by remember { mutableStateOf(true) }
     var playerClosingToPill by remember { mutableStateOf(false) }
     var playerHostEntryId by remember { mutableStateOf<String?>(null) }

@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -1075,8 +1076,14 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color) {
         // Only in a run: a skip on its own goes straight to its picture.
         val sinceLast = android.os.SystemClock.uptimeMillis() - lastGroundChange[0]
         lastGroundChange[0] = android.os.SystemClock.uptimeMillis()
-        if (groundCache.get(key) == null && sinceLast < GROUND_RUN_MS) kotlinx.coroutines.delay(GROUND_SKIP_SETTLE_MS)
-        val picture = groundCache.get(key) ?: loadGround(context, track, groundW, groundH) ?: return@LaunchedEffect
+        // Made ahead: it is there at once. Else a quick one of the song's own cover takes the place at once, and the full picture follows it
+        // (after a breath in a run of skips, so that a run makes only the last one).
+        val ready = groundCache.get(key)
+        if (ready == null) {
+            loadQuickGround(context, track, groundW, groundH)?.let { if (it !== current) current = it }
+            if (sinceLast < GROUND_RUN_MS) kotlinx.coroutines.delay(GROUND_SKIP_SETTLE_MS)
+        }
+        val picture = ready ?: groundCache.get(key) ?: loadGround(context, track, groundW, groundH) ?: return@LaunchedEffect
         if (picture === current) return@LaunchedEffect
         current = picture
     }
@@ -1131,7 +1138,12 @@ private fun GroundLayer(picture: GroundPicture) {
  * made opening and closing the player stutter. As one bitmap it is a single textured quad.
  */
 @androidx.compose.runtime.Immutable
-private class GroundPicture(val baked: androidx.compose.ui.graphics.ImageBitmap)
+private class GroundPicture(
+    val baked: androidx.compose.ui.graphics.ImageBitmap,
+    /** The size of the screen the picture stands for: the picture's own, unless it is a quick one (see [GroundQuick]). */
+    val width: Int = baked.width,
+    val height: Int = baked.height,
+)
 
 /** The player's ground picture as a backdrop: drawn at the window's origin, so a glass surface looks through the piece of it that is behind it. */
 private class GroundBackdrop(private val picture: androidx.compose.runtime.State<GroundPicture?>) : com.ikko.aura.ui.components.backdrop.Backdrop {
@@ -1144,12 +1156,39 @@ private class GroundBackdrop(private val picture: androidx.compose.runtime.State
     ) {
         val image = picture.value?.baked ?: return
         val at = coordinates?.takeIf { it.isAttached }?.positionInWindow() ?: return
-        drawImage(image, topLeft = androidx.compose.ui.geometry.Offset(-at.x, -at.y))
+        val picture = picture.value ?: return
+        drawImage(
+            image,
+            dstOffset = androidx.compose.ui.unit.IntOffset((-at.x).toInt(), (-at.y).toInt()),
+            dstSize = androidx.compose.ui.unit.IntSize(picture.width, picture.height),
+        )
     }
 }
 
 /** One bake per record whoever asks: the player, for its next song, and the warmer ask for the same picture at the same moment. */
 private val groundFlights = com.ikko.aura.util.SingleFlight<String, GroundPicture>()
+
+/** The quick pictures made, by album, so that coming back to a song just left is as quick as the first time. */
+private val quickGrounds = object {
+    private val map = object : LinkedHashMap<String, GroundPicture>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, GroundPicture>?) = size > 12
+    }
+    init { com.ikko.aura.util.MemoryTrim.register(onHidden = { clear() }, onPressure = { clear() }) }
+    @Synchronized fun get(key: String): GroundPicture? = map[key]
+    @Synchronized fun put(key: String, picture: GroundPicture) { map[key] = picture }
+    @Synchronized fun clear() { map.clear() }
+}
+
+/** The ground at a quarter of the size, from the small cover: a few milliseconds where the full one takes a hundred and more (see [GroundQuick]). */
+private suspend fun loadQuickGround(context: android.content.Context, track: Track, width: Int, height: Int): GroundPicture? {
+    val key = track.albumId.toString()
+    quickGrounds.get(key)?.let { return it }
+    val art = AlbumArtCache.load(context, track.artworkUri, AURORA_ART_PX, key) ?: return null
+    val baked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        bakeGround(art, art, GroundQuick.sizeOf(width), GroundQuick.sizeOf(height))
+    }
+    return GroundPicture(baked.asImageBitmap(), width, height).also { quickGrounds.put(key, it) }
+}
 
 private suspend fun loadGround(context: android.content.Context, track: Track, width: Int, height: Int): GroundPicture? {
     val key = track.albumId.toString()
@@ -1260,26 +1299,35 @@ private fun stillAurora(art: android.graphics.Bitmap?): android.graphics.Bitmap 
  * the app's layout, not with the player (which does not exist yet at that point).
  */
 @Composable
-fun PlayerGroundWarmer(playerViewModel: PlayerViewModel) {
+fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, quickAhead: Boolean = true) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val metrics = context.resources.displayMetrics
     val tracks by remember(playerViewModel) {
         playerViewModel.uiState
-            .map { it.currentTrack to it.queue.getOrNull(it.queueIndex + 1) }
-            .distinctUntilChanged { a, b -> a.first?.albumId == b.first?.albumId && a.second?.albumId == b.second?.albumId }
-    }.collectAsStateWithLifecycle(null to null)
+            .map { s -> s.currentTrack to (1..GROUND_QUICK_AHEAD).mapNotNull { s.queue.getOrNull(s.queueIndex + it) } }
+            .distinctUntilChanged { a, b -> a.first?.albumId == b.first?.albumId && a.second.map { it.albumId } == b.second.map { it.albumId } }
+    }.collectAsStateWithLifecycle(null to emptyList())
+    // The quick pictures of the songs the next skips may land on, a few milliseconds each: a skip, even a run of them, finds its picture already made.
+    // Not in the effect below, which each skip cancels: a run of skips would never let it get to the end.
+    // Only while the player is open: a skip from the mini player does not show it, and the work is the screen's to have.
+    LaunchedEffect(quickAhead) {
+        if (!quickAhead) return@LaunchedEffect
+        androidx.compose.runtime.snapshotFlow { tracks }.conflate().collect { (_, ahead) ->
+            ahead.forEach { loadQuickGround(context, it, metrics.widthPixels, metrics.heightPixels) }
+        }
+    }
     LaunchedEffect(tracks) {
-        // Once the track change has settled, and the rest of the screen with it.
+        // The full pictures of this one and the next, once the track change has settled, and the rest of the screen with it.
         kotlinx.coroutines.delay(GROUND_PREFETCH_DELAY_MS)
         tracks.first?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels) }
-        tracks.second?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels) }
+        tracks.second.firstOrNull()?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels) }
     }
 }
 
 /** The last few pictures, by album: the next one made ahead, and the ones just left, so going back is free. */
 private val groundCache = object {
     private val map = object : LinkedHashMap<String, GroundPicture>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, GroundPicture>?) = size > 4
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, GroundPicture>?) = size > 6
     }
     init {
         com.ikko.aura.util.MemoryTrim.register(
@@ -1295,7 +1343,10 @@ private val groundCache = object {
 /** The dissolve from one picture to the next. */
 
 /** Long enough that the work is not done in the middle of a track change. */
-private const val GROUND_PREFETCH_DELAY_MS = 600L
+private const val GROUND_PREFETCH_DELAY_MS = 300L
+
+/** How many songs ahead have their quick picture made in advance. */
+private const val GROUND_QUICK_AHEAD = 6
 
 /** How long a ground that was not made ahead waits for the next skip before it is made. */
 private const val GROUND_SKIP_SETTLE_MS = 140L
