@@ -773,7 +773,7 @@ fun MainLayout() {
     // Persistent player hosting state: opening and closing from the mini player never pushes or pops NavHost,
     // so neither the underlying page (Tabs/Album/Playlist) nor NowPlayingScreen is ever disposed or rebuilt.
     var playerOpen by remember { mutableStateOf(false) }
-    com.ikko.aura.ui.screens.nowplaying.PlayerGroundWarmer(playerViewModel, quickAhead = playerOpen)
+    com.ikko.aura.ui.screens.nowplaying.PlayerGroundWarmer(playerViewModel, deepAhead = playerOpen)
     var playerFromPill by remember { mutableStateOf(true) }
     var playerClosingToPill by remember { mutableStateOf(false) }
     var playerHostEntryId by remember { mutableStateOf<String?>(null) }
