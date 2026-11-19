@@ -842,6 +842,7 @@ fun NowPlayingScreen(
                     uiState = uiState,
                     viewModel = viewModel,
                     onRowLongClick = queueMenu::show,
+                    extraBelowPx = { if (queueBarsGone.value) 0 else queue.barsPx + queue.givePx },
                 )
             }
 
@@ -854,6 +855,7 @@ fun NowPlayingScreen(
                     // when the names have arrived and nothing moves, never frame by frame.
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
+                        queue.barsPx = placeable.height
                         layout(placeable.width, if (queueBarsGone.value) 0 else placeable.height) { placeable.place(0, 0) }
                     }
                     .zIndex(1f)
@@ -925,7 +927,8 @@ fun NowPlayingScreen(
                     // so the list runs down to just above them.
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
-                        val give = if (queueBarsGone.value) (TRANSPORT_EXTRA * 2).roundToPx() else 0
+                        queue.givePx = (TRANSPORT_EXTRA * 2).roundToPx()
+                        val give = if (queueBarsGone.value) queue.givePx else 0
                         layout(placeable.width, placeable.height - give) { placeable.place(0, -give) }
                     }
                     .padding(horizontal = designUnit() * 40f)

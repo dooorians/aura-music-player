@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.paneTitle
@@ -127,6 +128,13 @@ class QueueSlide(private val scope: CoroutineScope, private val animations: () -
 
     val travelPx: Float get() = (regionPx - namesPx).coerceAtLeast(0).toFloat()
 
+    /**
+     * What the lyric line and the bar take, and what the buttons give up above them: the room the list gains the moment they are gone.
+     * Plain numbers, written by the layout that measures them and read by the list's own layout (see [QueuePanel]'s `extraBelowPx`).
+     */
+    var barsPx = 0
+    var givePx = 0
+
     private var job: Job? = null
 
     fun toggle() = if (open) close() else open()
@@ -217,6 +225,11 @@ internal fun QueuePanel(
     viewModel: PlayerViewModel,
     onRowLongClick: (Track) -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * How much taller than its room the list is laid out, while the room is still to grow (the lyric line and the bar are leaving): its
+     * final height from the first frame. Laid out at the room it has, the two rows that the growth brings in came in all at once at the end.
+     */
+    extraBelowPx: () -> Int = { 0 },
 ) {
     val fade = remember { Animatable(0f) }
     LaunchedEffect(slide) {
@@ -239,6 +252,11 @@ internal fun QueuePanel(
 
     Column(
         modifier
+            .layout { measurable, constraints ->
+                val height = constraints.maxHeight + extraBelowPx()
+                val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                layout(placeable.width, constraints.maxHeight) { placeable.place(0, 0) }
+            }
             .fillMaxSize()
             .graphicsLayer {
                 alpha = fade.value
