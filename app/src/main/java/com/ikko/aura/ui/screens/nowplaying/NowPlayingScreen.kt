@@ -32,6 +32,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -1404,8 +1405,10 @@ private fun HeroPanel(
                             lineHeight = designSp(68f),
                             letterSpacing = designSp(60f * -0.02f),
                             color = com.ikko.aura.ui.theme.vibrantTitle(Color.White),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                            // One line, as in the mini player: a longer title is cut and scrolls once to be read in full,
+                            // so it never pushes the controls down.
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
                             modifier = Modifier
                                 .then(
                                     if (shown != null) {
@@ -1421,7 +1424,8 @@ private fun HeroPanel(
                                     } else {
                                         Modifier.clickable { onOpenAlbum(shown.albumId) }
                                     },
-                                ),
+                                )
+                                .basicMarquee(iterations = 1),
                         )
                         Spacer(Modifier.height(designUnit() * 6f))
                         Text(
@@ -1434,7 +1438,7 @@ private fun HeroPanel(
                             lineHeight = designSp(46f),
                             color = com.ikko.aura.ui.theme.vibrantSubtitle(rememberPlayerAccent().copy(alpha = 0.8f)),
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            overflow = TextOverflow.Clip,
                             modifier = Modifier
                                 .then(
                                     if (shown != null) {
@@ -1450,7 +1454,8 @@ private fun HeroPanel(
                                     } else {
                                         Modifier.clickable { onOpenArtist(shown.artistId) }
                                     },
-                                ),
+                                )
+                                .basicMarquee(iterations = 1),
                         )
                     }
             }
