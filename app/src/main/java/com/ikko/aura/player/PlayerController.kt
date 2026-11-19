@@ -152,9 +152,9 @@ class PlayerController @Inject constructor(
         fadingOut = true
         hurry = false
         fadeJob = fadeScope.launch {
-            val half = AutomixSettings.smoothSkipSeconds.value.coerceAtLeast(1) * 500L
             var from = p.volume.coerceIn(0f, 1f)
-            var ms = (half * from).toLong()
+            // Short (see SkipFade): the change is made at once, and the new song comes up from silence at its own pace.
+            var ms = SkipFade.descentMs(from)
             var start = android.os.SystemClock.elapsedRealtime()
             var hurried = false
             while (ms > 0L) {

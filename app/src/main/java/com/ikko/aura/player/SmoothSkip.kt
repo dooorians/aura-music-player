@@ -24,6 +24,17 @@ import kotlinx.coroutines.launch
  * do. Whoever else takes the volume while a ramp runs here (the app starting its own descent) is let have it: the ramp stops, and gives nothing back.
  * Nothing is faded while the music is paused, when a crossfade of the Automix is running (it owns the volume then), or when the setting is off.
  */
+/**
+ * The descent of the volume before a change of song. It was half of the smooth skip's length (a second, at two seconds): the title and the cover
+ * of the next song came when it ended, so each press on "next" while music was playing was a wait. It is now just long enough that the volume does not
+ * drop in a step (a click), and the change is made at once, the new song coming up from silence over the whole of the setting's half.
+ */
+internal object SkipFade {
+    const val DOWN_MS = 60L
+
+    fun descentMs(volume: Float): Long = (DOWN_MS * volume.coerceIn(0f, 1f)).toLong()
+}
+
 class SmoothSkip(
     private val scope: CoroutineScope,
     private val player: () -> ExoPlayer,
@@ -63,7 +74,7 @@ class SmoothSkip(
         job = scope.launch {
             // From where the volume is (a fade coming up is turned round), over the share of the time that is left to it.
             val from = player().volume.coerceIn(0f, 1f)
-            if (!ramp(from, 0f, (half() * from).toLong(), canHurry = true)) { give(); return@launch }
+            if (!ramp(from, 0f, SkipFade.descentMs(from), canHurry = true)) { give(); return@launch }
             val actions = pending.toList()
             pending.clear()
             goingDown = false
