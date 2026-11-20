@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
@@ -110,6 +111,35 @@ private val FALLOFF_BLUR = floatArrayOf(0f, 1f, 1f, 1.7f, 2.4f)
 
 /** What a row reads at while the page is scrolled by hand: no row is pointed at, no blur. */
 private const val BROWSING_ALPHA = 0.8f
+
+/** What the lines still to be sung keep of their light (the sung ones keep the table's): they read as not yet read. */
+private const val UNSUNG_DIM = 0.72f
+
+/** The words of the sung line that are still to come: the accent, with part of its colour taken out (same hue, greyed) and half its light. */
+private fun Color.greyed(): Color {
+    val grey = androidx.compose.ui.graphics.Color(luminance(), luminance(), luminance())
+    return androidx.compose.ui.graphics.lerp(this, grey, 0.4f).copy(alpha = 0.4f)
+}
+
+/**
+ * A line the source only stamped as a whole, given words so the sweep can cross it: its length of singing is its own end when the source
+ * says one, else what a line this long takes to sing, held within the room before the next line. An estimate - the sweep may end a little
+ * early or late - but better than a whole line lit at once.
+ */
+private fun LyricLine.withEstimatedWords(slotMs: Long): LyricLine {
+    if (isWordSynced || isGap) return this
+    val parts = Regex("\\S+").findAll(text).toList()
+    if (parts.isEmpty()) return this
+    val span = (sungUntilMs?.minus(timeMs) ?: minOf((slotMs * 0.9f).toLong(), maxOf(1500L, text.length * 80L))).coerceAtLeast(600L)
+    val weight = parts.sumOf { it.value.length + 1 }.toFloat()
+    var seen = 0
+    val timed = parts.map { part ->
+        val start = timeMs + (span * seen / weight).toLong()
+        seen += part.value.length + 1
+        com.ikko.aura.data.lyrics.LyricWord(start, timeMs + (span * (seen - 1) / weight).toLong(), part.value)
+    }
+    return copy(words = timed)
+}
 
 /** The sung line rests at full size; the rest sit a little back from it. */
 private const val INACTIVE_SCALE = 0.97f
@@ -394,7 +424,7 @@ private fun LyricsList(
             }
         }
         val activeLine = lines.getOrNull(sungIndex.intValue)
-        val needsFrameClock = activeLine?.isWordSynced == true || activeLine?.isGap == true
+        val needsFrameClock = activeLine != null && (activeLine.isWordSynced || activeLine.isGap || activeLine.background == null)
         val clock = rememberLiveLyricClock(livePosition, isPlaying, active = active && needsFrameClock)
 
         // The number every row's look is a function of: where the singing is, in rows, moving to each new line on the one curve.
@@ -482,7 +512,9 @@ private fun LyricsList(
                     .graphicsLayer {
                         val distance = abs(index - focus.value)
                         val mix = browseMix.value
-                        alpha = lerpF(alphaAt(distance), BROWSING_ALPHA, mix)
+                        // The lines still to be sung are left duller than the ones already sung, and dull less while the page is being read by hand.
+                        val toCome = lerpF(1f, UNSUNG_DIM, (index - focus.value).coerceIn(0f, 1f))
+                        alpha = lerpF(alphaAt(distance), BROWSING_ALPHA, mix) * lerpF(toCome, 1f, mix * 0.6f)
                         val s = 1f - (1f - INACTIVE_SCALE) * distance.coerceIn(0f, 1f)
                         scaleX = s
                         scaleY = s
@@ -526,13 +558,15 @@ private fun LyricsList(
                                 indication = null,
                             ) { onSeek(line.timeMs) },
                     ) {
-                        if (isActive && line.isWordSynced) {
+                        if (isActive && (line.isWordSynced || (!line.isGap && line.background == null))) {
+                            val slot = (lines.getOrNull(index + 1)?.timeMs ?: (line.timeMs + 4000L)) - line.timeMs
+                            val sweeping = remember(line, slot) { line.withEstimatedWords(slot) }
                             SweepLyricLine(
-                                line = line,
+                                line = sweeping,
                                 positionProvider = { clock.longValue },
                                 style = activeStyle,
                                 litColor = accent,
-                                dimColor = accent.copy(alpha = 0.40f),
+                                dimColor = accent.greyed(),
                                 textAlign = TextAlign.Start,
                                 modifier = Modifier.fillMaxWidth(),
                             )
