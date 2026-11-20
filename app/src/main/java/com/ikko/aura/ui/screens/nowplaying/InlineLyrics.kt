@@ -98,6 +98,9 @@ import kotlin.math.abs
 private const val LYRICS_PREWARM_MS = 1_800L
 private const val LYRICS_AWAY_PX = 100_000
 
+/** What the panel's margin leaves between it and the screen's edge (the page's margin less the rows' own inset): the ground behind it runs over it. */
+private val LYRICS_SIDE_BLEED = 4.dp
+
 /** How opaque a row is by its distance, in rows, from the one being sung: the two around it stay readable, the rest recedes to a floor. */
 private val FALLOFF_ALPHA = floatArrayOf(1f, 0.74f, 0.6f, 0.48f, 0.4f, 0.34f)
 
@@ -237,8 +240,11 @@ internal fun LyricsPanel(
                 .fillMaxWidth()
                 .layout { measurable, constraints ->
                     val h = (extraBelowPx() * 1.8f).toInt().coerceAtMost(constraints.maxHeight + extraBelowPx())
-                    val p = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
-                    layout(p.width, p.height) { p.place(0, 0) }
+                    // As wide as the screen: the panel has the page's margin on each side, and the ground is not to stop short of the edges.
+                    val bleed = LYRICS_SIDE_BLEED.roundToPx()
+                    val w = constraints.maxWidth + 2 * bleed
+                    val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h))
+                    layout(constraints.maxWidth, p.height) { p.place(-bleed, 0) }
                 }
                 .graphicsLayer { alpha = if (shown) fade.value else 0f }
                 .background(
