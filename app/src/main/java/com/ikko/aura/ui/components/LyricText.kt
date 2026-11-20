@@ -198,11 +198,13 @@ fun SweepLyricLine(
                 // Its own layer, so each frame of the sweep re-records this text alone. Without one the
                 // redraw falls to the nearest enclosing layer, which in the player is its whole content.
                 // Not clipped, so the glow below can still spill past the text's bounds.
-                .graphicsLayer()
+                // The feather below erases the lit copy's own pixels (DstIn), so the full lyrics draw it in a layer of its own.
+                .graphicsLayer { if (!plain) compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
                 .drawWithCache {
                     // The bloom's gradient, made once per colour and size rather than on every frame of the sweep: built
                     // around the origin, it is moved to the head below, and its strength rides on the brush's alpha.
                     val glowRadius = GLOW_RADIUS.toPx()
+                    val featherPx = WIPE_FEATHER.toPx()
                     val glowBrush = Brush.radialGradient(
                         colors = listOf(litColor.copy(alpha = 0.30f), Color.Transparent),
                         center = Offset.Zero,
@@ -232,6 +234,17 @@ fun SweepLyricLine(
                             }
                         }
                         clipRect(left, top, right, bottom) { this@onDrawWithContent.drawContent() }
+                        // The head of the sweep fades out over a character and a half instead of ending on a cut: a hard edge reads as a bar crossing the
+                        // words, a feathered one as the words lighting up as they are sung (BitChord's WIPE_FEATHER).
+                        if (!plain && right < result.getLineRight(row) - 0.5f) {
+                            val from = maxOf(left, right - featherPx)
+                            drawRect(
+                                brush = Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = from, endX = right),
+                                topLeft = Offset(from, top),
+                                size = androidx.compose.ui.geometry.Size(right - from, bottom - top),
+                                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                            )
+                        }
                     }
 
                     // A soft bloom riding on the head of the sweep. Modulated by how long
@@ -297,3 +310,6 @@ private fun horizontalAtSpans(result: TextLayoutResult, chars: Float, row: Int, 
 }
 
 private val GLOW_RADIUS = 22.dp
+
+/** How far the head of the sweep fades out. */
+private val WIPE_FEATHER = 30.dp

@@ -155,6 +155,9 @@ class QueueSlide(private val scope: CoroutineScope, private val animations: () -
     var barsPx = 0
     var givePx = 0
 
+    /** What the row of buttons takes (the lyrics run behind it). */
+    var deckPx = 0
+
     private var job: Job? = null
 
     fun toggle() = if (open) close() else open()
@@ -433,7 +436,7 @@ private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel, onC
  * Melts the list into the page at its two ends instead of cutting it: the rows fade out over [top] under the heading and over [bottom]
  * above the buttons. An offscreen layer and a mask: the list is composited once and erased towards its edges.
  */
-private fun Modifier.fadingEdges(
+internal fun Modifier.fadingEdges(
     top: androidx.compose.ui.unit.Dp,
     bottom: androidx.compose.ui.unit.Dp,
     /** The whole list's opacity, applied to the layer the fade already needs. */

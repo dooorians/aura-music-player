@@ -385,7 +385,6 @@ class HeroState {
             // A source's pages have ids of their own: they are matched by their kind alone.
             route.startsWith("ytm_album/") || route.startsWith("remote_album/") -> "album:"
             route.startsWith("ytm_artist/") || route.startsWith("remote_artist/") -> "artist:"
-            route == "lyrics" -> "lyrics"
             // The settings' pages: the hub, the pages it opens, the pages those open. Matched whole, never by kind.
             com.ikko.aura.navigation.isSettingsPageRoute(route) ->
                 com.ikko.aura.navigation.settingsTripKey(com.ikko.aura.navigation.settingsTripPath(route) { argStr(it) })

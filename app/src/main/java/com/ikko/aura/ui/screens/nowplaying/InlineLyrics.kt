@@ -1,0 +1,563 @@
+package com.ikko.aura.ui.screens.nowplaying
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ikko.aura.data.lyrics.LyricLine
+import com.ikko.aura.data.model.Track
+import com.ikko.aura.ui.components.SweepLyricLine
+import com.ikko.aura.ui.components.designSp
+import com.ikko.aura.ui.components.designUnit
+import com.ikko.aura.ui.components.indexAt
+import com.ikko.aura.ui.components.rememberLiveLyricClock
+import com.ikko.aura.ui.components.rememberPlayerAccent
+import com.ikko.aura.ui.components.wispGlassButton
+import com.ikko.aura.ui.theme.AuraColors
+import com.ikko.aura.ui.theme.CupertinoIcons
+import com.ikko.aura.ui.theme.vibrantSubtitle
+import com.ikko.aura.ui.theme.vibrantTitle
+import com.ikko.aura.viewmodel.LyricsUiState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.abs
+
+/*
+ * The lyrics inside the big player, the way BitChord opens them (github.com/kushagrasinghx/BitChord, PlayerLyrics.kt and NowPlayingScreen.kt):
+ *  - the panel is not composed while the page is moving: it is built ahead, out of sight, and shown (a short fade) once the travel has arrived;
+ *  - the page follows the singing with one duration and one curve for everything that moves (the scroll, the dimming, the blur, the scale), and
+ *    starts a beat before the line is sung (the run-up), so the words are under the eye when they land;
+ *  - the three rows after the one being scrolled to set off a little later than the row before them, so the spacing opens as the page leaves
+ *    and closes as it arrives;
+ *  - each row is blurred and dimmed by its distance from the line being sung.
+ */
+
+/** How long after the player is up the lyrics' panel is built ahead, and how far off the screen it waits. */
+private const val LYRICS_PREWARM_MS = 1_800L
+private const val LYRICS_AWAY_PX = 100_000
+
+/** How opaque a row is by its distance, in rows, from the one being sung: the two around it stay readable, the rest recedes to a floor. */
+private val FALLOFF_ALPHA = floatArrayOf(1f, 0.74f, 0.6f, 0.48f, 0.4f, 0.34f)
+
+/** How much a row is blurred by its distance (dp): none on the sung line, a little on its neighbours. */
+private val FALLOFF_BLUR = floatArrayOf(0f, 1f, 1f, 1.7f, 2.4f)
+
+/** What a row reads at while the page is scrolled by hand: no row is pointed at, no blur. */
+private const val BROWSING_ALPHA = 0.8f
+
+/** The sung line rests at full size; the rest sit a little back from it. */
+private const val INACTIVE_SCALE = 0.97f
+
+/** Where the sung line rests, as a fraction of the page's height from the top. */
+private const val ANCHOR = 0.32f
+
+/** How long the page stays where the finger left it before it goes back to following the singing. */
+private const val RESUME_AFTER_MS = 2_500L
+
+/** The curve every handover runs on: away quickly, in slowly and softly. One for the dimming, the blur, the scale and the scroll. */
+private val LYRIC_EASING = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
+private const val LYRIC_SETTLE_MS = 400
+
+/** How the rows fan out as the page moves between lines: up to three rows after the one being scrolled to arrive a little behind it. */
+private const val STAGGER_STEPS = 3
+private const val STAGGER_FRACTION = 0.06f
+
+/** How long before a line lands the page starts moving to it (and how long the move takes), bounded either side. */
+private const val SCROLL_LEAD_MIN_MS = 350L
+private const val SCROLL_LEAD_MAX_MS = 500L
+
+private val GAP_DOT_SIZE = 12.dp
+private val GAP_DOT_GAP = 8.dp
+private const val GAP_DOTS = 3
+private const val GAP_DOT_REST = 0.28f
+
+/** One handover: how far the page is going, and how long it is taking. */
+private class ScrollRun(val id: Int, val delta: Float, val durationMs: Int) {
+    /** The last row to arrive does so this long after the page sets off. */
+    val spanMs: Float get() = durationMs * (1f + STAGGER_FRACTION * STAGGER_STEPS)
+}
+
+/** The silence between the last word of the line being sung and the first of the next, bounded: how long the page takes to go to the next line. */
+internal fun scrollLead(lines: List<LyricLine>, positionMs: Long): Long {
+    val current = lines.indexAt(positionMs)
+    if (current < 0) return SCROLL_LEAD_MIN_MS
+    val next = lines.getOrNull(current + 1) ?: return SCROLL_LEAD_MIN_MS
+    return (next.timeMs - lines[current].endMs).coerceIn(SCROLL_LEAD_MIN_MS, SCROLL_LEAD_MAX_MS)
+}
+
+/**
+ * The lyrics' own part of the player: the page of words, with a way out on top of it (the words run behind its button). Opened in the room the names leave, the
+ * progress bar and the buttons staying under it.
+ *
+ * Built once the names have arrived (or ahead of time, off the screen) and faded up over 200 ms, for the reason the queue's panel is: the list is the heaviest
+ * thing this page composes, and composed on the frame the travel starts it landed on the one animation the eye is following.
+ */
+@Composable
+internal fun LyricsPanel(
+    slide: QueueSlide,
+    lyricsState: LyricsUiState,
+    track: Track?,
+    livePosition: () -> Long,
+    isPlaying: Boolean,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    /** How much taller than its room the page is laid out: the lyric line's place, which is empty while the lyrics are up. */
+    extraBelowPx: () -> Int = { 0 },
+    /** The player is up (or about to be): the page is built ahead then, out of sight, so that opening it builds nothing. */
+    prewarm: Boolean = false,
+) {
+    val fade = remember { Animatable(0f) }
+    var prewarmed by remember { mutableStateOf(false) }
+    LaunchedEffect(prewarm) {
+        if (prewarm) {
+            delay(LYRICS_PREWARM_MS)
+            prewarmed = true
+        } else {
+            prewarmed = false
+        }
+    }
+    val shown by remember(slide) { derivedStateOf { slide.open && slide.progress >= 1f } }
+    LaunchedEffect(slide) {
+        snapshotFlow { shown }.collectLatest { arrived ->
+            if (arrived) fade.animateTo(1f, tween(200, easing = FastOutSlowInEasing)) else fade.snapTo(0f)
+        }
+    }
+    if (!shown && !prewarmed) return
+
+    Box(
+        modifier
+            // Far off the screen while it is only built ahead: nothing of it is drawn or touched.
+            .offset { if (shown) IntOffset.Zero else IntOffset(LYRICS_AWAY_PX, 0) }
+            .layout { measurable, constraints ->
+                val height = constraints.maxHeight + extraBelowPx()
+                val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                layout(placeable.width, constraints.maxHeight) { placeable.place(0, 0) }
+            }
+            .fillMaxSize()
+            // Rises the last few dp as it fades up, like the queue's.
+            .graphicsLayer { translationY = (1f - slide.progress) * 26.dp.toPx() }
+            .semantics { paneTitle = "Paroles" },
+    ) {
+        when (lyricsState) {
+            is LyricsUiState.Loading -> Box(
+                Modifier.fillMaxSize().graphicsLayer { alpha = if (shown) fade.value else 0f },
+                contentAlignment = Alignment.Center,
+            ) { CircularProgressIndicator(color = Color.White) }
+
+            is LyricsUiState.Unavailable -> Box(
+                Modifier.fillMaxSize().graphicsLayer { alpha = if (shown) fade.value else 0f },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Paroles indisponibles pour ce titre",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = AuraColors.TextSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 32.dp),
+                )
+            }
+
+            is LyricsUiState.Available -> LyricsList(
+                lines = lyricsState.lines,
+                livePosition = livePosition,
+                isPlaying = isPlaying,
+                // Moving only once it is seen: built ahead, it has nothing to follow.
+                active = shown,
+                arrived = shown,
+                fadeAlpha = { if (shown) fade.value else 0f },
+                onSeek = onSeek,
+            )
+        }
+        // The ground behind the bar and the buttons: clear where they begin and darker towards the foot, so the words melt into it instead of being cut.
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .layout { measurable, constraints ->
+                    val h = (extraBelowPx() * 1.8f).toInt().coerceAtMost(constraints.maxHeight + extraBelowPx())
+                    val p = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
+                    layout(p.width, p.height) { p.place(0, 0) }
+                }
+                .graphicsLayer { alpha = if (shown) fade.value else 0f }
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.3f to Color.Black.copy(alpha = 0.4f),
+                        0.6f to Color.Black.copy(alpha = 0.78f),
+                        1f to Color.Black.copy(alpha = 0.92f),
+                    ),
+                ),
+        )
+        // The one thing left of the heading: the way out. The words run behind it, up to the top of the room.
+        Box(
+            Modifier.align(Alignment.TopEnd).graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                alpha = if (shown) fade.value else 0f
+            },
+        ) { LyricsClose(onClose = slide::close) }
+    }
+}
+
+/** The button that closes the lyrics, where the queue's buttons stand (96 design px glass, in a 112 row raised by 8). */
+@Composable
+private fun LyricsClose(onClose: () -> Unit) {
+    val u = designUnit()
+    val accent = rememberPlayerAccent()
+    Box(
+        Modifier.padding(horizontal = QUEUE_ROW_INSET).padding(top = 8.dp, bottom = 4.dp).height(u * 112f).offset(y = u * -8f),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onClose), contentAlignment = Alignment.Center) {
+            Icon(CupertinoIcons.ChevronDown, contentDescription = "Fermer les paroles", tint = accent, modifier = Modifier.size(u * 44f))
+        }
+    }
+}
+
+/**
+ * The page of words. One clock reads the player; one list scroll, started a beat early and run on one curve, brings the sung line to its resting place;
+ * each row's opacity, blur and size are worked out, as it is drawn, from one number: the fractional index of the line being sung, which animates over
+ * the same time. Nothing recomposes while the page moves.
+ */
+@Composable
+private fun LyricsList(
+    lines: List<LyricLine>,
+    livePosition: () -> Long,
+    isPlaying: Boolean,
+    active: Boolean,
+    arrived: Boolean,
+    fadeAlpha: () -> Float,
+    onSeek: (Long) -> Unit,
+) {
+    val activeStyle = MaterialTheme.typography.headlineMedium.copy(
+        fontSize = 30.sp,
+        lineHeight = 38.sp,
+        fontWeight = FontWeight.ExtraBold,
+        textAlign = TextAlign.Start,
+    )
+    val density = LocalDensity.current
+    val readPos = rememberUpdatedState(livePosition)
+    val accent = rememberPlayerAccent()
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewportHeightDp = maxHeight
+        val listState = rememberLazyListState()
+
+        // The line being sung, and the one the page is heading for (a beat ahead). Woken at the next line's stamp, capped at 150 ms to catch a seek.
+        val sungIndex = remember(lines) { mutableIntStateOf(lines.indexAt(readPos.value() + com.ikko.aura.ui.components.LYRIC_LEAD_MS)) }
+        val leadIndex = remember(lines) { mutableIntStateOf(sungIndex.intValue) }
+        LaunchedEffect(lines, active, isPlaying) {
+            if (!active) return@LaunchedEffect
+            while (true) {
+                val pos = readPos.value() + com.ikko.aura.ui.components.LYRIC_LEAD_MS
+                val sung = lines.indexAt(pos)
+                if (sungIndex.intValue != sung) sungIndex.intValue = sung
+                val ahead = lines.indexAt(pos + scrollLead(lines, pos))
+                if (leadIndex.intValue != ahead) leadIndex.intValue = ahead
+                val nextStamp = lines.getOrNull(maxOf(sung, ahead) + 1)?.timeMs
+                val waitMs = if (isPlaying && nextStamp != null) (nextStamp - pos).coerceIn(16L, 150L) else 150L
+                delay(waitMs)
+            }
+        }
+        val activeLine = lines.getOrNull(sungIndex.intValue)
+        val needsFrameClock = activeLine?.isWordSynced == true || activeLine?.isGap == true
+        val clock = rememberLiveLyricClock(livePosition, isPlaying, active = active && needsFrameClock)
+
+        // The number every row's look is a function of: where the singing is, in rows, moving to each new line on the one curve.
+        val focus = remember(lines) { Animatable(sungIndex.intValue.coerceAtLeast(0).toFloat()) }
+        LaunchedEffect(lines) {
+            snapshotFlow { sungIndex.intValue }.collectLatest { index ->
+                focus.animateTo(index.coerceAtLeast(0).toFloat(), tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING))
+            }
+        }
+
+        // Reading by hand: the page stays where the finger left it, undimmed and unblurred, and goes back to the singing a while after.
+        val dragged by listState.interactionSource.collectIsDraggedAsState()
+        var browsing by remember(lines) { mutableStateOf(false) }
+        LaunchedEffect(dragged) {
+            if (dragged) {
+                browsing = true
+            } else {
+                delay(RESUME_AFTER_MS)
+                browsing = false
+            }
+        }
+        val browseMix = animateFloatAsState(
+            targetValue = if (browsing) 1f else 0f,
+            animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
+            label = "lyricBrowse",
+        )
+
+        // The page's own journey, published so each row can work out how far behind it should be running: one value and one frame clock, not an animation per row.
+        var run by remember(lines) { mutableStateOf(ScrollRun(0, 0f, LYRIC_SETTLE_MS)) }
+        val since = remember(lines) { mutableFloatStateOf(0f) }
+        LaunchedEffect(run.id) {
+            if (run.id == 0) return@LaunchedEffect
+            animate(0f, run.spanMs, animationSpec = tween(run.spanMs.toInt(), easing = LinearEasing)) { value, _ -> since.floatValue = value }
+        }
+
+        // Following: set in place at once the first time it is up, then run to each new line (with the run-up as its duration, on the one curve).
+        var placed by remember(lines) { mutableStateOf(false) }
+        LaunchedEffect(lines, active) { if (!active) placed = false }
+        LaunchedEffect(lines, active, browsing) {
+            if (!active || browsing) return@LaunchedEffect
+            snapshotFlow { leadIndex.intValue }.collectLatest { index ->
+                if (index < 0) return@collectLatest
+                snapshotFlow { listState.layoutInfo.viewportSize.height }.collectLatest { h ->
+                    if (h <= 0) return@collectLatest
+                    val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+                    when {
+                        !placed -> {
+                            listState.centerOn(index, ANCHOR, animate = false)
+                            placed = true
+                        }
+                        visible != null -> {
+                            val delta = listState.deltaToCenter(visible, ANCHOR)
+                            if (abs(delta) >= 1f) {
+                                val span = scrollLead(lines, readPos.value() + com.ikko.aura.ui.components.LYRIC_LEAD_MS).toInt()
+                                run = ScrollRun(run.id + 1, delta, span)
+                                listState.animateScrollBy(delta, tween(span, easing = LYRIC_EASING))
+                            }
+                        }
+                        // Off screen (after a seek, or a long break scrolled past): a jump, then the rest.
+                        else -> listState.centerOn(index, ANCHOR, animate = false)
+                    }
+                }
+            }
+        }
+
+        LazyColumn(
+            state = listState,
+            userScrollEnabled = arrived,
+            modifier = Modifier
+                .fillMaxSize()
+                .fadingEdges(top = 36.dp, bottom = 150.dp, fadeAlpha = fadeAlpha),
+            contentPadding = PaddingValues(
+                top = viewportHeightDp * ANCHOR,
+                bottom = viewportHeightDp * (1f - ANCHOR),
+                start = QUEUE_ROW_INSET,
+                end = QUEUE_ROW_INSET,
+            ),
+        ) {
+            itemsIndexed(lines, key = { index, _ -> index }, contentType = { _, line -> if (line.isWordSynced) "line_words" else "line" }) { index, line ->
+                val isActive by remember(index) { derivedStateOf { sungIndex.intValue == index } }
+                val behind = if (run.delta >= 0f) index - leadIndex.intValue else leadIndex.intValue - index
+                val staggerDelay = behind.coerceIn(0, STAGGER_STEPS) * STAGGER_FRACTION * run.durationMs
+                val rowEffects = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val distance = abs(index - focus.value)
+                        val mix = browseMix.value
+                        alpha = lerpF(alphaAt(distance), BROWSING_ALPHA, mix)
+                        val s = 1f - (1f - INACTIVE_SCALE) * distance.coerceIn(0f, 1f)
+                        scaleX = s
+                        scaleY = s
+                        transformOrigin = TransformOrigin(0f, 0.5f)
+                        val blurDp = blurAt(distance) * (1f - mix)
+                        renderEffect = if (blurDp > 0.05f) {
+                            val px = blurDp * density.density
+                            BlurEffect(px, px, TileMode.Decal)
+                        } else {
+                            null
+                        }
+                        // Held back against the list's own movement: the list has already taken this row part of the way, so giving back what it has not
+                        // earned yet leaves it trailing. Rows with nothing to catch up on never read the clock.
+                        translationY = if (staggerDelay <= 0f) {
+                            0f
+                        } else {
+                            val elapsed = since.floatValue
+                            run.delta * (
+                                LYRIC_EASING.transform((elapsed / run.durationMs).coerceIn(0f, 1f)) -
+                                    LYRIC_EASING.transform(((elapsed - staggerDelay) / run.durationMs).coerceIn(0f, 1f))
+                                )
+                        }
+                    }
+                if (line.isGap) {
+                    GapDots(
+                        line = line,
+                        until = lines.getOrNull(index + 1)?.timeMs ?: line.endMs,
+                        clock = { clock.longValue },
+                        index = index,
+                        focus = focus,
+                        color = accent,
+                        modifier = rowEffects.clickable(enabled = arrived) { onSeek(line.timeMs) },
+                    )
+                } else {
+                    Column(
+                        modifier = rowEffects
+                            .padding(vertical = 7.dp)
+                            .clickable(
+                                enabled = arrived,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onSeek(line.timeMs) },
+                    ) {
+                        if (isActive && line.isWordSynced) {
+                            SweepLyricLine(
+                                line = line,
+                                positionProvider = { clock.longValue },
+                                style = activeStyle,
+                                litColor = accent,
+                                dimColor = accent.copy(alpha = 0.40f),
+                                textAlign = TextAlign.Start,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            Text(
+                                text = line.background?.let { "${line.text} ${it.text}" } ?: line.text,
+                                style = activeStyle,
+                                color = accent,
+                                textAlign = TextAlign.Start,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        line.background?.let { backing ->
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = backing.text,
+                                style = activeStyle.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold),
+                                color = accent.copy(alpha = 0.75f),
+                                textAlign = TextAlign.Start,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** An instrumental break: three dots that fill as it elapses. */
+@Composable
+private fun GapDots(
+    line: LyricLine,
+    until: Long,
+    clock: () -> Long,
+    index: Int,
+    focus: Animatable<Float, *>,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(contentAlignment = Alignment.CenterStart, modifier = modifier.height(36.dp)) {
+        Box(
+            modifier = Modifier
+                .size(width = GAP_DOT_SIZE * 3 + GAP_DOT_GAP * 2, height = GAP_DOT_SIZE)
+                .graphicsLayer {
+                    // Seen only on or beside the sung line, and growing into place as it becomes it.
+                    val presence = (1f - abs(index - focus.value)).coerceIn(0f, 1f)
+                    alpha = presence
+                    val grow = 0.85f + 0.15f * presence
+                    scaleX = grow
+                    scaleY = grow
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                }
+                .drawBehind {
+                    val span = (until - line.timeMs).coerceAtLeast(1L)
+                    val through = ((clock() - line.timeMs).toFloat() / span).coerceIn(0f, 1f)
+                    val radius = GAP_DOT_SIZE.toPx() / 2f
+                    val stride = (GAP_DOT_SIZE + GAP_DOT_GAP).toPx()
+                    repeat(GAP_DOTS) { dot ->
+                        val lit = (through * GAP_DOTS - dot).coerceIn(0f, 1f)
+                        drawCircle(
+                            color = color.copy(alpha = GAP_DOT_REST + (1f - GAP_DOT_REST) * lit),
+                            radius = radius,
+                            center = Offset(radius + dot * stride, size.height / 2f),
+                        )
+                    }
+                },
+        )
+    }
+}
+
+private fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+private fun alphaAt(distance: Float): Float = tableAt(FALLOFF_ALPHA, distance)
+
+private fun blurAt(distance: Float): Float = tableAt(FALLOFF_BLUR, distance)
+
+/** [table] read at a fractional [distance], interpolated between its two entries; past its end it stays on the last. */
+private fun tableAt(table: FloatArray, distance: Float): Float {
+    val d = distance.coerceIn(0f, table.lastIndex.toFloat())
+    val i = d.toInt()
+    val next = (i + 1).coerceAtMost(table.lastIndex)
+    return table[i] + (table[next] - table[i]) * (d - i)
+}
+
+/** How far the list has to move for [item] to stand at [anchor] of its window's height. */
+private fun LazyListState.deltaToCenter(item: androidx.compose.foundation.lazy.LazyListItemInfo, anchor: Float): Float {
+    val viewport = layoutInfo.viewportSize.height
+    // Item offsets count from the end of the content padding: the padding is added back to get a place on the screen.
+    val onScreen = item.offset + item.size / 2f - layoutInfo.viewportStartOffset
+    return onScreen - viewport * anchor
+}
+
+/** Puts [index] at [anchor] at once. Far from the line it first jumps near, since a line that is not laid out has no position to aim at. */
+private suspend fun LazyListState.centerOn(index: Int, anchor: Float, animate: Boolean) {
+    if (layoutInfo.visibleItemsInfo.none { it.index == index }) scrollToItem(index)
+    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    val delta = deltaToCenter(item, anchor)
+    if (abs(delta) < 1f) return
+    if (animate) animateScrollBy(delta) else scrollBy(delta)
+}

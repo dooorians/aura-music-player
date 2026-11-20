@@ -122,7 +122,6 @@ import com.ikko.aura.ui.screens.artist.ArtistScreen
 import com.ikko.aura.ui.equalizer.EqualizerScreen
 import com.ikko.aura.ui.screens.home.HomeScreen
 import com.ikko.aura.ui.screens.library.LibraryScreen
-import com.ikko.aura.ui.screens.lyrics.LyricsScreen
 import com.ikko.aura.ui.screens.nowplaying.NowPlayingScreen
 import com.ikko.aura.ui.screens.playlist.PlaylistScreen
 import com.ikko.aura.ui.screens.search.SearchPanel
@@ -595,10 +594,10 @@ private fun setToCard(path: androidx.compose.ui.graphics.Path, edge: Float, size
 }
 
 
-/** A page a trip of the hero ends on: an album, a playlist, an artist (of any source), the lyrics. */
+/** A page a trip of the hero ends on: an album, a playlist, an artist (of any source). */
 private fun isHeroPageRoute(route: String?): Boolean {
     if (route == null) return false
-    return route == AuraDestination.Lyrics.route || HERO_PAGE_PREFIXES.any { route.startsWith(it) } ||
+    return HERO_PAGE_PREFIXES.any { route.startsWith(it) } ||
         com.ikko.aura.navigation.isSettingsPageRoute(route)
 }
 
@@ -637,10 +636,9 @@ private fun pushEnter() =
  * the incoming one arrives just behind it, so they overlap for a few frames rather than a
  * hundred milliseconds. The slide is unchanged.
  */
-private fun isLyrics(entry: NavBackStackEntry) = entry.destination.route == AuraDestination.Lyrics.route
 private fun isLyricsOrAlbum(entry: NavBackStackEntry): Boolean {
     val route = entry.destination.route ?: return false
-    // Every page the player opens over itself: the lyrics, an album or an artist of any source. Not the settings: the
+    // Every page the player opens over itself: an album or an artist of any source. Not the settings: the
     // player never opens them, and what is said of these pages' transitions with the player does not apply to them.
     return isHeroPageRoute(route) && !com.ikko.aura.navigation.isSettingsPageRoute(route)
 }
@@ -1336,8 +1334,6 @@ fun MainLayout() {
                         toHeroList
                     ) {
                         androidx.compose.animation.scaleOut(tween(HERO_KEEP_ALIVE_MS, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
-                    } else if (isLyrics(initialState)) {
-                        fadeOut(tween(340, easing = FastOutSlowInEasing))
                     } else base
                 },
             ) {
@@ -1357,18 +1353,6 @@ fun MainLayout() {
                         Box(Modifier.fillMaxSize()) {
                             TabPager(navController = navController, playerViewModel = playerViewModel, motion = pageMotion, palette = ectoPalette)
                         }
-                    }
-                }
-                composable(AuraDestination.Lyrics.route) {
-                    val sliding = transition.currentState != androidx.compose.animation.EnterExitState.Visible ||
-                        transition.targetState != androidx.compose.animation.EnterExitState.Visible
-                    UnderSheet {
-                        LyricsScreen(
-                            navController = navController,
-                            playerViewModel = playerViewModel,
-                            lyricsViewModel = lyricsViewModel,
-                            isTransitioning = sliding,
-                        )
                     }
                 }
                 composable(AuraDestination.Equalizer.route) { UnderSheet { EqualizerScreen(navController) } }

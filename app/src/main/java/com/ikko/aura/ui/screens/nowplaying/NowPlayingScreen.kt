@@ -356,6 +356,19 @@ fun NowPlayingScreen(
     // The queue lives in the player: the names travel up to the head of the page and the list comes in under them (see InlineQueue.kt).
     val queue = rememberQueueSlide()
     val queueBarsGone = remember(queue) { androidx.compose.runtime.derivedStateOf { queue.open && queue.progress >= 1f } }
+    // The lyrics live in the player too, as the queue does (see InlineLyrics.kt): the names leave and the page of words takes their room, the bar and the buttons stay.
+    // One or the other is up, never both.
+    val lyrics = rememberQueueSlide()
+    val lyricsUp = remember(lyrics) { androidx.compose.runtime.derivedStateOf { lyrics.open && lyrics.progress >= 1f } }
+    val lyricsGapPx = with(androidx.compose.ui.platform.LocalDensity.current) { (GROUP_GAP * 2).roundToPx() }
+    val showLyrics: () -> Unit = {
+        queue.snapClosed()
+        lyrics.open()
+    }
+    val toggleQueue: () -> Unit = {
+        if (lyrics.open) lyrics.snapClosed()
+        queue.toggle()
+    }
 
     LaunchedEffect(uiState.currentTrack?.id) {
         lyricsViewModel.loadFor(uiState.currentTrack)
@@ -448,17 +461,19 @@ fun NowPlayingScreen(
     BackHandler(enabled = active && phase == SheetPhase.Settled && sheetCard.owner === token) { close() }
     // Back takes the queue away first and the player second (this handler is registered after the player's own, so it is asked first).
     BackHandler(enabled = active && phase == SheetPhase.Settled && queue.open) { queue.close() }
+    BackHandler(enabled = active && phase == SheetPhase.Settled && lyrics.open) { lyrics.close() }
     LaunchedEffect(active, phase) {
         if (!active) {
             landedRef[0] = false
             // The queue is put away once the player is gone, so it opens on the player as it was left, not on a queue.
             queue.snapClosed()
+            lyrics.snapClosed()
             return@LaunchedEffect
         }
         if (phase != SheetPhase.Settled) {
             landedRef[0] = false
             // Leaving for a page of its own, the player leaves as it is drawn at rest (the trips measure it there). Closing to the pill, it sinks as it is.
-            if (phase == SheetPhase.Away) queue.snapClosed()
+            if (phase == SheetPhase.Away) { queue.snapClosed(); lyrics.snapClosed() }
             sheetCard.markReady()
         }
         sheetCard.sinking = phase == SheetPhase.Closing
@@ -554,7 +569,7 @@ fun NowPlayingScreen(
     }
     // What the glass buttons of the player look through: the cover's own picture (the ground), at the place of each button. The player records no
     // layer of the page behind it; the picture it draws is what there is.
-    val groundBackdrop = remember(groundPicture, queue) { GroundBackdrop(groundPicture) { queue.progress } }
+    val groundBackdrop = remember(groundPicture, queue) { GroundBackdrop(groundPicture) { maxOf(queue.progress, lyrics.progress) } }
     val playerInk = com.ikko.aura.ui.theme.rememberMeshVibrantInk()
     CompositionLocalProvider(
         LocalGlassSettle provides settle, LocalPlayerGlassTint provides playerTint, LocalGroundPicture provides groundPicture,
@@ -634,15 +649,24 @@ fun NowPlayingScreen(
         nextTrack = uiState.queue.getOrNull(uiState.queueIndex + 1),
         solid = uiState.albumTheme.solid,
         // Blurred as the queue comes in, by the progress itself (a blurred picture made once and faded up over the sharp one).
-        blur = { queue.progress },
+        blur = { maxOf(queue.progress, lyrics.progress) },
     )
     // The ground goes darker as the queue comes in, so the list reads on any cover. Drawn, not composed: it follows the queue's progress.
     Box(
         Modifier
             .fillMaxSize()
             .drawBehind {
-                val a = queue.progress * QUEUE_SCRIM_ALPHA
-                if (a > 0f) drawRect(Color.Black.copy(alpha = a))
+                val a = maxOf(queue.progress, lyrics.progress) * QUEUE_SCRIM_ALPHA
+                // Almost nothing at the very top (the picture already carries a dark fade for the clock and the battery), full from a third of the way down.
+                if (a > 0f) {
+                    drawRect(
+                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = a * 0.12f),
+                            0.3f to Color.Black.copy(alpha = a),
+                            1f to Color.Black.copy(alpha = a),
+                        ),
+                    )
+                }
             },
     )
     MediaContextHost(navController = navController, playerViewModel = viewModel) { queueMenu ->
@@ -670,6 +694,7 @@ fun NowPlayingScreen(
                         var queueStart = 0f
                         // Where the queue stood when the finger came down: a swipe down closes it when it is up, the player when it is not.
                         val queueWasOpen = queue.open || queue.progress > 0.001f
+                        val lyricsWasOpen = lyrics.open || lyrics.progress > 0.001f
                         // Set while the card follows the finger down: the player closes under it (as it opened under it),
                         // and what happens on release depends on how far and how fast it went.
                         var followClose = false
@@ -683,7 +708,7 @@ fun NowPlayingScreen(
                             if (!started && hypot(dx, dy) > slop) started = true
                             if (started) {
                                 change.consume()
-                                if (!queueDrag && !followClose && abs(dy) > abs(dx) && (dy < 0f || queueWasOpen) && activeState.value && !closeRequested) {
+                                if (!queueDrag && !followClose && !lyricsWasOpen && abs(dy) > abs(dx) && (dy < 0f || queueWasOpen) && activeState.value && !closeRequested) {
                                     queueDrag = true
                                     queueStart = queue.progress
                                     queue.beginDrag()
@@ -773,10 +798,11 @@ fun NowPlayingScreen(
                         .layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints)
                             layout(placeable.width, placeable.height) {
-                                if (!queueBarsGone.value) {
+                                if (!queueBarsGone.value && !lyricsUp.value) {
                                     placeable.placeWithLayer(0, 0) {
-                                        alpha = (1f - queue.progress * 1.6f).coerceIn(0f, 1f)
-                                        translationY = -queue.progress * QUEUE_NAMES_RISE.toPx()
+                                        val away = maxOf(queue.progress, lyrics.progress)
+                                        alpha = (1f - away * 1.6f).coerceIn(0f, 1f)
+                                        translationY = -away * QUEUE_NAMES_RISE.toPx()
                                     }
                                 }
                             }
@@ -795,7 +821,8 @@ fun NowPlayingScreen(
                     audioOutput = uiState.audioOutput,
                     onSelectAudioOutput = viewModel::selectAudioOutput,
                     queueOpen = queue.open,
-                    onQueueToggle = { if (sheetCard.cardTop <= 10f) queue.toggle() },
+                    onQueueToggle = { if (sheetCard.cardTop <= 10f) toggleQueue() },
+                    onShowLyrics = { if (sheetCard.cardTop <= 10f) showLyrics() },
                     onOpenAlbum = HeroPanelOpenAlbum@{ albumId ->
                         val playing = uiState.currentTrack
                         // With the queue up, the names are its head: a tap on them takes the queue away (the trips leave from the player at rest).
@@ -850,6 +877,19 @@ fun NowPlayingScreen(
                     extraBelowPx = { if (queueBarsGone.value) 0 else queue.barsPx + queue.givePx },
                     prewarm = active && !leavingSideways,
                 )
+                // The lyrics, in the same room: the names have left it, and the lyric line's place under it is the page's too.
+                LyricsPanel(
+                    slide = lyrics,
+                    lyricsState = lyricsState,
+                    track = uiState.currentTrack,
+                    livePosition = viewModel::livePositionMs,
+                    isPlaying = uiState.isPlaying,
+                    onSeek = viewModel::seekTo,
+                    modifier = Modifier.padding(horizontal = SCREEN_PADDING - QUEUE_ROW_INSET),
+                    // As far down as the screen goes: the words run behind the bar and the buttons, on a dark that deepens towards them.
+                    extraBelowPx = { lyrics.barsPx + lyrics.deckPx + lyricsGapPx },
+                    prewarm = active && !leavingSideways,
+                )
             }
 
             // Above the playback row in the stacking order: where their touch areas overlap — the transport reaches up under
@@ -862,6 +902,7 @@ fun NowPlayingScreen(
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
                         queue.barsPx = placeable.height
+                        lyrics.barsPx = placeable.height
                         layout(placeable.width, if (queueBarsGone.value) 0 else placeable.height) { placeable.place(0, 0) }
                     }
                     .zIndex(1f)
@@ -874,7 +915,13 @@ fun NowPlayingScreen(
                     },
             ) {
                 // Nudged down into the bar's own touch margin, so the line reads as sitting on it.
-                Box(Modifier.padding(horizontal = SCREEN_PADDING).offset(y = 6.dp)) {
+                Box(
+                    Modifier
+                        .padding(horizontal = SCREEN_PADDING)
+                        .offset(y = 6.dp)
+                        // The line leaves as the lyrics come in: its place is the page's.
+                        .graphicsLayer { alpha = (1f - lyrics.progress * 1.6f).coerceIn(0f, 1f) },
+                ) {
                     LyricStrip(
                         lyricsState = lyricsState,
                         livePosition = viewModel::livePositionMs,
@@ -884,21 +931,8 @@ fun NowPlayingScreen(
                         heroAnchor = null,
                         onClick = LyricStripClick@{
                             if (queue.open || queue.progress > 0.001f) { queue.close(); return@LyricStripClick }
-                            if (sheetCard.cardTop <= 10f) {
-                                val playing = uiState.currentTrack
-                                if (playing != null && !heroState.beginFromPlayer(
-                                        key = "lyrics",
-                                        uri = playing.artworkUri,
-                                        cacheKey = playing.albumId.toString(),
-                                        cover = groundCoverRect(),
-                                        picture = groundPicture.value?.baked,
-                                        title = null,
-                                        sub = null,
-                                        lyrics = true,
-                                    )
-                                ) return@LyricStripClick
-                                onNavigateFromPlayerState.value(AuraDestination.Lyrics.route)
-                            }
+                            if (lyrics.open) return@LyricStripClick
+                            if (sheetCard.cardTop <= 10f) showLyrics()
                         },
                     )
                 }
@@ -934,6 +968,7 @@ fun NowPlayingScreen(
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
                         queue.givePx = (TRANSPORT_EXTRA * 2).roundToPx()
+                        lyrics.deckPx = placeable.height
                         val give = if (queueBarsGone.value) queue.givePx else 0
                         layout(placeable.width, placeable.height - give) { placeable.place(0, -give) }
                     }
@@ -1506,6 +1541,7 @@ private fun HeroPanel(
     onSelectAudioOutput: (Int?) -> Unit,
     queueOpen: Boolean,
     onQueueToggle: () -> Unit,
+    onShowLyrics: () -> Unit,
 ) {
     // The cover, title and artist slide through the queue as one block across the panel's whole width.
     var panelWidthPx by remember { mutableIntStateOf(0) }
@@ -1628,6 +1664,7 @@ private fun HeroPanel(
                         onSelectAudioOutput = onSelectAudioOutput,
                         queueOpen = queueOpen,
                         onQueueToggle = onQueueToggle,
+                        onShowLyrics = onShowLyrics,
                         modifier = Modifier
                             .offset(y = designUnit() * -8f)
                             .graphicsLayer {
@@ -1924,6 +1961,7 @@ private fun PlayerToolbar(
     onSelectAudioOutput: (Int?) -> Unit,
     queueOpen: Boolean,
     onQueueToggle: () -> Unit,
+    onShowLyrics: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val u = designUnit()
@@ -1998,6 +2036,7 @@ private fun PlayerToolbar(
                 label = if (queueOpen) "Masquer la file" else "File d'attente",
                 icon = CupertinoIcons.Queue, onClick = go(onQueueToggle),
             )
+            DesignMenuRow(label = "Paroles", icon = CupertinoIcons.MusicNote, onClick = go(onShowLyrics))
             DesignMenuRow(
                 label = "Sortie audio",
                 subtitle = audioOutput.deviceName ?: audioOutput.type.label(),

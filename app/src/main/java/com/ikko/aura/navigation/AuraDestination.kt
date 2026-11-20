@@ -12,7 +12,6 @@ sealed class AuraDestination(val route: String) {
     data object Library : AuraDestination("library")
     data object Settings : AuraDestination("settings")
     data object NowPlaying : AuraDestination("now_playing")
-    data object Lyrics : AuraDestination("lyrics")
     data object Equalizer : AuraDestination("equalizer")
 
     /** The grid of artist bubbles that calibrates the recommendations. */
@@ -97,7 +96,7 @@ sealed class AuraDestination(val route: String) {
     companion object {
         /** Routes with no mini-player pill at all (their own full-bleed player UI). */
         /** Reached from the player and part of it: the mini player has no business on any of them. */
-        val fullScreenRoutes = setOf(NowPlaying.route, Lyrics.route, Equalizer.route, TastePicker.route)
+        val fullScreenRoutes = setOf(NowPlaying.route, Equalizer.route, TastePicker.route)
 
         /** The pager's pages, in swipe order. Search is not one: it opens over whichever page is showing. */
         val topLevelRoutes = listOf(Home, Library)
