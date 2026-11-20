@@ -129,9 +129,8 @@ internal fun LibraryRoot(
             .verticalScroll(scrollState)
             .padding(top = u * 212f, bottom = com.ikko.aura.ui.theme.LocalPlayerPillHeight.current + u * 24f),
     ) {
-        // The four entries are cards of glass, two by two, of the form of Home's: the glyph in a dark square, the name and its count, a chevron.
+        // The four entries are cards of glass, two by two, of the form of Home's: the glyph, the name and its count, a chevron.
         val cardShape = RoundedCornerShape(u * 38f)
-        val glyphShape = RoundedCornerShape(u * 22f)
         val cardInk = com.ikko.aura.ui.theme.rememberListInk()
         counts.chunked(2).forEachIndexed { rowIndex, pair ->
             if (rowIndex > 0) Spacer(Modifier.height(u * 18f))
@@ -159,14 +158,7 @@ internal fun LibraryRoot(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(u * 24f),
                     ) {
-                        Box(
-                            Modifier
-                                .size(u * 130f)
-                                .clip(glyphShape)
-                                .background(Color.Black.copy(alpha = 0.16f), glyphShape)
-                                .border(u * 1f, Color.White.copy(alpha = 0.08f), glyphShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
+                        Box(Modifier.size(u * 130f), contentAlignment = Alignment.Center) {
                             Icon(filterIcon(filter), null, tint = cardInk.title, modifier = Modifier.size(u * 56f))
                         }
                         Column(Modifier.weight(1f)) {
