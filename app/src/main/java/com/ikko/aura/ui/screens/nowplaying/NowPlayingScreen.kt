@@ -585,11 +585,15 @@ fun NowPlayingScreen(
     // What the glass buttons of the player look through: the cover's own picture (the ground), at the place of each button. The player records no
     // layer of the page behind it; the picture it draws is what there is.
     val groundBackdrop = remember(groundPicture, queue) { GroundBackdrop(groundPicture) { maxOf(queue.progress, lyrics.progress) } }
-    val playerInk = com.ikko.aura.ui.theme.rememberMeshVibrantInk()
+    // The player is lit the way an album's page is: by the colours of its own cover (its theme), the very ink and accent of those pages, and made in the
+    // composition that changes the cover, so nothing is seen in between.
+    val playerTheme = remember(uiState.albumTheme) { mutableStateOf<com.ikko.aura.ui.components.AlbumTheme?>(uiState.albumTheme) }
+    val playerInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(playerTheme, waiting = false)
     CompositionLocalProvider(
         LocalGlassSettle provides settle, LocalPlayerGlassTint provides playerTint, LocalGroundPicture provides groundPicture,
         com.ikko.aura.ui.components.LocalWispBackdrop provides groundBackdrop,
         com.ikko.aura.ui.theme.LocalVibrantInk provides playerInk,
+        com.ikko.aura.ui.theme.LocalPageTheme provides playerTheme,
     ) {
     Box(
         Modifier

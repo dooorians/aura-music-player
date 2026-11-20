@@ -118,10 +118,6 @@ fun rememberPageVibrantInk(
     return rememberVibrantInk(theme, LocalNowPlayingMesh.current, waiting)
 }
 
-/** The ink of the track playing (the player's own page): from its mesh. */
-@Composable
-fun rememberMeshVibrantInk(): VibrantInk = rememberVibrantInk(null, LocalNowPlayingMesh.current, waiting = false)
-
 @Composable
 private fun rememberVibrantInk(theme: com.ikko.aura.ui.components.AlbumTheme?, mesh: List<Color>, waiting: Boolean): VibrantInk {
     val swatches = remember(theme, mesh) { if (theme != null) listOf(theme.accent) + theme.glows else mesh }

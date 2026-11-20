@@ -1,7 +1,5 @@
 package com.ikko.aura.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
@@ -13,8 +11,8 @@ import com.ikko.aura.ui.theme.LocalNowPlayingMesh
 import kotlin.math.abs
 
 /**
- * The player's accent as a state: handed down and read where it is drawn (a leaf, a draw block, a click), so the 200 ms it
- * takes to change recomposes that leaf and nothing above it.
+ * The player's accent as a state. It changes at once, in the very frame the cover (or the page) it comes from changes: no fade, so a control or a
+ * line of the lyrics is never seen between two colours.
  */
 @Composable
 fun rememberPlayerAccentState(onDarkGlass: Boolean = true, followPage: Boolean = true): State<Color> {
@@ -29,7 +27,7 @@ fun rememberPlayerAccentState(onDarkGlass: Boolean = true, followPage: Boolean =
             playerAccentFor(listOf(pageTheme.accent) + pageTheme.glows, true)
         } else playerAccentFor(mesh, onDarkGlass)
     }
-    return animateColorAsState(target, tween(200), label = "player-accent")
+    return androidx.compose.runtime.rememberUpdatedState(target)
 }
 
 /** The accent's value now. Reading it recomposes the caller on every frame of a change: call it from a leaf only. */
