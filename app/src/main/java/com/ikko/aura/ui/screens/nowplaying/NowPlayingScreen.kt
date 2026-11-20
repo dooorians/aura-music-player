@@ -219,7 +219,7 @@ private val QUEUE_BARS_DROP = 28.dp
 private val LYRICS_FULL_DROP = 36.dp
 
 /** How dark the ground is when the queue is all the way in. */
-private const val QUEUE_SCRIM_ALPHA = 0.55f
+private const val QUEUE_SCRIM_ALPHA = 0.3f
 
 /** How far a transport button sinks under the finger. */
 private const val PRESSED_SCALE = 0.96f

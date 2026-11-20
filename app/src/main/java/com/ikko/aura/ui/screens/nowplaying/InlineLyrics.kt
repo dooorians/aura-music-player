@@ -244,7 +244,7 @@ internal fun LyricsPanel(
             )
         }
         // A light ground at the very top, behind the clock and the battery: the words run up into it and melt away.
-        TopGround(Modifier.align(Alignment.TopCenter), { slide.abovePx + 90.dp.roundToPx() }, strength = 0.42f) { if (shown) fade.value else 0f }
+        TopGround(Modifier.align(Alignment.TopCenter), { slide.abovePx + 90.dp.roundToPx() }, strength = 0.3f) { if (shown) fade.value else 0f }
         // The ground behind the bar and the buttons: clear where they begin and darker towards the foot, so the words melt into it instead of being cut.
         BottomGround(Modifier.align(Alignment.BottomCenter), extraBelowPx) { if (shown) fade.value * (1f - immersive() * 0.85f) else 0f }
         // The one thing left of the heading: the way out. The words run behind it, up to the top of the room.
@@ -278,9 +278,9 @@ internal fun BottomGround(modifier: Modifier, extraBelowPx: () -> Int, alpha: ()
             .background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(
                     0f to Color.Transparent,
-                    0.3f to Color.Black.copy(alpha = 0.4f),
-                    0.6f to Color.Black.copy(alpha = 0.78f),
-                    1f to Color.Black.copy(alpha = 0.92f),
+                    0.3f to Color.Black.copy(alpha = 0.25f),
+                    0.6f to Color.Black.copy(alpha = 0.5f),
+                    1f to Color.Black.copy(alpha = 0.72f),
                 ),
             ),
     )

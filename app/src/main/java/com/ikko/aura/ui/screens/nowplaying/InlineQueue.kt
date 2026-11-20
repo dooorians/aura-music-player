@@ -370,7 +370,7 @@ internal fun QueuePanel(
     TopGround(
         Modifier.align(Alignment.TopCenter),
         { slide.abovePx + headingPx + 24.dp.roundToPx() },
-        strength = 0.75f,
+        strength = 0.45f,
     ) { if (shown) fade.value else 0f }
     // The heading, in the room's own corner (the box is taller than the room, up to the top of the screen).
     Box(
