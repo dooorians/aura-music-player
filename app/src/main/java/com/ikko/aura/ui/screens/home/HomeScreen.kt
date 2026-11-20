@@ -98,10 +98,10 @@ internal fun Modifier.underHeaderScrim(strength: () -> Float = { 1f }): Modifier
 internal fun Modifier.underHeaderBlur(): Modifier = this
 
 /**
- * Where the first cards start: the library's first row (148 tall, its words centred) under the same header has its words at
- * 240 + 43; the cards take that place, so the two pages leave the same room under the header.
+ * Where the first cards start: the library's four tiles begin at 212 + 36 under the same header; the cards take that place, so the two
+ * pages leave the same room under the header.
  */
-private const val HOME_TOP = 255f
+private const val HOME_TOP = 248f
 
 /** White at its own alpha, added to the background (the vibrancy of the design's translucent titles). */
 internal fun Modifier.vibrant(): Modifier = graphicsLayer { blendMode = BlendMode.Plus }
