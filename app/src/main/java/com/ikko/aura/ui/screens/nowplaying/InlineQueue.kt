@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.paneTitle
@@ -155,8 +156,11 @@ class QueueSlide(private val scope: CoroutineScope, private val animations: () -
     var barsPx = 0
     var givePx = 0
 
-    /** What the row of buttons takes (the lyrics run behind it). */
-    var deckPx = 0
+    /** How far the room is from the top of the screen: the lyrics run up through it, behind the status bar. */
+    var abovePx by mutableIntStateOf(0)
+
+    /** What the row of buttons takes (the lyrics and the queue run behind it). */
+    var deckPx by mutableIntStateOf(0)
 
     private var job: Job? = null
 
@@ -255,6 +259,8 @@ internal fun QueuePanel(
     extraBelowPx: () -> Int = { 0 },
     /** The player is up (or about to be): the panel is built ahead then, out of sight, so that opening the queue builds nothing. */
     prewarm: Boolean = false,
+    /** How far the list runs on, once the lyric line and the bar are gone, behind the buttons of the player (on a ground that deepens towards them). */
+    behindPx: () -> Int = { 0 },
 ) {
     val fade = remember { Animatable(0f) }
     // Built a moment after the player is up, and then kept: a lazy list with a drag state per row is the heaviest thing this page composes, and built on the
@@ -286,15 +292,19 @@ internal fun QueuePanel(
         }
     }
     if (!shown && !prewarmed) return
+    // What the heading takes: the rows begin under it, and run up behind it (and the status bar) as they scroll.
+    var headingPx by remember { mutableIntStateOf(0) }
 
-    Column(
+    Box(
         modifier
             // Far off the screen while it is only built ahead.
             .offset { if (shown) IntOffset.Zero else IntOffset(QUEUE_AWAY_PX, 0) }
             .layout { measurable, constraints ->
-                val height = constraints.maxHeight + extraBelowPx()
+                // Taller than its room at both ends: up to the top of the screen (behind the status bar and the heading) and down to the foot (behind the buttons).
+                val above = slide.abovePx
+                val height = constraints.maxHeight + above + extraBelowPx() + behindPx()
                 val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
-                layout(placeable.width, constraints.maxHeight) { placeable.place(0, 0) }
+                layout(placeable.width, constraints.maxHeight) { placeable.place(0, -above) }
             }
             .fillMaxSize()
             // Rises the last few dp as it fades up. No alpha here: the heading and the list each fade in their own layer (the list in the one its fade
@@ -302,19 +312,11 @@ internal fun QueuePanel(
             .graphicsLayer { translationY = (1f - slide.progress) * 26.dp.toPx() }
             .semantics { paneTitle = "À suivre" },
     ) {
-        Box(
-            Modifier.graphicsLayer {
-                // Each glyph and glass button faded as it is drawn, with no layer of its own around the heading (they do not overlap).
-                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-                alpha = if (shown) fade.value else 0f
-            },
-        ) { QueueHeading(uiState, viewModel, onClose = slide::close) }
-        if (uiState.queue.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Rien en cours de lecture", style = MaterialTheme.typography.bodyLarge, color = AuraColors.TextSecondary)
-            }
-            return@Column
+    if (uiState.queue.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("Rien en cours de lecture", style = MaterialTheme.typography.bodyLarge, color = AuraColors.TextSecondary)
         }
+    } else {
         // Where the recommended songs begin: the list has a heading in front of them, and every entry from there on sits one place lower in it.
         val autoplayFrom = autoplayRunStart(uiState.queueKeys, uiState.autoplayKeys, uiState.queueIndex)
         val listSize = uiState.queue.size + if (autoplayFrom != null) 1 else 0
@@ -341,18 +343,50 @@ internal fun QueuePanel(
         // Taking touches only once it has arrived: the finger that pulled the queue in is still on it, and the list, built under that finger,
         // scrolled with the pull.
         val arrived by remember(slide) { derivedStateOf { !slide.dragging && slide.open && slide.progress >= 1f } }
+        val density = LocalDensity.current
         QueueList(
             uiState = uiState,
             playerViewModel = viewModel,
             listState = listState,
             userScrollEnabled = arrived,
-            // As much room above the first row as the fade takes, so that a row at rest at the top (the playing one, with its highlight) is whole under it: the fade is
-            // for what scrolls under it. (The row above it, in that room, shows only its last few pixels, where the fade is all but clear.)
-            contentPadding = PaddingValues(start = 0.dp, end = 0.dp, top = LIST_FADE_TOP, bottom = 56.dp),
+            // The list is as tall as the screen: its first row rests under the heading, and what scrolls up passes behind it, to the top.
+            contentPadding = PaddingValues(
+                start = 0.dp,
+                end = 0.dp,
+                top = with(density) { (slide.abovePx + headingPx).toDp() } + LIST_FADE_TOP,
+                bottom = 56.dp + with(density) { behindPx().toDp() },
+            ),
             onRowLongClick = onRowLongClick,
-            modifier = Modifier.fadingEdges(top = LIST_FADE_TOP, bottom = 72.dp, fadeAlpha = { if (shown) fade.value else 0f }),
+            // The rows thin out as they climb: nothing left of them at the very top, whole again from the middle of the heading down (where the first row rests, under it).
+            modifier = Modifier.fadingEdges(
+                top = with(density) { (slide.abovePx + headingPx * 0.6f).toDp() },
+                bottom = 150.dp,
+                fadeAlpha = { if (shown) fade.value else 0f },
+            ),
             dimPlayed = true,
         )
+    }
+    // The ground at the head: the rows melt into it behind the heading and the status bar.
+    TopGround(
+        Modifier.align(Alignment.TopCenter),
+        { slide.abovePx + headingPx + 24.dp.roundToPx() },
+        strength = 0.75f,
+    ) { if (shown) fade.value else 0f }
+    // The heading, in the room's own corner (the box is taller than the room, up to the top of the screen).
+    Box(
+        Modifier
+            .align(Alignment.TopStart)
+            .offset { IntOffset(0, slide.abovePx) }
+            .onSizeChanged { headingPx = it.height }
+            .graphicsLayer {
+                // Each glyph and glass button faded as it is drawn, with no layer of its own around the heading (they do not overlap).
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                alpha = if (shown) fade.value else 0f
+            },
+    ) { QueueHeading(uiState, viewModel, onClose = slide::close) }
+    // The ground behind the buttons: the list melts into it, as the lyrics do.
+    // Its height is the buttons' alone, the same before and after the bar has gone: it changing at the end of the travel was a flash.
+    BottomGround(Modifier.align(Alignment.BottomCenter), { behindPx() }) { if (shown) fade.value else 0f }
     }
 }
 
@@ -374,19 +408,8 @@ private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel, onC
         Modifier.fillMaxWidth().padding(horizontal = QUEUE_ROW_INSET).padding(top = 8.dp, bottom = 4.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Text(
-            text = "À suivre",
-            style = MaterialTheme.typography.titleLarge.copy(
-                shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.35f), androidx.compose.ui.geometry.Offset(0f, 4f), 24f),
-            ),
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = designSp(60f),
-            lineHeight = designSp(68f),
-            letterSpacing = designSp(60f * -0.02f),
-            color = vibrantTitle(Color.White),
-            maxLines = 1,
-            modifier = Modifier.weight(1f).height(u * 76f),
-        )
+        // No title: the page says what it is by what it holds. The buttons stand at the end of the row, and the rows pass behind them.
+        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
         Row(
             modifier = Modifier.height(u * 112f).offset(y = u * -8f),
             verticalAlignment = Alignment.CenterVertically,
@@ -441,6 +464,8 @@ internal fun Modifier.fadingEdges(
     bottom: androidx.compose.ui.unit.Dp,
     /** The whole list's opacity, applied to the layer the fade already needs. */
     fadeAlpha: () -> Float = { 1f },
+    /** How much of [bottom] is used, from 0 to 1 (the lyrics' full screen takes the fade at the foot back to a light one). */
+    bottomScale: () -> Float = { 1f },
 ): Modifier = this
     .graphicsLayer {
         compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
@@ -449,7 +474,7 @@ internal fun Modifier.fadingEdges(
     .drawWithContent {
         drawContent()
         val fadeTop = top.toPx()
-        val fadeBottom = bottom.toPx()
+        val fadeBottom = bottom.toPx() * bottomScale().coerceIn(0.2f, 1f)
         // Not a straight ramp: all but clear over the first half, so that what shows of the row above the first one (in the room the list leaves) is faint,
         // and whole again at the end of it, where the first row stands.
         drawRect(

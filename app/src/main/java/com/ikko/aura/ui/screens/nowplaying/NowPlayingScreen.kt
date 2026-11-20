@@ -215,6 +215,9 @@ private val QUEUE_NAMES_RISE = 24.dp
 /** How far the lyric line and the bar sink towards the buttons as they leave. */
 private val QUEUE_BARS_DROP = 28.dp
 
+/** How far the bar and the buttons sink as they leave for the lyrics' full screen. */
+private val LYRICS_FULL_DROP = 36.dp
+
 /** How dark the ground is when the queue is all the way in. */
 private const val QUEUE_SCRIM_ALPHA = 0.55f
 
@@ -360,6 +363,16 @@ fun NowPlayingScreen(
     // One or the other is up, never both.
     val lyrics = rememberQueueSlide()
     val lyricsUp = remember(lyrics) { androidx.compose.runtime.derivedStateOf { lyrics.open && lyrics.progress >= 1f } }
+    // The lyrics' real full screen: the bar and the buttons of the player go (and come back) on one 420 ms curve, read as they are drawn.
+    var lyricsFull by remember { mutableStateOf(false) }
+    val fullP = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (lyricsFull && lyrics.open) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.tween(QUEUE_TRAVEL_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        label = "lyricsFull",
+    )
+    // Once they have gone they are not placed at all: nothing of them can take a touch meant for the words.
+    val fullGone = remember(fullP) { androidx.compose.runtime.derivedStateOf { fullP.value >= 0.999f } }
+    LaunchedEffect(lyrics.open) { if (!lyrics.open) lyricsFull = false }
     val lyricsGapPx = with(androidx.compose.ui.platform.LocalDensity.current) { (GROUP_GAP * 2).roundToPx() }
     val showLyrics: () -> Unit = {
         queue.snapClosed()
@@ -462,6 +475,8 @@ fun NowPlayingScreen(
     // Back takes the queue away first and the player second (this handler is registered after the player's own, so it is asked first).
     BackHandler(enabled = active && phase == SheetPhase.Settled && queue.open) { queue.close() }
     BackHandler(enabled = active && phase == SheetPhase.Settled && lyrics.open) { lyrics.close() }
+    // The full screen is left first: Back brings the bar and the buttons back before it takes the lyrics away.
+    BackHandler(enabled = active && phase == SheetPhase.Settled && lyrics.open && lyricsFull) { lyricsFull = false }
     LaunchedEffect(active, phase) {
         if (!active) {
             landedRef[0] = false
@@ -782,7 +797,8 @@ fun NowPlayingScreen(
                 Modifier
                     .weight(1f)
                     // The room the names and the queue share (the page's margin is on each of them: the queue's rows run wider than it, see QUEUE_ROW_INSET). The queue has all of it, from just under the status bar to just above the buttons.
-                    .onSizeChanged { queue.regionPx = it.height },
+                    .onSizeChanged { queue.regionPx = it.height }
+                    .onGloballyPositioned { val top = it.positionInRoot().y.toInt().coerceAtLeast(0); lyrics.abovePx = top; queue.abovePx = top },
                 contentAlignment = Alignment.BottomStart,
             ) {
                 androidx.compose.runtime.key(backEpoch) {
@@ -874,8 +890,10 @@ fun NowPlayingScreen(
                     onRowLongClick = queueMenu::show,
                     // A row's own inset (its highlight is wider than what it holds) comes out of the page's margin: the covers and the heading stand on it.
                     modifier = Modifier.padding(horizontal = SCREEN_PADDING - QUEUE_ROW_INSET),
-                    extraBelowPx = { if (queueBarsGone.value) 0 else queue.barsPx + queue.givePx },
+                    extraBelowPx = { if (queueBarsGone.value) 0 else queue.barsPx },
                     prewarm = active && !leavingSideways,
+                    // Behind the buttons: down to the foot of the row they stand in (it is drawn `give` higher than it is laid out once the bar is gone).
+                    behindPx = { queue.deckPx + lyricsGapPx },
                 )
                 // The lyrics, in the same room: the names have left it, and the lyric line's place under it is the page's too.
                 LyricsPanel(
@@ -889,6 +907,9 @@ fun NowPlayingScreen(
                     // As far down as the screen goes: the words run behind the bar and the buttons, on a dark that deepens towards them.
                     extraBelowPx = { lyrics.barsPx + lyrics.deckPx + lyricsGapPx },
                     prewarm = active && !leavingSideways,
+                    fullscreen = lyricsFull,
+                    onToggleFullscreen = { lyricsFull = !lyricsFull },
+                    immersive = { fullP.value },
                 )
             }
 
@@ -903,15 +924,18 @@ fun NowPlayingScreen(
                         val placeable = measurable.measure(constraints)
                         queue.barsPx = placeable.height
                         lyrics.barsPx = placeable.height
-                        layout(placeable.width, if (queueBarsGone.value) 0 else placeable.height) { placeable.place(0, 0) }
+                        // Once the queue is all the way in the lyric line and the bar take no room, and are not placed: laid out over the buttons' place (as they were), their invisible line took the tap meant for a button.
+                        layout(placeable.width, if (queueBarsGone.value) 0 else placeable.height) { if (!fullGone.value && !queueBarsGone.value) placeable.place(0, 0) }
                     }
                     .zIndex(1f)
+                    // A touch on the bar's room is not the list's, behind it.
+                    .blockTouchesBehind(queue.open || lyrics.open)
                     .offset(y = TRANSPORT_EXTRA)
                     .graphicsLayer {
                         compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                        // They leave with the queue's own progress: faded out, and sunk a little towards the buttons.
-                        alpha = heroState.playerUiAlpha() * (1f - queue.progress)
-                        translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx()
+                        // They leave with the queue's own progress: faded out, and sunk a little towards the buttons (and the same way for the lyrics' full screen).
+                        alpha = heroState.playerUiAlpha() * (1f - queue.progress) * (1f - fullP.value)
+                        translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx() + fullP.value * LYRICS_FULL_DROP.toPx()
                     },
             ) {
                 // Nudged down into the bar's own touch margin, so the line reads as sitting on it.
@@ -962,18 +986,21 @@ fun NowPlayingScreen(
             // line up with the page margin.
             Box(
                 Modifier
-                    // With the queue in, the empty margin above the buttons is the list's (twice TRANSPORT_EXTRA now that the room is no longer
-                    // drawn lower than it is laid out): the box is shorter by it and the buttons stay where they are (placed above their box),
-                    // so the list runs down to just above them.
+                    // The queue and the lyrics run on behind the buttons (see their panels), so the box is the buttons' own, whole: their touch areas
+                    // lie inside it, and what is not a button is not taken through to the list behind.
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
-                        queue.givePx = (TRANSPORT_EXTRA * 2).roundToPx()
                         lyrics.deckPx = placeable.height
-                        val give = if (queueBarsGone.value) queue.givePx else 0
-                        layout(placeable.width, placeable.height - give) { placeable.place(0, -give) }
+                        queue.deckPx = placeable.height
+                        layout(placeable.width, placeable.height) { if (!fullGone.value) placeable.place(0, 0) }
                     }
+                    // Nor is a touch between the buttons: it would play the row, or seek the line, that is behind it.
+                    .blockTouchesBehind(queue.open || lyrics.open)
                     .padding(horizontal = designUnit() * 40f)
-                    .graphicsLayer { alpha = heroState.playerUiAlpha(); translationY = heroState.playerUiRise() * 12.dp.toPx() },
+                    .graphicsLayer {
+                        alpha = heroState.playerUiAlpha() * (1f - fullP.value)
+                        translationY = heroState.playerUiRise() * 12.dp.toPx() + fullP.value * LYRICS_FULL_DROP.toPx()
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 TransportRow(

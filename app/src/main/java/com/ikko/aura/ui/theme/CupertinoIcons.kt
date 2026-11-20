@@ -28,6 +28,8 @@ object CupertinoIcons {
     val ArrowDownCircle: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_cu_arrow_down_circle)
     val Search: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_cu_search)
     val ChevronDown: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_cu_chevron_down)
+    val Expand: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_cu_expand)
+    val Collapse: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_cu_collapse)
     val MoreVertical: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_cu_ellipsis_vertical)
     val Add: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_cu_plus)
     val Delete: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_cu_trash)

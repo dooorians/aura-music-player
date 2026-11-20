@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.paneTitle
@@ -99,7 +100,7 @@ private const val LYRICS_PREWARM_MS = 1_800L
 private const val LYRICS_AWAY_PX = 100_000
 
 /** What the panel's margin leaves between it and the screen's edge (the page's margin less the rows' own inset): the ground behind it runs over it. */
-private val LYRICS_SIDE_BLEED = 4.dp
+internal val PANEL_SIDE_BLEED = 4.dp
 
 /** How opaque a row is by its distance, in rows, from the one being sung: the two around it stay readable, the rest recedes to a floor. */
 private val FALLOFF_ALPHA = floatArrayOf(1f, 0.74f, 0.6f, 0.48f, 0.4f, 0.34f)
@@ -114,7 +115,7 @@ private const val BROWSING_ALPHA = 0.8f
 private const val INACTIVE_SCALE = 0.97f
 
 /** Where the sung line rests, as a fraction of the page's height from the top. */
-private const val ANCHOR = 0.32f
+private const val ANCHOR = 0.42f
 
 /** How long the page stays where the finger left it before it goes back to following the singing. */
 private const val RESUME_AFTER_MS = 2_500L
@@ -170,6 +171,10 @@ internal fun LyricsPanel(
     extraBelowPx: () -> Int = { 0 },
     /** The player is up (or about to be): the page is built ahead then, out of sight, so that opening it builds nothing. */
     prewarm: Boolean = false,
+    /** The bar and the buttons are put away (a real full screen): the button that does it, and how far they are gone, 0 to 1, read as it is drawn. */
+    fullscreen: Boolean = false,
+    onToggleFullscreen: () -> Unit = {},
+    immersive: () -> Float = { 0f },
 ) {
     val fade = remember { Animatable(0f) }
     var prewarmed by remember { mutableStateOf(false) }
@@ -194,9 +199,11 @@ internal fun LyricsPanel(
             // Far off the screen while it is only built ahead: nothing of it is drawn or touched.
             .offset { if (shown) IntOffset.Zero else IntOffset(LYRICS_AWAY_PX, 0) }
             .layout { measurable, constraints ->
-                val height = constraints.maxHeight + extraBelowPx()
+                // Taller than its room at both ends: up to the top of the screen (behind the status bar) and down to the foot (behind the buttons).
+                val above = slide.abovePx
+                val height = constraints.maxHeight + above + extraBelowPx()
                 val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
-                layout(placeable.width, constraints.maxHeight) { placeable.place(0, 0) }
+                layout(placeable.width, constraints.maxHeight) { placeable.place(0, -above) }
             }
             .fillMaxSize()
             // Rises the last few dp as it fades up, like the queue's.
@@ -231,50 +238,103 @@ internal fun LyricsPanel(
                 arrived = shown,
                 fadeAlpha = { if (shown) fade.value else 0f },
                 onSeek = onSeek,
+                abovePx = slide.abovePx,
+                belowPx = extraBelowPx(),
+                immersive = immersive,
             )
         }
+        // A light ground at the very top, behind the clock and the battery: the words run up into it and melt away.
+        TopGround(Modifier.align(Alignment.TopCenter), { slide.abovePx + 90.dp.roundToPx() }, strength = 0.42f) { if (shown) fade.value else 0f }
         // The ground behind the bar and the buttons: clear where they begin and darker towards the foot, so the words melt into it instead of being cut.
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .layout { measurable, constraints ->
-                    val h = (extraBelowPx() * 1.8f).toInt().coerceAtMost(constraints.maxHeight + extraBelowPx())
-                    // As wide as the screen: the panel has the page's margin on each side, and the ground is not to stop short of the edges.
-                    val bleed = LYRICS_SIDE_BLEED.roundToPx()
-                    val w = constraints.maxWidth + 2 * bleed
-                    val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h))
-                    layout(constraints.maxWidth, p.height) { p.place(-bleed, 0) }
-                }
-                .graphicsLayer { alpha = if (shown) fade.value else 0f }
-                .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.3f to Color.Black.copy(alpha = 0.4f),
-                        0.6f to Color.Black.copy(alpha = 0.78f),
-                        1f to Color.Black.copy(alpha = 0.92f),
-                    ),
-                ),
-        )
+        BottomGround(Modifier.align(Alignment.BottomCenter), extraBelowPx) { if (shown) fade.value * (1f - immersive() * 0.85f) else 0f }
         // The one thing left of the heading: the way out. The words run behind it, up to the top of the room.
         Box(
-            Modifier.align(Alignment.TopEnd).graphicsLayer {
+            // In the room's own corner, where the heading's buttons were: the box is taller than the room, up to the top of the screen.
+            Modifier.align(Alignment.TopEnd).offset { IntOffset(0, slide.abovePx) }.graphicsLayer {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 alpha = if (shown) fade.value else 0f
             },
-        ) { LyricsClose(onClose = slide::close) }
+        ) { LyricsClose(fullscreen = fullscreen, onToggleFullscreen = onToggleFullscreen, onClose = slide::close) }
     }
 }
 
-/** The button that closes the lyrics, where the queue's buttons stand (96 design px glass, in a 112 row raised by 8). */
+/**
+ * The ground the lyrics and the queue run over at their foot, behind the bar and the buttons that stay: clear where those begin, darker towards the foot, so
+ * what scrolls under them melts into it instead of being cut. As wide as the screen, whatever margin the panel has.
+ */
 @Composable
-private fun LyricsClose(onClose: () -> Unit) {
+internal fun BottomGround(modifier: Modifier, extraBelowPx: () -> Int, alpha: () -> Float) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .layout { measurable, constraints ->
+                val h = (extraBelowPx() * 1.8f).toInt().coerceAtMost(constraints.maxHeight + extraBelowPx())
+                val bleed = PANEL_SIDE_BLEED.roundToPx()
+                val w = constraints.maxWidth + 2 * bleed
+                val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h))
+                layout(constraints.maxWidth, p.height) { p.place(-bleed, 0) }
+            }
+            .graphicsLayer { this.alpha = alpha() }
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.3f to Color.Black.copy(alpha = 0.4f),
+                    0.6f to Color.Black.copy(alpha = 0.78f),
+                    1f to Color.Black.copy(alpha = 0.92f),
+                ),
+            ),
+    )
+}
+
+/** The ground at the head of the lyrics and of the queue, behind the status bar (and the heading): [strength] at the very top, melting to nothing over [height]. */
+@Composable
+internal fun TopGround(modifier: Modifier, height: androidx.compose.ui.unit.Density.() -> Int, strength: Float, alpha: () -> Float) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .layout { measurable, constraints ->
+                val h = height()
+                val bleed = PANEL_SIDE_BLEED.roundToPx()
+                val w = constraints.maxWidth + 2 * bleed
+                val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h))
+                layout(constraints.maxWidth, p.height) { p.place(-bleed, 0) }
+            }
+            .graphicsLayer { this.alpha = alpha() }
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color.Black.copy(alpha = strength),
+                    0.55f to Color.Black.copy(alpha = strength * 0.4f),
+                    1f to Color.Transparent,
+                ),
+            ),
+    )
+}
+
+/** Lets a touch through to nothing behind it, and takes none of it: what is drawn over a list (the bar, the buttons) is not tapped through. */
+internal fun Modifier.blockTouchesBehind(enabled: Boolean): Modifier =
+    if (!enabled) this else pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
+
+/**
+ * The buttons of the lyrics, where the queue's stand (96 design px glass, 16 apart, in a 112 row raised by 8): the full screen (the bar and the buttons of the
+ * player go, or come back) and the one that closes the lyrics.
+ */
+@Composable
+private fun LyricsClose(fullscreen: Boolean, onToggleFullscreen: () -> Unit, onClose: () -> Unit) {
     val u = designUnit()
     val accent = rememberPlayerAccent()
-    Box(
+    Row(
         Modifier.padding(horizontal = QUEUE_ROW_INSET).padding(top = 8.dp, bottom = 4.dp).height(u * 112f).offset(y = u * -8f),
-        contentAlignment = Alignment.Center,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(u * 16f),
     ) {
+        Box(Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onToggleFullscreen), contentAlignment = Alignment.Center) {
+            Icon(
+                if (fullscreen) CupertinoIcons.Collapse else CupertinoIcons.Expand,
+                contentDescription = if (fullscreen) "Afficher la barre et les boutons" else "Plein écran",
+                tint = accent,
+                modifier = Modifier.size(u * 44f),
+            )
+        }
         Box(Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onClose), contentAlignment = Alignment.Center) {
             Icon(CupertinoIcons.ChevronDown, contentDescription = "Fermer les paroles", tint = accent, modifier = Modifier.size(u * 44f))
         }
@@ -295,6 +355,10 @@ private fun LyricsList(
     arrived: Boolean,
     fadeAlpha: () -> Float,
     onSeek: (Long) -> Unit,
+    /** How far the list runs above its room (to the top of the screen) and below it (behind the buttons), in pixels. */
+    abovePx: Int,
+    belowPx: Int,
+    immersive: () -> Float,
 ) {
     val activeStyle = MaterialTheme.typography.headlineMedium.copy(
         fontSize = 30.sp,
@@ -308,6 +372,9 @@ private fun LyricsList(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewportHeightDp = maxHeight
+        // The sung line rests where it did when the list began at its room's top: a fraction of the room, now counted from the top of the screen.
+        val roomPx = (constraints.maxHeight - abovePx - belowPx).coerceAtLeast(1)
+        val anchor = ((abovePx + ANCHOR * roomPx) / constraints.maxHeight.coerceAtLeast(1)).coerceIn(0.1f, 0.9f)
         val listState = rememberLazyListState()
 
         // The line being sung, and the one the page is heading for (a beat ahead). Woken at the next line's stamp, capped at 150 ms to catch a seek.
@@ -375,11 +442,11 @@ private fun LyricsList(
                     val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
                     when {
                         !placed -> {
-                            listState.centerOn(index, ANCHOR, animate = false)
+                            listState.centerOn(index, anchor, animate = false)
                             placed = true
                         }
                         visible != null -> {
-                            val delta = listState.deltaToCenter(visible, ANCHOR)
+                            val delta = listState.deltaToCenter(visible, anchor)
                             if (abs(delta) >= 1f) {
                                 val span = scrollLead(lines, readPos.value() + com.ikko.aura.ui.components.LYRIC_LEAD_MS).toInt()
                                 run = ScrollRun(run.id + 1, delta, span)
@@ -387,7 +454,7 @@ private fun LyricsList(
                             }
                         }
                         // Off screen (after a seek, or a long break scrolled past): a jump, then the rest.
-                        else -> listState.centerOn(index, ANCHOR, animate = false)
+                        else -> listState.centerOn(index, anchor, animate = false)
                     }
                 }
             }
@@ -398,10 +465,10 @@ private fun LyricsList(
             userScrollEnabled = arrived,
             modifier = Modifier
                 .fillMaxSize()
-                .fadingEdges(top = 36.dp, bottom = 150.dp, fadeAlpha = fadeAlpha),
+                .fadingEdges(top = 1.dp, bottom = 150.dp, fadeAlpha = fadeAlpha, bottomScale = { 1f - immersive() * 0.75f }),
             contentPadding = PaddingValues(
-                top = viewportHeightDp * ANCHOR,
-                bottom = viewportHeightDp * (1f - ANCHOR),
+                top = viewportHeightDp * anchor,
+                bottom = viewportHeightDp * (1f - anchor),
                 start = QUEUE_ROW_INSET,
                 end = QUEUE_ROW_INSET,
             ),
