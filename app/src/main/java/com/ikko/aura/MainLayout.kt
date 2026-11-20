@@ -958,6 +958,7 @@ fun MainLayout() {
             LocalHeaderSlot provides headerSlot,
             LocalButtonsSlot provides buttonsSlot,
             LocalNowPlayingMesh provides backdrop.meshColors,
+            com.ikko.aura.ui.theme.LocalNowPlayingTheme provides backdrop.theme,
             com.ikko.aura.ui.theme.LocalAmoledBackgroundEnabled provides amoledBackgroundEnabled,
             LocalPlayerPillHeight provides reservedPillHeight,
             LocalAuraBackdrop provides glassBackdrop,

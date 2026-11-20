@@ -43,6 +43,12 @@ val LocalWispDeckOpener = staticCompositionLocalOf<() -> Unit> { {} }
 val LocalNowPlayingMesh = compositionLocalOf { AuraColors.DefaultMesh }
 
 /**
+ * The theme of the cover of the track playing: what the accent of the mini player, of the tabs and of every page with no cover of its own is
+ * made from, the same theme (and so the same colour) the player's own page is lit with.
+ */
+val LocalNowPlayingTheme = compositionLocalOf<com.ikko.aura.ui.components.AlbumTheme> { com.ikko.aura.ui.components.AlbumTheme.Neutral }
+
+/**
  * Height the floating player pill currently occupies at the bottom of the screen, or zero when
  * nothing is playing. The pill is an overlay drawn on top of whichever screen is showing, so
  * without reserving this much space every scrollable screen ends with its last row hidden

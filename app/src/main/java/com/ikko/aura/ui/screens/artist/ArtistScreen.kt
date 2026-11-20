@@ -662,6 +662,7 @@ fun ArtistPageContent(
                             val titleAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
                             val tripDensity = androidx.compose.ui.platform.LocalDensity.current
                             val nameStyle = MaterialTheme.typography.labelLarge
+                            val nameInk = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary)
                             Column(
                                 Modifier
                                     .weight(1f)
@@ -673,7 +674,7 @@ fun ArtistPageContent(
                                         if (hero.begin(
                                                 key = tripKey, uri = null, cacheKey = null, cover = coverAnchor,
                                                 radiusPx = with(tripDensity) { 70.dp.toPx() },
-                                                title = titleAnchor to com.ikko.aura.ui.components.HeroText(artist.name, androidx.compose.ui.geometry.Rect.Zero, nameStyle, androidx.compose.ui.graphics.Color.White),
+                                                title = titleAnchor to com.ikko.aura.ui.components.HeroText(artist.name, androidx.compose.ui.geometry.Rect.Zero, nameStyle, nameInk),
                                                 sub = null, drawCover = false,
                                             )
                                         ) navController.navigate(AuraDestination.YtmArtistPattern.route(artist.name))
@@ -768,6 +769,7 @@ private fun ArtistAlbumCard(
     val rise = if (!landing && artistHeroKey != null) {
         Modifier.heroRise(1 + index)
     } else Modifier
+    val cardInk = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary)
     Column(modifier = Modifier.width(140.dp).heroRipple(heroKey, pageKey = artistHeroKey).then(rise).then(arrival)) {
         SquircleCard(
             modifier = Modifier
@@ -784,7 +786,7 @@ private fun ArtistAlbumCard(
                     cacheKey = album.id.toString(),
                     cover = coverAnchor,
                     radiusPx = with(density) { 8.dp.toPx() },
-                    title = titleAnchor to com.ikko.aura.ui.components.HeroText(album.title, androidx.compose.ui.geometry.Rect.Zero, titleStyle, androidx.compose.ui.graphics.Color.White),
+                    title = titleAnchor to com.ikko.aura.ui.components.HeroText(album.title, androidx.compose.ui.geometry.Rect.Zero, titleStyle, cardInk),
                     sub = null,
                     sizeDp = 140.dp,
                     anyOfKind = album.remoteId != null,
