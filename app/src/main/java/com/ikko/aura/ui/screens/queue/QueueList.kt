@@ -136,8 +136,6 @@ fun QueueList(
                     // The rows being displaced animate into their new places; the one being
                     // dragged must not, or it would fight the finger for its position.
                     .then(if (isDragged) Modifier else Modifier.animateItem())
-                    // A little air between the rows (outside their highlight): the last pixels of the row above the first one, under the list's top fade, are then clear.
-                    .padding(vertical = 3.dp)
                     .clip(AuraShapes.SquircleSmall)
                     .background(
                         when {
