@@ -129,49 +129,59 @@ internal fun LibraryRoot(
             .verticalScroll(scrollState)
             .padding(top = u * 212f, bottom = com.ikko.aura.ui.theme.LocalPlayerPillHeight.current + u * 24f),
     ) {
-        // The four entries are tiles in one row, each with the cover Claude Design drew for it; the name and the count go under it.
-        // The same corners as every other cover.
-        val tileShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
-        val tileInk = com.ikko.aura.ui.theme.rememberListInk()
-        Row(
-            Modifier.padding(start = u * 40f, end = u * 40f, top = u * 36f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(u * 20f),
-        ) {
-            counts.forEach { (filter, count) ->
-                val bounds = remember { arrayOf(Rect.Zero) }
-                val rowAnchor = remember(filter) { rowAnchors.getOrPut(filter) { HeroAnchor() } }
-                Column(
-                    Modifier
-                        .weight(1f)
-                        // Each tile steps back and clears from the touched one (the nearer first), and comes back from it.
-                        .heroRipple()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                        ) { onOpen(filter, bounds[0]) },
-                    verticalArrangement = Arrangement.spacedBy(u * 10f),
-                ) {
-                    androidx.compose.foundation.Image(
-                        painter = androidx.compose.ui.res.painterResource(filterTile(filter)),
-                        contentDescription = null,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
+        // The four entries are cards of glass, two by two, of the form of Home's: the glyph in a dark square, the name and its count, a chevron.
+        val cardShape = RoundedCornerShape(u * 38f)
+        val glyphShape = RoundedCornerShape(u * 22f)
+        val cardInk = com.ikko.aura.ui.theme.rememberListInk()
+        counts.chunked(2).forEachIndexed { rowIndex, pair ->
+            if (rowIndex > 0) Spacer(Modifier.height(u * 18f))
+            Row(
+                Modifier.padding(start = u * 40f, end = u * 40f, top = if (rowIndex == 0) u * 36f else 0.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(u * 20f),
+            ) {
+                pair.forEach { (filter, count) ->
+                    val bounds = remember { arrayOf(Rect.Zero) }
+                    val rowAnchor = remember(filter) { rowAnchors.getOrPut(filter) { HeroAnchor() } }
+                    Row(
+                        Modifier
+                            .weight(1f)
+                            .height(u * 150f)
+                            // Each card steps back and clears from the touched one (the nearer first), and comes back from it.
+                            .heroRipple()
                             .heroAnchor(libraryTripKey(filter), rowAnchor)
                             .onGloballyPositioned { bounds[0] = it.boundsInRoot(); rowBounds[filter] = bounds[0] }
-                            .clip(tileShape),
-                    )
-                    Column {
-                        Text(filterLabel(filter), color = tileInk.title, style = ts(38f, 46f, FontWeight.Bold), maxLines = 1, softWrap = false)
-                        Text(
-                            java.text.NumberFormat.getIntegerInstance(java.util.Locale.FRANCE).format(count),
-                            color = tileInk.secondary,
-                            style = ts(34f, 42f, FontWeight.SemiBold).copy(fontFeatureSettings = "tnum"),
-                            maxLines = 1,
-                        )
+                            // The tint of the buttons' glass (the page lifted by a light veil, a fine light rim), as Home's cards have it.
+                            .background(Color.White.copy(alpha = 0.10f), cardShape)
+                            .border(u * 1.5f, Color.White.copy(alpha = 0.11f), cardShape)
+                            .clip(cardShape)
+                            .clickable { onOpen(filter, bounds[0]) }
+                            .padding(start = u * 10f, end = u * 20f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(u * 24f),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(u * 130f)
+                                .clip(glyphShape)
+                                .background(Color.Black.copy(alpha = 0.16f), glyphShape)
+                                .border(u * 1f, Color.White.copy(alpha = 0.08f), glyphShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(filterIcon(filter), null, tint = cardInk.title, modifier = Modifier.size(u * 56f))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(filterLabel(filter), color = cardInk.title, style = ts(38f, 46f, FontWeight.Bold), maxLines = 1, softWrap = false)
+                            Text(
+                                java.text.NumberFormat.getIntegerInstance(java.util.Locale.FRANCE).format(count),
+                                color = cardInk.secondary,
+                                style = ts(34f, 42f, FontWeight.SemiBold).copy(fontFeatureSettings = "tnum"),
+                                maxLines = 1,
+                            )
+                        }
+                        Icon(CupertinoIcons.ChevronRight, null, tint = cardInk.meta, modifier = Modifier.size(u * 40f))
                     }
                 }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
 
@@ -247,12 +257,12 @@ internal fun LibraryRoot(
     }
 }
 
-/** The cover drawn for each entry of the menu. */
-internal fun filterTile(filter: LibraryFilter): Int = when (filter) {
-    LibraryFilter.TRACKS -> com.ikko.aura.R.drawable.lib_tile_tracks
-    LibraryFilter.ALBUMS -> com.ikko.aura.R.drawable.lib_tile_albums
-    LibraryFilter.ARTISTS -> com.ikko.aura.R.drawable.lib_tile_artists
-    LibraryFilter.PLAYLISTS -> com.ikko.aura.R.drawable.lib_tile_playlists
+@Composable
+internal fun filterIcon(filter: LibraryFilter): androidx.compose.ui.graphics.vector.ImageVector = when (filter) {
+    LibraryFilter.TRACKS -> CupertinoIcons.MusicNote
+    LibraryFilter.ALBUMS -> CupertinoIcons.AlbumFilled
+    LibraryFilter.ARTISTS -> CupertinoIcons.PersonFilled
+    LibraryFilter.PLAYLISTS -> CupertinoIcons.PlaylistMusic
 }
 
 internal fun filterLabel(filter: LibraryFilter): String = when (filter) {
