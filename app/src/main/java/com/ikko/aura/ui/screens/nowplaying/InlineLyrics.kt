@@ -278,9 +278,9 @@ internal fun BottomGround(modifier: Modifier, extraBelowPx: () -> Int, alpha: ()
             .background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(
                     0f to Color.Transparent,
-                    0.3f to Color.Black.copy(alpha = 0.25f),
-                    0.6f to Color.Black.copy(alpha = 0.5f),
-                    1f to Color.Black.copy(alpha = 0.72f),
+                    0.3f to Color.Black.copy(alpha = 0.16f),
+                    0.6f to Color.Black.copy(alpha = 0.34f),
+                    1f to Color.Black.copy(alpha = 0.5f),
                 ),
             ),
     )
