@@ -152,7 +152,7 @@ private const val RESUME_AFTER_MS = 2_500L
 
 /** The curve every handover runs on: away quickly, in slowly and softly. One for the dimming, the blur, the scale and the scroll. */
 private val LYRIC_EASING = CubicBezierEasing(0.41f, 0f, 0.12f, 0.99f)
-private const val LYRIC_SETTLE_MS = 400
+private const val LYRIC_SETTLE_MS = 300
 
 /** How the rows fan out as the page moves between lines: up to three rows after the one being scrolled to arrive a little behind it. */
 private const val STAGGER_STEPS = 3
@@ -412,8 +412,12 @@ private fun LyricsList(
         val leadIndex = remember(lines) { mutableIntStateOf(sungIndex.intValue) }
         LaunchedEffect(lines, active, isPlaying) {
             if (!active) return@LaunchedEffect
+            var lastPos = Long.MIN_VALUE
             while (true) {
-                val pos = readPos.value() + com.ikko.aura.ui.components.LYRIC_LEAD_MS
+                var pos = readPos.value() + com.ikko.aura.ui.components.LYRIC_LEAD_MS
+                // A jitter of the position must not send the line back and forth across a stamp (see the lyric clock).
+                if (isPlaying && pos < lastPos && lastPos - pos < com.ikko.aura.ui.components.BACKSTEP_HOLD_MS) pos = lastPos
+                lastPos = pos
                 val sung = lines.indexAt(pos)
                 if (sungIndex.intValue != sung) sungIndex.intValue = sung
                 val ahead = lines.indexAt(pos + scrollLead(lines, pos))
@@ -519,7 +523,8 @@ private fun LyricsList(
                         scaleX = s
                         scaleY = s
                         transformOrigin = TransformOrigin(0f, 0.5f)
-                        val blurDp = blurAt(distance) * (1f - mix)
+                        // Only the lines already sung are blurred: the ones still to come stay sharp, only duller.
+                        val blurDp = blurAt(distance) * (1f - mix) * (1f - (index - focus.value).coerceIn(0f, 1f))
                         renderEffect = if (blurDp > 0.05f) {
                             val px = blurDp * density.density
                             BlurEffect(px, px, TileMode.Decal)

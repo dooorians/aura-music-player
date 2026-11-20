@@ -89,7 +89,14 @@ fun rememberLiveLyricClock(
         clock.longValue = read.value() + leadMs
         if (!active) return@LaunchedEffect
         if (isPlaying) {
-            while (true) withFrameMillis { clock.longValue = read.value() + leadMs }
+            // The player's position can step back a few tens of ms between two frames (its estimate is re-read against the audio clock): the
+            // sweep then drew back and came forward again. While playing the clock holds where it was for such a step, and follows a real seek.
+            var last = clock.longValue
+            while (true) withFrameMillis {
+                val now = read.value() + leadMs
+                last = if (now < last && last - now < BACKSTEP_HOLD_MS) last else now
+                clock.longValue = last
+            }
         } else {
             while (true) {
                 kotlinx.coroutines.delay(PAUSED_POLL_MS)
@@ -112,7 +119,10 @@ fun List<LyricLine>.indexAt(positionMs: Long): Int {
     return found
 }
 
-internal const val LYRIC_LEAD_MS = 80L
+internal const val LYRIC_LEAD_MS = 130L
+
+/** A step back of the position shorter than this, while playing, is jitter and not a seek. */
+internal const val BACKSTEP_HOLD_MS = 250L
 private const val PAUSED_POLL_MS = 120L
 
 /**
