@@ -310,7 +310,11 @@ fun NowPlayingScreen(
     }
     wasLeavingSidewaysRef[0] = leavingSideways
     val heroLyricStyle = MaterialTheme.typography.titleMedium
-    val heroAccent = com.ikko.aura.ui.components.rememberPlayerAccentState()
+    // The player is lit the way an album's page is: by the colours of its own cover (its theme), the very ink and accent of those pages, and made in the
+    // composition that changes the cover, so nothing is seen in between.
+    val playerTheme = remember(uiState.albumTheme) { mutableStateOf<com.ikko.aura.ui.components.AlbumTheme?>(uiState.albumTheme) }
+    val playerInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(playerTheme, waiting = false)
+    // The words that leave for a page start as the player's own: the same ink, not a colour of their own.
     // The ground's cover is a picture of the whole screen; the copy starts as that very picture.
     fun groundCoverRect(): androidx.compose.ui.geometry.Rect {
         val dm = albumContext.resources.displayMetrics
@@ -326,10 +330,10 @@ fun NowPlayingScreen(
         cover = groundCoverRect(),
         picture = groundPicture.value?.baked,
         title = heroTitleAnchor to com.ikko.aura.ui.components.HeroText(
-            playing.title, androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, Color.White, maxLines = 2,
+            playing.title, androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, playerInk.title, maxLines = 2,
         ),
         sub = heroSubAnchor to com.ikko.aura.ui.components.HeroText(
-            playing.artist, androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, heroAccent.value.copy(alpha = 0.8f),
+            playing.artist, androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, playerInk.subtitle,
         ),
     )
     // The artist's name rises to the page's head; the cover slips into the card of this album among the artist's (or
@@ -342,10 +346,10 @@ fun NowPlayingScreen(
         cover = groundCoverRect(),
         picture = groundPicture.value?.baked,
         title = heroSubAnchor to com.ikko.aura.ui.components.HeroText(
-            playing.artist, androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, heroAccent.value.copy(alpha = 0.8f),
+            playing.artist, androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, playerInk.subtitle,
         ),
         sub = heroTitleAnchor to com.ikko.aura.ui.components.HeroText(
-            playing.title, androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, Color.White, maxLines = 2,
+            playing.title, androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, playerInk.title, maxLines = 2,
         ),
         coverAlbumId = playing.albumId,
         coverAlbumTitle = playing.album,
@@ -585,10 +589,6 @@ fun NowPlayingScreen(
     // What the glass buttons of the player look through: the cover's own picture (the ground), at the place of each button. The player records no
     // layer of the page behind it; the picture it draws is what there is.
     val groundBackdrop = remember(groundPicture, queue) { GroundBackdrop(groundPicture) { maxOf(queue.progress, lyrics.progress) } }
-    // The player is lit the way an album's page is: by the colours of its own cover (its theme), the very ink and accent of those pages, and made in the
-    // composition that changes the cover, so nothing is seen in between.
-    val playerTheme = remember(uiState.albumTheme) { mutableStateOf<com.ikko.aura.ui.components.AlbumTheme?>(uiState.albumTheme) }
-    val playerInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(playerTheme, waiting = false)
     CompositionLocalProvider(
         LocalGlassSettle provides settle, LocalPlayerGlassTint provides playerTint, LocalGroundPicture provides groundPicture,
         com.ikko.aura.ui.components.LocalWispBackdrop provides groundBackdrop,
