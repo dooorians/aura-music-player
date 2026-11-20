@@ -129,59 +129,47 @@ internal fun LibraryRoot(
             .verticalScroll(scrollState)
             .padding(top = u * 212f, bottom = com.ikko.aura.ui.theme.LocalPlayerPillHeight.current + u * 24f),
     ) {
-        val panel = RoundedCornerShape(u * 40f)
-        Column(
-            Modifier
-                .padding(horizontal = u * 40f)
-                .fillMaxWidth()
-                .clip(panel),
+        // The four entries are tiles in one row, each with the cover Claude Design drew for it; the name and the count go under it.
+        // The same corners as every other cover.
+        val tileShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
+        val tileInk = com.ikko.aura.ui.theme.rememberListInk()
+        Row(
+            Modifier.padding(start = u * 40f, end = u * 40f, top = u * 36f).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(u * 20f),
         ) {
-            counts.forEachIndexed { i, (filter, count) ->
+            counts.forEach { (filter, count) ->
                 val bounds = remember { arrayOf(Rect.Zero) }
                 val rowAnchor = remember(filter) { rowAnchors.getOrPut(filter) { HeroAnchor() } }
-                Box(
+                Column(
                     Modifier
-                        .fillMaxWidth()
-                        .height(u * 148f)
-                        // Each row steps back and clears from the touched one (the nearer first), and comes back from it.
+                        .weight(1f)
+                        // Each tile steps back and clears from the touched one (the nearer first), and comes back from it.
                         .heroRipple()
-                        .heroAnchor(libraryTripKey(filter), rowAnchor)
-                        .onGloballyPositioned { bounds[0] = it.boundsInRoot(); rowBounds[filter] = bounds[0] }
-                        .clickable { onOpen(filter, bounds[0]) },
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onOpen(filter, bounds[0]) },
+                    verticalArrangement = Arrangement.spacedBy(u * 10f),
                 ) {
-                    Row(
-                        // No margin of their own: the words start on the page's margin and the chevrons end on it.
-                        Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(u * 32f),
-                    ) {
-                        // The row's icon, in a 58 box on the page's margin, translucent like the words.
-                        // Each glyph has its own empty margin in its drawing: it is moved left by that much (measured on the
-                        // device) so that the glyph itself starts on the page's margin, as the title does.
-                        Box(Modifier.size(u * 58f).offset(x = -u * filterIconInset(filter)), contentAlignment = Alignment.Center) {
-                            Icon(
-                                filterIcon(filter), null,
-                                tint = com.ikko.aura.ui.theme.rememberListInk().secondary, modifier = Modifier.size(u * 50f),
-                            )
-                        }
-                        // Translucent, as the page's title: white at its own alpha, added to the mesh (its vibrancy).
-                        Text(
-                            filterLabel(filter), color = com.ikko.aura.ui.theme.rememberListInk().title, style = ts(54f, 62f, FontWeight.Bold),
-                            maxLines = 1, modifier = Modifier.weight(1f),
-                        )
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(filterTile(filter)),
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .heroAnchor(libraryTripKey(filter), rowAnchor)
+                            .onGloballyPositioned { bounds[0] = it.boundsInRoot(); rowBounds[filter] = bounds[0] }
+                            .clip(tileShape),
+                    )
+                    Column {
+                        Text(filterLabel(filter), color = tileInk.title, style = ts(38f, 46f, FontWeight.Bold), maxLines = 1, softWrap = false)
                         Text(
                             java.text.NumberFormat.getIntegerInstance(java.util.Locale.FRANCE).format(count),
-                            color = com.ikko.aura.ui.theme.rememberListInk().secondary,
-                            style = ts(38f, 46f, FontWeight.SemiBold).copy(fontFeatureSettings = "tnum"),
-                            maxLines = 1, modifier = Modifier,
+                            color = tileInk.secondary,
+                            style = ts(34f, 42f, FontWeight.SemiBold).copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
                         )
-                        // The chevron's own margin to the right is taken off the same way: its tip ends on the page's right margin.
-                        Box(Modifier.width(u * 34f).offset(x = u * 11f), contentAlignment = Alignment.Center) {
-                            Icon(
-                                CupertinoIcons.ChevronRight, null,
-                                tint = com.ikko.aura.ui.theme.rememberListInk().meta, modifier = Modifier.size(u * 46f),
-                            )
-                        }
                     }
                 }
             }
@@ -259,20 +247,12 @@ internal fun LibraryRoot(
     }
 }
 
-/** How far, in design px, each icon's drawing sits in from the left edge of its box. */
-internal fun filterIconInset(filter: LibraryFilter): Float = when (filter) {
-    LibraryFilter.TRACKS -> 13f
-    LibraryFilter.ALBUMS -> 7f
-    LibraryFilter.ARTISTS -> 8f
-    LibraryFilter.PLAYLISTS -> 3f
-}
-
-@Composable
-internal fun filterIcon(filter: LibraryFilter): androidx.compose.ui.graphics.vector.ImageVector = when (filter) {
-    LibraryFilter.TRACKS -> CupertinoIcons.MusicNote
-    LibraryFilter.ALBUMS -> CupertinoIcons.AlbumFilled
-    LibraryFilter.ARTISTS -> CupertinoIcons.PersonFilled
-    LibraryFilter.PLAYLISTS -> CupertinoIcons.PlaylistMusic
+/** The cover drawn for each entry of the menu. */
+internal fun filterTile(filter: LibraryFilter): Int = when (filter) {
+    LibraryFilter.TRACKS -> com.ikko.aura.R.drawable.lib_tile_tracks
+    LibraryFilter.ALBUMS -> com.ikko.aura.R.drawable.lib_tile_albums
+    LibraryFilter.ARTISTS -> com.ikko.aura.R.drawable.lib_tile_artists
+    LibraryFilter.PLAYLISTS -> com.ikko.aura.R.drawable.lib_tile_playlists
 }
 
 internal fun filterLabel(filter: LibraryFilter): String = when (filter) {
