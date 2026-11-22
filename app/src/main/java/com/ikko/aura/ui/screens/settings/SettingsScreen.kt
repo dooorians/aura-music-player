@@ -334,6 +334,27 @@ private fun PlaybackPage(vm: SettingsViewModel, navController: NavHostController
         )
     }
     if (showLastFm) LastFmDialog(lastFm) { showLastFm = false }
+    val listenBrainz = hiltViewModel<com.ikko.aura.viewmodel.ListenBrainzViewModel>().listenBrainz
+    val listenBrainzUser by listenBrainz.user.collectAsStateWithLifecycle()
+    val listenBrainzPending by listenBrainz.pending.collectAsStateWithLifecycle()
+    var showListenBrainz by remember { mutableStateOf(false) }
+    SettingsGroup(title = "ListenBrainz", footer = "Gratuit et ouvert, sans clé à payer. Chaque titre écouté à moitié (ou 4 minutes) est envoyé automatiquement, comme pour Last.fm.") {
+        SettingsRow(
+            title = listenBrainzUser?.let { "Connecté : $it" } ?: "Se connecter à ListenBrainz",
+            summary = when {
+                listenBrainzUser == null -> "Envoyer tes écoutes sur ton profil"
+                listenBrainzPending > 0 -> "$listenBrainzPending écoute${if (listenBrainzPending > 1) "s" else ""} en attente"
+                else -> "Scrobbling automatique"
+            },
+            icon = CupertinoIcons.Radio,
+            onClick = { if (listenBrainzUser == null) showListenBrainz = true else listenBrainz.logout() },
+            trailing = {
+                if (listenBrainzUser != null) Text("Déconnecter", color = settingsAccent(), style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = designSp(32f)))
+                else ChevronTrailing()
+            },
+        )
+    }
+    if (showListenBrainz) ListenBrainzDialog(listenBrainz) { showListenBrainz = false }
 }
 
 @Composable

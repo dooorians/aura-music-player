@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 class ListeningRecorder @Inject constructor(
     private val dao: RecoDao,
     private val lastFm: dagger.Lazy<com.ikko.aura.lastfm.LastFm>,
+    private val listenBrainz: dagger.Lazy<com.ikko.aura.listenbrainz.ListenBrainz>,
     private val smart: SmartTracker,
     private val musicRepository: MusicRepository,
     private val ytmLibrary: YtmLibrary,
@@ -74,7 +75,10 @@ class ListeningRecorder @Inject constructor(
     fun songLeft(track: Track, playedMs: Long, durationMs: Long, transition: Transition, context: String?, manualStart: Boolean = false, autoplay: Boolean = false) {
         smart.listenEnded(track, playedMs, durationMs, transition, manualStart, autoplay)
         // The same moment is a scrobble, when Last.fm is connected and the song was heard enough.
-        lastFm.get().songLeft(track, playedMs, durationMs, System.currentTimeMillis() - playedMs)
+        val startedAtMs = System.currentTimeMillis() - playedMs
+        lastFm.get().songLeft(track, playedMs, durationMs, startedAtMs)
+        // And on ListenBrainz, when that is connected too.
+        listenBrainz.get().songLeft(track, playedMs, durationMs, startedAtMs)
         val effectiveDuration = if (durationMs > 0) durationMs else track.durationMs
         val outcome = ListenRules.outcome(ListenRules.verdict(playedMs, effectiveDuration, transition)) ?: return
         scope.launch {
@@ -92,8 +96,11 @@ class ListeningRecorder @Inject constructor(
         }
     }
 
-    /** A song has begun: Last.fm shows it as playing. */
-    fun songStarted(track: Track) = lastFm.get().nowPlaying(track)
+    /** A song has begun: Last.fm and ListenBrainz show it as playing. */
+    fun songStarted(track: Track) {
+        lastFm.get().nowPlaying(track)
+        listenBrainz.get().nowPlaying(track)
+    }
 
     private companion object {
         const val PRUNE_EVERY = 200

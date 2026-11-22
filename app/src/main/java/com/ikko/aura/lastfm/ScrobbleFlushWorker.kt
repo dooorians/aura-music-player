@@ -25,11 +25,17 @@ class ScrobbleFlushWorker(context: Context, params: WorkerParameters) : Coroutin
 
     @EntryPoint
     @InstallIn(SingletonComponent::class)
-    interface Deps { fun lastFm(): LastFm }
+    interface Deps {
+        fun lastFm(): LastFm
+        fun listenBrainz(): com.ikko.aura.listenbrainz.ListenBrainz
+    }
 
     override suspend fun doWork(): Result {
-        val lastFm = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java).lastFm()
-        return if (lastFm.flushPending()) Result.success() else Result.retry()
+        val deps = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java)
+        // Both services are asked: one that is down must not keep the other's listens waiting.
+        val lastFmDone = deps.lastFm().flushPending()
+        val listenBrainzDone = deps.listenBrainz().flushPending()
+        return if (lastFmDone && listenBrainzDone) Result.success() else Result.retry()
     }
 
     companion object {
