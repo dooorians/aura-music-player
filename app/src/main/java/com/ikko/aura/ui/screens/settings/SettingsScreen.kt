@@ -317,42 +317,76 @@ private fun PlaybackPage(vm: SettingsViewModel, navController: NavHostController
     val lastFmUser by lastFm.user.collectAsStateWithLifecycle()
     val lastFmPending by lastFm.pending.collectAsStateWithLifecycle()
     var showLastFm by remember { mutableStateOf(false) }
+    val lastFmOn by lastFm.enabled.collectAsStateWithLifecycle()
     SettingsGroup(title = "Last.fm", footer = "Chaque titre écouté à moitié (ou 4 minutes) est envoyé automatiquement. Sans réseau, il part à la prochaine écoute.") {
-        SettingsRow(
-            title = lastFmUser?.let { "Connecté : $it" } ?: "Se connecter à Last.fm",
-            summary = when {
-                lastFmUser == null -> "Envoyer tes écoutes sur ton profil"
-                lastFmPending > 0 -> "$lastFmPending écoute${if (lastFmPending > 1) "s" else ""} en attente"
-                else -> "Scrobbling automatique"
-            },
-            icon = CupertinoIcons.Radio,
-            onClick = { if (lastFmUser == null) showLastFm = true else lastFm.logout() },
-            trailing = {
-                if (lastFmUser != null) Text("Déconnecter", color = settingsAccent(), style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = designSp(32f)))
-                else ChevronTrailing()
-            },
-        )
+        if (lastFmUser == null) {
+            SettingsRow(
+                title = "Se connecter à Last.fm",
+                summary = "Envoyer tes écoutes sur ton profil",
+                icon = CupertinoIcons.Radio,
+                onClick = { showLastFm = true },
+                trailing = { ChevronTrailing() },
+            )
+        } else {
+            // The switch stops the sending and keeps the account; taking the account away is a row of its own.
+            SettingsRow(
+                title = "Connecté : $lastFmUser",
+                summary = when {
+                    !lastFmOn -> "Désactivé : rien n'est envoyé"
+                    lastFmPending > 0 -> "$lastFmPending écoute${if (lastFmPending > 1) "s" else ""} en attente"
+                    else -> "Scrobbling automatique"
+                },
+                icon = CupertinoIcons.Radio,
+                onClick = { lastFm.setEnabled(!lastFmOn) },
+                trailing = { IosSwitch(lastFmOn, lastFm::setEnabled) },
+            )
+            SettingsDivider()
+            SettingsRow(
+                title = "Retirer le compte",
+                summary = "Déconnecter ce compte de ce téléphone",
+                icon = CupertinoIcons.Delete,
+                danger = true,
+                onClick = { lastFm.logout() },
+            )
+        }
     }
     if (showLastFm) LastFmDialog(lastFm) { showLastFm = false }
     val listenBrainz = hiltViewModel<com.ikko.aura.viewmodel.ListenBrainzViewModel>().listenBrainz
     val listenBrainzUser by listenBrainz.user.collectAsStateWithLifecycle()
     val listenBrainzPending by listenBrainz.pending.collectAsStateWithLifecycle()
     var showListenBrainz by remember { mutableStateOf(false) }
+    val listenBrainzOn by listenBrainz.enabled.collectAsStateWithLifecycle()
     SettingsGroup(title = "ListenBrainz", footer = "Gratuit et ouvert, sans clé à payer. Chaque titre écouté à moitié (ou 4 minutes) est envoyé automatiquement, comme pour Last.fm.") {
-        SettingsRow(
-            title = listenBrainzUser?.let { "Connecté : $it" } ?: "Se connecter à ListenBrainz",
-            summary = when {
-                listenBrainzUser == null -> "Envoyer tes écoutes sur ton profil"
-                listenBrainzPending > 0 -> "$listenBrainzPending écoute${if (listenBrainzPending > 1) "s" else ""} en attente"
-                else -> "Scrobbling automatique"
-            },
-            icon = CupertinoIcons.Radio,
-            onClick = { if (listenBrainzUser == null) showListenBrainz = true else listenBrainz.logout() },
-            trailing = {
-                if (listenBrainzUser != null) Text("Déconnecter", color = settingsAccent(), style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = designSp(32f)))
-                else ChevronTrailing()
-            },
-        )
+        if (listenBrainzUser == null) {
+            SettingsRow(
+                title = "Se connecter à ListenBrainz",
+                summary = "Envoyer tes écoutes sur ton profil",
+                icon = CupertinoIcons.Radio,
+                onClick = { showListenBrainz = true },
+                trailing = { ChevronTrailing() },
+            )
+        } else {
+            // The switch stops the sending and keeps the token; taking the token away is a row of its own.
+            SettingsRow(
+                title = "Connecté : $listenBrainzUser",
+                summary = when {
+                    !listenBrainzOn -> "Désactivé : rien n'est envoyé"
+                    listenBrainzPending > 0 -> "$listenBrainzPending écoute${if (listenBrainzPending > 1) "s" else ""} en attente"
+                    else -> "Scrobbling automatique"
+                },
+                icon = CupertinoIcons.Radio,
+                onClick = { listenBrainz.setEnabled(!listenBrainzOn) },
+                trailing = { IosSwitch(listenBrainzOn, listenBrainz::setEnabled) },
+            )
+            SettingsDivider()
+            SettingsRow(
+                title = "Retirer le jeton",
+                summary = "Déconnecter ce compte de ce téléphone",
+                icon = CupertinoIcons.Delete,
+                danger = true,
+                onClick = { listenBrainz.logout() },
+            )
+        }
     }
     if (showListenBrainz) ListenBrainzDialog(listenBrainz) { showListenBrainz = false }
 }

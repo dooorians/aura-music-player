@@ -61,6 +61,16 @@ class LastFm @Inject constructor(
     /** How many listens wait to be sent. */
     val pending: StateFlow<Int> = _pending.asStateFlow()
 
+    private val _enabled = MutableStateFlow(prefs.getBoolean("enabled", true))
+    /** Whether listens are sent. Off, the account stays connected but nothing is announced or queued; what already waits is sent once it is on again. */
+    val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+
+    fun setEnabled(on: Boolean) {
+        prefs.edit().putBoolean("enabled", on).apply()
+        _enabled.value = on
+        if (on) scope.launch { flushPending() }
+    }
+
     /** Whether the app carries its own key and secret (local.properties), so the account is all that is asked. */
     val hasBuiltInKey: Boolean = com.ikko.aura.BuildConfig.LASTFM_KEY.isNotEmpty() && com.ikko.aura.BuildConfig.LASTFM_SECRET.isNotEmpty()
     val savedKey: String get() = com.ikko.aura.BuildConfig.LASTFM_KEY.ifEmpty { prefs.getString("apiKey", "").orEmpty() }
@@ -80,8 +90,9 @@ class LastFm @Inject constructor(
             try {
                 val session = call(apiKey, secret, mapOf("method" to "auth.getSession", "token" to token), interactive = true).getJSONObject("session")
                 prefs.edit().putString("apiKey", apiKey).putString("secret", secret)
-                    .putString("sk", session.getString("key")).putString("user", session.getString("name")).apply()
+                    .putString("sk", session.getString("key")).putString("user", session.getString("name")).putBoolean("enabled", true).apply()
                 _user.value = session.getString("name")
+                _enabled.value = true
                 flushPending()
                 true
             } catch (e: LastFmError) {
@@ -243,6 +254,7 @@ class LastFm @Inject constructor(
     /** The song that has just begun. */
     fun nowPlaying(track: Track) {
         val sk = prefs.getString("sk", null) ?: return
+        if (!_enabled.value) return
         scope.launch {
             runCatching {
                 call(savedKey, savedSecret, mapOf(
@@ -255,7 +267,7 @@ class LastFm @Inject constructor(
 
     /** A song has been left after [playedMs]: it is a scrobble if it was heard enough. */
     fun songLeft(track: Track, playedMs: Long, durationMs: Long, startedAtMs: Long) {
-        if (prefs.getString("sk", null) == null) return
+        if (prefs.getString("sk", null) == null || !_enabled.value) return
         val duration = if (durationMs > 0) durationMs else track.durationMs
         if (!LastFmRules.counts(playedMs, duration) || track.artist.isBlank() || track.title.isBlank()) return
         scope.launch {
@@ -278,6 +290,8 @@ class LastFm @Inject constructor(
 
     private suspend fun flush(): Boolean = sending.withLock {
         val sk = prefs.getString("sk", null) ?: return@withLock true
+        // Off: what waits stays kept, and nothing asks the worker to come back.
+        if (!_enabled.value) return@withLock true
         while (true) {
             val q = queue()
             if (q.length() == 0) return@withLock true

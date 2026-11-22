@@ -73,6 +73,16 @@ class ListenBrainz @Inject constructor(
     /** How many listens wait to be sent. */
     val pending: StateFlow<Int> = _pending.asStateFlow()
 
+    private val _enabled = MutableStateFlow(prefs.getBoolean("enabled", true))
+    /** Whether listens are sent. Off, the token stays kept but nothing is announced or queued; what already waits is sent once it is on again. */
+    val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
+
+    fun setEnabled(on: Boolean) {
+        prefs.edit().putBoolean("enabled", on).apply()
+        _enabled.value = on
+        if (on) scope.launch { flushPending() }
+    }
+
     private val token: String? get() = prefs.getString("token", null)
 
     /** Checks the token with ListenBrainz and keeps it with the account's name. The failure carries a reason to show. */
@@ -85,8 +95,10 @@ class ListenBrainz @Inject constructor(
             if (status !in 200..299 || json == null) throw IllegalStateException("ListenBrainz a répondu $status")
             if (!json.optBoolean("valid")) throw IllegalStateException("Jeton refusé par ListenBrainz")
             val name = json.optString("user_name")
-            prefs.edit().putString("token", clean).putString("user", name).apply()
+            // Connecting an account is asking for its listens to be sent: it is on again.
+            prefs.edit().putString("token", clean).putString("user", name).putBoolean("enabled", true).apply()
             _user.value = name
+            _enabled.value = true
             name
         }.also { if (it.isSuccess) scope.launch { flushPending() } }
             .recoverCatching { throw Exception(if (it is java.io.IOException) "Pas de réseau" else it.message) }
@@ -101,7 +113,7 @@ class ListenBrainz @Inject constructor(
     /** The song that has just begun. */
     fun nowPlaying(track: Track) {
         val token = token ?: return
-        if (track.artist.isBlank() || track.title.isBlank()) return
+        if (!_enabled.value || track.artist.isBlank() || track.title.isBlank()) return
         scope.launch {
             runCatching {
                 if (backoff.allows()) request("POST", "submit-listens", token, ListenBrainzRules.playingNow(track.artist, track.title, track.album, track.durationMs))
@@ -111,7 +123,7 @@ class ListenBrainz @Inject constructor(
 
     /** A song has been left after [playedMs]: it is a listen if it was heard enough (the rule of Last.fm's scrobbles). */
     fun songLeft(track: Track, playedMs: Long, durationMs: Long, startedAtMs: Long) {
-        if (token == null) return
+        if (token == null || !_enabled.value) return
         val duration = if (durationMs > 0) durationMs else track.durationMs
         if (!LastFmRules.counts(playedMs, duration) || track.artist.isBlank() || track.title.isBlank()) return
         scope.launch {
@@ -132,6 +144,8 @@ class ListenBrainz @Inject constructor(
 
     private suspend fun flush(): Boolean = sending.withLock {
         val token = token ?: return@withLock true
+        // Off: what waits stays kept, and nothing asks the worker to come back.
+        if (!_enabled.value) return@withLock true
         while (true) {
             val q = queue()
             if (q.length() == 0) return@withLock true
