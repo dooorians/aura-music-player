@@ -337,8 +337,6 @@ fun TabCapsule(
                     .drawBehind { drawRect(Color.Transparent, blendMode = BlendMode.Clear) }
                     .sheen(position = { 1.3f - 1.7f * sheen.value }, strength = { if (sheen.value in 0.001f..0.999f) 1f else 0f }),
             ) {
-                // The glass's edge, lit like Apple's: bright at two corners, a hairline along the sides.
-                Spacer(Modifier.matchParentSize().clip(CapsuleShape).pillEdge(CapsuleShape))
                 // The lit pastille sits under the labels: the accent at 26%, with a dp of the accent at 62%.
                 Box(
                     Modifier
