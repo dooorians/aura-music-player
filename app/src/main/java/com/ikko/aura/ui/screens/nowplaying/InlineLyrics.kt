@@ -98,6 +98,13 @@ import kotlin.math.abs
 
 /** How long after the player is up the lyrics' panel is built ahead, and how far off the screen it waits. */
 private const val LYRICS_PREWARM_MS = 1_800L
+
+/**
+ * How long the panels built ahead (the lyrics, the queue) stay built after the player is closed. Taken down on the first frame of the closing they cost one
+ * frame of tens of milliseconds in the middle of the animation, and put up again by the next opening they cost the same a moment after it: the player is
+ * opened again and again, so they wait a while for the next time.
+ */
+internal const val PANELS_KEPT_MS = 12_000L
 private const val LYRICS_AWAY_PX = 100_000
 
 /** What the panel's margin leaves between it and the screen's edge (the page's margin less the rows' own inset): the ground behind it runs over it. */
@@ -213,6 +220,7 @@ internal fun LyricsPanel(
             delay(LYRICS_PREWARM_MS)
             prewarmed = true
         } else {
+            delay(PANELS_KEPT_MS)
             prewarmed = false
         }
     }

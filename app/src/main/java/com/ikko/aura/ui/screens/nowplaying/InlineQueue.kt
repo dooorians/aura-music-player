@@ -272,6 +272,8 @@ internal fun QueuePanel(
             kotlinx.coroutines.delay(QUEUE_PREWARM_MS)
             prewarmed = true
         } else {
+            // Not taken down on the first frame of the closing (see [PANELS_KEPT_MS]).
+            kotlinx.coroutines.delay(PANELS_KEPT_MS)
             prewarmed = false
         }
     }
