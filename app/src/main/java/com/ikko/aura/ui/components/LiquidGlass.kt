@@ -184,7 +184,8 @@ fun Modifier.frostedCard(shape: CornerBasedShape): Modifier {
         return background(Color.White.copy(alpha = 0.10f), shape).border(GLASS_EDGE_WIDTH, Color.White.copy(alpha = 0.11f), shape)
     }
     val veil = com.ikko.aura.ui.wispmenu.render.FrostStill.veil
-    val theme = com.ikko.aura.ui.theme.LocalNowPlayingTheme.current
+    // The theme of the page the card is on (an album's own), else that of the track playing, which the tabs' background is made from.
+    val theme = com.ikko.aura.ui.theme.LocalPageTheme.current.value ?: com.ikko.aura.ui.theme.LocalNowPlayingTheme.current
     val target = remember(theme) {
         val colourful = theme !== AlbumTheme.Neutral && theme.hue != null
         saturatedColour(meshColoursOf(theme.accent, theme.glows, colourful).second[2], CARD_TINT_SATURATION)

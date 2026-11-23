@@ -314,7 +314,9 @@ fun Modifier.wispGlassButton(
             role = Role.Button
             onClick { if (enabled) { onClick(); true } else false }
         }
-        .wispGlass(shape, jelly, backdrop, flat = flat, flatFill = flatFill)
+        // Frosted, as the search bar, the mini player and the cards are (its swell and its touch kept); only a filled button (the page's accent) is
+        // still the lens of glass over its face.
+        .then(if (flat) Modifier.wispGlass(shape, jelly, backdrop, flat = true, flatFill = flatFill) else Modifier.wispJellyDeform(jelly).frostedCard(shape))
         .wispGlassTouch(jelly, enabled, onClick)
 }
 
