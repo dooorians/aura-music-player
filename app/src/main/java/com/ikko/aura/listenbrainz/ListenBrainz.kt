@@ -126,9 +126,16 @@ class ListenBrainz @Inject constructor(
 
     /** A song has been left after [playedMs]: it is a listen if it was heard enough (the rule of Last.fm's scrobbles). */
     fun songLeft(track: Track, playedMs: Long, durationMs: Long, startedAtMs: Long) {
-        if (token == null || !_enabled.value) return
+        if (token == null || !_enabled.value) {
+            android.util.Log.i("LbScrobble", "left \"${track.title}\": not sent (${if (token == null) "no token" else "switched off"})")
+            return
+        }
         val duration = if (durationMs > 0) durationMs else track.durationMs
-        if (!LastFmRules.counts(playedMs, duration) || track.artist.isBlank() || track.title.isBlank()) return
+        if (!LastFmRules.counts(playedMs, duration) || track.artist.isBlank() || track.title.isBlank()) {
+            android.util.Log.i("LbScrobble", "left \"${track.title}\": not a listen (played ${playedMs / 1000}s of ${duration / 1000}s)")
+            return
+        }
+        android.util.Log.i("LbScrobble", "left \"${track.title}\": a listen (played ${playedMs / 1000}s of ${duration / 1000}s), queued")
         scope.launch {
             sending.withLock {
                 val q = queue()
@@ -157,7 +164,9 @@ class ListenBrainz @Inject constructor(
             val batch = (0 until n).map { q.getJSONObject(it) }
             val answer = com.ikko.aura.util.runCatchingCancellable { request("POST", "submit-listens", token, ListenBrainzRules.importBody(batch)) }
             // No network, a timeout: what is kept goes later, through the worker.
-            val status = answer.getOrNull()?.first ?: return@withLock false
+            val status = answer.getOrNull()?.first
+            android.util.Log.i("LbScrobble", "sent $n: ${status ?: "no answer (${answer.exceptionOrNull()?.message})"} ${answer.getOrNull()?.second.orEmpty().take(160)}")
+            if (status == null) return@withLock false
             when {
                 status in 200..299 -> backoff.onSuccess()
                 // The token is no longer valid: the account has to be connected again.
