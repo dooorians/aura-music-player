@@ -1497,8 +1497,16 @@ fun MainLayout() {
         }
 
             // The Home/Library header, drawn here (above the page's recorded layer, not inside it) so its glass looks through the page as the mini player's does.
+            // Off while the player is up, as the page under it is: it came back on as the player faded in over a page (the way back
+            // from an album or an artist) and showed through it. Not while the card is still on its way (opening) or leaving (closing):
+            // there the page, and so its header, is what shows.
+            val headerUnderPlayer by remember {
+                derivedStateOf {
+                    playerOpen && !playerClosingToPill && (!playerFullyBack || sheetCard.edge <= 0.0005f)
+                }
+            }
             val headerHostAlpha by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (currentRoute == AuraDestination.Tabs.route) 1f else 0f,
+                targetValue = if (currentRoute == AuraDestination.Tabs.route && !headerUnderPlayer) 1f else 0f,
                 animationSpec = tween(160),
                 label = "header-host",
             )
