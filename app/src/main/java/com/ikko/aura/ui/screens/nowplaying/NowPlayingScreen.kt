@@ -285,18 +285,16 @@ fun NowPlayingScreen(
     val heroTitleSpacing = designSp(60f * -0.02f)
     val heroSubSize = designSp(38f)
     val heroSubLine = designSp(46f)
-    // Written exactly as the player writes them (shadows included), so that the copy leaves without a seam.
+    // Written exactly as the player writes them (no shadow), so that the copy leaves without a seam.
     val heroTitleStyle = remember(titleLarge, heroTitleSize, heroTitleLine, heroTitleSpacing) {
         titleLarge.copy(
             fontWeight = FontWeight.ExtraBold, fontSize = heroTitleSize, lineHeight = heroTitleLine,
             letterSpacing = heroTitleSpacing,
-            shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.35f), Offset(0f, 4f), 24f),
         )
     }
     val heroSubStyle = remember(bodyLarge, heroSubSize, heroSubLine) {
         bodyLarge.copy(
             fontWeight = FontWeight.Bold, fontSize = heroSubSize, lineHeight = heroSubLine,
-            shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 3f), 16f),
         )
     }
     val groundPicture = remember { androidx.compose.runtime.mutableStateOf<GroundPicture?>(null) }
@@ -1592,7 +1590,7 @@ private fun HeroPanel(
         // the artist right under the title; a title that needs a second line takes it.
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Bottom) {
             // Only the names change with the track, so only they fade: the toolbar beside them stays as it is.
-            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(designUnit() * 25f)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(designUnit() * 25f)) {
             // The names of the next song take the place of the ones before at once. No AnimatedContent: even with no
             // transition it keeps the old names composed for a frame or two, and spamming "next" they showed over the new ones.
             Box(
@@ -1600,7 +1598,7 @@ private fun HeroPanel(
                 contentAlignment = Alignment.BottomStart,
             ) {
                 val shown = currentTrack
-                // The names at the left, the toolbar (Automix, favourite) at the right, its top at the title's.
+                // The names at the left, the toolbar (Automix, favourite) at the right, centred on the title and the artist together.
                     // On the way to the lyrics or queue (or when returning to the player) the names step aside and settle with the controls.
                     val namesHero = com.ikko.aura.ui.components.LocalHero.current
                     Column(
@@ -1615,11 +1613,7 @@ private fun HeroPanel(
                         // Each is the thing the words already name, so nothing needs a chevron to say so.
                         Text(
                             text = shown?.title ?: "Aucun titre",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                shadow = androidx.compose.ui.graphics.Shadow(
-                                    Color.Black.copy(alpha = 0.35f), Offset(0f, 4f), 24f,
-                                ),
-                            ),
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = designSp(60f),
                             lineHeight = designSp(68f),
@@ -1653,9 +1647,7 @@ private fun HeroPanel(
                         Spacer(Modifier.height(designUnit() * 6f))
                         Text(
                             text = shown?.artist ?: "—",
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.3f), Offset(0f, 3f), 16f),
-                            ),
+                            style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Bold,
                             fontSize = designSp(38f),
                             lineHeight = designSp(46f),
@@ -1698,7 +1690,6 @@ private fun HeroPanel(
                         onQueueToggle = onQueueToggle,
                         onShowLyrics = onShowLyrics,
                         modifier = Modifier
-                            .offset(y = designUnit() * -8f)
                             .graphicsLayer {
                                 alpha = heroUiAlpha()
                                 translationY = toolbarHero.playerUiRise() * 12.dp.toPx()
