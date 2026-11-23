@@ -55,7 +55,7 @@ fun WavyProgressBar(
     /** Where the Automix will blend this track into the next one (fractions of the track), or null when it is not known. */
     transitionWindow: () -> com.ikko.aura.player.smart.TransitionWindow? = { null },
 ) {
-    val accent = rememberPlayerAccent()
+    val accent = rememberPlayerInk()
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     val safeDuration = durationMs().coerceAtLeast(1L)

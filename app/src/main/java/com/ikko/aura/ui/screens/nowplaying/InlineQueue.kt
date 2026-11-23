@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.ikko.aura.data.model.Track
 import com.ikko.aura.ui.components.designSp
-import com.ikko.aura.ui.components.rememberPlayerAccent
+import com.ikko.aura.ui.components.rememberPlayerInk
 import com.ikko.aura.ui.components.wispGlassButton
 import com.ikko.aura.ui.theme.vibrantTitle
 import com.ikko.aura.ui.components.designUnit
@@ -401,7 +401,7 @@ private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel, onC
     val u = designUnit()
     val context = LocalContext.current
     val autoplay = uiState.autoplaySimilar
-    val accent = rememberPlayerAccent()
+    val accent = rememberPlayerInk()
     Row(
         // The room under it is the list's margin: no padding in the list itself, where the row above the first would show through it.
         // Room above and at the sides: the buttons swell and stretch under the finger, and must not meet the edge of what holds them.

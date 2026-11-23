@@ -40,6 +40,15 @@ fun rememberPlayerAccent(onDarkGlass: Boolean = true, followPage: Boolean = true
     rememberPlayerAccentState(onDarkGlass, followPage).value
 
 /**
+ * The colour of everything the full-screen player writes or draws in its own ink: the title, the progress bar, the lyrics and every
+ * button are ONE colour, the player's vibrant ink (the title's strength). The title and the artist wear that ink (since ca4f741) while the
+ * controls were left on [rememberPlayerAccent], a second, more saturated colour computed another way: the two drifted apart.
+ * Use this, not [rememberPlayerAccent], for anything inside the player. Where no page holds an ink (the mini player, the pills) it is the accent.
+ */
+@Composable
+fun rememberPlayerInk(): Color = com.ikko.aura.ui.theme.vibrantTitle(rememberPlayerAccent())
+
+/**
  * [onDarkGlass]: the control sits on a dark surface whatever the cover — the mini player's glass, and the foot of the player,
  * where the cover has melted into a dark flat colour — so the colour is always the pale one. (Judged from the cover's
  * swatches, a pale cover made the controls dark on that dark foot, and nothing could be read.)

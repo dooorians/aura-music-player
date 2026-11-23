@@ -75,7 +75,7 @@ import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.components.indexAt
 import com.ikko.aura.ui.components.rememberLiveLyricClock
-import com.ikko.aura.ui.components.rememberPlayerAccent
+import com.ikko.aura.ui.components.rememberPlayerInk
 import com.ikko.aura.ui.components.wispGlassButton
 import com.ikko.aura.ui.theme.AuraColors
 import com.ikko.aura.ui.theme.CupertinoIcons
@@ -351,7 +351,7 @@ internal fun Modifier.blockTouchesBehind(enabled: Boolean): Modifier =
 @Composable
 private fun LyricsClose(fullscreen: Boolean, onToggleFullscreen: () -> Unit, onClose: () -> Unit) {
     val u = designUnit()
-    val accent = rememberPlayerAccent()
+    val accent = rememberPlayerInk()
     Row(
         Modifier.padding(horizontal = QUEUE_ROW_INSET).padding(top = 8.dp, bottom = 4.dp).height(u * 112f).offset(y = u * -8f),
         verticalAlignment = Alignment.CenterVertically,
@@ -398,7 +398,7 @@ private fun LyricsList(
     )
     val density = LocalDensity.current
     val readPos = rememberUpdatedState(livePosition)
-    val accent = rememberPlayerAccent()
+    val accent = rememberPlayerInk()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewportHeightDp = maxHeight

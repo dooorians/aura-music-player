@@ -162,6 +162,7 @@ import com.ikko.aura.ui.components.glassSurface
 import com.ikko.aura.ui.components.rememberGlassMenuState
 import com.ikko.aura.ui.theme.AuraColors
 import com.ikko.aura.ui.components.rememberPlayerAccent
+import com.ikko.aura.ui.components.rememberPlayerInk
 import com.ikko.aura.ui.components.SkipGlyph
 import com.ikko.aura.ui.components.HALO_ALPHA
 import com.ikko.aura.ui.components.HALO_FADE_MS
@@ -1135,8 +1136,8 @@ private fun LyricStrip(
                     },
                     style = MaterialTheme.typography.titleMedium,
                     // BitChord's: unsung words at 55% white, sung ones plain white, the sung part simply filling in.
-                    litColor = rememberPlayerAccent(),
-                    dimColor = rememberPlayerAccent().copy(alpha = 0.55f),
+                    litColor = rememberPlayerInk(),
+                    dimColor = rememberPlayerInk().copy(alpha = 0.55f),
                     textAlign = TextAlign.Start,
                     maxLines = 1,
                     plain = true,
@@ -1804,7 +1805,7 @@ private fun RowScope.TransportTile(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
-    glyphColor: Color = rememberPlayerAccent(),
+    glyphColor: Color = rememberPlayerInk(),
     /** 1 for "next", -1 for "previous": the two triangles then chase on a press, as on iOS. 0 for the play button. */
     skipDirection: Int = 0,
     /** For the play / pause tile: whether it is playing. The glyph then morphs between the two instead of swapping. */
@@ -1996,7 +1997,7 @@ private fun PlayerToolbar(
     modifier: Modifier = Modifier,
 ) {
     val u = designUnit()
-    val accent = rememberPlayerAccent()
+    val accent = rememberPlayerInk()
     val moreMenu = rememberGlassMenuState()
     // The menu's second page: the outputs, in the menu itself. Back on the first page every time the menu is closed.
     var showOutputs by remember { mutableStateOf(false) }
@@ -2086,7 +2087,7 @@ private fun UtilityIcon(
     contentDescription: String,
     active: Boolean,
     onClick: () -> Unit,
-    activeTint: Color = rememberPlayerAccent(),
+    activeTint: Color = rememberPlayerInk(),
     filledIcon: ImageVector = icon,
     /** The glyph's own size: the touch area stays 48 dp. A little different per icon, to even out how heavy they look. */
     glyphSize: Dp = 21.dp,
@@ -2108,7 +2109,7 @@ private fun UtilityIcon(
             filled = filledIcon,
             active = active,
             contentDescription = contentDescription,
-            tint = if (active) activeTint else rememberPlayerAccent().copy(alpha = 0.64f),
+            tint = if (active) activeTint else rememberPlayerInk().copy(alpha = 0.64f),
             modifier = Modifier.size(glyphSize),
         )
         if (dot && active) {
