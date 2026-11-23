@@ -177,8 +177,10 @@ class HeroText(
      * would keep on one line the words the page wraps onto a second.
      */
     val widthPx: Int = 0,
+    /** How a line too long for its room ends: with an ellipsis, or (the player's names, which scroll) cut at the edge. */
+    val overflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
-    fun at(r: Rect, c: Rect = clip) = HeroText(text, r, style, color, maxLines, align, c, widthPx)
+    fun at(r: Rect, c: Rect = clip) = HeroText(text, r, style, color, maxLines, align, c, widthPx, overflow)
 }
 
 /** A place the hero can start from, kept up to date by [heroAnchor]. */
@@ -767,8 +769,8 @@ class HeroState {
                 srcCover = rect
                 srcClip = clip
             }
-            ROLE_TITLE -> srcTitle = srcTitle?.let { HeroText(text ?: it.text, rect, it.style, it.color, it.maxLines, it.align, clip) }
-            ROLE_SUB -> srcSub = srcSub?.let { HeroText(text ?: it.text, rect, it.style, it.color, it.maxLines, it.align, clip) }
+            ROLE_TITLE -> srcTitle = srcTitle?.let { HeroText(text ?: it.text, rect, it.style, it.color, it.maxLines, it.align, clip, overflow = it.overflow) }
+            ROLE_SUB -> srcSub = srcSub?.let { HeroText(text ?: it.text, rect, it.style, it.color, it.maxLines, it.align, clip, overflow = it.overflow) }
         }
     }
 
@@ -1713,7 +1715,7 @@ private fun HeroTextLayer(
         color = Color.White,
         maxLines = t.maxLines,
         softWrap = t.maxLines > 1,
-        overflow = TextOverflow.Ellipsis,
+        overflow = t.overflow,
         modifier = Modifier
             .layout { m, c ->
                 val w = textWidth(t, lineHeightPx)

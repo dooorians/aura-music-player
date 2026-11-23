@@ -285,7 +285,8 @@ fun NowPlayingScreen(
     val heroTitleSpacing = designSp(60f * -0.02f)
     val heroSubSize = designSp(38f)
     val heroSubLine = designSp(46f)
-    // Written exactly as the player writes them (no shadow), so that the copy leaves without a seam.
+    // Written exactly as the player writes them (no shadow), so that the copy leaves without a seam. And laid out as it lays them: the names are one
+    // line, cut at the edge (they scroll), so the copy of a long title does not show on two lines for the moment of the trip.
     val heroTitleStyle = remember(titleLarge, heroTitleSize, heroTitleLine, heroTitleSpacing) {
         titleLarge.copy(
             fontWeight = FontWeight.ExtraBold, fontSize = heroTitleSize, lineHeight = heroTitleLine,
@@ -329,10 +330,10 @@ fun NowPlayingScreen(
         cover = groundCoverRect(),
         picture = groundPicture.value?.baked,
         title = heroTitleAnchor to com.ikko.aura.ui.components.HeroText(
-            playing.title, androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, playerInk.title, maxLines = 2,
+            playing.title, androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, playerInk.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
         ),
         sub = heroSubAnchor to com.ikko.aura.ui.components.HeroText(
-            playing.artist, androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, playerInk.subtitle,
+            playing.artist, androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, playerInk.subtitle, overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
         ),
     )
     // The artist's name rises to the page's head; the cover slips into the card of this album among the artist's (or
@@ -345,10 +346,10 @@ fun NowPlayingScreen(
         cover = groundCoverRect(),
         picture = groundPicture.value?.baked,
         title = heroSubAnchor to com.ikko.aura.ui.components.HeroText(
-            playing.artist, androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, playerInk.subtitle,
+            playing.artist, androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, playerInk.subtitle, overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
         ),
         sub = heroTitleAnchor to com.ikko.aura.ui.components.HeroText(
-            playing.title, androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, playerInk.title, maxLines = 2,
+            playing.title, androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, playerInk.title, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
         ),
         coverAlbumId = playing.albumId,
         coverAlbumTitle = playing.album,
