@@ -38,20 +38,35 @@ class ListenBrainzInsight @Inject constructor(
     private val insights = InsightCache(dao = remoteCache, namespace = "lb:", ttlMs = INSIGHT_TTL_MS)
     private val backoff = com.ikko.aura.util.Backoff()
 
-    /** An answer kept on the device: what is known of an artist hardly changes, so it is asked about once in two weeks. */
-    private suspend fun cached(kind: String, name: String, ask: suspend () -> List<String>): List<String>? {
-        val key = kind + ":" + name.lowercase().trim()
+    /**
+     * What Last.fm answered before the app stopped asking it, still kept in the database: the place to turn to when the new sources cannot be
+     * asked (MusicBrainz is often busy, no network) or know nothing of an artist. Never refreshed, never asked again; it only serves.
+     */
+    private val kept = InsightCache(dao = remoteCache, namespace = "lastfm:", ttlMs = Long.MAX_VALUE / 4)
+
+    /**
+     * An answer kept on the device: what is known of an artist hardly changes, so it is asked about once in two weeks. [oldKind] is what the same
+     * answer was called when Last.fm gave it: if the new sources cannot be asked, or find nothing, that one is used (and, when they found nothing,
+     * kept as the answer for now).
+     */
+    private suspend fun cached(kind: String, name: String, oldKind: String? = null, ask: suspend () -> List<String>): List<String>? {
+        val tail = ":" + name.lowercase().trim()
+        val key = kind + tail
         insights.get(key)?.let { return it }
+        suspend fun old(): List<String>? = oldKind?.let { runCatching { kept.get(it + tail) }.getOrNull() }?.takeIf { it.isNotEmpty() }
         return try {
-            ask().also {
-                insights.put(key, it)
-                android.util.Log.i("LbInsight", "$kind \"${name.trim()}\": ${it.size} found")
-            }
+            val fresh = ask()
+            val use = if (fresh.isEmpty()) old() ?: fresh else fresh
+            insights.put(key, use)
+            android.util.Log.i("LbInsight", "$kind \"${name.trim()}\": ${use.size} found${if (use !== fresh) " (from the old answers)" else ""}")
+            use
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            android.util.Log.w("LbInsight", "$kind \"${name.trim()}\": could not tell (${e.message})")
-            null
+            val fallback = old()
+            android.util.Log.w("LbInsight", "$kind \"${name.trim()}\": could not tell (${e.message})${if (fallback != null) ", the old answers are used" else ""}")
+            // Served but not kept: the new sources are asked again.
+            fallback
         }
     }
 
@@ -71,7 +86,7 @@ class ListenBrainzInsight @Inject constructor(
         return best(asked, musicBrainz.searchArtistChecked(asked))
     }
 
-    override suspend fun tags(name: String): List<String>? = cached("tags_v3", ArtistNames.askName(name)) {
+    override suspend fun tags(name: String): List<String>? = cached("tags_v3", ArtistNames.askName(name), "tags_v2") {
         val self = ArtistNames.askName(name).trim().lowercase()
         artistOf(name)?.tags.orEmpty()
             .sortedByDescending { it.second }
@@ -81,10 +96,10 @@ class ListenBrainzInsight @Inject constructor(
     }
 
     /** Every artist's tags already kept on the device, read in one database query for instant Home startup. */
-    suspend fun cachedTagsMap(): Map<String, List<String>> = insights.getAll("tags_v3:")
+    suspend fun cachedTagsMap(): Map<String, List<String>> = kept.getAll("tags_v2:") + insights.getAll("tags_v3:")
 
     /** The identifier kept for [name]: null when it could not be asked, empty when MusicBrainz does not know the artist, else the one identifier. */
-    private suspend fun mbidKept(name: String): List<String>? = cached("mbid_v1", ArtistNames.askName(name)) {
+    private suspend fun mbidKept(name: String): List<String>? = cached("mbid_v1", ArtistNames.askName(name), "mbid") {
         listOfNotNull(artistOf(name)?.mbid)
     }
 
@@ -93,7 +108,7 @@ class ListenBrainzInsight @Inject constructor(
     override suspend fun similar(name: String): List<String>? = similarScored(name)?.map { it.first }
 
     /** Artists close to [name] with how close, 0..1 (the closest is 1): kept with the same care as the tags. */
-    suspend fun similarScored(name: String): List<Pair<String, Double>>? = cached("simscore_v3", ArtistNames.askName(name)) {
+    suspend fun similarScored(name: String): List<Pair<String, Double>>? = cached("simscore_v3", ArtistNames.askName(name), "simscore") {
         // Not asked is not "unknown": it is raised, so that nothing is kept as an answer.
         val id = (mbidKept(name) ?: throw java.io.IOException("the artist's identifier could not be found")).firstOrNull() ?: return@cached emptyList()
         val (status, body) = get("$LABS/similar-artists/json?artist_mbids=$id&algorithm=$SIMILAR_ALGORITHM", withToken = false, maxAgeMs = INSIGHT_TTL_MS)
@@ -109,8 +124,9 @@ class ListenBrainzInsight @Inject constructor(
 
     /** The artist's most played songs on ListenBrainz, by their titles (kept 14 days). Asked with the token: null when not connected. */
     override suspend fun topTracks(name: String): List<String>? {
-        if (listenBrainz.authorization() == null) return null
-        return cached("toptracks_v3", ArtistNames.askName(name)) {
+        // Not connected: ListenBrainz does not answer this one, what Last.fm said before is all there is.
+        if (listenBrainz.authorization() == null) return runCatching { kept.get("toptracks:" + ArtistNames.askName(name).lowercase().trim()) }.getOrNull()
+        return cached("toptracks_v3", ArtistNames.askName(name), "toptracks") {
             val id = (mbidKept(name) ?: throw java.io.IOException("the artist's identifier could not be found")).firstOrNull() ?: return@cached emptyList()
             val (status, body) = get("$API/popularity/top-recordings-for-artist/$id", withToken = true, maxAgeMs = INSIGHT_TTL_MS)
             if (status !in 200..299) throw java.io.IOException("ListenBrainz answered $status")
