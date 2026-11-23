@@ -2,7 +2,6 @@ package com.ikko.aura.reco
 
 import com.ikko.aura.data.MusicRepository
 import com.ikko.aura.data.model.Track
-import com.ikko.aura.lastfm.LastFm
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.ln
@@ -43,7 +42,7 @@ object ScrobbleMatcher {
 }
 
 /**
- * Last.fm's knowledge of the library's artists, kept on the device: the tags that say what an artist sounds like, the graph of
+ * What ListenBrainz and MusicBrainz know of the library's artists, kept on the device: the tags that say what an artist sounds like, the graph of
  * which artists of the library are close to which, and a first fill of the listener's scores from their scrobbles. All lazy and in
  * the background; nothing here is on the playing path.
  */
@@ -51,7 +50,7 @@ object ScrobbleMatcher {
 class LastFmEnricher @Inject constructor(
     @param:dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
     private val dao: SmartDao,
-    private val lastFm: LastFm,
+    private val insight: com.ikko.aura.listenbrainz.ListenBrainzInsight,
     private val library: MusicRepository,
     private val streamed: com.ikko.aura.source.ytm.YtmLibrary,
 ) {
@@ -91,9 +90,9 @@ class LastFmEnricher @Inject constructor(
     private suspend fun enrich(key: String, name: String) {
         // A credit line ("A & B") is asked about as written first, then by its first artist: Last.fm knows the one and not the other.
         val alt = ArtistNames.primary(name, beforeAmpersand = true).takeIf { it != name && it.isNotBlank() }
-        val tags = lastFm.tags(name) ?: alt?.let { lastFm.tags(it) } ?: return
+        val tags = insight.tags(name) ?: alt?.let { insight.tags(it) } ?: return
         val genres = tags.mapNotNull { GenreNormalizer.normalize(it) }.filterNot { it.lowercase() in TasteGate.NOISE }.distinct().take(8)
-        val similar = lastFm.similarScored(name).orEmpty().ifEmpty { alt?.let { lastFm.similarScored(it) }.orEmpty() }
+        val similar = insight.similarScored(name).orEmpty().ifEmpty { alt?.let { insight.similarScored(it) }.orEmpty() }
         val local = libraryArtistKeys()
         val rows = similar.mapNotNull { (n, score) ->
             val target = ArtistNames.key(n)
@@ -106,9 +105,9 @@ class LastFmEnricher @Inject constructor(
 
     /** What Last.fm says of an artist's sound, as lowercase tags (kept on the device); empty when it does not know. */
     suspend fun tagsOf(name: String): Set<String> =
-        lastFm.tags(name).orEmpty().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        insight.tags(name).orEmpty().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
 
-    /** Every artist's tags already kept on the device (in [SmartDao] or [LastFm]'s insight cache), read at once without touching the network. */
+    /** Every artist's tags already kept on the device (in [SmartDao] or the insight cache), read at once without touching the network. */
     suspend fun cachedTagsSnapshot(): Map<String, Set<String>> {
         val out = HashMap<String, Set<String>>()
         for (meta in runCatching { dao.allArtists() }.getOrDefault(emptyList())) {
@@ -120,7 +119,7 @@ class LastFmEnricher @Inject constructor(
             }
             if (set.isNotEmpty()) out[meta.artistKey] = set
         }
-        for ((rawName, tags) in runCatching { lastFm.cachedTagsMap() }.getOrDefault(emptyMap())) {
+        for ((rawName, tags) in runCatching { insight.cachedTagsMap() }.getOrDefault(emptyMap())) {
             val key = ArtistNames.key(rawName)
             val set = tags.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
             if (key.isNotEmpty() && set.isNotEmpty()) {
@@ -177,7 +176,7 @@ class LastFmEnricher @Inject constructor(
         if (bootstrapped) return
         scope.launch {
             runCatching {
-                val profile = lastFm.scrobbleProfile() ?: return@launch
+                val profile = insight.scrobbleProfile() ?: return@launch
                 bootstrapped = true
                 val tracks = allLibraryTracks()
                 if (tracks.isEmpty()) { bootstrapped = false; return@launch }

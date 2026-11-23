@@ -24,7 +24,7 @@ class RecoStoreImpl @Inject constructor(
     private val genres: LocalGenres,
     private val prefs: RecoPreferences,
     private val sourceOrder: SourceOrder,
-    private val lastFm: com.ikko.aura.lastfm.LastFm,
+    private val insight: com.ikko.aura.listenbrainz.ListenBrainzInsight,
     private val smart: SmartDao,
     private val enricher: LastFmEnricher,
 ) : RecoStore {
@@ -81,7 +81,7 @@ class RecoStoreImpl @Inject constructor(
             },
             // What the listener plays on Last.fm counts as typed in: their taste, including what was heard outside this app.
             pickedArtists = prefs.pickedArtists.first(),
-            seedArtists = (prefs.seedArtists.first() + runCatching { lastFm.listenerTopArtists().take(40) }.getOrDefault(emptyList())).distinctBy { ArtistNames.key(it) },
+            seedArtists = (prefs.seedArtists.first() + runCatching { insight.listenerTopArtists().take(40) }.getOrDefault(emptyList())).distinctBy { ArtistNames.key(it) },
             nowMs = nowMs,
         )
     }

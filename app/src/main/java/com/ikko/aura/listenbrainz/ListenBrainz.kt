@@ -85,6 +85,9 @@ class ListenBrainz @Inject constructor(
 
     private val token: String? get() = prefs.getString("token", null)
 
+    /** The `Authorization` header's value, for the reads ListenBrainz now keeps for tokens; null when not connected. */
+    fun authorization(): String? = token?.let { "Token $it" }
+
     /** Checks the token with ListenBrainz and keeps it with the account's name. The failure carries a reason to show. */
     suspend fun connect(rawToken: String): Result<String> = withContext(Dispatchers.IO) {
         val clean = rawToken.trim()

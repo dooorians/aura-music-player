@@ -1,7 +1,6 @@
 package com.ikko.aura.reco
 
 import com.ikko.aura.data.deezer.DeezerClient
-import com.ikko.aura.lastfm.LastFm
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -27,7 +26,7 @@ interface SongFeatureSource {
 class SongFeatureService @Inject constructor(
     private val dao: TrackMetaDao,
     private val deezer: DeezerClient,
-    private val lastFm: LastFm,
+    private val insight: com.ikko.aura.listenbrainz.ListenBrainzInsight,
     private val previews: PreviewAnalyzer,
     private val freqBlog: FreqBlogClient,
 ) : SongFeatureSource {
@@ -82,7 +81,7 @@ class SongFeatureService @Inject constructor(
                         gate.withPermit {
                             var failed = false
                             val d = try { deezer.trackFeatures(c.title, c.artist) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { failed = true; null }
-                            val tags = try { lastFm.trackTags(c.title, c.artist) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }.orEmpty()
+                            val tags = try { insight.trackTags(c.title, c.artist) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }.orEmpty()
                             val url = d?.previewUrl
                             val heard = if (url != null) listening.withPermit { try { previews.listen(url) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null } } else null
                             val probe = heard?.probe

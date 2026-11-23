@@ -70,13 +70,19 @@ class MusicBrainzClient(
         }
     }
 
-    suspend fun searchArtist(name: String): List<MusicBrainzArtist> {
+    suspend fun searchArtist(name: String): List<MusicBrainzArtist> = searchArtistOrNull(name) ?: emptyList()
+
+    /** The same search, but null when MusicBrainz could not be asked (no network, a refusal): "unknown artist" and "could not tell" are not one answer. */
+    suspend fun searchArtistOrNull(name: String): List<MusicBrainzArtist>? = runCatching { searchArtistChecked(name) }.getOrNull()
+
+    /** The same search again, which throws what went wrong (the HTTP status, an open breaker) instead of answering as if the artist were unknown. */
+    suspend fun searchArtistChecked(name: String): List<MusicBrainzArtist> {
         val clean = name.trim()
         if (clean.isEmpty()) return emptyList()
         val key = clean.lowercase()
         searchCache[key]?.let { return it }
 
-        return runCatching {
+        return run {
             // Use exact phrase query for artist name
             val query = URLEncoder.encode("artist:\"$clean\"", "UTF-8")
             val url = "$BASE_URL/artist/?query=$query&fmt=json&limit=10"
@@ -114,7 +120,7 @@ class MusicBrainzClient(
                 )
             }
             result.also { searchCache[key] = it }
-        }.getOrDefault(emptyList())
+        }
     }
 
     suspend fun getArtistReleaseGroups(mbid: String): List<MusicBrainzReleaseGroup> {

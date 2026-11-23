@@ -37,15 +37,15 @@ class ArtistAuthority(
     constructor(
         mbClient: MusicBrainzClient,
         deezerClient: DeezerClient,
-        lastFm: com.ikko.aura.lastfm.LastFm,
+        insight: com.ikko.aura.listenbrainz.ListenBrainzInsight,
         identities: ArtistIdentityPrefs,
         persisted: ArtistResolutionRoom,
     ) : this(
         mbClient = mbClient,
         deezerClient = deezerClient,
-        lastFmTagsProvider = { lastFm.tags(it).orEmpty() },
-        lastFmMbidProvider = { lastFm.mbid(it) },
-        lastFmTopTracksProvider = { lastFm.topTracks(it).orEmpty() },
+        lastFmTagsProvider = { insight.tags(it).orEmpty() },
+        lastFmMbidProvider = { insight.mbid(it) },
+        lastFmTopTracksProvider = { insight.topTracks(it).orEmpty() },
         identities = identities,
         persisted = persisted,
     )

@@ -38,7 +38,7 @@ object LastFmRules {
 }
 
 /**
- * Last.fm scrobbling, automatic once connected: the song playing is announced, and each one heard enough is sent when it is
+ * Last.fm scrobbling (only that: what the app knows of artists comes from ListenBrainz now), automatic once connected: the song playing is announced, and each one heard enough is sent when it is
  * left. What could not be sent (no network) is kept on the device and sent with the next one.
  *
  * The app's own key and secret (from last.fm/api/account/create) are typed once, with the account; the password is only
@@ -47,8 +47,7 @@ object LastFmRules {
 @Singleton
 class LastFm @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    remoteCache: com.ikko.aura.data.cache.RemoteCacheDao,
-) : com.ikko.aura.reco.ArtistInsight {
+) {
     private val prefs = context.getSharedPreferences("lastfm", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val sending = Mutex()
@@ -103,147 +102,10 @@ class LastFm @Inject constructor(
     }
 
     /**
-     * What Last.fm said, kept in the database (see [com.ikko.aura.data.cache.InsightCache]); the SharedPreferences file
-     * it used to be kept in is moved over on first use.
-     */
-    private val insights = com.ikko.aura.data.cache.InsightCache(
-        dao = remoteCache,
-        namespace = "lastfm:",
-        ttlMs = INSIGHT_TTL_MS,
-        legacy = object : com.ikko.aura.data.cache.InsightCache.Legacy {
-            private val old = context.getSharedPreferences("lastfm_insight", Context.MODE_PRIVATE)
-            override fun entries(): Map<String, String> = old.all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
-            override fun clear() { old.edit().clear().commit() }
-        },
-    )
-
-    /**
      * Calls are held back for a while after Last.fm said "not now" (no network, a timeout, its rate limit, the service
      * down): offline, a background enrichment no longer waits out one connect timeout per artist.
      */
     private val backoff = com.ikko.aura.util.Backoff()
-
-    /** An answer kept on the device: what Last.fm says of an artist hardly changes, so it is asked about once in two weeks. */
-    private suspend fun cached(kind: String, name: String, ask: suspend () -> List<String>): List<String>? {
-        if (savedKey.isEmpty()) return null
-        val key = kind + ":" + name.lowercase().trim()
-        insights.get(key)?.let { return it }
-        return withContext(Dispatchers.IO) {
-            try {
-                ask().also { insights.put(key, it) }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: LastFmError) {
-                // 6: no such artist. A definite answer, kept; anything else (network, limit) is not.
-                if (e.code == 6) { insights.put(key, emptyList()); emptyList() } else null
-            } catch (e: Exception) { null }
-        }
-    }
-
-    private val noiseTags = setOf(
-        "seen live", "male vocalists", "female vocalists", "vocalists", "favorites", "favourites", "favourite",
-        "under 2000 listeners", "all", "spotify", "love", "awesome", "good", "cool", "my top artists",
-    )
-
-    override suspend fun tags(name: String): List<String>? = cached("tags_v2", com.ikko.aura.reco.ArtistNames.askName(name)) {
-        val arr = call(savedKey, savedSecret, mapOf("method" to "artist.getTopTags", "artist" to com.ikko.aura.reco.ArtistNames.askName(name), "autocorrect" to "0"))
-            .optJSONObject("toptags")?.optJSONArray("tag") ?: JSONArray()
-        val self = com.ikko.aura.reco.ArtistNames.askName(name).trim().lowercase()
-        (0 until arr.length()).map { arr.getJSONObject(it) }
-            .filter { it.optInt("count", 0) >= 25 }
-            .map { it.getString("name").trim() }
-            .filter { t -> t.isNotEmpty() && t.lowercase() != self && t.lowercase() !in noiseTags }
-            .take(5)
-    }
-
-    /** Every artist's tags already kept on the device, read in one database query for instant Home startup. */
-    suspend fun cachedTagsMap(): Map<String, List<String>> = insights.getAll("tags_v2:")
-
-    /** What listeners called this very song ("chill", "dance", "night"): kept two weeks like the artist's. */
-    override suspend fun trackTags(title: String, artist: String): List<String>? =
-        cached("trktags_v1", com.ikko.aura.reco.ArtistNames.askName(artist) + " - " + title.trim()) {
-            val arr = call(
-                savedKey, savedSecret,
-                mapOf("method" to "track.getTopTags", "artist" to com.ikko.aura.reco.ArtistNames.askName(artist), "track" to title.trim(), "autocorrect" to "1"),
-            ).optJSONObject("toptags")?.optJSONArray("tag") ?: JSONArray()
-            (0 until arr.length()).map { arr.getJSONObject(it) }
-                .filter { it.optInt("count", 0) >= 15 }
-                .map { it.getString("name").trim().lowercase() }
-                .filter { it.isNotEmpty() && it !in noiseTags }
-                .take(10)
-        }
-
-    override suspend fun similar(name: String): List<String>? = cached("similar", com.ikko.aura.reco.ArtistNames.askName(name)) {
-        val arr = call(savedKey, savedSecret, mapOf("method" to "artist.getSimilar", "artist" to com.ikko.aura.reco.ArtistNames.askName(name), "limit" to "40", "autocorrect" to "0"))
-            .optJSONObject("similarartists")?.optJSONArray("artist") ?: JSONArray()
-        (0 until arr.length()).map { arr.getJSONObject(it).getString("name") }
-    }
-
-    /** The artist's most played songs on Last.fm, by their titles (kept 14 days): what a photo's owner is checked against. */
-    override suspend fun topTracks(name: String): List<String>? = cached("toptracks", com.ikko.aura.reco.ArtistNames.askName(name)) {
-        val arr = call(savedKey, savedSecret, mapOf("method" to "artist.getTopTracks", "artist" to com.ikko.aura.reco.ArtistNames.askName(name), "limit" to "40", "autocorrect" to "0"))
-            .optJSONObject("toptracks")?.optJSONArray("track") ?: JSONArray()
-        (0 until arr.length()).map { arr.getJSONObject(it).getString("name") }
-            .filterNot { com.ikko.aura.reco.authority.CompilationTitles.matches(it) }
-    }
-
-    override suspend fun mbid(name: String): String? {
-        if (savedKey.isEmpty()) return null
-        return cached("mbid", com.ikko.aura.reco.ArtistNames.askName(name)) {
-            val artistObj = call(savedKey, savedSecret, mapOf("method" to "artist.getInfo", "artist" to com.ikko.aura.reco.ArtistNames.askName(name), "autocorrect" to "1"))
-                .optJSONObject("artist")
-            val id = artistObj?.optString("mbid").orEmpty().trim()
-            if (id.isNotEmpty()) listOf(id) else emptyList()
-        }?.firstOrNull()
-    }
-
-    /** Artists close to [name] with how close, 0..1: kept with the same care as [similar]. */
-    suspend fun similarScored(name: String): List<Pair<String, Double>>? = cached("simscore", com.ikko.aura.reco.ArtistNames.askName(name)) {
-        val arr = call(savedKey, savedSecret, mapOf("method" to "artist.getSimilar", "artist" to com.ikko.aura.reco.ArtistNames.askName(name), "limit" to "60", "autocorrect" to "0"))
-            .optJSONObject("similarartists")?.optJSONArray("artist") ?: JSONArray()
-        (0 until arr.length()).map { arr.getJSONObject(it) }.map { it.getString("name") + "\u0002" + it.optString("match", "0") }
-    }?.mapNotNull { row -> row.split('\u0002').let { p -> p.getOrNull(1)?.toDoubleOrNull()?.let { p[0] to it } } }
-
-    /** The account's own listening, for the first fill of the profile: null when not connected or when Last.fm does not answer. */
-    class ScrobbleProfile(
-        val topArtists: List<Pair<String, Int>>,
-        val topTracks: List<Triple<String, String, Int>>,
-        val lovedTracks: List<Pair<String, String>>,
-    )
-
-    suspend fun scrobbleProfile(): ScrobbleProfile? {
-        val who = prefs.getString("user", null) ?: return null
-        if (savedKey.isEmpty()) return null
-        return withContext(Dispatchers.IO) {
-            com.ikko.aura.util.runCatchingCancellable {
-                suspend fun get(method: String, root: String, item: String, limit: Int, extra: Map<String, String> = emptyMap()): List<JSONObject> {
-                    val arr = call(savedKey, savedSecret, mapOf("method" to method, "user" to who, "limit" to limit.toString()) + extra)
-                        .optJSONObject(root)?.optJSONArray(item) ?: JSONArray()
-                    return (0 until arr.length()).map { arr.getJSONObject(it) }
-                }
-                ScrobbleProfile(
-                    topArtists = get("user.getTopArtists", "topartists", "artist", 100, mapOf("period" to "overall"))
-                        .map { it.getString("name") to it.optString("playcount", "0").toInt() },
-                    topTracks = get("user.getTopTracks", "toptracks", "track", 300, mapOf("period" to "overall"))
-                        .map { Triple(it.getString("name"), it.getJSONObject("artist").getString("name"), it.optString("playcount", "0").toInt()) },
-                    lovedTracks = get("user.getLovedTracks", "lovedtracks", "track", 300)
-                        .map { it.getString("name") to it.getJSONObject("artist").getString("name") },
-                )
-            }.getOrNull()
-        }
-    }
-
-    /** What the connected account plays most (the last six months), kept a day: a signal of taste the app did not hear itself. */
-    override suspend fun listenerTopArtists(): List<String> {
-        val who = prefs.getString("user", null) ?: return emptyList()
-        // The last six months first (what is played now), then the whole of the scrobbles (what is loved).
-        suspend fun top(period: String, limit: Int): List<String> {
-            val arr = call(savedKey, savedSecret, mapOf("method" to "user.getTopArtists", "user" to who, "period" to period, "limit" to limit.toString()))
-                .optJSONObject("topartists")?.optJSONArray("artist") ?: JSONArray()
-            return (0 until arr.length()).map { arr.getJSONObject(it).getString("name") }
-        }
-        return cached("top2", who) { (top("6month", 40) + top("overall", 25)).distinct() }.orEmpty()
-    }
 
     fun logout() {
         prefs.edit().remove("sk").remove("user").remove("pending").apply()
@@ -396,6 +258,5 @@ class LastFm @Inject constructor(
         const val RATE_LIMITED = 29
         /** Last.fm does not say how long its rate limit lasts; a minute is what its documentation suggests waiting. */
         const val RATE_LIMIT_PAUSE_MS = 60_000L
-        const val INSIGHT_TTL_MS = 14L * 24 * 3600 * 1000
     }
 }

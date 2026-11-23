@@ -57,8 +57,8 @@ class ArtistImages(
         authority: ArtistAuthority,
         verifier: DiscographyVerifier,
         deezerClient: DeezerClient,
-        lastFm: com.ikko.aura.lastfm.LastFm,
-    ) : this(context, ytm, repository, authority, verifier, deezerClient, null, null, { lastFm.topTracks(it) })
+        insight: com.ikko.aura.listenbrainz.ListenBrainzInsight,
+    ) : this(context, ytm, repository, authority, verifier, deezerClient, null, null, { insight.topTracks(it) })
 
     private val prefs = prefsOverride ?: context!!.getSharedPreferences("artist_images", Context.MODE_PRIVATE)
     private val dir = (dirOverride ?: File(context!!.filesDir, "artist_photos")).apply { mkdirs() }
