@@ -170,10 +170,13 @@ internal fun Modifier.frostedGlass(shape: CornerBasedShape, backdrop: com.ikko.a
 }
 
 /**
- * A card of a page, frosted as the mini player and the search bar are: a veil of the menus' charcoal and a hairline rim over what is behind it, which
- * shows through. No picture of the background and no glass: the background is a field of soft gradients that a blur would not change, and the cards
- * sit directly on it. The background then moves and changes its colours behind them by itself, at no cost. (A picture of it made for the cards, drawn in
- * the page, made the page's whole layer again at every step of the drift: 6 ms a frame.)
+ * A card of a page, frosted as the mini player and the search bar are: a veil over what is behind it, which shows through, and a hairline rim. No
+ * picture of the background and no glass: the background is a field of soft gradients that a blur would not change, and the cards sit directly on it, so
+ * it moves and changes its colours behind them by itself, at no cost. (A picture of it made for the cards, drawn in the page, made the page's whole
+ * recorded layer again at every step of the drift: 6 ms a frame.)
+ *
+ * The veil is the menus' charcoal and, over it, one of the background's own colours with its saturation pushed up (as the frost does to what it
+ * looks through): charcoal alone washed the colours out, and the cards hardly followed a change of cover. It changes as the background does.
  */
 @Composable
 fun Modifier.frostedCard(shape: CornerBasedShape): Modifier {
@@ -181,16 +184,34 @@ fun Modifier.frostedCard(shape: CornerBasedShape): Modifier {
         return background(Color.White.copy(alpha = 0.10f), shape).border(GLASS_EDGE_WIDTH, Color.White.copy(alpha = 0.11f), shape)
     }
     val veil = com.ikko.aura.ui.wispmenu.render.FrostStill.veil
+    val theme = com.ikko.aura.ui.theme.LocalNowPlayingTheme.current
+    val target = remember(theme) {
+        val colourful = theme !== AlbumTheme.Neutral && theme.hue != null
+        saturatedColour(meshColoursOf(theme.accent, theme.glows, colourful).second[2], CARD_TINT_SATURATION)
+    }
+    val tint by androidx.compose.animation.animateColorAsState(target, tween(MeshFade.TRACK), label = "card-tint")
     return this
         .clip(shape)
         .drawBehind {
-            drawRect(FrostCharcoal.copy(alpha = veil + CARD_VEIL_EXTRA))
+            drawRect(FrostCharcoal.copy(alpha = veil))
+            drawRect(tint.copy(alpha = CARD_TINT_ALPHA))
             drawOutline(shape.createOutline(size, layoutDirection, this), Color.White.copy(alpha = 0.10f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
         }
 }
 
-/** The cards let the background through, so their veil is stronger than the frost's, which covers a picture of it. */
-private const val CARD_VEIL_EXTRA = 0.14f
+/** How much of the background's colour the cards' veil carries, and how saturated it is (the frost's own is 1.8). */
+private const val CARD_TINT_ALPHA = 0.30f
+private const val CARD_TINT_SATURATION = 2.4f
+
+/** A colour with its saturation multiplied (the luminance weights of Android's saturation matrix), kept in range. */
+private fun saturatedColour(c: Color, amount: Float): Color {
+    val l = 0.213f * c.red + 0.715f * c.green + 0.072f * c.blue
+    return Color(
+        (l + (c.red - l) * amount).coerceIn(0f, 1f),
+        (l + (c.green - l) * amount).coerceIn(0f, 1f),
+        (l + (c.blue - l) * amount).coerceIn(0f, 1f),
+    )
+}
 
 /**
  * A liquid-glass panel with its content sitting *on* it rather than *inside* it. Always live glass:
