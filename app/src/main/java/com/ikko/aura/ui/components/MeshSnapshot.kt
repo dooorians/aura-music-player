@@ -75,13 +75,14 @@ class MeshSnapshot internal constructor(internal val graphicsLayer: GraphicsLaye
     }
 
     companion object {
-        // About sixteen times a second: at a second, or at four, the drift showed through the bar and the mini player as steps. Every step of the drift
-        // (thirty a second) is no better to the eye and makes the screen render twice for each.
-        const val EVERY_MS = 60L
+        // Every step of the drift (thirty a second): the bar and the mini player are drawn over a background that moves at that rate, and a picture taken
+        // less often (once a second, four times, sixteen) showed as steps in what they look through, which looked like flicker. Taken after the
+        // frame that moves the drift, it costs the screen a frame of its own and no more (inside that frame it added 5 ms to it).
+        const val EVERY_MS = 30L
         // About twice a frame at 60 Hz while the colours change: the bar and the mini player show the fade as it goes.
         const val COLOURS_MS = 33L
 
-        /** Whether a picture is to be taken now: the first one at once, then about sixteen times a second, and every 33 ms while the colours change. */
+        /** Whether a picture is to be taken now: the first one at once, then at every step of the drift, and every 33 ms while the colours change. */
         fun due(nowMs: Long, lastMs: Long, coloursChanged: Boolean): Boolean =
             lastMs == 0L || nowMs - lastMs >= (if (coloursChanged) COLOURS_MS else EVERY_MS)
 

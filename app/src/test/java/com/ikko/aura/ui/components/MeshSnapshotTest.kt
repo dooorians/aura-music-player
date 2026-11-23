@@ -8,9 +8,9 @@ import org.junit.Test
 class MeshSnapshotTest {
     @Test fun `the first picture is taken at once`() = assertTrue(MeshSnapshot.due(nowMs = 5_000L, lastMs = 0L, coloursChanged = false))
 
-    @Test fun `a picture is not taken again within a few steps of the drift when nothing changed`() {
-        assertFalse(MeshSnapshot.due(nowMs = 5_050L, lastMs = 5_000L, coloursChanged = false))
-        assertTrue(MeshSnapshot.due(nowMs = 5_060L, lastMs = 5_000L, coloursChanged = false))
+    @Test fun `a picture is taken at every step of the drift when nothing changed`() {
+        assertFalse(MeshSnapshot.due(nowMs = 5_020L, lastMs = 5_000L, coloursChanged = false))
+        assertTrue(MeshSnapshot.due(nowMs = 5_030L, lastMs = 5_000L, coloursChanged = false))
     }
 
     @Test fun `a change of colours is taken up within a few frames`() {
