@@ -1467,13 +1467,13 @@ private fun HeroPanel(
                             text = shown?.artist ?: "—",
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.Bold,
-                            fontSize = designSp(38f),
-                            lineHeight = designSp(46f),
+                            fontSize = designSp(42f),
+                            lineHeight = designSp(50f),
                             color = com.ikko.aura.ui.theme.vibrantSubtitle(rememberPlayerAccent().copy(alpha = 0.8f)),
                             maxLines = 1,
                             overflow = TextOverflow.Clip,
                             modifier = Modifier
-                                .height(designUnit() * 46f)
+                                .height(designUnit() * 50f)
                                 .glassMenuAnchor(artistMenu)
                                 .clip(RoundedCornerShape(6.dp))
                                 .then(if (shown == null) Modifier else Modifier.clickable { artistMenu.open() })
