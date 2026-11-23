@@ -1510,13 +1510,34 @@ fun MainLayout() {
                 animationSpec = tween(160),
                 label = "header-host",
             )
+            // The header goes back with the page as the player opens over it (and comes forward as it closes), as everything of the page does
+            // (UnderSheet: a 5.5 % shrink from the top middle, 14 dp down, and the card's dimming); drawn here, outside the page, it stayed put.
+            val recedeShiftPx = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.toPx() }
+            val headerRecede = Modifier
+                .graphicsLayer {
+                    alpha = headerHostAlpha
+                    val t = if (sheetCard.leavingSideways) 0f else sheetCard.openProgress
+                    if (t > 0.001f) {
+                        val s = 1f - 0.055f * t
+                        scaleX = s
+                        scaleY = s
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                        translationY = recedeShiftPx * t
+                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                    }
+                }
+                .drawWithContent {
+                    drawContent()
+                    val d = if (sheetCard.leavingSideways) 0f else sheetCard.dim
+                    if (d > 0.001f) drawRect(Color.Black, alpha = d, blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
+                }
             headerSlot.value?.let { headerContent ->
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = headerHostAlpha }) {
+                Box(Modifier.fillMaxSize().then(headerRecede)) {
                     CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop) { headerContent() }
                 }
             }
             buttonsSlot.value?.let { buttonsContent ->
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = headerHostAlpha }) {
+                Box(Modifier.fillMaxSize().then(headerRecede)) {
                     CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop) { buttonsContent() }
                 }
             }

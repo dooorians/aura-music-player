@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
+import kotlinx.coroutines.flow.collectLatest
 
 /**
  * The colours of the validated Home and Library, all from the cover playing: the mesh's base, its six pools, the veil
@@ -192,24 +193,33 @@ fun EctoMesh(
             androidx.compose.runtime.snapshotFlow {
                 MeshClock.seconds.floatValue
                 listOf(ground, m0, m1, m2, m3, m4)
-            }.collect { colours ->
+            }.collectLatest { seen ->
                 val px = screen.value
-                if (px.width <= 0 || px.height <= 0) return@collect
-                val now = android.os.SystemClock.uptimeMillis()
-                val changed = colours != shownColours
-                if (MeshSnapshot.due(now, snapshot.lastMs, changed)) {
-                    val t = MeshClock.seconds.floatValue
-                    snapshot.graphicsLayer.record(
-                        density, androidx.compose.ui.unit.LayoutDirection.Ltr,
-                        androidx.compose.ui.unit.IntSize(MeshSnapshot.sizeOf(px.width), MeshSnapshot.sizeOf(px.height)),
-                    ) {
-                        own.update(size.width, size.height, t, colours[0], colours[1], colours[2], colours[3], colours[4], colours[5])
-                        drawRect(own.brush)
-                    }
-                    shownColours = colours
-                    snapshot.lastMs = now
-                    snapshot.recorded()
+                if (px.width <= 0 || px.height <= 0) return@collectLatest
+                var now = android.os.SystemClock.uptimeMillis()
+                if (seen != shownColours) {
+                    // The colours are on the move: a picture at most every tenth of a second, and the last one is always taken. It was
+                    // dropped when it fell inside that tenth, and nothing took it again once the colours had stopped (no more changes, no
+                    // more calls here): the glass kept looking through a colour half way from the page that had just been left (a brown
+                    // album page, and a bar and a mini player brown over a grey Home).
+                    val wait = snapshot.lastMs + MeshSnapshot.COLOURS_MS - now
+                    if (snapshot.lastMs != 0L && wait > 0L) kotlinx.coroutines.delay(wait)
+                    now = android.os.SystemClock.uptimeMillis()
+                } else if (!MeshSnapshot.due(now, snapshot.lastMs, false)) {
+                    return@collectLatest
                 }
+                val colours = listOf(ground, m0, m1, m2, m3, m4)
+                val t = MeshClock.seconds.floatValue
+                snapshot.graphicsLayer.record(
+                    density, androidx.compose.ui.unit.LayoutDirection.Ltr,
+                    androidx.compose.ui.unit.IntSize(MeshSnapshot.sizeOf(px.width), MeshSnapshot.sizeOf(px.height)),
+                ) {
+                    own.update(size.width, size.height, t, colours[0], colours[1], colours[2], colours[3], colours[4], colours[5])
+                    drawRect(own.brush)
+                }
+                shownColours = colours
+                snapshot.lastMs = now
+                snapshot.recorded()
             }
         }
     }
