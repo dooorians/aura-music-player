@@ -158,6 +158,34 @@ fun EctoMesh(
     val m2 by animateColorAsState(palette.mesh[2], fade, label = "mesh-2")
     val m3 by animateColorAsState(palette.mesh[3], fade, label = "mesh-3")
     val m4 by animateColorAsState(palette.mesh[4], fade, label = "mesh-4")
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val screen = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    // Its own shader: the one that draws the live background is set again at every frame.
+    val pictureShader = androidx.compose.runtime.remember(snapshot) {
+        if (snapshot != null && android.os.Build.VERSION.SDK_INT >= 33) runCatching { MeshShader() }.getOrNull() else null
+    }
+    // Takes the glass's picture of the background (see MeshSnapshot). [coloursMove]: the colours are changing, and the picture then keeps the place the
+    // drift was at, so that only its colours go: taken at the drift's live place at every step of a change, the glass of the bar and of the mini
+    // player had the background start moving again behind them, and stop again when the colours had settled.
+    val takePicture = { coloursMove: Boolean ->
+        val px = screen.value
+        if (snapshot != null && pictureShader != null && px.width > 0 && px.height > 0) {
+            val colours = listOf(ground, m0, m1, m2, m3, m4)
+            val t = if (coloursMove && snapshot.lastMs != 0L) snapshot.phase else MeshClock.seconds.floatValue
+            snapshot.phase = t
+            snapshot.graphicsLayer.record(
+                density, androidx.compose.ui.unit.LayoutDirection.Ltr,
+                androidx.compose.ui.unit.IntSize(MeshSnapshot.sizeOf(px.width), MeshSnapshot.sizeOf(px.height)),
+            ) {
+                pictureShader.update(size.width, size.height, t, colours[0], colours[1], colours[2], colours[3], colours[4], colours[5])
+                drawRect(pictureShader.brush)
+            }
+            snapshot.shownColours = colours
+            snapshot.lastMs = android.os.SystemClock.uptimeMillis()
+            snapshot.recorded()
+        }
+    }
+    val takePictureNow by androidx.compose.runtime.rememberUpdatedState(takePicture)
     if (drifting) {
         androidx.compose.runtime.LaunchedEffect(Unit) {
             var last = 0L
@@ -183,49 +211,24 @@ fun EctoMesh(
     val shader = androidx.compose.runtime.remember {
         if (android.os.Build.VERSION.SDK_INT >= 33) runCatching { MeshShader() }.getOrNull() else null
     }
-    val screen = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     if (snapshot != null && android.os.Build.VERSION.SDK_INT >= 33) {
-        val density = androidx.compose.ui.platform.LocalDensity.current
         androidx.compose.runtime.LaunchedEffect(snapshot) {
-            // Its own shader: the one that draws the live background is set again at every frame.
-            val own = runCatching { MeshShader() }.getOrNull() ?: return@LaunchedEffect
-            var shownColours: List<Color>? = null
-            // The clock (by quarters of a second, the rhythm of the glass's picture) is part of what is emitted, not only read: a read whose
-            // value goes nowhere can be dropped by the compiler (it was, in the release build, and the flow then woke only for a change of
-            // colours, never for the drift).
-            androidx.compose.runtime.snapshotFlow {
-                Pair((MeshClock.seconds.floatValue * 4f).toInt(), listOf(ground, m0, m1, m2, m3, m4))
-            }.collectLatest { (_, seen) ->
-                val px = screen.value
-                if (px.width <= 0 || px.height <= 0) return@collectLatest
-                var now = android.os.SystemClock.uptimeMillis()
-                if (seen != shownColours) {
-                    // The colours are on the move: a picture at most every tenth of a second, and the last one is always taken. It was
-                    // dropped when it fell inside that tenth, and nothing took it again once the colours had stopped (no more changes, no
-                    // more calls here): the glass kept looking through a colour half way from the page that had just been left (a brown
-                    // album page, and a bar and a mini player brown over a grey Home).
-                    val wait = snapshot.lastMs + MeshSnapshot.COLOURS_MS - now
-                    if (snapshot.lastMs != 0L && wait > 0L) kotlinx.coroutines.delay(wait)
-                    now = android.os.SystemClock.uptimeMillis()
-                } else if (!MeshSnapshot.due(now, snapshot.lastMs, false)) {
+            // The clock is part of what is emitted, not only read: a read whose value goes nowhere can be dropped by the compiler (it was, in the
+            // release build, and the flow then woke only for a change of colours, never for the drift). Taken here, after the frame that moved the
+            // drift, the picture costs a frame of its own (a few milliseconds) but not the 5 ms it added to the frame when taken inside it.
+            androidx.compose.runtime.snapshotFlow { Pair(MeshClock.seconds.floatValue, listOf(ground, m0, m1, m2, m3, m4)) }.collectLatest { (_, seen) ->
+                if (seen == snapshot.shownColours) {
+                    // Steady colours: the drift's picture, about every second step of the drift (see MeshSnapshot.EVERY_MS).
+                    if (!MeshSnapshot.due(android.os.SystemClock.uptimeMillis(), snapshot.lastMs, false)) return@collectLatest
+                    takePictureNow(false)
                     return@collectLatest
                 }
-                val colours = listOf(ground, m0, m1, m2, m3, m4)
-                // While the colours change the picture keeps the place the drift was at: only its colours go. Taken at the drift's live place at every
-                // step of the change, the glass of the bar and of the mini player had the background start moving again behind them, and stop again
-                // when the colours had settled.
-                val t = if (seen != shownColours && snapshot.lastMs != 0L) snapshot.phase else MeshClock.seconds.floatValue
-                snapshot.phase = t
-                snapshot.graphicsLayer.record(
-                    density, androidx.compose.ui.unit.LayoutDirection.Ltr,
-                    androidx.compose.ui.unit.IntSize(MeshSnapshot.sizeOf(px.width), MeshSnapshot.sizeOf(px.height)),
-                ) {
-                    own.update(size.width, size.height, t, colours[0], colours[1], colours[2], colours[3], colours[4], colours[5])
-                    drawRect(own.brush)
-                }
-                shownColours = colours
-                snapshot.lastMs = now
-                snapshot.recorded()
+                // The colours are on the move (or are not yet shown): a picture every few frames, and the last one is always taken. It was dropped
+                // when it fell inside that interval, and nothing took it again once the colours had stopped: the glass kept looking through a colour
+                // half way from the page that had just been left (a brown album page, and a bar and a mini player brown over a grey Home).
+                val wait = snapshot.lastMs + MeshSnapshot.COLOURS_MS - android.os.SystemClock.uptimeMillis()
+                if (snapshot.lastMs != 0L && wait > 0L) kotlinx.coroutines.delay(wait)
+                takePictureNow(snapshot.shownColours != null)
             }
         }
     }

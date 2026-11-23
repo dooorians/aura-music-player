@@ -39,6 +39,9 @@ class MeshSnapshot internal constructor(internal val graphicsLayer: GraphicsLaye
     /** Where the drift was when the picture was last taken, in seconds of the background's clock. */
     internal var phase = 0f
 
+    /** The colours the picture was last taken with. */
+    internal var shownColours: List<androidx.compose.ui.graphics.Color>? = null
+
     private var tick by mutableIntStateOf(0)
     private var recordings = 0
 
@@ -72,12 +75,13 @@ class MeshSnapshot internal constructor(internal val graphicsLayer: GraphicsLaye
     }
 
     companion object {
-        // Four times a second: at a second, the drift showed through the bar and the mini player as a step each time the picture was taken.
-        const val EVERY_MS = 250L
+        // About sixteen times a second: at a second, or at four, the drift showed through the bar and the mini player as steps. Every step of the drift
+        // (thirty a second) is no better to the eye and makes the screen render twice for each.
+        const val EVERY_MS = 60L
         // About twice a frame at 60 Hz while the colours change: the bar and the mini player show the fade as it goes.
         const val COLOURS_MS = 33L
 
-        /** Whether a picture is to be taken now: the first one at once, then four times a second, and every 33 ms while the colours change. */
+        /** Whether a picture is to be taken now: the first one at once, then about sixteen times a second, and every 33 ms while the colours change. */
         fun due(nowMs: Long, lastMs: Long, coloursChanged: Boolean): Boolean =
             lastMs == 0L || nowMs - lastMs >= (if (coloursChanged) COLOURS_MS else EVERY_MS)
 
