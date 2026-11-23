@@ -34,6 +34,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -1552,6 +1553,28 @@ private const val AURORA_STILL_S = 12f
 private const val GROUND_COVER_TOP = -70f
 
 /** Cover, title and artist — the mockup's dominant block. */
+/**
+ * A name on one line, shown through a window: laid out as long as it is (not drawn shifted, as a marquee does), so that when it is longer than its
+ * room it can run along once to be read in full and come back, and the trip that leaves from it (the copy of the words that flies to a page)
+ * starts from the place the text has got to, and clipped by the window. A finger does not scroll it.
+ */
+@Composable
+private fun RunningLine(state: androidx.compose.foundation.ScrollState, key: Any?, modifier: Modifier, content: @Composable () -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    LaunchedEffect(key, state.maxValue) {
+        state.scrollTo(0)
+        val end = state.maxValue
+        // Nothing to run along (it fits), or not measured yet.
+        if (end <= 0 || end == Int.MAX_VALUE) return@LaunchedEffect
+        val pxPerMs = with(density) { 30.dp.toPx() } / 1000f
+        kotlinx.coroutines.delay(1_200)
+        state.animateScrollTo(end, androidx.compose.animation.core.tween((end / pxPerMs).toInt().coerceAtLeast(300), easing = androidx.compose.animation.core.LinearEasing))
+        kotlinx.coroutines.delay(1_500)
+        state.animateScrollTo(0, androidx.compose.animation.core.tween(700, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
+    Box(modifier.horizontalScroll(state, enabled = false)) { content() }
+}
+
 @Composable
 private fun HeroPanel(
     currentTrack: Track?,
@@ -1612,68 +1635,70 @@ private fun HeroPanel(
                     ) {
                         // Three destinations from one block: the title opens the album it is on, the artist opens the artist.
                         // Each is the thing the words already name, so nothing needs a chevron to say so.
-                        Text(
-                            text = shown?.title ?: "Aucun titre",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = designSp(60f),
-                            lineHeight = designSp(68f),
-                            letterSpacing = designSp(60f * -0.02f),
-                            color = com.ikko.aura.ui.theme.vibrantTitle(Color.White),
-                            // One line, as in the mini player: a longer title is cut and scrolls once to be read in full,
-                            // so it never pushes the controls down.
-                            maxLines = 1,
-                            overflow = TextOverflow.Clip,
+                        // The names run in a window of their own (see [RunningLine]): laid out as long as they are, so that the copy that leaves for a page
+                        // starts from where a long one has got to, and not from its first letters.
+                        val titleScroll = androidx.compose.foundation.rememberScrollState()
+                        val artistScroll = androidx.compose.foundation.rememberScrollState()
+                        RunningLine(
+                            state = titleScroll, key = shown?.title,
                             modifier = Modifier
-                                // The line is as tall as its line height whatever the script: a font that stands in for
-                                // the letters (Japanese...) is taller, and it raised the names and the buttons beside them.
-                                .height(designUnit() * 76f)
-                                .then(
-                                    if (shown != null) {
-                                        Modifier
-                                            .heroAnchor("album:${shown.albumId}", heroTitleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE, text = shown.title, fromPlayer = true)
-                                            .heroAnchor("artist:${shown.artistId}", heroTitleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_SUB, text = shown.title, fromPlayer = true)
-                                    } else Modifier,
-                                )
                                 .clip(RoundedCornerShape(6.dp))
-                                .then(
-                                    if (shown == null) {
-                                        Modifier
-                                    } else {
-                                        Modifier.clickable { onOpenAlbum(shown.albumId) }
-                                    },
-                                )
-                                .basicMarquee(iterations = 1),
-                        )
+                                .then(if (shown == null) Modifier else Modifier.clickable { onOpenAlbum(shown.albumId) }),
+                        ) {
+                            Text(
+                                text = shown?.title ?: "Aucun titre",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = designSp(60f),
+                                lineHeight = designSp(68f),
+                                letterSpacing = designSp(60f * -0.02f),
+                                color = com.ikko.aura.ui.theme.vibrantTitle(Color.White),
+                                // One line, as in the mini player: a longer title is cut and runs along once to be read in full,
+                                // so it never pushes the controls down.
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Clip,
+                                modifier = Modifier
+                                    // The line is as tall as its line height whatever the script: a font that stands in for
+                                    // the letters (Japanese...) is taller, and it raised the names and the buttons beside them.
+                                    .height(designUnit() * 76f)
+                                    .then(
+                                        if (shown != null) {
+                                            Modifier
+                                                .heroAnchor("album:${shown.albumId}", heroTitleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE, text = shown.title, fromPlayer = true)
+                                                .heroAnchor("artist:${shown.artistId}", heroTitleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_SUB, text = shown.title, fromPlayer = true)
+                                        } else Modifier,
+                                    ),
+                            )
+                        }
                         Spacer(Modifier.height(designUnit() * 6f))
-                        Text(
-                            text = shown?.artist ?: "—",
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = designSp(38f),
-                            lineHeight = designSp(46f),
-                            color = com.ikko.aura.ui.theme.vibrantSubtitle(rememberPlayerAccent().copy(alpha = 0.8f)),
-                            maxLines = 1,
-                            overflow = TextOverflow.Clip,
+                        RunningLine(
+                            state = artistScroll, key = shown?.artist,
                             modifier = Modifier
-                                .height(designUnit() * 46f)
-                                .then(
-                                    if (shown != null) {
-                                        Modifier
-                                            .heroAnchor("album:${shown.albumId}", heroSubAnchor, com.ikko.aura.ui.components.HeroState.ROLE_SUB, text = shown.artist, fromPlayer = true)
-                                            .heroAnchor("artist:${shown.artistId}", heroSubAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE, text = shown.artist, fromPlayer = true)
-                                    } else Modifier,
-                                )
                                 .clip(RoundedCornerShape(6.dp))
-                                .then(
-                                    if (shown == null) {
-                                        Modifier
-                                    } else {
-                                        Modifier.clickable { onOpenArtist(shown.artistId) }
-                                    },
-                                )
-                                .basicMarquee(iterations = 1),
-                        )
+                                .then(if (shown == null) Modifier else Modifier.clickable { onOpenArtist(shown.artistId) }),
+                        ) {
+                            Text(
+                                text = shown?.artist ?: "—",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = designSp(38f),
+                                lineHeight = designSp(46f),
+                                color = com.ikko.aura.ui.theme.vibrantSubtitle(rememberPlayerAccent().copy(alpha = 0.8f)),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Clip,
+                                modifier = Modifier
+                                    .height(designUnit() * 46f)
+                                    .then(
+                                        if (shown != null) {
+                                            Modifier
+                                                .heroAnchor("album:${shown.albumId}", heroSubAnchor, com.ikko.aura.ui.components.HeroState.ROLE_SUB, text = shown.artist, fromPlayer = true)
+                                                .heroAnchor("artist:${shown.artistId}", heroSubAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE, text = shown.artist, fromPlayer = true)
+                                        } else Modifier,
+                                    ),
+                            )
+                        }
                     }
             }
                     val toolbarHero = com.ikko.aura.ui.components.LocalHero.current
