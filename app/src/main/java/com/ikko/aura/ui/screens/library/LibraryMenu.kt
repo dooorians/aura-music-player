@@ -64,6 +64,7 @@ import com.ikko.aura.ui.components.ProvideTabEntry
 import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.components.glassMenuAnchor
+import com.ikko.aura.ui.components.frostedCard
 import com.ikko.aura.ui.components.glassShadow
 import com.ikko.aura.ui.components.glassSurface
 import com.ikko.aura.ui.components.GlassMenuState
@@ -149,9 +150,8 @@ internal fun LibraryRoot(
                             .heroRipple()
                             .heroAnchor(libraryTripKey(filter), rowAnchor)
                             .onGloballyPositioned { bounds[0] = it.boundsInRoot(); rowBounds[filter] = bounds[0] }
-                            // The tint of the buttons' glass (the page lifted by a light veil, a fine light rim), as Home's cards have it.
-                            .background(Color.White.copy(alpha = 0.10f), cardShape)
-                            .border(u * 1.5f, Color.White.copy(alpha = 0.11f), cardShape)
+                            // Frosted, as Home's cards, the mini player and the search bar are.
+                            .frostedCard(cardShape)
                             .clip(cardShape)
                             .clickable { onOpen(filter, bounds[0]) }
                             .padding(start = u * 10f, end = u * 20f),

@@ -30,8 +30,19 @@ import com.ikko.aura.ui.components.backdrop.Backdrop
  * picture does not change between two pictures and nothing is made again.
  */
 @Stable
-class MeshSnapshot internal constructor(internal val graphicsLayer: GraphicsLayer) : Backdrop {
+class MeshSnapshot internal constructor(
+    internal val graphicsLayer: GraphicsLayer,
+    /**
+     * The same picture with its colours already pushed up (saturation 1.8): what the frosted cards of the pages show (see [meshFrost]). Made with the
+     * picture, so a card has nothing to compute: the glass ran its blur and its colour matrix for every card at every frame of a scroll, and the
+     * background it looks through is a field of soft gradients, which the blur does not change.
+     */
+    internal val frostLayer: GraphicsLayer,
+) : Backdrop {
     override val isCoordinatesDependent: Boolean = true
+
+    /** Read while drawing by what shows the picture, so that it is drawn again when the picture is. */
+    internal fun observeRecordings(): Int = tick
 
     /** Where the background is, in the window: set by the background, which fills the screen. */
     internal var layerCoordinates: LayoutCoordinates? by mutableStateOf(null)
@@ -84,8 +95,9 @@ class MeshSnapshot internal constructor(internal val graphicsLayer: GraphicsLaye
 @Composable
 fun rememberMeshSnapshot(): MeshSnapshot {
     val layer = rememberGraphicsLayer()
-    return remember(layer) {
+    val frostLayer = rememberGraphicsLayer()
+    return remember(layer, frostLayer) {
         layer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
-        MeshSnapshot(layer)
+        MeshSnapshot(layer, frostLayer)
     }
 }

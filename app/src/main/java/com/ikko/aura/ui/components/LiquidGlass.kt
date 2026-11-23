@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -165,6 +166,22 @@ internal fun Modifier.frostedGlass(shape: CornerBasedShape, backdrop: com.ikko.a
         backdropScale = FROST_SCALE,
         isolate = false,
     )
+}
+
+/**
+ * A card of a page, frosted as the mini player and the search bar are. What it looks through is the page's own background (the picture the page's
+ * buttons use, see [LocalWispBackdrop]), not the page: it lives in the page's recorded layer, where looking through the page would be looking at itself,
+ * and the cards sit on the background, with nothing of the page under them.
+ */
+@Composable
+fun Modifier.frostedCard(shape: CornerBasedShape): Modifier {
+    if (LocalAuraBatterySaver.current) {
+        return background(Color.White.copy(alpha = 0.10f), shape).border(GLASS_EDGE_WIDTH, Color.White.copy(alpha = 0.11f), shape)
+    }
+    val backdrop = LocalWispBackdrop.current
+    // The page's background, as a picture already made: nothing to compute for the card (see meshFrost).
+    if (backdrop is MeshSnapshot) return this.clip(shape).meshFrost(shape, backdrop)
+    return frostedGlass(shape, backdrop ?: LocalAuraBackdrop.current)
 }
 
 /**

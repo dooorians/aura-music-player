@@ -189,6 +189,7 @@ fun EctoMesh(
         androidx.compose.runtime.LaunchedEffect(snapshot) {
             // Its own shader: the one that draws the live background is set again at every frame.
             val own = runCatching { MeshShader() }.getOrNull() ?: return@LaunchedEffect
+            val ownFrost = runCatching { MeshShader() }.getOrNull() ?: return@LaunchedEffect
             var shownColours: List<Color>? = null
             androidx.compose.runtime.snapshotFlow {
                 MeshClock.seconds.floatValue
@@ -216,6 +217,15 @@ fun EctoMesh(
                 ) {
                     own.update(size.width, size.height, t, colours[0], colours[1], colours[2], colours[3], colours[4], colours[5])
                     drawRect(own.brush)
+                }
+                // The same picture again with the colours pushed up, for the frosted cards (see MeshSnapshot.frostLayer).
+                val boosted = colours.map { saturated(it, 1.8f) }
+                snapshot.frostLayer.record(
+                    density, androidx.compose.ui.unit.LayoutDirection.Ltr,
+                    androidx.compose.ui.unit.IntSize(MeshSnapshot.sizeOf(px.width), MeshSnapshot.sizeOf(px.height)),
+                ) {
+                    ownFrost.update(size.width, size.height, t, boosted[0], boosted[1], boosted[2], boosted[3], boosted[4], boosted[5])
+                    drawRect(ownFrost.brush)
                 }
                 shownColours = colours
                 snapshot.lastMs = now
@@ -317,6 +327,16 @@ half4 main(float2 fc) {
     return half4(col, 1.0);
 }
 """
+
+/** A colour with its saturation multiplied (the luminance weights of Android's saturation matrix), kept in range. */
+private fun saturated(c: Color, amount: Float): Color {
+    val l = 0.213f * c.red + 0.715f * c.green + 0.072f * c.blue
+    return Color(
+        (l + (c.red - l) * amount).coerceIn(0f, 1f),
+        (l + (c.green - l) * amount).coerceIn(0f, 1f),
+        (l + (c.blue - l) * amount).coerceIn(0f, 1f),
+    )
+}
 
 @androidx.annotation.RequiresApi(33)
 private class MeshShader {
