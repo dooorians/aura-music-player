@@ -13,9 +13,9 @@ class MeshSnapshotTest {
         assertTrue(MeshSnapshot.due(nowMs = 6_000L, lastMs = 5_000L, coloursChanged = false))
     }
 
-    @Test fun `a change of colours is taken up within a tenth of a second`() {
-        assertFalse(MeshSnapshot.due(nowMs = 5_050L, lastMs = 5_000L, coloursChanged = true))
-        assertTrue(MeshSnapshot.due(nowMs = 5_100L, lastMs = 5_000L, coloursChanged = true))
+    @Test fun `a change of colours is taken up at about every frame`() {
+        assertFalse(MeshSnapshot.due(nowMs = 5_010L, lastMs = 5_000L, coloursChanged = true))
+        assertTrue(MeshSnapshot.due(nowMs = 5_016L, lastMs = 5_000L, coloursChanged = true))
     }
 
     @Test fun `the picture is a quarter of the screen, as the background is drawn`() {

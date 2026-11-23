@@ -81,7 +81,10 @@ class MeshSnapshot internal constructor(
 
     companion object {
         const val EVERY_MS = 1000L
-        const val COLOURS_MS = 100L
+        // About every frame while the colours change: the frosted cards show this picture over the background, and at a tenth of a second the
+        // background's fade (which moves at every frame) came out as four steps on them. The picture is a quarter of the screen's side, a few
+        // thousand pixels of shader: that is cheap, for the half second a change of colours lasts.
+        const val COLOURS_MS = 16L
 
         /** Whether a picture is to be taken now: the first one at once, then once a second, and every tenth of a second while the colours change. */
         fun due(nowMs: Long, lastMs: Long, coloursChanged: Boolean): Boolean =
