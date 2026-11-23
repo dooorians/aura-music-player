@@ -1602,7 +1602,7 @@ private fun HeroPanel(
                             }
                         },
                     ) {
-                        // The title opens nothing. The artist opens a menu: the artist's page or the album's (a tap on the names used to guess which).
+                        // The title opens nothing. The artist opens a menu: the release (album, EP or single, with its name) or the artist (with theirs).
                         val artistMenu = rememberGlassMenuState()
                         Text(
                             text = shown?.title ?: "Aucun titre",
@@ -1640,12 +1640,25 @@ private fun HeroPanel(
                                 .then(if (shown == null) Modifier else Modifier.clickable { artistMenu.open() })
                                 .basicMarquee(iterations = 1),
                         )
+                        val kinds = androidx.hilt.navigation.compose.hiltViewModel<com.ikko.aura.viewmodel.ReleaseKindViewModel>()
                         if (shown != null) {
-                            DesignMenu(state = artistMenu, width = 250.dp, shade = 0.24f, alignStart = true) {
+                            // What the release is called under the row: its name; and what it is (album, EP, single) in the row's own words.
+                            val albumName = shown.album.trim().takeIf {
+                                it.isNotEmpty() && !it.equals("YouTube Music", ignoreCase = true) && !it.equals("JioSaavn", ignoreCase = true) && !it.startsWith("<")
+                            }
+                            var kind by remember(shown.artist, albumName) { mutableStateOf(com.ikko.aura.viewmodel.ReleaseKindViewModel.fromTitle(albumName)) }
+                            // Asked when the menu opens (the first time for an artist it asks the catalogues, the next times it is kept).
+                            LaunchedEffect(artistMenu.isOpen, shown.artist, albumName) {
+                                if (artistMenu.isOpen && albumName != null && kind == null) kinds.kindOf(shown.artist, albumName)?.let { kind = it }
+                            }
+                            DesignMenu(state = artistMenu, width = 280.dp, shade = 0.24f, alignStart = true) {
                                 val go: (() -> Unit) -> () -> Unit = { action -> { artistMenu.close(); action() } }
-                                DesignMenuRow(label = "Ouvrir l'artiste", icon = CupertinoIcons.PersonFilled, onClick = go { onOpenArtist(shown.artistId) })
+                                DesignMenuRow(
+                                    label = com.ikko.aura.viewmodel.ReleaseKindViewModel.rowLabel(kind), subtitle = albumName,
+                                    icon = CupertinoIcons.AlbumFilled, onClick = go { onOpenAlbum(shown.albumId) },
+                                )
                                 DesignMenuDivider()
-                                DesignMenuRow(label = "Ouvrir l'album", icon = CupertinoIcons.AlbumFilled, onClick = go { onOpenAlbum(shown.albumId) })
+                                DesignMenuRow(label = "Voir l'artiste", subtitle = shown.artist, icon = CupertinoIcons.PersonFilled, onClick = go { onOpenArtist(shown.artistId) })
                             }
                         }
                     }
