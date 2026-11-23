@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -169,20 +170,27 @@ internal fun Modifier.frostedGlass(shape: CornerBasedShape, backdrop: com.ikko.a
 }
 
 /**
- * A card of a page, frosted as the mini player and the search bar are. What it looks through is the page's own background (the picture the page's
- * buttons use, see [LocalWispBackdrop]), not the page: it lives in the page's recorded layer, where looking through the page would be looking at itself,
- * and the cards sit on the background, with nothing of the page under them.
+ * A card of a page, frosted as the mini player and the search bar are: a veil of the menus' charcoal and a hairline rim over what is behind it, which
+ * shows through. No picture of the background and no glass: the background is a field of soft gradients that a blur would not change, and the cards
+ * sit directly on it. The background then moves and changes its colours behind them by itself, at no cost. (A picture of it made for the cards, drawn in
+ * the page, made the page's whole layer again at every step of the drift: 6 ms a frame.)
  */
 @Composable
 fun Modifier.frostedCard(shape: CornerBasedShape): Modifier {
     if (LocalAuraBatterySaver.current) {
         return background(Color.White.copy(alpha = 0.10f), shape).border(GLASS_EDGE_WIDTH, Color.White.copy(alpha = 0.11f), shape)
     }
-    val backdrop = LocalWispBackdrop.current
-    // The page's background, as a picture already made: nothing to compute for the card (see meshFrost).
-    if (backdrop is MeshSnapshot) return this.clip(shape).meshFrost(shape, backdrop)
-    return frostedGlass(shape, backdrop ?: LocalAuraBackdrop.current)
+    val veil = com.ikko.aura.ui.wispmenu.render.FrostStill.veil
+    return this
+        .clip(shape)
+        .drawBehind {
+            drawRect(FrostCharcoal.copy(alpha = veil + CARD_VEIL_EXTRA))
+            drawOutline(shape.createOutline(size, layoutDirection, this), Color.White.copy(alpha = 0.10f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+        }
 }
+
+/** The cards let the background through, so their veil is stronger than the frost's, which covers a picture of it. */
+private const val CARD_VEIL_EXTRA = 0.14f
 
 /**
  * A liquid-glass panel with its content sitting *on* it rather than *inside* it. Always live glass:

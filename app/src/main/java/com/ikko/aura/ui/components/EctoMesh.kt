@@ -189,12 +189,13 @@ fun EctoMesh(
         androidx.compose.runtime.LaunchedEffect(snapshot) {
             // Its own shader: the one that draws the live background is set again at every frame.
             val own = runCatching { MeshShader() }.getOrNull() ?: return@LaunchedEffect
-            val ownFrost = runCatching { MeshShader() }.getOrNull() ?: return@LaunchedEffect
             var shownColours: List<Color>? = null
+            // The clock (by quarters of a second, the rhythm of the glass's picture) is part of what is emitted, not only read: a read whose
+            // value goes nowhere can be dropped by the compiler (it was, in the release build, and the flow then woke only for a change of
+            // colours, never for the drift).
             androidx.compose.runtime.snapshotFlow {
-                MeshClock.seconds.floatValue
-                listOf(ground, m0, m1, m2, m3, m4)
-            }.collectLatest { seen ->
+                Pair((MeshClock.seconds.floatValue * 4f).toInt(), listOf(ground, m0, m1, m2, m3, m4))
+            }.collectLatest { (_, seen) ->
                 val px = screen.value
                 if (px.width <= 0 || px.height <= 0) return@collectLatest
                 var now = android.os.SystemClock.uptimeMillis()
@@ -210,22 +211,17 @@ fun EctoMesh(
                     return@collectLatest
                 }
                 val colours = listOf(ground, m0, m1, m2, m3, m4)
-                val t = MeshClock.seconds.floatValue
+                // While the colours change the picture keeps the place the drift was at: only its colours go. Taken at the drift's live place at every
+                // step of the change, the glass of the bar and of the mini player had the background start moving again behind them, and stop again
+                // when the colours had settled.
+                val t = if (seen != shownColours && snapshot.lastMs != 0L) snapshot.phase else MeshClock.seconds.floatValue
+                snapshot.phase = t
                 snapshot.graphicsLayer.record(
                     density, androidx.compose.ui.unit.LayoutDirection.Ltr,
                     androidx.compose.ui.unit.IntSize(MeshSnapshot.sizeOf(px.width), MeshSnapshot.sizeOf(px.height)),
                 ) {
                     own.update(size.width, size.height, t, colours[0], colours[1], colours[2], colours[3], colours[4], colours[5])
                     drawRect(own.brush)
-                }
-                // The same picture again with the colours pushed up, for the frosted cards (see MeshSnapshot.frostLayer).
-                val boosted = colours.map { saturated(it, 1.8f) }
-                snapshot.frostLayer.record(
-                    density, androidx.compose.ui.unit.LayoutDirection.Ltr,
-                    androidx.compose.ui.unit.IntSize(MeshSnapshot.sizeOf(px.width), MeshSnapshot.sizeOf(px.height)),
-                ) {
-                    ownFrost.update(size.width, size.height, t, boosted[0], boosted[1], boosted[2], boosted[3], boosted[4], boosted[5])
-                    drawRect(ownFrost.brush)
                 }
                 shownColours = colours
                 snapshot.lastMs = now
@@ -327,16 +323,6 @@ half4 main(float2 fc) {
     return half4(col, 1.0);
 }
 """
-
-/** A colour with its saturation multiplied (the luminance weights of Android's saturation matrix), kept in range. */
-private fun saturated(c: Color, amount: Float): Color {
-    val l = 0.213f * c.red + 0.715f * c.green + 0.072f * c.blue
-    return Color(
-        (l + (c.red - l) * amount).coerceIn(0f, 1f),
-        (l + (c.green - l) * amount).coerceIn(0f, 1f),
-        (l + (c.blue - l) * amount).coerceIn(0f, 1f),
-    )
-}
 
 @androidx.annotation.RequiresApi(33)
 private class MeshShader {

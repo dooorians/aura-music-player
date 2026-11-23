@@ -30,22 +30,14 @@ import com.ikko.aura.ui.components.backdrop.Backdrop
  * picture does not change between two pictures and nothing is made again.
  */
 @Stable
-class MeshSnapshot internal constructor(
-    internal val graphicsLayer: GraphicsLayer,
-    /**
-     * The same picture with its colours already pushed up (saturation 1.8): what the frosted cards of the pages show (see [meshFrost]). Made with the
-     * picture, so a card has nothing to compute: the glass ran its blur and its colour matrix for every card at every frame of a scroll, and the
-     * background it looks through is a field of soft gradients, which the blur does not change.
-     */
-    internal val frostLayer: GraphicsLayer,
-) : Backdrop {
+class MeshSnapshot internal constructor(internal val graphicsLayer: GraphicsLayer) : Backdrop {
     override val isCoordinatesDependent: Boolean = true
-
-    /** Read while drawing by what shows the picture, so that it is drawn again when the picture is. */
-    internal fun observeRecordings(): Int = tick
 
     /** Where the background is, in the window: set by the background, which fills the screen. */
     internal var layerCoordinates: LayoutCoordinates? by mutableStateOf(null)
+
+    /** Where the drift was when the picture was last taken, in seconds of the background's clock. */
+    internal var phase = 0f
 
     private var tick by mutableIntStateOf(0)
     private var recordings = 0
@@ -80,13 +72,12 @@ class MeshSnapshot internal constructor(
     }
 
     companion object {
-        const val EVERY_MS = 1000L
-        // About every frame while the colours change: the frosted cards show this picture over the background, and at a tenth of a second the
-        // background's fade (which moves at every frame) came out as four steps on them. The picture is a quarter of the screen's side, a few
-        // thousand pixels of shader: that is cheap, for the half second a change of colours lasts.
-        const val COLOURS_MS = 16L
+        // Four times a second: at a second, the drift showed through the bar and the mini player as a step each time the picture was taken.
+        const val EVERY_MS = 250L
+        // About twice a frame at 60 Hz while the colours change: the bar and the mini player show the fade as it goes.
+        const val COLOURS_MS = 33L
 
-        /** Whether a picture is to be taken now: the first one at once, then once a second, and every tenth of a second while the colours change. */
+        /** Whether a picture is to be taken now: the first one at once, then four times a second, and every 33 ms while the colours change. */
         fun due(nowMs: Long, lastMs: Long, coloursChanged: Boolean): Boolean =
             lastMs == 0L || nowMs - lastMs >= (if (coloursChanged) COLOURS_MS else EVERY_MS)
 
@@ -98,9 +89,8 @@ class MeshSnapshot internal constructor(
 @Composable
 fun rememberMeshSnapshot(): MeshSnapshot {
     val layer = rememberGraphicsLayer()
-    val frostLayer = rememberGraphicsLayer()
-    return remember(layer, frostLayer) {
+    return remember(layer) {
         layer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
-        MeshSnapshot(layer, frostLayer)
+        MeshSnapshot(layer)
     }
 }
