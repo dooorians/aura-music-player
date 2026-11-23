@@ -184,13 +184,15 @@ fun Modifier.frostedCard(shape: CornerBasedShape): Modifier {
         return background(Color.White.copy(alpha = 0.10f), shape).border(GLASS_EDGE_WIDTH, Color.White.copy(alpha = 0.11f), shape)
     }
     val veil = com.ikko.aura.ui.wispmenu.render.FrostStill.veil
-    // The theme of the page the card is on (an album's own), else that of the track playing, which the tabs' background is made from.
-    val theme = com.ikko.aura.ui.theme.LocalPageTheme.current.value ?: com.ikko.aura.ui.theme.LocalNowPlayingTheme.current
+    // What the background is lit with, and its fade (see BackgroundLook): the card changes colour as the background does, and not with the theme of the page
+    // that was just left. Where there is no root to say (the player), the page's theme, else the track's.
+    val look = com.ikko.aura.ui.theme.LocalBackgroundLook.current?.value
+    val theme = look?.theme ?: com.ikko.aura.ui.theme.LocalPageTheme.current.value ?: com.ikko.aura.ui.theme.LocalNowPlayingTheme.current
     val target = remember(theme) {
         val colourful = theme !== AlbumTheme.Neutral && theme.hue != null
         saturatedColour(meshColoursOf(theme.accent, theme.glows, colourful).second[2], CARD_TINT_SATURATION)
     }
-    val tint by androidx.compose.animation.animateColorAsState(target, tween(MeshFade.TRACK), label = "card-tint")
+    val tint by androidx.compose.animation.animateColorAsState(target, tween(look?.fadeMs ?: MeshFade.TRACK), label = "card-tint")
     return this
         .clip(shape)
         .drawBehind {

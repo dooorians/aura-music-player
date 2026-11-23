@@ -49,6 +49,19 @@ val LocalNowPlayingMesh = compositionLocalOf { AuraColors.DefaultMesh }
 val LocalNowPlayingTheme = compositionLocalOf<com.ikko.aura.ui.components.AlbumTheme> { com.ikko.aura.ui.components.AlbumTheme.Neutral }
 
 /**
+ * What the animated background is made from right now, and how long it takes to change: the theme it is lit with (the page's own, or the track's once
+ * the page has been left: the page keeps its theme a moment after the way back has begun) and the length of its fade. What is drawn over the background
+ * and takes its colour (the pages' cards and buttons) follows this, not the page's theme, or it kept the colour of the page that had just been left.
+ * Held in a state that the root writes, since it is worked out below where the locals are provided.
+ */
+class BackgroundLook(val theme: com.ikko.aura.ui.components.AlbumTheme, val fadeMs: Int) {
+    override fun equals(other: Any?): Boolean = other is BackgroundLook && other.theme === theme && other.fadeMs == fadeMs
+    override fun hashCode(): Int = 31 * System.identityHashCode(theme) + fadeMs
+}
+
+val LocalBackgroundLook = staticCompositionLocalOf<androidx.compose.runtime.MutableState<BackgroundLook?>?> { null }
+
+/**
  * Height the floating player pill currently occupies at the bottom of the screen, or zero when
  * nothing is playing. The pill is an overlay drawn on top of whichever screen is showing, so
  * without reserving this much space every scrollable screen ends with its last row hidden
