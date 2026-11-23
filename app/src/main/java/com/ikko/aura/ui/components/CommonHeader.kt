@@ -93,8 +93,13 @@ fun CommonHeader(
                 .padding(end = u * 80f)
                 .heroRipple(baseAlpha = groupAlpha, shiftX = shiftX, withFirst = true)
                 .height(u * 96f)
-                // The glass of the buttons (lens, rim, light), with the mini player's 16 dp corner.
-                .wispGlass(androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)), jelly, backdrop = LocalAuraBackdrop.current)
+                // Frosted, as the menus are (what is behind it blurred wide and saturated, under a light veil: no lens), with the mini player's 16 dp
+                // corner. It keeps the swell of the press.
+                .wispJellyDeform(jelly)
+                .liquidGlass(
+                    androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)),
+                    dropShadow = false, edge = false, lensScale = 0f, frost = true,
+                )
                 .padding(end = u * 8f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
