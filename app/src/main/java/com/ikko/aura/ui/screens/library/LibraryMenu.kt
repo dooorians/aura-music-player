@@ -64,7 +64,6 @@ import com.ikko.aura.ui.components.ProvideTabEntry
 import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.components.glassMenuAnchor
-import com.ikko.aura.ui.components.frostedCard
 import com.ikko.aura.ui.components.glassShadow
 import com.ikko.aura.ui.components.glassSurface
 import com.ikko.aura.ui.components.GlassMenuState
@@ -130,50 +129,61 @@ internal fun LibraryRoot(
             .verticalScroll(scrollState)
             .padding(top = u * 212f, bottom = com.ikko.aura.ui.theme.LocalPlayerPillHeight.current + u * 24f),
     ) {
-        // The four entries are cards of glass, two by two, of the form of Home's: the glyph, the name and its count, a chevron.
-        val cardShape = RoundedCornerShape(u * 38f)
-        val cardInk = com.ikko.aura.ui.theme.rememberListInk()
-        counts.chunked(2).forEachIndexed { rowIndex, pair ->
-            if (rowIndex > 0) Spacer(Modifier.height(u * 18f))
-            Row(
-                Modifier.padding(start = u * 40f, end = u * 40f, top = if (rowIndex == 0) u * 36f else 0.dp).fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(u * 20f),
-            ) {
-                pair.forEach { (filter, count) ->
-                    val bounds = remember { arrayOf(Rect.Zero) }
-                    val rowAnchor = remember(filter) { rowAnchors.getOrPut(filter) { HeroAnchor() } }
+        val panel = RoundedCornerShape(u * 40f)
+        Column(
+            Modifier
+                .padding(horizontal = u * 40f)
+                .fillMaxWidth()
+                .clip(panel),
+        ) {
+            counts.forEachIndexed { i, (filter, count) ->
+                val bounds = remember { arrayOf(Rect.Zero) }
+                val rowAnchor = remember(filter) { rowAnchors.getOrPut(filter) { HeroAnchor() } }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(u * 148f)
+                        // Each row steps back and clears from the touched one (the nearer first), and comes back from it.
+                        .heroRipple()
+                        .heroAnchor(libraryTripKey(filter), rowAnchor)
+                        .onGloballyPositioned { bounds[0] = it.boundsInRoot(); rowBounds[filter] = bounds[0] }
+                        .clickable { onOpen(filter, bounds[0]) },
+                ) {
                     Row(
-                        Modifier
-                            .weight(1f)
-                            .height(u * 150f)
-                            // Each card steps back and clears from the touched one (the nearer first), and comes back from it.
-                            .heroRipple()
-                            .heroAnchor(libraryTripKey(filter), rowAnchor)
-                            .onGloballyPositioned { bounds[0] = it.boundsInRoot(); rowBounds[filter] = bounds[0] }
-                            // Frosted, as Home's cards, the mini player and the search bar are.
-                            .frostedCard(cardShape)
-                            .clip(cardShape)
-                            .clickable { onOpen(filter, bounds[0]) }
-                            .padding(start = u * 10f, end = u * 20f),
+                        // No margin of their own: the words start on the page's margin and the chevrons end on it.
+                        Modifier.fillMaxSize(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(u * 24f),
+                        horizontalArrangement = Arrangement.spacedBy(u * 32f),
                     ) {
-                        Box(Modifier.size(u * 130f), contentAlignment = Alignment.Center) {
-                            Icon(filterIcon(filter), null, tint = cardInk.title, modifier = Modifier.size(u * 56f))
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(filterLabel(filter), color = cardInk.title, style = ts(38f, 46f, FontWeight.Bold), maxLines = 1, softWrap = false)
-                            Text(
-                                java.text.NumberFormat.getIntegerInstance(java.util.Locale.FRANCE).format(count),
-                                color = cardInk.secondary,
-                                style = ts(34f, 42f, FontWeight.SemiBold).copy(fontFeatureSettings = "tnum"),
-                                maxLines = 1,
+                        // The row's icon, in a 58 box on the page's margin, translucent like the words.
+                        // Each glyph has its own empty margin in its drawing: it is moved left by that much (measured on the
+                        // device) so that the glyph itself starts on the page's margin, as the title does.
+                        Box(Modifier.size(u * 58f).offset(x = -u * filterIconInset(filter)), contentAlignment = Alignment.Center) {
+                            Icon(
+                                filterIcon(filter), null,
+                                tint = com.ikko.aura.ui.theme.rememberListInk().secondary, modifier = Modifier.size(u * 50f),
                             )
                         }
-                        Icon(CupertinoIcons.ChevronRight, null, tint = cardInk.meta, modifier = Modifier.size(u * 40f))
+                        // Translucent, as the page's title: white at its own alpha, added to the mesh (its vibrancy).
+                        Text(
+                            filterLabel(filter), color = com.ikko.aura.ui.theme.rememberListInk().title, style = ts(54f, 62f, FontWeight.Bold),
+                            maxLines = 1, modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            java.text.NumberFormat.getIntegerInstance(java.util.Locale.FRANCE).format(count),
+                            color = com.ikko.aura.ui.theme.rememberListInk().secondary,
+                            style = ts(38f, 46f, FontWeight.SemiBold).copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1, modifier = Modifier,
+                        )
+                        // The chevron's own margin to the right is taken off the same way: its tip ends on the page's right margin.
+                        Box(Modifier.width(u * 34f).offset(x = u * 11f), contentAlignment = Alignment.Center) {
+                            Icon(
+                                CupertinoIcons.ChevronRight, null,
+                                tint = com.ikko.aura.ui.theme.rememberListInk().meta, modifier = Modifier.size(u * 46f),
+                            )
+                        }
                     }
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
 
@@ -247,6 +257,14 @@ internal fun LibraryRoot(
         }
     }
     }
+}
+
+/** How far, in design px, each icon's drawing sits in from the left edge of its box. */
+internal fun filterIconInset(filter: LibraryFilter): Float = when (filter) {
+    LibraryFilter.TRACKS -> 13f
+    LibraryFilter.ALBUMS -> 7f
+    LibraryFilter.ARTISTS -> 8f
+    LibraryFilter.PLAYLISTS -> 3f
 }
 
 @Composable
