@@ -83,6 +83,11 @@ sealed class AuraDestination(val route: String) {
         fun route(sectionId: String) = "homesection/${android.net.Uri.encode(sectionId)}"
     }
 
+    /** A page the library's menu opens: [page] is `recent` (the albums added last), `genres` (the genres), or `genre:` and the name of one genre (its songs). */
+    data object LibraryPagePattern : AuraDestination("librarypage/{page}") {
+        fun route(page: String) = "librarypage/${android.net.Uri.encode(page)}"
+    }
+
     /** All the albums (or all the singles) of an artist: [page] is `albums:` or `singles:` and the artist's name. */
     data object ReleasesPattern : AuraDestination("releases/{page}") {
         fun route(kind: String, name: String) = "releases/${android.net.Uri.encode("$kind:$name")}"
@@ -151,7 +156,7 @@ private val SETTINGS_PAGE_ROUTES = setOf(
 )
 
 fun isSettingsPageRoute(route: String?): Boolean =
-    route != null && (route in SETTINGS_PAGE_ROUTES || route.startsWith("settings/") || route.startsWith("ranking/") || route.startsWith("similar/") || route.startsWith("releases/") || route.startsWith("homesection/"))
+    route != null && (route in SETTINGS_PAGE_ROUTES || route.startsWith("settings/") || route.startsWith("ranking/") || route.startsWith("similar/") || route.startsWith("releases/") || route.startsWith("homesection/") || route.startsWith("librarypage/"))
 
 /**
  * The key of a trip to a settings page, from its route as it is navigated to (`settings/APPEARANCE`, `equalizer`…): what a row
@@ -169,5 +174,6 @@ fun settingsTripPath(route: String, arg: (String) -> String?): String = when {
     route.startsWith("similar/") -> "similar/" + (arg("page") ?: "")
     route.startsWith("releases/") -> "releases/" + (arg("page") ?: "")
     route.startsWith("homesection/") -> "homesection/" + (arg("page") ?: "")
+    route.startsWith("librarypage/") -> "librarypage/" + (arg("page") ?: "")
     else -> route
 }

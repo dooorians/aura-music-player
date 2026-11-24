@@ -26,7 +26,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class LibraryFilter { PLAYLISTS, ALBUMS, ARTISTS, TRACKS }
+/** The four lists of the library, and the two pages of its menu that are not lists of the library's own: [RECENT] (the albums added last) and [GENRES]. */
+enum class LibraryFilter { PLAYLISTS, ALBUMS, ARTISTS, TRACKS, RECENT, GENRES }
+
+/** One genre of the files' tags, and the songs of the library that carry it. */
+@Immutable
+data class GenreEntry(val name: String, val tracks: List<Track>)
 enum class LibrarySort { NAME, DATE_ADDED, ARTIST }
 
 /**
@@ -67,6 +72,7 @@ class LibraryViewModel @Inject constructor(
     private val ytmLibrary: com.ikko.aura.source.ytm.YtmLibrary,
     private val settingsStore: SettingsStore,
     private val recentlyPlayed: com.ikko.aura.data.RecentlyPlayedTracker,
+    private val localGenres: com.ikko.aura.reco.LocalGenres,
 ) : ViewModel() {
 
     /**
@@ -110,6 +116,25 @@ class LibraryViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     val albumDeviceState: StateFlow<com.ikko.aura.source.ytm.YtmLibrary.AlbumDeviceState> = ytmLibrary.observeAlbumDeviceState()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.ikko.aura.source.ytm.YtmLibrary.AlbumDeviceState(emptySet(), emptySet()))
+
+    /**
+     * The genres the files of the device carry (their own tags: a file with no genre is in none), the most filled first, each with its songs in the
+     * order of a listen (artist, album, disc, track). The streamed songs have none here.
+     */
+    val genres: StateFlow<List<GenreEntry>> = repository.tracks.map { tracks ->
+        val byTrack = localGenres.byTrackId()
+        tracks.mapNotNull { t -> byTrack[t.id]?.let { it to t } }
+            .groupBy({ it.first }, { it.second })
+            .map { (name, songs) ->
+                GenreEntry(
+                    name,
+                    songs.sortedWith(
+                        compareBy<Track>({ it.artist.lowercase() }, { it.album.lowercase() }, { it.discNumber }, { it.trackNumber }, { it.title.lowercase() }),
+                    ),
+                )
+            }
+            .sortedWith(compareByDescending<GenreEntry> { it.tracks.size }.thenBy { it.name.lowercase() })
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val filter = selection.filter
     private val sort = MutableStateFlow(LibrarySort.NAME)
@@ -263,8 +288,8 @@ class LibraryViewModel @Inject constructor(
     }
 
     private companion object {
-        /** Four rows of the library menu's grid of three. */
-        const val RECENT_COUNT = 12
+        /** What the page of the albums added last holds. */
+        const val RECENT_COUNT = 60
         private val DIACRITICS = Regex("\\p{Mn}+")
     }
 }

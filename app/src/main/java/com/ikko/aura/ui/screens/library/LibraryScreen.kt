@@ -190,6 +190,7 @@ fun LibraryScreen(
     playlistsViewModel: PlaylistsViewModel = hiltViewModel(),
 ) {
     val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+    val genres by libraryViewModel.genres.collectAsStateWithLifecycle()
     val playlists by playlistsViewModel.playlists.collectAsStateWithLifecycle()
     val isLoaded by playlistsViewModel.isLoaded.collectAsStateWithLifecycle()
     val customArtworks by playlistsViewModel.customArtworks.collectAsStateWithLifecycle()
@@ -322,6 +323,20 @@ fun LibraryScreen(
     }
     fun openPage(filter: LibraryFilter, bounds: androidx.compose.ui.geometry.Rect) {
         if (shown != null) return
+        if (filter == LibraryFilter.RECENT || filter == LibraryFilter.GENRES) {
+            // A page that is a screen of its own: the same trip from the row, then the route.
+            // What it shows is handed to it, as the artist's page hands its releases to the page of all of them.
+            com.ikko.aura.ui.screens.settings.LibraryPageData.recent = uiState.recentlyAdded
+            com.ikko.aura.ui.screens.settings.LibraryPageData.genres = genres
+            val route = AuraDestination.LibraryPagePattern.route(if (filter == LibraryFilter.RECENT) "recent" else "genres")
+            val rowAnchor = rowAnchors[filter]
+            if (rowAnchor == null || hero.begin(
+                    key = libraryTripKey(filter), uri = null, cacheKey = null, cover = rowAnchor, radiusPx = 0f,
+                    title = null, sub = null, drawCover = false,
+                )
+            ) navController.navigate(route) { launchSingleTop = true }
+            return
+        }
         // The page opens as the settings' pages do: a trip from the touched row. What is on the menu steps back and clears from
         // it, and the page rises in its place. A second tap while it opens is ignored.
         val rowAnchor = rowAnchors[filter]
@@ -408,12 +423,15 @@ fun LibraryScreen(
     val pageUp = androidx.compose.runtime.rememberUpdatedState(shown != null)
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (!pageUp.value) pageProgress?.floatValue = 0f } }
 
-    val counts = remember(uiState.tracks.size, uiState.albums.size, uiState.artists.size, playlists.size) {
+    val counts = remember(uiState.tracks.size, uiState.albums.size, uiState.artists.size, playlists.size, uiState.recentlyAdded.size, genres.size) {
         listOf(
             LibraryFilter.TRACKS to uiState.tracks.size,
             LibraryFilter.ALBUMS to uiState.albums.size,
             LibraryFilter.ARTISTS to uiState.artists.size,
             LibraryFilter.PLAYLISTS to playlists.size,
+            // Two pages that are screens of their own (the albums added last, the genres of the files): they open by their route.
+            LibraryFilter.RECENT to uiState.recentlyAdded.size,
+            LibraryFilter.GENRES to genres.size,
         )
     }
     val nowPlayingId by remember(playerViewModel) {
@@ -455,6 +473,8 @@ fun LibraryScreen(
                         LibraryFilter.ALBUMS -> albumsScrolled.of(albumsGridState)
                         LibraryFilter.ARTISTS -> artistsScrolled.of(artistsListState)
                         LibraryFilter.PLAYLISTS -> playlistsScrolled.of(playlistsListState)
+                        // Screens of their own (see openPage): never the page that is up here.
+                        LibraryFilter.RECENT, LibraryFilter.GENRES -> 0f
                     }
                 }
             }.collect { px ->
@@ -497,11 +517,6 @@ fun LibraryScreen(
                     } else {
                         LibraryRoot(
                             counts = counts,
-                            recent = uiState.recentlyAdded,
-                            navController = navController,
-                            onAlbumLongPress = { album ->
-                                context.show(LibraryContextTarget.AlbumTarget(album, uiState.tracks.filter { it.albumId == album.id }))
-                            },
                             onOpen = ::openPage,
                             rowBounds = rowBounds,
                             rowAnchors = rowAnchors,
@@ -536,6 +551,7 @@ fun LibraryScreen(
                             LibraryFilter.ALBUMS -> uiState.albums.size
                             LibraryFilter.ARTISTS -> uiState.artists.size
                             LibraryFilter.TRACKS -> uiState.tracks.size
+                            LibraryFilter.RECENT, LibraryFilter.GENRES -> 0
                         }
                         Box(
                             modifier = Modifier
@@ -548,6 +564,7 @@ fun LibraryScreen(
                                     LibraryFilter.ALBUMS -> albumsGridState.isScrollInProgress
                                     LibraryFilter.ARTISTS -> artistsListState.isScrollInProgress
                                     LibraryFilter.PLAYLISTS -> playlistsListState.isScrollInProgress
+                                    LibraryFilter.RECENT, LibraryFilter.GENRES -> false
                                 },
                             )
                             when (page) {
@@ -596,6 +613,7 @@ fun LibraryScreen(
                                     onOpen = { id -> navController.navigate(AuraDestination.PlaylistPattern.route(id.toString())) },
                                     isLoaded = isLoaded,
                                 )
+                                LibraryFilter.RECENT, LibraryFilter.GENRES -> Unit
                             }
                         }
 

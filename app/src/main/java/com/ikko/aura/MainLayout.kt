@@ -1261,7 +1261,7 @@ fun MainLayout() {
                     val settingsToSettings = com.ikko.aura.navigation.isSettingsPageRoute(initialState.destination.route) &&
                         (com.ikko.aura.navigation.isSettingsPageRoute(targetState.destination.route) ||
                             // The page of all an artist's releases opens albums: it leaves for them as an artist's page does.
-                            ((initialState.destination.route.orEmpty().startsWith("releases/") || initialState.destination.route.orEmpty().startsWith("homesection/")) &&
+                            ((initialState.destination.route.orEmpty().startsWith("releases/") || initialState.destination.route.orEmpty().startsWith("homesection/") || initialState.destination.route.orEmpty().startsWith("librarypage/")) &&
                                 isAlbumKind(targetState.destination.route)))
                     if (hero.armed && isAlbumRoute(targetState) && (fromTabs || fromArtist || albumToArtist || settingsToSettings) &&
                         hero.matchesEntry(targetState.destination.route, targetState.arguments)
@@ -1365,6 +1365,11 @@ fun MainLayout() {
                 composable(AuraDestination.HomeSectionPattern.route) {
                     CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
                         UnderSheet { com.ikko.aura.ui.screens.settings.HomeSectionScreen(navController, playerViewModel) }
+                    }
+                }
+                composable(AuraDestination.LibraryPagePattern.route) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                        UnderSheet { com.ikko.aura.ui.screens.settings.LibraryPageScreen(navController, playerViewModel) }
                     }
                 }
                 composable(AuraDestination.ReleasesPattern.route) {

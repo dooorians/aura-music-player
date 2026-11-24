@@ -95,24 +95,25 @@ private fun ts(sizePx: Float, linePx: Float, weight: FontWeight, spacingEm: Floa
     )
 
 /** The key of the trip from a row of the menu to its page (the family of the settings' pages). */
-internal fun libraryTripKey(filter: LibraryFilter): String = com.ikko.aura.navigation.settingsTripKey("library/${filter.name}")
+internal fun libraryTripKey(filter: LibraryFilter): String = when (filter) {
+    // The two pages that are screens of their own (see LibraryPageScreen) are reached by their route, which is what their trip is named after.
+    LibraryFilter.RECENT -> com.ikko.aura.navigation.settingsTripKey("librarypage/recent")
+    LibraryFilter.GENRES -> com.ikko.aura.navigation.settingsTripKey("librarypage/genres")
+    else -> com.ikko.aura.navigation.settingsTripKey("library/${filter.name}")
+}
 
 /** The trip key of the library's page that is up, for what is on it: its header and its rows rest while that trip does. */
 internal val LocalLibraryPageKey = compositionLocalOf<String?> { null }
 
 /**
- * The library's menu: Titres, Albums, Artistes, Playlists, each with its count and a chevron, then
- * "Ajoutés récemment" - the albums that arrived last, in three columns. No card round it: the words are translucent over the
- * mesh (white at its own alpha, added to it). The pages open from their row ([onOpen] gives the row's bounds in the window);
- * an album goes to its page the way every album does, by the hero's trip.
+ * The library's menu: Morceaux, Albums, Artistes, Playlists, "Ajoutés récemment" (the albums that arrived last) and "Genres", each with its count and a
+ * chevron. No card round it: the words are translucent over the mesh (white at its own alpha, added to it). The pages open from their row ([onOpen]
+ * gives the row's bounds in the window); the last two are screens of their own (see LibraryPageScreen).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LibraryRoot(
     counts: List<Pair<LibraryFilter, Int>>,
-    recent: List<Album>,
-    navController: androidx.navigation.NavHostController,
-    onAlbumLongPress: (Album) -> Unit,
     onOpen: (LibraryFilter, Rect) -> Unit,
     rowBounds: MutableMap<LibraryFilter, Rect>,
     /** Where each row is, for the trip a page starts from it: what is on the menu steps back and clears from the touched row. */
@@ -120,8 +121,6 @@ internal fun LibraryRoot(
     scrollState: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState(),
 ) {
     val u = designUnit()
-    val hero = LocalHero.current
-    val tileDensity = androidx.compose.ui.platform.LocalDensity.current
     Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
@@ -186,75 +185,6 @@ internal fun LibraryRoot(
                 }
             }
         }
-
-        if (recent.isNotEmpty()) {
-            Text(
-                "Ajoutés récemment", color = com.ikko.aura.ui.theme.rememberListInk().title, style = ts(46f, 54f, FontWeight.ExtraBold),
-                maxLines = 1,
-                // Goes with the rest of the page when an album is opened from below it (and comes back with it).
-                modifier = Modifier.heroRipple(fast = true).padding(start = u * 40f, top = u * 56f, bottom = u * 24f),
-            )
-            val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
-            // The tiles' inks, and the very ones the words that fly to the page start from.
-            val listInk = com.ikko.aura.ui.theme.rememberListInk()
-            val titleStyle = ts(34f, 42f, FontWeight.ExtraBold)
-            val artistStyle = ts(30f, 38f, FontWeight.SemiBold)
-            recent.chunked(3).forEachIndexed { row, trio ->
-                if (row > 0) Spacer(Modifier.height(u * 32f))
-                Row(Modifier.padding(horizontal = u * 40f), horizontalArrangement = Arrangement.spacedBy(u * 26f)) {
-                    trio.forEach { album ->
-                        val heroKey = "album:${album.id}"
-                        val coverAnchor = remember { HeroAnchor() }
-                        val titleAnchor = remember { HeroAnchor() }
-                        val subAnchor = remember { HeroAnchor() }
-                        Column(Modifier.weight(1f).heroRipple(heroKey), verticalArrangement = Arrangement.spacedBy(u * 12f)) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(1f)
-                                    .heroAnchor(heroKey, coverAnchor)
-                                    .clip(coverShape)
-                                    .combinedClickable(
-                                        onClick = {
-                                            if (hero.begin(
-                                                    key = heroKey,
-                                                    uri = album.artworkUri,
-                                                    cacheKey = album.id.toString(),
-                                                    cover = coverAnchor,
-                                                    radiusPx = with(tileDensity) { 8.dp.toPx() },
-                                                    title = titleAnchor to HeroText(album.title, Rect.Zero, titleStyle, listInk.title),
-                                                    sub = subAnchor to HeroText(album.artist, Rect.Zero, artistStyle, listInk.secondary),
-                                                    sizeDp = u * 316f,
-                                                    visibleFromY = with(tileDensity) { (u * 236f).toPx() },
-                                                )
-                                            ) navController.navigate(album.route())
-                                        },
-                                        onLongClick = { onAlbumLongPress(album) },
-                                    ),
-                            ) {
-                                AlbumArt(
-                                    uri = album.artworkUri, contentDescription = album.title, shape = coverShape,
-                                    modifier = Modifier.fillMaxSize(), targetSizeDp = u * 316f, cacheKey = album.id.toString(),
-                                )
-                            }
-                            Column {
-                                Text(
-                                    album.title, color = listInk.title, style = titleStyle, maxLines = 1,
-                                    softWrap = false, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
-                                )
-                                Text(
-                                    album.artist, color = listInk.secondary, style = artistStyle, maxLines = 1,
-                                    softWrap = false, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.heroAnchor(heroKey, subAnchor, HeroState.ROLE_SUB),
-                                )
-                            }
-                        }
-                    }
-                    repeat(3 - trio.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
     }
     }
 }
@@ -265,6 +195,8 @@ internal fun filterIconInset(filter: LibraryFilter): Float = when (filter) {
     LibraryFilter.ALBUMS -> 7f
     LibraryFilter.ARTISTS -> 8f
     LibraryFilter.PLAYLISTS -> 3f
+    LibraryFilter.RECENT -> 6f
+    LibraryFilter.GENRES -> 6f
 }
 
 @Composable
@@ -273,6 +205,8 @@ internal fun filterIcon(filter: LibraryFilter): androidx.compose.ui.graphics.vec
     LibraryFilter.ALBUMS -> CupertinoIcons.AlbumFilled
     LibraryFilter.ARTISTS -> CupertinoIcons.PersonFilled
     LibraryFilter.PLAYLISTS -> CupertinoIcons.PlaylistMusic
+    LibraryFilter.RECENT -> CupertinoIcons.ClockFilled
+    LibraryFilter.GENRES -> CupertinoIcons.Headphones
 }
 
 internal fun filterLabel(filter: LibraryFilter): String = when (filter) {
@@ -280,6 +214,8 @@ internal fun filterLabel(filter: LibraryFilter): String = when (filter) {
     LibraryFilter.ALBUMS -> "Albums"
     LibraryFilter.ARTISTS -> "Artistes"
     LibraryFilter.PLAYLISTS -> "Playlists"
+    LibraryFilter.RECENT -> "Ajoutés récemment"
+    LibraryFilter.GENRES -> "Genres"
 }
 
 /** A round glass button of the pages' headers (96 across by default). */
