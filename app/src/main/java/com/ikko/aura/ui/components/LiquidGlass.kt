@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.animation.core.animateFloatAsState
@@ -150,6 +151,7 @@ internal fun Modifier.frostedGlass(shape: CornerBasedShape, backdrop: com.ikko.a
     val blurPx = with(density) { 24.dp.toPx() } * FROST_SCALE
     val rimPx = with(density) { 0.5.dp.toPx() }
     val veil = com.ikko.aura.ui.wispmenu.render.FrostStill.veil
+    val rim = rememberFrostRim()
     return drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
@@ -162,7 +164,7 @@ internal fun Modifier.frostedGlass(shape: CornerBasedShape, backdrop: com.ikko.a
         onDrawSurface = { drawRect(FrostCharcoal.copy(alpha = veil)) },
         onDrawFront = {
             val outline = shape.createOutline(size, layoutDirection, this)
-            drawOutline(outline, Color.White.copy(alpha = 0.10f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = rimPx * 2f))
+            drawOutline(outline, rim.value, style = androidx.compose.ui.graphics.drawscope.Stroke(width = rimPx * 2f))
         },
         backdropScale = FROST_SCALE,
         isolate = false,
@@ -184,21 +186,13 @@ fun Modifier.frostedCard(shape: CornerBasedShape): Modifier {
         return background(Color.White.copy(alpha = 0.10f), shape).border(GLASS_EDGE_WIDTH, Color.White.copy(alpha = 0.11f), shape)
     }
     val veil = com.ikko.aura.ui.wispmenu.render.FrostStill.veil
-    // What the background is lit with, and its fade (see BackgroundLook): the card changes colour as the background does, and not with the theme of the page
-    // that was just left. Where there is no root to say (the player), the page's theme, else the track's.
-    val look = com.ikko.aura.ui.theme.LocalBackgroundLook.current?.value
-    val theme = look?.theme ?: com.ikko.aura.ui.theme.LocalPageTheme.current.value ?: com.ikko.aura.ui.theme.LocalNowPlayingTheme.current
-    val target = remember(theme) {
-        val colourful = theme !== AlbumTheme.Neutral && theme.hue != null
-        saturatedColour(meshColoursOf(theme.accent, theme.glows, colourful).second[2], CARD_TINT_SATURATION)
-    }
-    val tint by androidx.compose.animation.animateColorAsState(target, tween(look?.fadeMs ?: MeshFade.TRACK), label = "card-tint")
+    val colours = rememberFrostColours()
     return this
         .clip(shape)
         .drawBehind {
             drawRect(FrostCharcoal.copy(alpha = veil))
-            drawRect(tint.copy(alpha = CARD_TINT_ALPHA))
-            drawOutline(shape.createOutline(size, layoutDirection, this), Color.White.copy(alpha = 0.10f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+            drawRect(colours.tint.value.copy(alpha = CARD_TINT_ALPHA))
+            drawOutline(shape.createOutline(size, layoutDirection, this), colours.rim.value, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
         }
 }
 
@@ -215,6 +209,45 @@ private fun saturatedColour(c: Color, amount: Float): Color {
         (l + (c.blue - l) * amount).coerceIn(0f, 1f),
     )
 }
+
+/**
+ * The colours the frosted surfaces take from the background: [tint], one of its colours with its saturation pushed up (the cards' veil carries it), and
+ * [rim], the same hue lighter (their outline). The outline was white at a tenth: over a brown, a red or a blue it was a grey line of another material
+ * than the surface it edged. Both change as the background does (see [BackgroundLook]).
+ */
+internal class FrostColours(val tint: androidx.compose.runtime.State<Color>, val rim: androidx.compose.runtime.State<Color>)
+
+@Composable
+internal fun rememberFrostColours(): FrostColours {
+    // What the background is lit with, and its fade (see BackgroundLook): the surface changes colour as the background does, and not with the theme of the
+    // page that was just left. Where there is no root to say (the player), the page's theme, else the track's.
+    val look = com.ikko.aura.ui.theme.LocalBackgroundLook.current?.value
+    val theme = look?.theme ?: com.ikko.aura.ui.theme.LocalPageTheme.current.value ?: com.ikko.aura.ui.theme.LocalNowPlayingTheme.current
+    val targets = remember(theme) {
+        val colourful = theme !== AlbumTheme.Neutral && theme.hue != null
+        val tint = saturatedColour(meshColoursOf(theme.accent, theme.glows, colourful).second[2], CARD_TINT_SATURATION)
+        tint to rimOf(tint)
+    }
+    val spec = tween<Color>(look?.fadeMs ?: MeshFade.TRACK)
+    val tint = androidx.compose.animation.animateColorAsState(targets.first, spec, label = "frost-tint")
+    val rim = androidx.compose.animation.animateColorAsState(targets.second, spec, label = "frost-rim")
+    return remember { FrostColours(tint, rim) }
+}
+
+/** The outline colour alone, for what is drawn beside the frosted surfaces (the ring of a cover on a card). */
+@Composable
+fun rememberFrostRim(): androidx.compose.runtime.State<Color> = rememberFrostColours().rim
+
+/** The tint's hue, lighter and with a limited saturation, and translucent: a line that is a light version of the surface it edges. */
+private fun rimOf(tint: Color): Color {
+    val hsl = FloatArray(3)
+    androidx.core.graphics.ColorUtils.colorToHSL(tint.toArgb(), hsl)
+    val lit = Color(androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(hsl[0], hsl[1].coerceIn(0.25f, 0.7f), RIM_LIGHTNESS)))
+    return lit.copy(alpha = RIM_ALPHA)
+}
+
+private const val RIM_LIGHTNESS = 0.64f
+private const val RIM_ALPHA = 0.30f
 
 /**
  * A liquid-glass panel with its content sitting *on* it rather than *inside* it. Always live glass:
