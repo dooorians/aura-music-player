@@ -151,7 +151,6 @@ internal fun Modifier.frostedGlass(shape: CornerBasedShape, backdrop: com.ikko.a
     val blurPx = with(density) { 24.dp.toPx() } * FROST_SCALE
     val rimPx = with(density) { 0.5.dp.toPx() }
     val veil = com.ikko.aura.ui.wispmenu.render.FrostStill.veil
-    val rim = rememberFrostRim()
     return drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
@@ -164,7 +163,7 @@ internal fun Modifier.frostedGlass(shape: CornerBasedShape, backdrop: com.ikko.a
         onDrawSurface = { drawRect(FrostCharcoal.copy(alpha = veil)) },
         onDrawFront = {
             val outline = shape.createOutline(size, layoutDirection, this)
-            if (rim.value.alpha > 0f) drawOutline(outline, rim.value, style = androidx.compose.ui.graphics.drawscope.Stroke(width = rimPx * 2f))
+            drawOutline(outline, Color.White.copy(alpha = 0.10f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = rimPx * 2f))
         },
         backdropScale = FROST_SCALE,
         isolate = false,
@@ -172,13 +171,10 @@ internal fun Modifier.frostedGlass(shape: CornerBasedShape, backdrop: com.ikko.a
 }
 
 /**
- * A card of a page, frosted as the mini player and the search bar are: a veil over what is behind it, which shows through, and a hairline rim. No
- * picture of the background and no glass: the background is a field of soft gradients that a blur would not change, and the cards sit directly on it, so
- * it moves and changes its colours behind them by itself, at no cost. (A picture of it made for the cards, drawn in the page, made the page's whole
- * recorded layer again at every step of the drift: 6 ms a frame.)
- *
- * The veil is the menus' charcoal and, over it, one of the background's own colours with its saturation pushed up (as the frost does to what it
- * looks through): charcoal alone washed the colours out, and the cards hardly followed a change of cover. It changes as the background does.
+ * A card of a page, frosted as the mini player and the search bar are: a veil of the menus' charcoal over what is behind it, which shows through, and a
+ * hairline rim. No picture of the background and no glass: the background is a field of soft gradients that a blur would not change, and the cards sit
+ * directly on it, so it moves and changes its colours behind them by itself, at no cost. (A picture of it made for the cards, drawn in the page, made the
+ * page's whole recorded layer again at every step of the drift: 6 ms a frame.)
  */
 @Composable
 fun Modifier.frostedCard(shape: CornerBasedShape): Modifier {
@@ -186,68 +182,16 @@ fun Modifier.frostedCard(shape: CornerBasedShape): Modifier {
         return background(Color.White.copy(alpha = 0.10f), shape).border(GLASS_EDGE_WIDTH, Color.White.copy(alpha = 0.11f), shape)
     }
     val veil = com.ikko.aura.ui.wispmenu.render.FrostStill.veil
-    val colours = rememberFrostColours()
     return this
         .clip(shape)
         .drawBehind {
-            drawRect(FrostCharcoal.copy(alpha = veil))
-            drawRect(colours.tint.value.copy(alpha = CARD_TINT_ALPHA))
-            if (colours.rim.value.alpha > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), colours.rim.value, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+            drawRect(FrostCharcoal.copy(alpha = veil + CARD_VEIL_EXTRA))
+            drawOutline(shape.createOutline(size, layoutDirection, this), Color.White.copy(alpha = 0.10f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
         }
 }
 
-/** How much of the background's colour the cards' veil carries, and how saturated it is (the frost's own is 1.8). */
-private const val CARD_TINT_ALPHA = 0.30f
-private const val CARD_TINT_SATURATION = 2.4f
-
-/** A colour with its saturation multiplied (the luminance weights of Android's saturation matrix), kept in range. */
-private fun saturatedColour(c: Color, amount: Float): Color {
-    val l = 0.213f * c.red + 0.715f * c.green + 0.072f * c.blue
-    return Color(
-        (l + (c.red - l) * amount).coerceIn(0f, 1f),
-        (l + (c.green - l) * amount).coerceIn(0f, 1f),
-        (l + (c.blue - l) * amount).coerceIn(0f, 1f),
-    )
-}
-
-/**
- * The colours the frosted surfaces take from the background: [tint], one of its colours with its saturation pushed up (the cards' veil carries it), and
- * [rim], the same hue lighter (their outline). The outline was white at a tenth: over a brown, a red or a blue it was a grey line of another material
- * than the surface it edged. Both change as the background does (see [BackgroundLook]).
- */
-internal class FrostColours(val tint: androidx.compose.runtime.State<Color>, val rim: androidx.compose.runtime.State<Color>)
-
-@Composable
-internal fun rememberFrostColours(): FrostColours {
-    // What the background is lit with, and its fade (see BackgroundLook): the surface changes colour as the background does, and not with the theme of the
-    // page that was just left. Where there is no root to say (the player), the page's theme, else the track's.
-    val look = com.ikko.aura.ui.theme.LocalBackgroundLook.current?.value
-    val theme = look?.theme ?: com.ikko.aura.ui.theme.LocalPageTheme.current.value ?: com.ikko.aura.ui.theme.LocalNowPlayingTheme.current
-    val targets = remember(theme) {
-        val colourful = theme !== AlbumTheme.Neutral && theme.hue != null
-        val tint = saturatedColour(meshColoursOf(theme.accent, theme.glows, colourful).second[2], CARD_TINT_SATURATION)
-        tint to rimOf(tint)
-    }
-    val spec = tween<Color>(look?.fadeMs ?: MeshFade.TRACK)
-    val tint = androidx.compose.animation.animateColorAsState(targets.first, spec, label = "frost-tint")
-    val rim = androidx.compose.animation.animateColorAsState(targets.second, spec, label = "frost-rim")
-    return remember { FrostColours(tint, rim) }
-}
-
-/** The outline colour alone, for what is drawn beside the frosted surfaces (the ring of a cover on a card). */
-@Composable
-fun rememberFrostRim(): androidx.compose.runtime.State<Color> = rememberFrostColours().rim
-
-/** The tint's hue, lighter and with a limited saturation, and translucent: a line that is a light version of the surface it edges. None at all by default (see FrostStill.rim). */
-private fun rimOf(tint: Color): Color {
-    val hsl = FloatArray(3)
-    androidx.core.graphics.ColorUtils.colorToHSL(tint.toArgb(), hsl)
-    val lit = Color(androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(hsl[0], hsl[1].coerceIn(0.25f, 0.7f), RIM_LIGHTNESS)))
-    return lit.copy(alpha = RIM_ALPHA * com.ikko.aura.ui.wispmenu.render.FrostStill.rim)
-}
-
-private const val RIM_LIGHTNESS = 0.64f
-private const val RIM_ALPHA = 0.30f
+/** The cards let the background through, so their veil is stronger than the frost's, which covers a picture of it. */
+private const val CARD_VEIL_EXTRA = 0.14f
 
 /**
  * A liquid-glass panel with its content sitting *on* it rather than *inside* it. Always live glass:

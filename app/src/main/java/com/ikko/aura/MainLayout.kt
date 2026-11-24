@@ -719,7 +719,6 @@ fun MainLayout() {
     val pillBackdrop = rememberLayerBackdrop()
     val headerSlot = remember { androidx.compose.runtime.mutableStateOf<(@Composable () -> Unit)?>(null) }
     val buttonsSlot = remember { androidx.compose.runtime.mutableStateOf<(@Composable () -> Unit)?>(null) }
-    val backgroundLook = remember { androidx.compose.runtime.mutableStateOf<com.ikko.aura.ui.theme.BackgroundLook?>(null) }
     val immersiveBackdrop = rememberLayerBackdrop()
     val pageMotion = rememberPageMotion(AuraDestination.topLevelRoutes.size)
     val headerScrimAlpha = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
@@ -958,7 +957,6 @@ fun MainLayout() {
             LocalHeaderScrimAlpha provides headerScrimAlpha,
             LocalHeaderSlot provides headerSlot,
             LocalButtonsSlot provides buttonsSlot,
-            com.ikko.aura.ui.theme.LocalBackgroundLook provides backgroundLook,
             LocalNowPlayingMesh provides backdrop.meshColors,
             com.ikko.aura.ui.theme.LocalNowPlayingTheme provides backdrop.theme,
             com.ikko.aura.ui.theme.LocalAmoledBackgroundEnabled provides amoledBackgroundEnabled,
@@ -1028,7 +1026,6 @@ fun MainLayout() {
             // Nothing played (a fresh start, a profile that was reset) and no page with a cover of its own: the app's own colours, not grey.
             if (!backdrop.hasTrack && found === AlbumTheme.Neutral) AlbumTheme.Default else found
         }
-        androidx.compose.runtime.SideEffect { backgroundLook.value = com.ikko.aura.ui.theme.BackgroundLook(currentTheme, meshFadeMs) }
         val ectoPalette = remember(currentTheme) {
             val neutral = currentTheme === AlbumTheme.Neutral || currentTheme.hue == null
             val (h, sat) = com.ikko.aura.ui.components.hueAndSaturation(currentTheme.accent)

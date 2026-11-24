@@ -70,7 +70,6 @@ import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.heroRipple
 import com.ikko.aura.ui.components.frostedCard
-import com.ikko.aura.ui.components.rememberFrostRim
 import com.ikko.aura.ui.theme.AuraFontFamily
 import com.ikko.aura.ui.theme.CupertinoIcons
 import com.ikko.aura.ui.theme.LocalPlayerPillHeight
@@ -665,7 +664,7 @@ private fun RecentAlbumRect(
         // The cover of the mock-up: its own corners and a fine light ring inside its edge, over the picture.
         Box(
             Modifier.size(u * 130f).heroAnchor(heroKey, coverAnchor).clip(coverShape)
-                .then(rememberFrostRim().value.let { ring -> if (ring.alpha > 0f) Modifier.border(u * 1f, ring, coverShape) else Modifier }),
+                .border(u * 1f, Color.White.copy(alpha = 0.3f), coverShape),
         ) {
             AlbumArt(
                 uri = album.artworkUri,

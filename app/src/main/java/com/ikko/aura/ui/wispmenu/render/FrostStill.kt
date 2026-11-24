@@ -47,17 +47,6 @@ internal object FrostStill {
     }.getOrDefault(.20f)
   }
 
-  /**
-   * How much of its outline the frosted surfaces (the bar, the mini player, the cards, the buttons) keep, as a fraction of the tinted outline: 0 for
-   * none (the default), 1 for the whole of it; `adb shell setprop debug.wisp.rim 100` (percent) to put it back, then start the app again.
-   */
-  val rim: Float by lazy {
-    runCatching {
-      val properties = Class.forName("android.os.SystemProperties")
-      (properties.getMethod("get", String::class.java, String::class.java).invoke(null, "debug.wisp.rim", "0") as String).toInt() / 100f
-    }.getOrDefault(0f)
-  }
-
   /** Takes the still of [window] and hands it to [done] on the main thread (null when the window could not be copied). */
   fun capture(window: Window, density: Float, done: (Bitmap?) -> Unit) {
     val decor = window.decorView
