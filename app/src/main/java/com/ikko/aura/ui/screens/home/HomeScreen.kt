@@ -665,7 +665,7 @@ private fun RecentAlbumRect(
         // The cover of the mock-up: its own corners and a fine light ring inside its edge, over the picture.
         Box(
             Modifier.size(u * 130f).heroAnchor(heroKey, coverAnchor).clip(coverShape)
-                .border(u * 1f, rememberFrostRim().value, coverShape),
+                .then(rememberFrostRim().value.let { ring -> if (ring.alpha > 0f) Modifier.border(u * 1f, ring, coverShape) else Modifier }),
         ) {
             AlbumArt(
                 uri = album.artworkUri,

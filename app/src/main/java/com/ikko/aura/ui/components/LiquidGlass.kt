@@ -164,7 +164,7 @@ internal fun Modifier.frostedGlass(shape: CornerBasedShape, backdrop: com.ikko.a
         onDrawSurface = { drawRect(FrostCharcoal.copy(alpha = veil)) },
         onDrawFront = {
             val outline = shape.createOutline(size, layoutDirection, this)
-            drawOutline(outline, rim.value, style = androidx.compose.ui.graphics.drawscope.Stroke(width = rimPx * 2f))
+            if (rim.value.alpha > 0f) drawOutline(outline, rim.value, style = androidx.compose.ui.graphics.drawscope.Stroke(width = rimPx * 2f))
         },
         backdropScale = FROST_SCALE,
         isolate = false,
@@ -192,7 +192,7 @@ fun Modifier.frostedCard(shape: CornerBasedShape): Modifier {
         .drawBehind {
             drawRect(FrostCharcoal.copy(alpha = veil))
             drawRect(colours.tint.value.copy(alpha = CARD_TINT_ALPHA))
-            drawOutline(shape.createOutline(size, layoutDirection, this), colours.rim.value, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
+            if (colours.rim.value.alpha > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), colours.rim.value, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
         }
 }
 
@@ -238,12 +238,12 @@ internal fun rememberFrostColours(): FrostColours {
 @Composable
 fun rememberFrostRim(): androidx.compose.runtime.State<Color> = rememberFrostColours().rim
 
-/** The tint's hue, lighter and with a limited saturation, and translucent: a line that is a light version of the surface it edges. */
+/** The tint's hue, lighter and with a limited saturation, and translucent: a line that is a light version of the surface it edges. None at all by default (see FrostStill.rim). */
 private fun rimOf(tint: Color): Color {
     val hsl = FloatArray(3)
     androidx.core.graphics.ColorUtils.colorToHSL(tint.toArgb(), hsl)
     val lit = Color(androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(hsl[0], hsl[1].coerceIn(0.25f, 0.7f), RIM_LIGHTNESS)))
-    return lit.copy(alpha = RIM_ALPHA)
+    return lit.copy(alpha = RIM_ALPHA * com.ikko.aura.ui.wispmenu.render.FrostStill.rim)
 }
 
 private const val RIM_LIGHTNESS = 0.64f
