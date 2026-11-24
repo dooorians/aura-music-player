@@ -171,29 +171,6 @@ internal fun Modifier.frostedGlass(shape: CornerBasedShape, backdrop: com.ikko.a
 }
 
 /**
- * A card of a page, frosted as the mini player and the search bar are: a veil of the menus' charcoal over what is behind it, which shows through, and a
- * hairline rim. No picture of the background and no glass: the background is a field of soft gradients that a blur would not change, and the cards sit
- * directly on it, so it moves and changes its colours behind them by itself, at no cost. (A picture of it made for the cards, drawn in the page, made the
- * page's whole recorded layer again at every step of the drift: 6 ms a frame.)
- */
-@Composable
-fun Modifier.frostedCard(shape: CornerBasedShape): Modifier {
-    if (LocalAuraBatterySaver.current) {
-        return background(Color.White.copy(alpha = 0.10f), shape).border(GLASS_EDGE_WIDTH, Color.White.copy(alpha = 0.11f), shape)
-    }
-    val veil = com.ikko.aura.ui.wispmenu.render.FrostStill.veil
-    return this
-        .clip(shape)
-        .drawBehind {
-            drawRect(FrostCharcoal.copy(alpha = veil + CARD_VEIL_EXTRA))
-            drawOutline(shape.createOutline(size, layoutDirection, this), Color.White.copy(alpha = 0.10f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()))
-        }
-}
-
-/** The cards let the background through, so their veil is stronger than the frost's, which covers a picture of it. */
-private const val CARD_VEIL_EXTRA = 0.14f
-
-/**
  * A liquid-glass panel with its content sitting *on* it rather than *inside* it. Always live glass:
  * there is no flat stand-in phase, because the player no longer slides — see AuraMotion.sheetEnter.
  *

@@ -287,13 +287,6 @@ fun Modifier.wispGlass(
         )
 }
 
-/** The swell of a pressed surface (see [rememberWispJelly]), for a surface that is not the lens of glass (a frosted one). */
-@Composable
-fun Modifier.wispJellyDeform(jelly: WispJelly): Modifier {
-    val density = LocalDensity.current
-    return this.graphicsLayer { deform(jelly, density) }
-}
-
 /**
  * A glass button: the glass of the repository, its swell and light, the touch, and the semantics of a button. Put the glyph inside it; give
  * it a size. [onClick] is called when the finger is let go on it.
@@ -314,9 +307,7 @@ fun Modifier.wispGlassButton(
             role = Role.Button
             onClick { if (enabled) { onClick(); true } else false }
         }
-        // Frosted, as the search bar, the mini player and the cards are (its swell and its touch kept); only a filled button (the page's accent) is
-        // still the lens of glass over its face.
-        .then(if (flat) Modifier.wispGlass(shape, jelly, backdrop, flat = true, flatFill = flatFill) else Modifier.wispJellyDeform(jelly).frostedCard(shape))
+        .wispGlass(shape, jelly, backdrop, flat = flat, flatFill = flatFill)
         .wispGlassTouch(jelly, enabled, onClick)
 }
 

@@ -37,9 +37,7 @@ fun GlassButtonGroup(modifier: Modifier = Modifier, content: @Composable RowScop
             Modifier
                 .matchParentSize()
                 .padding(vertical = u * 12f)
-                // Frosted as the search bar beside it is: what is behind it blurred wide and saturated under a light veil, no lens.
-                .wispJellyDeform(jelly)
-                .liquidGlass(CircleShape, dropShadow = false, edge = false, lensScale = 0f, frost = true),
+                .wispGlass(CircleShape, jelly, backdrop = LocalAuraBackdrop.current),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             CompositionLocalProvider(LocalGroupJelly provides jelly) { content() }

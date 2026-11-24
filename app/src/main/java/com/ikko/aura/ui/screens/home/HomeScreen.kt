@@ -69,7 +69,6 @@ import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.heroRipple
-import com.ikko.aura.ui.components.frostedCard
 import com.ikko.aura.ui.theme.AuraFontFamily
 import com.ikko.aura.ui.theme.CupertinoIcons
 import com.ikko.aura.ui.theme.LocalPlayerPillHeight
@@ -636,8 +635,9 @@ private fun RecentAlbumRect(
         modifier
             .height(u * 150f)
             .heroRipple(heroKey)
-            // Frosted, as the mini player and the search bar are.
-            .frostedCard(shape)
+            // The tint of the buttons' glass (the page lifted by a light veil, a fine light rim), without its lens.
+            .background(Color.White.copy(alpha = 0.10f), shape)
+            .border(u * 1.5f, Color.White.copy(alpha = 0.11f), shape)
             .clip(shape)
             .combinedClickable(
                 onClick = {

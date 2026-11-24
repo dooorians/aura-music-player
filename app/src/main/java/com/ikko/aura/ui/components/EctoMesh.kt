@@ -213,16 +213,10 @@ fun EctoMesh(
     }
     if (snapshot != null && android.os.Build.VERSION.SDK_INT >= 33) {
         androidx.compose.runtime.LaunchedEffect(snapshot) {
-            // The clock is part of what is emitted, not only read: a read whose value goes nowhere can be dropped by the compiler (it was, in the
-            // release build, and the flow then woke only for a change of colours, never for the drift). Taken here, after the frame that moved the
-            // drift, the picture costs a frame of its own (a few milliseconds) but not the 5 ms it added to the frame when taken inside it.
-            androidx.compose.runtime.snapshotFlow { Pair(MeshClock.seconds.floatValue, listOf(ground, m0, m1, m2, m3, m4)) }.collectLatest { (_, seen) ->
-                if (seen == snapshot.shownColours) {
-                    // Steady colours: the drift's picture, about every second step of the drift (see MeshSnapshot.EVERY_MS).
-                    if (!MeshSnapshot.due(android.os.SystemClock.uptimeMillis(), snapshot.lastMs, false)) return@collectLatest
-                    takePictureNow(false)
-                    return@collectLatest
-                }
+            // The picture is taken when the colours change (the glass looks through it, and a lens over a picture that moved thirty times a second is
+            // a shader run again that often): not at every step of the drift.
+            androidx.compose.runtime.snapshotFlow { listOf(ground, m0, m1, m2, m3, m4) }.collectLatest { seen ->
+                if (seen == snapshot.shownColours) return@collectLatest
                 // The colours are on the move (or are not yet shown): a picture every few frames, and the last one is always taken. It was dropped
                 // when it fell inside that interval, and nothing took it again once the colours had stopped: the glass kept looking through a colour
                 // half way from the page that had just been left (a brown album page, and a bar and a mini player brown over a grey Home).
