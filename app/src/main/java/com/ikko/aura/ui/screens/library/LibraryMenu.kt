@@ -118,15 +118,18 @@ internal fun LibraryRoot(
     rowBounds: MutableMap<LibraryFilter, Rect>,
     /** Where each row is, for the trip a page starts from it: what is on the menu steps back and clears from the touched row. */
     rowAnchors: MutableMap<LibraryFilter, HeroAnchor>,
-    scrollState: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState(),
 ) {
     val u = designUnit()
-    Box(Modifier.fillMaxSize()) {
+    // The rows share the room between the header and the mini player: all of them are on the screen, and the menu does not scroll. They are 148 at
+    // most (what there is room for when nothing plays), and the room that is left is cut among them when the mini player is up.
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    val top = u * 212f
+    val bottom = com.ikko.aura.ui.theme.LocalPlayerPillHeight.current + u * 24f
+    val rowHeight = ((maxHeight - top - bottom) / counts.size.coerceAtLeast(1)).coerceIn(u * 96f, u * 148f)
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(top = u * 212f, bottom = com.ikko.aura.ui.theme.LocalPlayerPillHeight.current + u * 24f),
+            .padding(top = top, bottom = bottom),
     ) {
         val panel = RoundedCornerShape(u * 40f)
         Column(
@@ -141,7 +144,7 @@ internal fun LibraryRoot(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(u * 148f)
+                        .height(rowHeight)
                         // Each row steps back and clears from the touched one (the nearer first), and comes back from it.
                         .heroRipple()
                         .heroAnchor(libraryTripKey(filter), rowAnchor)
