@@ -515,18 +515,40 @@ fun LibraryScreen(
                     if (scanning) {
                         ScanningState()
                     } else {
-                        LibraryRoot(
-                            counts = counts,
-                            recent = uiState.recentlyAdded,
-                            navController = navController,
-                            onAlbumLongPress = { album ->
-                                context.show(LibraryContextTarget.AlbumTarget(album, uiState.tracks.filter { it.albumId == album.id }))
-                            },
-                            onOpen = ::openPage,
-                            rowBounds = rowBounds,
-                            rowAnchors = rowAnchors,
-                            scrollState = rootScrollState,
-                        )
+                        if (LIBRARY_STYLE == LibraryStyle.TILES) {
+                            val favorites = playlists.firstOrNull { it.isFavorites }
+                            LibraryTilesRoot(
+                                counts = counts,
+                                favorites = favorites,
+                                playlists = playlists,
+                                customArtworks = customArtworks,
+                                tracksById = tracksById,
+                                artists = uiState.artists,
+                                albums = uiState.recentlyAdded,
+                                onOpen = ::openPage,
+                                // Favoris is a playlist like the others; before the first heart there is none, and the playlists' page is shown.
+                                onOpenFavorites = {
+                                    if (favorites != null) navController.navigate(AuraDestination.PlaylistPattern.route(favorites.id.toString()))
+                                    else openPage(LibraryFilter.PLAYLISTS, androidx.compose.ui.geometry.Rect.Zero)
+                                },
+                                rowBounds = rowBounds,
+                                rowAnchors = rowAnchors,
+                                scrollState = rootScrollState,
+                            )
+                        } else {
+                            LibraryRoot(
+                                counts = counts,
+                                recent = uiState.recentlyAdded,
+                                navController = navController,
+                                onAlbumLongPress = { album ->
+                                    context.show(LibraryContextTarget.AlbumTarget(album, uiState.tracks.filter { it.albumId == album.id }))
+                                },
+                                onOpen = ::openPage,
+                                rowBounds = rowBounds,
+                                rowAnchors = rowAnchors,
+                                scrollState = rootScrollState,
+                            )
+                        }
                     }
                 }
             }

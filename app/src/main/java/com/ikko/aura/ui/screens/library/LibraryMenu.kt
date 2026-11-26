@@ -115,14 +115,28 @@ private const val LIBRARY_LABEL_SCALE = 1f
  */
 private const val LIBRARY_TEXT_LIFT = 2.5f
 
-/**
- * Which of the two menus the library shows. Both are kept, to go from one to the other by this alone.
- * - false (in use): Morceaux, Albums, Artistes, Playlists and Genres as rows of [LIBRARY_ROW_HEIGHT], then the albums added last under them; the page
- *   scrolls.
- * - true: six rows ("Ajoutés récemment" one of them, a page of its own) on one screen, sharing what is between the search bar's foot and the mini
- *   player's top (see LocalMiniPlayerTop); it does not scroll, unless the rows were to be under [LIBRARY_ROW_MIN].
- */
-private const val LIBRARY_ONE_SCREEN = false
+/** The menus the library can show. All are kept, to go from one to another by [LIBRARY_STYLE] alone. */
+internal enum class LibraryStyle {
+    /**
+     * Morceaux, Albums, Artistes, Playlists and Genres as rows of [LIBRARY_ROW_HEIGHT], then the albums added last under them; the page scrolls.
+     */
+    LIST,
+
+    /**
+     * Six rows ("Ajoutés récemment" one of them, a page of its own) on one screen, sharing what is between the search bar's foot and the mini player's
+     * top (see LocalMiniPlayerTop); it does not scroll, unless the rows were to be under [LIBRARY_ROW_MIN].
+     */
+    ONE_SCREEN,
+
+    /** Tiles of glass, two by two (see [LibraryTilesRoot]). */
+    TILES,
+}
+
+/** The one in use. */
+internal val LIBRARY_STYLE = LibraryStyle.TILES
+
+/** Of [LibraryRoot]'s two forms, the rows' (see [LibraryStyle]). */
+private val LIBRARY_ONE_SCREEN get() = LIBRARY_STYLE == LibraryStyle.ONE_SCREEN
 
 /** A row of the menu, in design px. */
 private const val LIBRARY_ROW_HEIGHT = 148f
@@ -134,7 +148,7 @@ private const val RECENT_GAP = 12f
 private const val LIBRARY_ROW_MIN = 112f
 
 /**
- * The library's menu: its entries, each with its count and a chevron, and (see [LIBRARY_ONE_SCREEN]) "Ajoutés récemment" - the albums that arrived
+ * The library's menu as rows: its entries, each with its count and a chevron, and (see [LibraryStyle]) "Ajoutés récemment" - the albums that arrived
  * last, in three columns - under them. No card round it: the words are translucent over the mesh. The rows' content starts and ends as far in as the
  * search bar's does (the glyphs under the mascot, the chevrons as far from the other edge), while each row is touched on the page's whole width between
  * its margins. The pages open from their row ([onOpen] gives the row's bounds in the window); Genres (and "Ajoutés récemment" as a row) are screens of
