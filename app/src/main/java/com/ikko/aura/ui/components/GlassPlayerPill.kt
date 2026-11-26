@@ -82,7 +82,9 @@ private val PillShape = RoundedCornerShape(16.dp)
 // Proportions taken from iOS's mini player, scaled to this screen's width (the two are the same
 // width once the screen margins are the same fraction of it, which is what makes the ratios carry
 // over): a capsule 46dp tall, artwork 30dp, text set at 12sp.
-private val PILL_HEIGHT = 64.dp
+internal val PILL_HEIGHT = 64.dp
+/** How far above the screen's foot (over the navigation bar's inset) the floating mini player stands. */
+internal val MINI_PLAYER_FOOT_GAP = 10.dp
 private val ART_SIZE = 50.dp
 private val ART_SHAPE = RoundedCornerShape(12.dp)
 // 7 dp rather than the spec's 5: at 5 the cover's corners ran into the curve of the pill's end and were

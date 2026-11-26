@@ -60,6 +60,7 @@ import com.ikko.aura.ui.components.HeroAnchor
 import com.ikko.aura.ui.components.HeroState
 import com.ikko.aura.ui.components.HeroText
 import com.ikko.aura.ui.components.LocalHero
+import com.ikko.aura.ui.components.PageHeader
 import com.ikko.aura.ui.components.ProvideTabEntry
 import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
@@ -105,6 +106,19 @@ internal fun libraryTripKey(filter: LibraryFilter): String = when (filter) {
 /** The trip key of the library's page that is up, for what is on it: its header and its rows rest while that trip does. */
 internal val LocalLibraryPageKey = compositionLocalOf<String?> { null }
 
+/** The size of the menu's labels, as a share of the design's: 1 for the design's own, 0.87f for the variant with labels about 13 % smaller. */
+private const val LIBRARY_LABEL_SCALE = 1f
+
+/**
+ * The words are lifted by this (design px): the font's line box sets its capitals under its middle, which left more room over the first row's words
+ * than under the last row's, and set the words under their glyphs.
+ */
+private const val LIBRARY_TEXT_LIFT = 2.5f
+
+/** Under this height a row (design px), the rows are too many to share the screen: each takes [LIBRARY_ROW_HEIGHT] and the list scrolls. */
+private const val LIBRARY_ROW_MIN = 112f
+private const val LIBRARY_ROW_HEIGHT = 148f
+
 /**
  * The library's menu: Morceaux, Albums, Artistes, Playlists, "Ajoutés récemment" (the albums that arrived last) and "Genres", each with its count and a
  * chevron. No card round it: the words are translucent over the mesh (white at its own alpha, added to it). The pages open from their row ([onOpen]
@@ -118,24 +132,31 @@ internal fun LibraryRoot(
     rowBounds: MutableMap<LibraryFilter, Rect>,
     /** Where each row is, for the trip a page starts from it: what is on the menu steps back and clears from the touched row. */
     rowAnchors: MutableMap<LibraryFilter, HeroAnchor>,
+    /** Used only when the rows are too many for the screen (see below). */
+    scrollState: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState(),
 ) {
     val u = designUnit()
-    // The rows share the room between the header and the mini player: all of them are on the screen, and the menu does not scroll. They are 148 at
-    // most (what there is room for when nothing plays), and the room that is left is cut among them when the mini player is up.
+    // The list fills what is between the search bar's foot and the mini player's top, edge to edge: its rows share that height equally, so the room
+    // over the first one's words is the room under the last one's. Where they would be too many to fit, they take a fixed height and the list scrolls.
+    // Its content starts and ends as far in as the bar's own does (the glyphs under the mascot, the chevrons as far from the other edge), while each
+    // row is touched on the page's whole width between its margins.
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-    val top = u * 212f
-    val bottom = com.ikko.aura.ui.theme.LocalPlayerPillHeight.current + u * 24f
-    val rowHeight = ((maxHeight - top - bottom) / counts.size.coerceAtLeast(1)).coerceIn(u * 96f, u * 148f)
+    val top = u * (PageHeader.BAR_TOP + PageHeader.BAR_HEIGHT)
+    val bottom = com.ikko.aura.ui.theme.LocalMiniPlayerTop.current
+    val shared = (maxHeight - top - bottom) / counts.size.coerceAtLeast(1) >= u * LIBRARY_ROW_MIN
     Column(
         Modifier
             .fillMaxSize()
-            .padding(top = top, bottom = bottom),
+            // The room left out is outside the scroll, so that a list that scrolls is cut at the bar and at the player, and never passes under them.
+            .padding(top = top, bottom = bottom)
+            .then(if (shared) Modifier else Modifier.verticalScroll(scrollState)),
     ) {
         val panel = RoundedCornerShape(u * 40f)
         Column(
             Modifier
-                .padding(horizontal = u * 40f)
+                .padding(horizontal = u * PageHeader.MARGIN)
                 .fillMaxWidth()
+                .then(if (shared) Modifier.weight(1f) else Modifier)
                 .clip(panel),
         ) {
             counts.forEachIndexed { i, (filter, count) ->
@@ -144,7 +165,7 @@ internal fun LibraryRoot(
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(rowHeight)
+                        .then(if (shared) Modifier.weight(1f) else Modifier.height(u * LIBRARY_ROW_HEIGHT))
                         // Each row steps back and clears from the touched one (the nearer first), and comes back from it.
                         .heroRipple()
                         .heroAnchor(libraryTripKey(filter), rowAnchor)
@@ -152,12 +173,12 @@ internal fun LibraryRoot(
                         .clickable { onOpen(filter, bounds[0]) },
                 ) {
                     Row(
-                        // No margin of their own: the words start on the page's margin and the chevrons end on it.
-                        Modifier.fillMaxSize(),
+                        // In from the page's margin as far as the search bar's content is, on both sides.
+                        Modifier.fillMaxSize().padding(horizontal = u * PageHeader.BAR_CONTENT_START),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(u * 32f),
                     ) {
-                        // The row's icon, in a 58 box on the page's margin, translucent like the words.
+                        // The row's icon, in a 58 box on that inset, translucent like the words.
                         // Each glyph has its own empty margin in its drawing: it is moved left by that much (measured on the
                         // device) so that the glyph itself starts on the page's margin, as the title does.
                         Box(Modifier.size(u * 58f).offset(x = -u * filterIconInset(filter)), contentAlignment = Alignment.Center) {
@@ -168,17 +189,18 @@ internal fun LibraryRoot(
                         }
                         // Translucent, as the page's title: white at its own alpha, added to the mesh (its vibrancy).
                         Text(
-                            filterLabel(filter), color = com.ikko.aura.ui.theme.rememberListInk().title, style = ts(54f, 62f, FontWeight.Bold),
-                            maxLines = 1, modifier = Modifier.weight(1f),
+                            filterLabel(filter), color = com.ikko.aura.ui.theme.rememberListInk().title,
+                            style = ts(54f * LIBRARY_LABEL_SCALE, 62f * LIBRARY_LABEL_SCALE, FontWeight.Bold),
+                            maxLines = 1, modifier = Modifier.weight(1f).offset(y = -u * LIBRARY_TEXT_LIFT),
                         )
                         Text(
                             java.text.NumberFormat.getIntegerInstance(java.util.Locale.FRANCE).format(count),
                             color = com.ikko.aura.ui.theme.rememberListInk().secondary,
                             style = ts(38f, 46f, FontWeight.SemiBold).copy(fontFeatureSettings = "tnum"),
-                            maxLines = 1, modifier = Modifier,
+                            maxLines = 1, modifier = Modifier.offset(y = -u * LIBRARY_TEXT_LIFT),
                         )
                         // The chevron's own margin to the right is taken off the same way: its tip ends on the page's right margin.
-                        Box(Modifier.width(u * 34f).offset(x = u * 11f), contentAlignment = Alignment.Center) {
+                        Box(Modifier.width(u * 34f).offset(x = u * 9f), contentAlignment = Alignment.Center) {
                             Icon(
                                 CupertinoIcons.ChevronRight, null,
                                 tint = com.ikko.aura.ui.theme.rememberListInk().meta, modifier = Modifier.size(u * 46f),
@@ -194,11 +216,11 @@ internal fun LibraryRoot(
 
 /** How far, in design px, each icon's drawing sits in from the left edge of its box. */
 internal fun filterIconInset(filter: LibraryFilter): Float = when (filter) {
-    LibraryFilter.TRACKS -> 13f
-    LibraryFilter.ALBUMS -> 7f
-    LibraryFilter.ARTISTS -> 8f
-    LibraryFilter.PLAYLISTS -> 3f
-    LibraryFilter.RECENT -> 6f
+    LibraryFilter.TRACKS -> 15f
+    LibraryFilter.ALBUMS -> 9f
+    LibraryFilter.ARTISTS -> 10f
+    LibraryFilter.PLAYLISTS -> 6f
+    LibraryFilter.RECENT -> 8f
     LibraryFilter.GENRES -> 6f
 }
 

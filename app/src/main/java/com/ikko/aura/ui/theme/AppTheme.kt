@@ -58,6 +58,13 @@ val LocalNowPlayingTheme = compositionLocalOf<com.ikko.aura.ui.components.AlbumT
  */
 val LocalPlayerPillHeight = compositionLocalOf { 0.dp }
 
+/**
+ * Where the top of what covers a page's foot really is, from the page's foot: the floating mini player's own top (its height, over its gap and the
+ * navigation bar's inset), the navigation bar alone when nothing plays, nothing when the player is docked (the page ends above it). [LocalPlayerPillHeight]
+ * is the room a scrolling list leaves under its last row, with some air: this is the edge itself, for what must fill the page down to it.
+ */
+val LocalMiniPlayerTop = compositionLocalOf { 0.dp }
+
 private val AuraDarkColorScheme = darkColorScheme(
     primary = AuraColors.AccentPink,
     secondary = AuraColors.AccentPurple,

@@ -50,6 +50,10 @@ object PageHeader {
     const val TAB_LINE = 50f
     const val TAB_GAP = 40f
     const val MARGIN = 40f
+    /** The search bar: where its top is, how high it is, and how far in from its left edge its content (the mascot) starts. */
+    const val BAR_TOP = 112f
+    const val BAR_HEIGHT = 96f
+    const val BAR_CONTENT_START = 26f
     /** Shuffle / sort: a 112 px touch area around a 54 px glyph, centred on the tabs' line. */
     const val ACTION = 112f
     const val ACTION_GLYPH = 54f
@@ -88,11 +92,11 @@ fun CommonHeader(
     Box(modifier.fillMaxWidth().height(u * 236f)) {
         Row(
             Modifier
-                .offset(x = u * 40f, y = u * 112f)
+                .offset(x = u * PageHeader.MARGIN, y = u * PageHeader.BAR_TOP)
                 .fillMaxWidth()
                 .padding(end = u * 80f)
                 .heroRipple(baseAlpha = groupAlpha, shiftX = shiftX, withFirst = true)
-                .height(u * 96f)
+                .height(u * PageHeader.BAR_HEIGHT)
                 // The glass of the buttons (lens, rim, light), with the mini player's 16 dp corner.
                 .wispGlass(androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)), jelly, backdrop = LocalAuraBackdrop.current)
                 .padding(end = u * 8f),
@@ -109,7 +113,7 @@ fun CommonHeader(
                     onClick { if (enabled) { onSearch(); true } else false }
                 }
                 .wispGlassTouch(jelly, enabled, onSearch)
-                .padding(start = u * 26f),
+                .padding(start = u * PageHeader.BAR_CONTENT_START),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             val shown = mascot.value

@@ -520,6 +520,7 @@ fun LibraryScreen(
                             onOpen = ::openPage,
                             rowBounds = rowBounds,
                             rowAnchors = rowAnchors,
+                            scrollState = rootScrollState,
                         )
                     }
                 }

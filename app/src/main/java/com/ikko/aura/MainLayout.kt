@@ -951,6 +951,12 @@ fun MainLayout() {
         else -> navigationBarHeight
     }
 
+    val miniPlayerTop = when {
+        hasMiniPlayerDock -> 0.dp
+        showsMiniPlayer -> navigationBarHeight + com.ikko.aura.ui.components.MINI_PLAYER_FOOT_GAP + com.ikko.aura.ui.components.PILL_HEIGHT
+        else -> navigationBarHeight
+    }
+
     Surface(color = AuraColors.NonAmoledBlack, modifier = Modifier.fillMaxSize()) {
         PermissionGate {
         CompositionLocalProvider(
@@ -961,6 +967,7 @@ fun MainLayout() {
             com.ikko.aura.ui.theme.LocalNowPlayingTheme provides backdrop.theme,
             com.ikko.aura.ui.theme.LocalAmoledBackgroundEnabled provides amoledBackgroundEnabled,
             LocalPlayerPillHeight provides reservedPillHeight,
+            com.ikko.aura.ui.theme.LocalMiniPlayerTop provides miniPlayerTop,
             LocalAuraBackdrop provides glassBackdrop,
             com.ikko.aura.ui.components.LocalWispBackdrop provides meshSnapshot,
             com.ikko.aura.ui.components.LocalMeshBackdrop provides meshSnapshot,
@@ -1935,7 +1942,7 @@ private fun PlayerPillHost(
                 modifier = modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 10.dp),
+                    .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = com.ikko.aura.ui.components.MINI_PLAYER_FOOT_GAP),
                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
