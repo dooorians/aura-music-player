@@ -428,6 +428,8 @@ fun GlassPlayerPill(
                 },
             ),
     ) {
+        // The glass's edge, lit like Apple's: bright at two corners, a hairline along the sides.
+        Spacer(Modifier.matchParentSize().clip(PillShape).pillEdge(PillShape))
     Row(
         modifier = Modifier.fillMaxSize().padding(start = START_INSET, end = END_INSET),
         verticalAlignment = Alignment.CenterVertically,
