@@ -127,6 +127,9 @@ private const val LIBRARY_ONE_SCREEN = false
 /** A row of the menu, in design px. */
 private const val LIBRARY_ROW_HEIGHT = 148f
 
+/** The room between the last row and the "Ajoutés récemment" under the list, over the row's own (design px). */
+private const val RECENT_GAP = 12f
+
 /** The one-screen menu: under this height a row (design px), the rows are too many to share the screen: they take [LIBRARY_ROW_HEIGHT] and scroll. */
 private const val LIBRARY_ROW_MIN = 112f
 
@@ -238,7 +241,8 @@ internal fun LibraryRoot(
                 "Ajoutés récemment", color = com.ikko.aura.ui.theme.rememberListInk().title, style = ts(46f, 54f, FontWeight.ExtraBold),
                 maxLines = 1,
                 // Goes with the rest of the page when an album is opened from below it (and comes back with it).
-                modifier = Modifier.heroRipple(fast = true).padding(start = u * 40f, top = u * 56f, bottom = u * 24f),
+                // Close under the list: the last row already leaves about 55 under its words (its own height), which 56 more made a hole.
+                modifier = Modifier.heroRipple(fast = true).padding(start = u * 40f, top = u * RECENT_GAP, bottom = u * 24f),
             )
             val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
             // The tiles' inks, and the very ones the words that fly to the page start from.
