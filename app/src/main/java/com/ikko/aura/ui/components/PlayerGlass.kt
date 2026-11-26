@@ -160,24 +160,42 @@ fun Modifier.glassEdge(shape: Shape, strength: Float = 1f, angleDegrees: Float? 
     onDrawBehind { drawOutline(outline, brush, style = Stroke(width = 2 * width)) }
 }
 
+// The edge's line: its strength at the top, along the sides and at the foot, how far in from the top (or the foot) its light reaches as a share of
+// the height, and how many stops draw the curve.
+private const val EDGE_TOP = 0.40f
+private const val EDGE_SIDE = 0.015f
+private const val EDGE_FOOT = 0.20f
+private const val EDGE_REACH = 0.45f
+private const val EDGE_SHEEN = 0.07f
+private const val EDGE_STOPS = 20
+
+/** How much of an end's light is left at [from] that end (a share of the height): all of it at the end, none past [EDGE_REACH], with no corner. */
+private fun edgeFade(from: Float): Float {
+    val left = (1f - from / EDGE_REACH).coerceAtLeast(0f)
+    return left * left
+}
+
 /**
  * The pills' edge, after Apple Music's: a hairline lit along the top and thinning to nothing round the corners and down the
  * sides, a fainter one along the bottom, and a soft sheen just under the top line. Draw it inside a clip to the shape.
  */
 fun Modifier.pillEdge(shape: Shape): Modifier = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
+    // Both lights die away along a curve, with no corner in it. They were straight ramps that stopped at one height, 14 dp under the top, and the eye
+    // reads the corner of a ramp as a line: the light looked cut off across the top of the pill.
     val line = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = 0.40f),
-        0.22f to Color.White.copy(alpha = 0.05f),
-        0.5f to Color.White.copy(alpha = 0.015f),
-        0.8f to Color.White.copy(alpha = 0.05f),
-        1f to Color.White.copy(alpha = 0.20f),
+        *Array(EDGE_STOPS + 1) { i ->
+            val t = i / EDGE_STOPS.toFloat()
+            t to Color.White.copy(alpha = EDGE_SIDE + (EDGE_TOP - EDGE_SIDE) * edgeFade(t) + (EDGE_FOOT - EDGE_SIDE) * edgeFade(1f - t))
+        },
         endY = size.height,
     )
     val sheen = Brush.verticalGradient(
-        0f to Color.White.copy(alpha = 0.07f),
-        1f to Color.Transparent,
-        endY = 14.dp.toPx(),
+        *Array(EDGE_STOPS + 1) { i ->
+            val t = i / EDGE_STOPS.toFloat()
+            t to Color.White.copy(alpha = EDGE_SHEEN * (1f - t) * (1f - t))
+        },
+        endY = 28.dp.toPx(),
     )
     val stroke = Stroke(width = 1.5.dp.toPx())
     onDrawBehind {
