@@ -238,7 +238,9 @@ internal fun LibraryRoot(
 
         if (!LIBRARY_ONE_SCREEN && recent.isNotEmpty()) {
             Text(
-                "Ajoutés récemment", color = com.ikko.aura.ui.theme.rememberListInk().title, style = ts(46f, 54f, FontWeight.ExtraBold),
+                "Ajoutés récemment", color = com.ikko.aura.ui.theme.rememberListInk().title,
+                // Over the rows' 54, so that it reads as the title of what is under it and not as one more line (Home's 46 was lost under them).
+                style = ts(60f, 70f, FontWeight.ExtraBold),
                 maxLines = 1,
                 // Goes with the rest of the page when an album is opened from below it (and comes back with it).
                 // Close under the list: the last row already leaves about 55 under its words (its own height), which 56 more made a hole.
