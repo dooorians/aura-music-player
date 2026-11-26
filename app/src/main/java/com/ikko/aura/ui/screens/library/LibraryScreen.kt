@@ -515,7 +515,28 @@ fun LibraryScreen(
                     if (scanning) {
                         ScanningState()
                     } else {
-                        if (LIBRARY_STYLE == LibraryStyle.TILES) {
+                        if (LIBRARY_STYLE == LibraryStyle.FOLDERS) {
+                            val favorites = playlists.firstOrNull { it.isFavorites }
+                            LibraryFoldersRoot(
+                                counts = counts,
+                                favorites = favorites,
+                                playlists = playlists,
+                                customArtworks = customArtworks,
+                                tracksById = tracksById,
+                                tracks = uiState.tracks,
+                                artists = uiState.artists,
+                                albums = uiState.recentlyAdded,
+                                genres = genres,
+                                onOpen = ::openPage,
+                                onOpenFavorites = {
+                                    if (favorites != null) navController.navigate(AuraDestination.PlaylistPattern.route(favorites.id.toString()))
+                                    else openPage(LibraryFilter.PLAYLISTS, androidx.compose.ui.geometry.Rect.Zero)
+                                },
+                                rowBounds = rowBounds,
+                                rowAnchors = rowAnchors,
+                                scrollState = rootScrollState,
+                            )
+                        } else if (LIBRARY_STYLE == LibraryStyle.TILES) {
                             val favorites = playlists.firstOrNull { it.isFavorites }
                             LibraryTilesRoot(
                                 counts = counts,

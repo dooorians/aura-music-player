@@ -130,10 +130,13 @@ internal enum class LibraryStyle {
 
     /** Tiles of glass, two by two (see [LibraryTilesRoot]). */
     TILES,
+
+    /** Folders, two by two, with their covers standing in them behind a front of frosted glass (see [LibraryFoldersRoot]). */
+    FOLDERS,
 }
 
 /** The one in use. */
-internal val LIBRARY_STYLE = LibraryStyle.TILES
+internal val LIBRARY_STYLE = LibraryStyle.FOLDERS
 
 /** Of [LibraryRoot]'s two forms, the rows' (see [LibraryStyle]). */
 private val LIBRARY_ONE_SCREEN get() = LIBRARY_STYLE == LibraryStyle.ONE_SCREEN
