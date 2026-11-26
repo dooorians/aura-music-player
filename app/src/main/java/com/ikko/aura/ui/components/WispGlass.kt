@@ -199,6 +199,27 @@ private class Recipe(val saturation: Float, val black: Float, val white: Float, 
 private val ControlDark = Recipe(1.3f, .125f, 1.125f, .4f, 0f)
 private val ControlLight = Recipe(1.2f, .4f, 1.03f, 0f, .2f)
 
+/**
+ * The dark glass of the app: what is behind it comes through as 0.125 + [glassDim] times itself (black lifted to 32, white brought down to 121),
+ * measured on iOS over a dark page, where the white words under its bars come out at 119, its grey ones at 79 and its black at 31. The repository's
+ * dark recipe lifts black the same but lets white through at 179 to 185, as bright, nearly, as the words the glass carries.
+ *
+ * `adb shell setprop debug.wisp.glassdim 50` (percent of what comes through) to try another, `0` for the repository's recipe; then start the app again.
+ */
+private val glassDim: Float by lazy {
+    runCatching {
+        val properties = Class.forName("android.os.SystemProperties")
+        (properties.getMethod("get", String::class.java, String::class.java).invoke(null, "debug.wisp.glassdim", "35") as String).toInt() / 100f
+    }.getOrDefault(.35f)
+}
+
+// The colours are pushed less than in the repository's recipe: its 1.3 is on the colour as it comes in, while the light is now cut to a third.
+private const val DARK_GLASS_SATURATION = .8f
+
+private val AppDarkGlass: Recipe by lazy {
+    if (glassDim <= 0f) ControlDark else Recipe(DARK_GLASS_SATURATION, .125f, .125f + glassDim.coerceAtMost(1f), 0f, 0f)
+}
+
 /** What a glass button shows where its backdrop has nothing recorded: the page's dark. */
 private val GROUND = Color(0xFF1A1517)
 
@@ -244,7 +265,7 @@ fun Modifier.wispGlass(
                 val w = size.width
                 val h = size.height
                 val radius = min(shape.topStart.toPx(size, density), min(w, h) / 2f)
-                val recipe = if (dark) ControlDark else ControlLight
+                val recipe = if (dark) AppDarkGlass else ControlLight
                 val extent = min(w, h) / d
                 val innerHeight = min(extent * .25f, 20f) * d
                 val innerAmount = min(extent * .5f, 60f) * d
