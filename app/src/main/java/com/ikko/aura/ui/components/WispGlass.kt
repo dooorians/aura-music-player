@@ -285,6 +285,9 @@ fun Modifier.wispGlass(
             // offscreen layer of its own, which was a second offscreen pass at every redraw of each button (30 a second over the background).
             isolate = false,
         )
+        // The lit line of the edge (see pillEdge), over the glass and under what it carries, on every surface of this glass: the mini player's had
+        // it alone, and the bar and the buttons beside it looked like another glass. A filled button (the page's accent) has its own double rim.
+        .then(if (flat) Modifier else Modifier.pillEdge(shape))
 }
 
 /**
