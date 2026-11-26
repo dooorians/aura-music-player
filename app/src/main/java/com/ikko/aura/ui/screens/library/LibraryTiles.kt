@@ -114,10 +114,12 @@ internal fun LibraryTilesRoot(
         )
     }
 
+    val scrolls = rememberMenuScrolls(scrollState)
+
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
+            .verticalScroll(scrollState, enabled = scrolls)
             .padding(top = u * GRID_TOP, bottom = com.ikko.aura.ui.theme.LocalMiniPlayerTop.current + u * 24f)
             .padding(horizontal = u * PageHeader.MARGIN),
     ) {

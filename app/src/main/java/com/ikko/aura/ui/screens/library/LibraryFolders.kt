@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -73,6 +76,9 @@ import com.ikko.aura.data.model.Track
 import com.ikko.aura.data.playlist.PlaylistSummary
 import com.ikko.aura.ui.components.AlbumArt
 import com.ikko.aura.ui.components.HeroAnchor
+import com.ikko.aura.ui.components.HeroState
+import com.ikko.aura.ui.components.HeroText
+import com.ikko.aura.ui.components.LocalHero
 import com.ikko.aura.ui.components.PageHeader
 import com.ikko.aura.ui.components.PlaylistSquareCover
 import com.ikko.aura.ui.components.designSp
@@ -95,6 +101,85 @@ private const val CARD_TOP = 30f
 private const val CARD_SIDE_TOP = 46f
 private const val CARD_APART = 112f
 private const val CARD_TILT = 7f
+
+/** One cover in a folder: which one ([card], 0 the first), where it stands (design px from the folder's middle and top), and how it moves out. */
+private class Spot(
+    val card: Int,
+    val x: Float,
+    val top: Float,
+    val side: Float,
+    val tilt: Float = 0f,
+    val rise: Float = 22f,
+    val slide: Float = 0f,
+    val turn: Float = 0f,
+    /** Drawn as a record, with the cover as its label. */
+    val disc: Boolean = false,
+)
+
+/** The ways the covers can stand in a folder. */
+private enum class FolderLook(val spots: List<Spot>) {
+    /** A: the middle one higher and over the two at its sides, which lean out. */
+    FAN(
+        listOf(
+            Spot(1, -CARD_APART, CARD_SIDE_TOP, CARD, -CARD_TILT, rise = 18f, slide = -24f, turn = -6.3f),
+            Spot(2, CARD_APART, CARD_SIDE_TOP, CARD, CARD_TILT, rise = 18f, slide = 24f, turn = 6.3f),
+            Spot(0, 0f, CARD_TOP, CARD, rise = 28f),
+        ),
+    ),
+
+    /** B: a deck seen from the front: each one behind smaller and higher, all straight. */
+    DECK(
+        listOf(
+            Spot(2, 0f, 8f, 130f, rise = 7f),
+            Spot(1, 0f, 25f, 156f, rise = 13f),
+            Spot(0, 0f, 45f, 184f, rise = 20f),
+        ),
+    ),
+
+    /** C: side by side, straight, as on a shelf. */
+    SHELF(
+        listOf(
+            Spot(1, -146f, 46f, 138f, rise = 22f, slide = -6f),
+            Spot(2, 146f, 46f, 138f, rise = 22f, slide = 6f),
+            Spot(0, 0f, 46f, 138f, rise = 28f),
+        ),
+    ),
+
+    /** D: climbing from left to right, all leaning the same way, as records flicked through. */
+    STAIRS(
+        listOf(
+            Spot(2, 112f, 30f, 166f, 10f, rise = 28f, slide = 12f, turn = 4f),
+            Spot(1, 0f, 48f, 166f, 4f, rise = 22f, turn = 2f),
+            Spot(0, -112f, 66f, 166f, -2f, rise = 16f, slide = -12f, turn = -2f),
+        ),
+    ),
+
+    /** E: one large cover, and a record coming out of it with the second one for its label. */
+    VINYL(
+        listOf(
+            Spot(1, 86f, 36f, 188f, rise = 16f, slide = 28f, turn = 70f, disc = true),
+            Spot(0, -52f, 32f, 204f, -3f, rise = 26f, slide = -6f, turn = -3f),
+        ),
+    ),
+}
+
+/** The one in use. The others are kept, to go from one to another by this alone (their motion under the finger has not been tried on a phone). */
+private val FOLDER_LOOK = FolderLook.FAN
+
+/** A record: grooves round it, [label] at its middle and the spindle's hole. */
+@Composable
+private fun BoxScope.Record(side: Dp, label: @Composable BoxScope.() -> Unit) {
+    Box(
+        Modifier.fillMaxSize().drawBehind {
+            val r = size.minDimension / 2f
+            for (k in listOf(0.92f, 0.82f, 0.72f, 0.62f, 0.52f)) {
+                drawCircle(Color.White.copy(alpha = 0.09f), radius = r * k, style = Stroke(width = 1.dp.toPx()))
+            }
+        },
+    )
+    Box(Modifier.align(Alignment.Center).size(side * 0.42f).clip(CircleShape)) { label() }
+    Box(Modifier.align(Alignment.Center).size(side * 0.05f).clip(CircleShape).background(Color(0xFF0E0E10)))
+}
 
 /** The veil of the folder's front: the menus' charcoal, over what is behind it blurred. */
 private val FrontVeil = Color(0xFF1C1C1E).copy(alpha = 0.58f)
@@ -160,6 +245,7 @@ internal fun LibraryFoldersRoot(
 ) {
     val u = designUnit()
     fun count(filter: LibraryFilter) = counts.firstOrNull { it.first == filter }?.second ?: 0
+    val scrolls = rememberMenuScrolls(scrollState)
 
     // Three of each, the first in the middle and on top.
     val favoriteTracks = remember(favorites, tracksById) {
@@ -207,18 +293,43 @@ internal fun LibraryFoldersRoot(
         )
     }
 
+    // Favoris is a playlist: it opens by the trip a playlist's tile makes (the name and the count travel to the page, the other folders step back, and
+    // the way back plays it in reverse). Without a trip it only faded, while every other folder moved.
+    val hero = LocalHero.current
+    val favoritesKey = "playlist:${favorites?.id}"
+    val favoritesAnchor = remember { HeroAnchor() }
+    val favoritesTitle = remember { HeroAnchor() }
+    val favoritesSub = remember { HeroAnchor() }
+    val favoritesRadius = with(LocalDensity.current) { 8.dp.toPx() }
+    val titleStyle = folderTitleStyle()
+    val subStyle = folderSubStyle()
+    val ink = com.ikko.aura.ui.theme.rememberListInk()
+    val favoritesCount = many(favorites?.trackCount ?: 0, "titre", "titres")
+    val openFavorites = {
+        if (favorites == null || hero.begin(
+                key = favoritesKey, uri = null, cacheKey = null, cover = favoritesAnchor, radiusPx = favoritesRadius,
+                title = favoritesTitle to HeroText("Favoris", Rect.Zero, titleStyle, ink.title),
+                sub = favoritesSub to HeroText(favoritesCount, Rect.Zero, subStyle, ink.secondary),
+                drawCover = false,
+            )
+        ) onOpenFavorites()
+    }
+
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
+            .verticalScroll(scrollState, enabled = scrolls)
             .padding(top = u * GRID_TOP, bottom = com.ikko.aura.ui.theme.LocalMiniPlayerTop.current + u * 22f)
             .padding(horizontal = u * PageHeader.MARGIN),
         verticalArrangement = Arrangement.spacedBy(u * FOLDER_GAP),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(u * 22f)) {
             Folder(
-                name = "Favoris", subtitle = many(favorites?.trackCount ?: 0, "titre", "titres"), icon = CupertinoIcons.StarFilled,
-                cards = trackCards(favoriteTracks), modifier = Modifier.weight(1f).heroRipple(), onClick = onOpenFavorites,
+                name = "Favoris", subtitle = favoritesCount, icon = CupertinoIcons.StarFilled, cards = trackCards(favoriteTracks),
+                modifier = Modifier.weight(1f).heroRipple(favoritesKey).heroAnchor(favoritesKey, favoritesAnchor),
+                titleModifier = Modifier.heroAnchor(favoritesKey, favoritesTitle, HeroState.ROLE_TITLE),
+                subModifier = Modifier.heroAnchor(favoritesKey, favoritesSub, HeroState.ROLE_SUB),
+                onClick = openFavorites,
             )
             PageFolder(
                 LibraryFilter.PLAYLISTS, Modifier.weight(1f), many(count(LibraryFilter.PLAYLISTS), "playlist", "playlists"), CupertinoIcons.PlaylistMusic,
@@ -270,6 +381,9 @@ private fun Folder(
     modifier: Modifier,
     onClick: () -> Unit,
     round: Boolean = false,
+    /** For the words that travel to the page of what the folder opens. */
+    titleModifier: Modifier = Modifier,
+    subModifier: Modifier = Modifier,
 ) {
     val u = designUnit()
     val density = LocalDensity.current
@@ -310,10 +424,13 @@ private fun Folder(
     Box(
         modifier
             .height(u * FOLDER_HEIGHT)
+            .clickable(interactionSource = source, indication = null) { opened = true; onClick() }
             // Kept as one picture, made again only when something in it moves. Drawn afresh, its curved shapes and its tilted, rounded covers were
-            // worked out again for the six folders at every frame of the screen. (The covers rise within the folder's bounds, which such a layer cuts.)
+            // worked out again for the six folders at every frame of the screen. Such a picture cuts whatever leaves its bounds, so it is taller than
+            // the folder: at the top of their spring the covers rise past the folder's top (the middle artist's photo came out with a flat top).
+            .headroom(u * FOLDER_HEADROOM)
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .clickable(interactionSource = source, indication = null) { opened = true; onClick() },
+            .padding(top = u * FOLDER_HEADROOM),
     ) {
         Box(
             Modifier.fillMaxSize().drawWithContent {
@@ -322,30 +439,32 @@ private fun Folder(
             },
         ) {
             Box(Modifier.fillMaxSize().drawBehind { drawOutline(back.createOutline(size, layoutDirection, this), Color.White.copy(alpha = 0.09f)) })
-            // The two at the sides first, the first of the list last: it is in the middle, over them.
-            val places = listOf(1 to -1, 2 to 1, 0 to 0)
-            for ((index, side) in places) {
-                val card = cards.getOrNull(index) ?: continue
-                val shape = if (round) CircleShape else RoundedCornerShape(u * 24f)
+            // Where each cover stands, from the one at the back to the one on top (see FolderLook).
+            val look = FOLDER_LOOK
+            for (spot in look.spots) {
+                val card = cards.getOrNull(spot.card) ?: continue
+                val shape = if (round || spot.disc) CircleShape else RoundedCornerShape(u * 24f)
                 Box(
                     Modifier
                         .align(Alignment.TopCenter)
-                        .offset(x = u * (CARD_APART * side), y = u * if (side == 0) CARD_TOP else CARD_SIDE_TOP)
-                        .size(u * CARD)
+                        .offset(x = u * spot.x, y = u * spot.top)
+                        .requiredSize(u * spot.side)
                         .graphicsLayer {
-                            // Out of the folder: up, further apart and more tilted, the middle one the highest.
+                            // Out of the folder: up, and as its look has it, further apart and more tilted.
                             val p = out.value
-                            translationY = -(u * if (side == 0) 28f else 18f).toPx() * p
-                            translationX = (u * 24f).toPx() * side * p
-                            rotationZ = CARD_TILT * side * (1f + 0.9f * p)
+                            translationY = -(u * spot.rise).toPx() * p
+                            translationX = (u * spot.slide).toPx() * p
+                            rotationZ = spot.tilt + spot.turn * p
                             val grow = 1f + 0.04f * p
                             scaleX = grow
                             scaleY = grow
                         }
                         .clip(shape)
-                        .background(Color(0xFF2A2A31))
-                        .border(u * 1.5f, Color.White.copy(alpha = 0.28f), shape),
-                ) { card(u * CARD) }
+                        .background(if (spot.disc) Color(0xFF0E0E10) else Color(0xFF2A2A31))
+                        .border(u * 1.5f, Color.White.copy(alpha = if (spot.disc) 0.18f else 0.28f), shape),
+                ) {
+                    if (spot.disc) Record(u * spot.side) { card(u * spot.side) } else card(u * spot.side)
+                }
             }
         }
         Box(
@@ -386,19 +505,8 @@ private fun Folder(
                 },
         ) {
             Column(Modifier.align(Alignment.BottomStart).padding(start = u * 30f, bottom = u * 18f, end = u * 104f)) {
-                Text(
-                    name, color = ink.title,
-                    style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = designSp(42f), lineHeight = designSp(50f)),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    subtitle, color = ink.secondary,
-                    style = TextStyle(
-                        fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = designSp(29f), lineHeight = designSp(36f),
-                        fontFeatureSettings = "tnum",
-                    ),
-                    maxLines = 1,
-                )
+                Text(name, color = ink.title, style = folderTitleStyle(), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = titleModifier)
+                Text(subtitle, color = ink.secondary, style = folderSubStyle(), maxLines = 1, modifier = subModifier)
             }
             Box(
                 Modifier
@@ -411,6 +519,37 @@ private fun Folder(
             ) { Icon(icon, null, tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(u * 36f)) }
         }
     }
+}
+
+/** The room over a folder in its picture, in design px: more than the covers ever rise past its top (the spring's overshoot included). */
+private const val FOLDER_HEADROOM = 28f
+
+/** Makes what is inside [extra] taller than this place, the surplus above it: nothing around moves. */
+private fun Modifier.headroom(extra: Dp): Modifier = this.layout { measurable, constraints ->
+    val surplus = extra.roundToPx()
+    val placeable = measurable.measure(
+        constraints.copy(minHeight = constraints.minHeight + surplus, maxHeight = constraints.maxHeight + surplus),
+    )
+    layout(placeable.width, placeable.height - surplus) { placeable.place(0, -surplus) }
+}
+
+@Composable
+private fun folderTitleStyle(): TextStyle =
+    TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = designSp(42f), lineHeight = designSp(50f))
+
+@Composable
+private fun folderSubStyle(): TextStyle = TextStyle(
+    fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = designSp(29f), lineHeight = designSp(36f), fontFeatureSettings = "tnum",
+)
+
+/**
+ * Whether a menu that may fit on the screen has anything to scroll. While it has not, it must not take the vertical drag: what a scroll is given it
+ * passes up, and the header above hides on any of it, moved or not.
+ */
+@Composable
+internal fun rememberMenuScrolls(state: androidx.compose.foundation.ScrollState): Boolean {
+    val scrolls by remember(state) { derivedStateOf { state.maxValue > 0 && state.maxValue != Int.MAX_VALUE } }
+    return scrolls
 }
 
 /** The front's blur is run on a third of the side: it hides it. */
