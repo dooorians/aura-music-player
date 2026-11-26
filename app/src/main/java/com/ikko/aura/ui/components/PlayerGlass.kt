@@ -166,7 +166,6 @@ private const val EDGE_TOP = 0.40f
 private const val EDGE_SIDE = 0.015f
 private const val EDGE_FOOT = 0.20f
 private const val EDGE_REACH = 0.45f
-private const val EDGE_SHEEN = 0.07f
 private const val EDGE_STOPS = 20
 
 /** How much of an end's light is left at [from] that end (a share of the height): all of it at the end, none past [EDGE_REACH], with no corner. */
@@ -177,12 +176,13 @@ private fun edgeFade(from: Float): Float {
 
 /**
  * The pills' edge, after Apple Music's: a hairline lit along the top and thinning to nothing round the corners and down the
- * sides, a fainter one along the bottom, and a soft sheen just under the top line. Draw it inside a clip to the shape.
+ * sides, a fainter one along the bottom. Draw it inside a clip to the shape.
  */
 fun Modifier.pillEdge(shape: Shape): Modifier = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
-    // Both lights die away along a curve, with no corner in it. They were straight ramps that stopped at one height, 14 dp under the top, and the eye
-    // reads the corner of a ramp as a line: the light looked cut off across the top of the pill.
+    // The line dies away along a curve, with no corner in it (a straight ramp that stops at one height reads as a line there). No glow under it: one
+    // was, and measured over the glass (which is flat there) it ran out in small steps that crossed the lens's own faint change 14 to 17 dp down, and
+    // showed as a line across the top of the pill.
     val line = Brush.verticalGradient(
         *Array(EDGE_STOPS + 1) { i ->
             val t = i / EDGE_STOPS.toFloat()
@@ -190,16 +190,8 @@ fun Modifier.pillEdge(shape: Shape): Modifier = drawWithCache {
         },
         endY = size.height,
     )
-    val sheen = Brush.verticalGradient(
-        *Array(EDGE_STOPS + 1) { i ->
-            val t = i / EDGE_STOPS.toFloat()
-            t to Color.White.copy(alpha = EDGE_SHEEN * (1f - t) * (1f - t))
-        },
-        endY = 28.dp.toPx(),
-    )
     val stroke = Stroke(width = 1.5.dp.toPx())
     onDrawBehind {
-        drawOutline(outline, sheen)
         drawOutline(outline, line, style = stroke)
     }
 }
