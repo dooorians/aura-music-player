@@ -69,6 +69,7 @@ import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.heroRipple
+import com.ikko.aura.ui.components.wispGlass
 import com.ikko.aura.ui.theme.AuraFontFamily
 import com.ikko.aura.ui.theme.CupertinoIcons
 import com.ikko.aura.ui.theme.LocalPlayerPillHeight
@@ -635,9 +636,8 @@ private fun RecentAlbumRect(
         modifier
             .height(u * 150f)
             .heroRipple(heroKey)
-            // The tint of the buttons' glass (the page lifted by a light veil, a fine light rim), without its lens.
-            .background(Color.White.copy(alpha = 0.10f), shape)
-            .border(u * 1.5f, Color.White.copy(alpha = 0.11f), shape)
+            // The buttons' glass itself, lit edge and all, as the mini player and the search bar are.
+            .wispGlass(shape)
             .clip(shape)
             .combinedClickable(
                 onClick = {
