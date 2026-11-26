@@ -115,19 +115,35 @@ private const val LIBRARY_LABEL_SCALE = 1f
  */
 private const val LIBRARY_TEXT_LIFT = 2.5f
 
-/** Under this height a row (design px), the rows are too many to share the screen: each takes [LIBRARY_ROW_HEIGHT] and the list scrolls. */
-private const val LIBRARY_ROW_MIN = 112f
+/**
+ * Which of the two menus the library shows. Both are kept, to go from one to the other by this alone.
+ * - false (in use): Morceaux, Albums, Artistes, Playlists and Genres as rows of [LIBRARY_ROW_HEIGHT], then the albums added last under them; the page
+ *   scrolls.
+ * - true: six rows ("Ajoutés récemment" one of them, a page of its own) on one screen, sharing what is between the search bar's foot and the mini
+ *   player's top (see LocalMiniPlayerTop); it does not scroll, unless the rows were to be under [LIBRARY_ROW_MIN].
+ */
+private const val LIBRARY_ONE_SCREEN = false
+
+/** A row of the menu, in design px. */
 private const val LIBRARY_ROW_HEIGHT = 148f
 
+/** The one-screen menu: under this height a row (design px), the rows are too many to share the screen: they take [LIBRARY_ROW_HEIGHT] and scroll. */
+private const val LIBRARY_ROW_MIN = 112f
+
 /**
- * The library's menu: Morceaux, Albums, Artistes, Playlists, "Ajoutés récemment" (the albums that arrived last) and "Genres", each with its count and a
- * chevron. No card round it: the words are translucent over the mesh (white at its own alpha, added to it). The pages open from their row ([onOpen]
- * gives the row's bounds in the window); the last two are screens of their own (see LibraryPageScreen).
+ * The library's menu: its entries, each with its count and a chevron, and (see [LIBRARY_ONE_SCREEN]) "Ajoutés récemment" - the albums that arrived
+ * last, in three columns - under them. No card round it: the words are translucent over the mesh. The rows' content starts and ends as far in as the
+ * search bar's does (the glyphs under the mascot, the chevrons as far from the other edge), while each row is touched on the page's whole width between
+ * its margins. The pages open from their row ([onOpen] gives the row's bounds in the window); Genres (and "Ajoutés récemment" as a row) are screens of
+ * their own (see LibraryPageScreen). An album goes to its page the way every album does, by the hero's trip.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LibraryRoot(
     counts: List<Pair<LibraryFilter, Int>>,
+    recent: List<Album>,
+    navController: androidx.navigation.NavHostController,
+    onAlbumLongPress: (Album) -> Unit,
     onOpen: (LibraryFilter, Rect) -> Unit,
     rowBounds: MutableMap<LibraryFilter, Rect>,
     /** Where each row is, for the trip a page starts from it: what is on the menu steps back and clears from the touched row. */
@@ -136,21 +152,27 @@ internal fun LibraryRoot(
     scrollState: androidx.compose.foundation.ScrollState = androidx.compose.foundation.rememberScrollState(),
 ) {
     val u = designUnit()
-    // The list fills what is between the search bar's foot and the mini player's top, edge to edge: its rows share that height equally, so the room
-    // over the first one's words is the room under the last one's. Where they would be too many to fit, they take a fixed height and the list scrolls.
-    // Its content starts and ends as far in as the bar's own does (the glyphs under the mascot, the chevrons as far from the other edge), while each
-    // row is touched on the page's whole width between its margins.
+    val hero = LocalHero.current
+    val tileDensity = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-    val top = u * (PageHeader.BAR_TOP + PageHeader.BAR_HEIGHT)
-    val bottom = com.ikko.aura.ui.theme.LocalMiniPlayerTop.current
-    val shared = (maxHeight - top - bottom) / counts.size.coerceAtLeast(1) >= u * LIBRARY_ROW_MIN
-    Column(
+    // As a row, "Ajoutés récemment" is in the one-screen menu only: in the other its albums are under the rows.
+    val rows = if (LIBRARY_ONE_SCREEN) counts else counts.filter { it.first != LibraryFilter.RECENT }
+    val barFoot = u * (PageHeader.BAR_TOP + PageHeader.BAR_HEIGHT)
+    val playerTop = com.ikko.aura.ui.theme.LocalMiniPlayerTop.current
+    val shared = LIBRARY_ONE_SCREEN && (maxHeight - barFoot - playerTop) / rows.size.coerceAtLeast(1) >= u * LIBRARY_ROW_MIN
+    val frame = if (LIBRARY_ONE_SCREEN) {
+        // The room left out is outside the scroll, so that a list that scrolls is cut at the bar and at the player, and never passes under them.
         Modifier
             .fillMaxSize()
-            // The room left out is outside the scroll, so that a list that scrolls is cut at the bar and at the player, and never passes under them.
-            .padding(top = top, bottom = bottom)
-            .then(if (shared) Modifier else Modifier.verticalScroll(scrollState)),
-    ) {
+            .padding(top = barFoot, bottom = playerTop)
+            .then(if (shared) Modifier else Modifier.verticalScroll(scrollState))
+    } else {
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .padding(top = u * 212f, bottom = com.ikko.aura.ui.theme.LocalPlayerPillHeight.current + u * 24f)
+    }
+    Column(frame) {
         val panel = RoundedCornerShape(u * 40f)
         Column(
             Modifier
@@ -159,7 +181,7 @@ internal fun LibraryRoot(
                 .then(if (shared) Modifier.weight(1f) else Modifier)
                 .clip(panel),
         ) {
-            counts.forEachIndexed { i, (filter, count) ->
+            rows.forEachIndexed { i, (filter, count) ->
                 val bounds = remember { arrayOf(Rect.Zero) }
                 val rowAnchor = remember(filter) { rowAnchors.getOrPut(filter) { HeroAnchor() } }
                 Box(
@@ -207,6 +229,75 @@ internal fun LibraryRoot(
                             )
                         }
                     }
+                }
+            }
+        }
+
+        if (!LIBRARY_ONE_SCREEN && recent.isNotEmpty()) {
+            Text(
+                "Ajoutés récemment", color = com.ikko.aura.ui.theme.rememberListInk().title, style = ts(46f, 54f, FontWeight.ExtraBold),
+                maxLines = 1,
+                // Goes with the rest of the page when an album is opened from below it (and comes back with it).
+                modifier = Modifier.heroRipple(fast = true).padding(start = u * 40f, top = u * 56f, bottom = u * 24f),
+            )
+            val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
+            // The tiles' inks, and the very ones the words that fly to the page start from.
+            val listInk = com.ikko.aura.ui.theme.rememberListInk()
+            val titleStyle = ts(34f, 42f, FontWeight.ExtraBold)
+            val artistStyle = ts(30f, 38f, FontWeight.SemiBold)
+            recent.take(12).chunked(3).forEachIndexed { row, trio ->
+                if (row > 0) Spacer(Modifier.height(u * 32f))
+                Row(Modifier.padding(horizontal = u * 40f), horizontalArrangement = Arrangement.spacedBy(u * 26f)) {
+                    trio.forEach { album ->
+                        val heroKey = "album:${album.id}"
+                        val coverAnchor = remember { HeroAnchor() }
+                        val titleAnchor = remember { HeroAnchor() }
+                        val subAnchor = remember { HeroAnchor() }
+                        Column(Modifier.weight(1f).heroRipple(heroKey), verticalArrangement = Arrangement.spacedBy(u * 12f)) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f)
+                                    .heroAnchor(heroKey, coverAnchor)
+                                    .clip(coverShape)
+                                    .combinedClickable(
+                                        onClick = {
+                                            if (hero.begin(
+                                                    key = heroKey,
+                                                    uri = album.artworkUri,
+                                                    cacheKey = album.id.toString(),
+                                                    cover = coverAnchor,
+                                                    radiusPx = with(tileDensity) { 8.dp.toPx() },
+                                                    title = titleAnchor to HeroText(album.title, Rect.Zero, titleStyle, listInk.title),
+                                                    sub = subAnchor to HeroText(album.artist, Rect.Zero, artistStyle, listInk.secondary),
+                                                    sizeDp = u * 316f,
+                                                    visibleFromY = with(tileDensity) { (u * 236f).toPx() },
+                                                )
+                                            ) navController.navigate(album.route())
+                                        },
+                                        onLongClick = { onAlbumLongPress(album) },
+                                    ),
+                            ) {
+                                AlbumArt(
+                                    uri = album.artworkUri, contentDescription = album.title, shape = coverShape,
+                                    modifier = Modifier.fillMaxSize(), targetSizeDp = u * 316f, cacheKey = album.id.toString(),
+                                )
+                            }
+                            Column {
+                                Text(
+                                    album.title, color = listInk.title, style = titleStyle, maxLines = 1,
+                                    softWrap = false, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
+                                )
+                                Text(
+                                    album.artist, color = listInk.secondary, style = artistStyle, maxLines = 1,
+                                    softWrap = false, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.heroAnchor(heroKey, subAnchor, HeroState.ROLE_SUB),
+                                )
+                            }
+                        }
+                    }
+                    repeat(3 - trio.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }

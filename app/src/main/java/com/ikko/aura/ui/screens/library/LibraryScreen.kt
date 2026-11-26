@@ -517,6 +517,11 @@ fun LibraryScreen(
                     } else {
                         LibraryRoot(
                             counts = counts,
+                            recent = uiState.recentlyAdded,
+                            navController = navController,
+                            onAlbumLongPress = { album ->
+                                context.show(LibraryContextTarget.AlbumTarget(album, uiState.tracks.filter { it.albumId == album.id }))
+                            },
                             onOpen = ::openPage,
                             rowBounds = rowBounds,
                             rowAnchors = rowAnchors,
