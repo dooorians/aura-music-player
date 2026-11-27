@@ -223,6 +223,44 @@ private class FolderShape(
 }
 
 /**
+ * Dirty-version key for gating [Folder] offscreen `inside` and `frost` [GraphicsLayer] recordings.
+ * Re-recording is only triggered when the layer size, cover set/identity, async cover dirty counter,
+ * or `out` fan animation progress actually changes.
+ */
+internal data class LibraryFolderLayerKey(
+    val width: Int,
+    val height: Int,
+    val outProgress: Float,
+    val coverSignature: Int,
+    val dirtyVersion: Int = 0,
+) {
+    companion object {
+        fun coverSignatureOf(vararg refs: Any?): Int {
+            var h = 1
+            for (ref in refs) {
+                h = 31 * h + System.identityHashCode(ref)
+            }
+            return h
+        }
+
+        fun coverSignatureOf(refs: List<Any?>): Int {
+            var h = 1
+            for (i in refs.indices) {
+                h = 31 * h + System.identityHashCode(refs[i])
+            }
+            return h
+        }
+    }
+}
+
+/** Stable holder for mutable menu anchor/bounds maps so [LibraryFoldersRoot] stays skippable. */
+@androidx.compose.runtime.Stable
+internal class LibraryMenuAnchors(
+    val bounds: MutableMap<LibraryFilter, Rect>,
+    val anchors: MutableMap<LibraryFilter, HeroAnchor>,
+)
+
+/**
  * The library's menu as folders, two by two (see [LibraryStyle.FOLDERS]): Favoris, Playlists, Artistes, Albums, Morceaux and Genres. Each is a back
  * leaf, three of its covers standing in it, and a front of dark frosted glass that blurs them, with its name and its count. Under the finger the covers
  * rise out of the folder and fan; they stay out as the page opens and settle back on the way back.
@@ -240,13 +278,13 @@ internal fun LibraryFoldersRoot(
     genres: List<GenreEntry>,
     onOpen: (LibraryFilter, Rect) -> Unit,
     onOpenFavorites: () -> Unit,
-    rowBounds: MutableMap<LibraryFilter, Rect>,
-    rowAnchors: MutableMap<LibraryFilter, HeroAnchor>,
+    menuAnchors: LibraryMenuAnchors,
     scrollState: androidx.compose.foundation.ScrollState,
 ) {
     val u = designUnit()
     fun count(filter: LibraryFilter) = counts.firstOrNull { it.first == filter }?.second ?: 0
     val scrolls = rememberMenuScrolls(scrollState)
+    val intFormat = remember { java.text.NumberFormat.getIntegerInstance(java.util.Locale.FRANCE) }
 
     // Three of each, the first in the middle and on top.
     val favoriteTracks = remember(favorites, tracksById) {
@@ -266,33 +304,84 @@ internal fun LibraryFoldersRoot(
         genres.mapNotNull { genre -> genre.tracks.firstOrNull { seen.add(it.albumId) } }.take(3)
     }
 
-    @Composable
-    fun trackCards(list: List<Track>): List<@Composable BoxScope.(Dp) -> Unit> = list.map { track ->
+    fun buildTrackCards(list: List<Track>, unit: Dp): List<@Composable BoxScope.(Dp) -> Unit> = list.map { track ->
         { side: Dp ->
             AlbumArt(
-                uri = track.artworkUri, contentDescription = null, shape = RoundedCornerShape(u * 24f), modifier = Modifier.fillMaxSize(),
+                uri = track.artworkUri, contentDescription = null, shape = RoundedCornerShape(unit * 24f), modifier = Modifier.fillMaxSize(),
                 targetSizeDp = side, cacheKey = track.albumId.toString(),
             )
         }
     }
 
-    fun number(n: Int) = java.text.NumberFormat.getIntegerInstance(java.util.Locale.FRANCE).format(n)
-    fun many(n: Int, one: String, several: String) = "${number(n)} ${if (n > 1) several else one}"
+    val favoriteCards = remember(favoriteTracks, u) { buildTrackCards(favoriteTracks, u) }
+    val favoriteCoverSig = remember(favoriteTracks) { LibraryFolderLayerKey.coverSignatureOf(favoriteTracks) }
+
+    val playlistCards = remember(otherPlaylists, tracksById, customArtworks) {
+        otherPlaylists.map<PlaylistSummary, @Composable BoxScope.(Dp) -> Unit> { playlist ->
+            { _: Dp ->
+                // Not playing: a mix's artwork that moves would be an animation behind a blur, at every frame.
+                PlaylistSquareCover(playlist, tracksById, customArtworks[playlist.id], Modifier.fillMaxSize(), playing = false)
+            }
+        }
+    }
+    val playlistCoverSig = remember(otherPlaylists, tracksById, customArtworks) {
+        var h = LibraryFolderLayerKey.coverSignatureOf(otherPlaylists)
+        h = 31 * h + System.identityHashCode(tracksById)
+        for (p in otherPlaylists) {
+            h = 31 * h + (customArtworks[p.id]?.hashCode() ?: 0)
+        }
+        h
+    }
+
+    val artistCards = remember(topArtists) {
+        topArtists.map<Artist, @Composable BoxScope.(Dp) -> Unit> { artist ->
+            { side: Dp -> ArtistCard(artist, side) }
+        }
+    }
+    val artistCoverSig = remember(topArtists) { LibraryFolderLayerKey.coverSignatureOf(topArtists) }
+
+    val albumCards = remember(firstAlbums, u) {
+        firstAlbums.map<Album, @Composable BoxScope.(Dp) -> Unit> { album ->
+            { side: Dp ->
+                AlbumArt(
+                    uri = album.artworkUri, contentDescription = null, shape = RoundedCornerShape(u * 24f), modifier = Modifier.fillMaxSize(),
+                    targetSizeDp = side, cacheKey = album.id.toString(),
+                )
+            }
+        }
+    }
+    val albumCoverSig = remember(firstAlbums) { LibraryFolderLayerKey.coverSignatureOf(firstAlbums) }
+
+    val songCards = remember(songCovers, u) { buildTrackCards(songCovers, u) }
+    val songCoverSig = remember(songCovers) { LibraryFolderLayerKey.coverSignatureOf(songCovers) }
+
+    val genreCards = remember(genreCovers, u) { buildTrackCards(genreCovers, u) }
+    val genreCoverSig = remember(genreCovers) { LibraryFolderLayerKey.coverSignatureOf(genreCovers) }
+
+    fun many(n: Int, one: String, several: String) = "${intFormat.format(n)} ${if (n > 1) several else one}"
 
     @Composable
-    fun PageFolder(filter: LibraryFilter, modifier: Modifier, subtitle: String, icon: ImageVector, cards: List<@Composable BoxScope.(Dp) -> Unit>, round: Boolean = false) {
+    fun PageFolder(
+        filter: LibraryFilter,
+        modifier: Modifier,
+        subtitle: String,
+        icon: ImageVector,
+        cards: List<@Composable BoxScope.(Dp) -> Unit>,
+        coverSignature: Int,
+        round: Boolean = false,
+    ) {
         val bounds = remember { arrayOf(Rect.Zero) }
-        val anchor = remember(filter) { rowAnchors.getOrPut(filter) { HeroAnchor() } }
+        val anchor = remember(filter, menuAnchors) { menuAnchors.anchors.getOrPut(filter) { HeroAnchor() } }
         val tripKey = libraryTripKey(filter)
         Folder(
-            name = filterLabel(filter), subtitle = subtitle, icon = icon, cards = cards, round = round,
+            name = filterLabel(filter), subtitle = subtitle, icon = icon, cards = cards, coverSignature = coverSignature, round = round,
             tripKey = tripKey,
             modifier = modifier
                 // Each folder steps back and clears from the touched one (the nearer first), and comes back from it.
                 .heroRipple()
                 .heroAnchor(tripKey, anchor)
-                .onGloballyPositioned { bounds[0] = it.boundsInRoot(); rowBounds[filter] = bounds[0] },
-            onClick = { onOpen(filter, bounds[0]) },
+                .onGloballyPositioned { bounds[0] = it.boundsInRoot(); menuAnchors.bounds[filter] = bounds[0] },
+            onClick = remember(onOpen, filter) { { onOpen(filter, bounds[0]) } },
         )
     }
 
@@ -302,12 +391,14 @@ internal fun LibraryFoldersRoot(
     val favoritesKey = "playlist:${favorites?.id}"
     val favoritesAnchor = remember { HeroAnchor() }
     val favoritesCount = many(favorites?.trackCount ?: 0, "titre", "titres")
-    val openFavorites = {
-        if (favorites == null || hero.begin(
-                key = favoritesKey, uri = null, cacheKey = null, cover = favoritesAnchor, radiusPx = 0f,
-                title = null, sub = null, drawCover = false,
-            )
-        ) onOpenFavorites()
+    val openFavorites = remember(favorites, favoritesKey, hero, onOpenFavorites) {
+        {
+            if (favorites == null || hero.begin(
+                    key = favoritesKey, uri = null, cacheKey = null, cover = favoritesAnchor, radiusPx = 0f,
+                    title = null, sub = null, drawCover = false,
+                )
+            ) onOpenFavorites()
+        }
     }
 
     Column(
@@ -320,46 +411,35 @@ internal fun LibraryFoldersRoot(
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(u * 22f)) {
             Folder(
-                name = "Favoris", subtitle = favoritesCount, icon = CupertinoIcons.StarFilled, cards = trackCards(favoriteTracks),
+                name = "Favoris", subtitle = favoritesCount, icon = CupertinoIcons.StarFilled,
+                cards = favoriteCards, coverSignature = favoriteCoverSig,
                 tripKey = favoritesKey,
                 modifier = Modifier.weight(1f).heroRipple().heroAnchor(favoritesKey, favoritesAnchor),
                 onClick = openFavorites,
             )
             PageFolder(
                 LibraryFilter.PLAYLISTS, Modifier.weight(1f), many(count(LibraryFilter.PLAYLISTS), "playlist", "playlists"), CupertinoIcons.PlaylistMusic,
-                otherPlaylists.map { playlist ->
-                    { _: Dp ->
-                        // Not playing: a mix's artwork that moves would be an animation behind a blur, at every frame.
-                        PlaylistSquareCover(playlist, tracksById, customArtworks[playlist.id], Modifier.fillMaxSize(), playing = false)
-                    }
-                },
+                playlistCards, playlistCoverSig,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(u * 22f)) {
             PageFolder(
                 LibraryFilter.ARTISTS, Modifier.weight(1f), many(count(LibraryFilter.ARTISTS), "artiste", "artistes"), CupertinoIcons.PersonFilled,
-                topArtists.map { artist -> { side: Dp -> ArtistCard(artist, side) } }, round = true,
+                artistCards, artistCoverSig, round = true,
             )
             PageFolder(
                 LibraryFilter.ALBUMS, Modifier.weight(1f), many(count(LibraryFilter.ALBUMS), "album", "albums"), CupertinoIcons.AlbumFilled,
-                firstAlbums.map { album ->
-                    { side: Dp ->
-                        AlbumArt(
-                            uri = album.artworkUri, contentDescription = null, shape = RoundedCornerShape(u * 24f), modifier = Modifier.fillMaxSize(),
-                            targetSizeDp = side, cacheKey = album.id.toString(),
-                        )
-                    }
-                },
+                albumCards, albumCoverSig,
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(u * 22f)) {
             PageFolder(
                 LibraryFilter.TRACKS, Modifier.weight(1f), many(count(LibraryFilter.TRACKS), "titre", "titres"), CupertinoIcons.MusicNote,
-                trackCards(songCovers),
+                songCards, songCoverSig,
             )
             PageFolder(
                 LibraryFilter.GENRES, Modifier.weight(1f), many(count(LibraryFilter.GENRES), "genre", "genres"), CupertinoIcons.Headphones,
-                trackCards(genreCovers),
+                genreCards, genreCoverSig,
             )
         }
     }
@@ -372,6 +452,7 @@ private fun Folder(
     subtitle: String,
     icon: ImageVector,
     cards: List<@Composable BoxScope.(Dp) -> Unit>,
+    coverSignature: Int,
     modifier: Modifier,
     onClick: () -> Unit,
     round: Boolean = false,
@@ -391,8 +472,12 @@ private fun Folder(
         with(density) { FolderShape(highTop = (u * 108f).toPx(), lowTop = (u * 134f).toPx(), tabLeft = true, corner = (u * 36f).toPx()) }
     }
     val hero = LocalHero.current
-    val activeTrip = tripKey != null && hero.key == tripKey &&
-        (hero.phase == HeroPhase.Opening || hero.phase == HeroPhase.Settled)
+    val activeTrip by remember(hero, tripKey) {
+        derivedStateOf {
+            tripKey != null && hero.key == tripKey &&
+                (hero.phase == HeroPhase.Opening || hero.phase == HeroPhase.Settled)
+        }
+    }
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     // A tap is often over before the press has shown: the covers go out for the tap itself, and stay out while the page is open,
@@ -415,6 +500,9 @@ private fun Folder(
     // swipe between the pages (43 % of the frames late).
     val inside = rememberGraphicsLayer()
     val frost = rememberGraphicsLayer()
+    val layerTracker = remember { com.ikko.aura.ui.components.FolderLayerTracker() }
+    val lastInsideKey = remember(inside, u, density) { arrayOfNulls<LibraryFolderLayerKey>(1) }
+    val lastFrostKey = remember(frost, u, density) { arrayOfNulls<LibraryFolderLayerKey>(1) }
     val blurPx = with(density) { 16.dp.toPx() } * FRONT_SCALE
     remember(frost, blurPx) {
         frost.renderEffect = BlurEffect(blurPx, blurPx, TileMode.Clamp)
@@ -434,10 +522,27 @@ private fun Folder(
     ) {
         Box(
             Modifier.fillMaxSize().drawWithContent {
-                inside.record { this@drawWithContent.drawContent() }
-                drawLayer(inside)
+                val w = size.width.toInt()
+                val h = size.height.toInt()
+                if (w > 0 && h > 0) {
+                    val key = LibraryFolderLayerKey(
+                        width = w,
+                        height = h,
+                        outProgress = out.value,
+                        coverSignature = coverSignature,
+                        dirtyVersion = layerTracker.version,
+                    )
+                    if (lastInsideKey[0] != key) {
+                        inside.record { this@drawWithContent.drawContent() }
+                        lastInsideKey[0] = key
+                    }
+                    drawLayer(inside)
+                }
             },
         ) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.ikko.aura.ui.components.LocalFolderLayerTracker provides layerTracker,
+            ) {
             Box(Modifier.fillMaxSize().drawBehind { drawOutline(back.createOutline(size, layoutDirection, this), Color.White.copy(alpha = 0.09f)) })
             // Where each cover stands, from the one at the back to the one on top (see FolderLook).
             val look = FOLDER_LOOK
@@ -471,6 +576,7 @@ private fun Folder(
                     if (spot.disc) Record(u * spot.side) { card(u * spot.side) } else card(u * spot.side)
                 }
             }
+            }
         }
         Box(
             Modifier
@@ -486,7 +592,17 @@ private fun Folder(
                         (size.width * FRONT_SCALE).toInt().coerceAtLeast(1), (size.height * FRONT_SCALE).toInt().coerceAtLeast(1),
                     )
                     onDrawBehind {
-                        frost.record(small) { scale(FRONT_SCALE, FRONT_SCALE, pivot = Offset.Zero) { drawLayer(inside) } }
+                        val key = LibraryFolderLayerKey(
+                            width = small.width,
+                            height = small.height,
+                            outProgress = out.value,
+                            coverSignature = coverSignature,
+                            dirtyVersion = layerTracker.version,
+                        )
+                        if (lastFrostKey[0] != key) {
+                            frost.record(small) { scale(FRONT_SCALE, FRONT_SCALE, pivot = Offset.Zero) { drawLayer(inside) } }
+                            lastFrostKey[0] = key
+                        }
                         clipPath(path) {
                             scale(size.width / small.width, size.height / small.height, pivot = Offset.Zero) { drawLayer(frost) }
                             drawRect(FrontVeil)
@@ -568,10 +684,18 @@ private fun BoxScope.ArtistCard(artist: Artist, side: Dp) {
         color = Color(0xFFC4C4CD), fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = designSp(64f),
         modifier = Modifier.align(Alignment.Center),
     )
-    com.ikko.aura.data.rememberArtistImage(artist.name)?.let { photo ->
+    val photo = com.ikko.aura.data.rememberArtistImage(artist.name)
+    val folderTracker = com.ikko.aura.ui.components.LocalFolderLayerTracker.current
+    if (folderTracker != null) {
+        remember(photo) {
+            folderTracker.markDirty()
+            true
+        }
+    }
+    photo?.let { resolved ->
         AlbumArt(
-            uri = photo, contentDescription = artist.name, shape = CircleShape, modifier = Modifier.fillMaxSize(),
-            targetSizeDp = side, cacheKey = photo.toString(),
+            uri = resolved, contentDescription = artist.name, shape = CircleShape, modifier = Modifier.fillMaxSize(),
+            targetSizeDp = side, cacheKey = resolved.toString(),
         )
     }
 }

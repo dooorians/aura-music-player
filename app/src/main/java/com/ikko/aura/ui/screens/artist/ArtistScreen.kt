@@ -147,11 +147,12 @@ fun ArtistPageContent(
         navController.popBackStack()
     }
 
-    val nowPlayingId by remember(playerViewModel) {
+    val nowPlayingIdState = remember(playerViewModel) {
         playerViewModel.uiState.map { it.currentTrack?.id }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(
         initialValue = playerViewModel.uiState.value.currentTrack?.id,
     )
+    val nowPlayingIdProvider: () -> String? = remember(nowPlayingIdState) { { nowPlayingIdState.value } }
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val thumbPx = with(density) { 56.dp.roundToPx().coerceAtLeast(1) }
@@ -185,8 +186,10 @@ fun ArtistPageContent(
         value = photo?.let { com.ikko.aura.ui.components.ArtistThemes.of(context, it) }
     }
     val pageTheme = com.ikko.aura.ui.theme.LocalPageTheme.current
-    val pageThemeState = remember { androidx.compose.runtime.mutableStateOf<com.ikko.aura.ui.components.AlbumTheme?>(null) }
-    pageThemeState.value = theme
+    val pageThemeState = remember { androidx.compose.runtime.mutableStateOf<com.ikko.aura.ui.components.AlbumTheme?>(theme) }
+    androidx.compose.runtime.SideEffect {
+        if (pageThemeState.value != theme) pageThemeState.value = theme
+    }
     androidx.compose.runtime.DisposableEffect(theme) {
         val mine = theme
         if (mine != null) pageTheme.value = mine
@@ -299,6 +302,20 @@ fun ArtistPageContent(
                 if (open) Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = AuraColors.TextSecondary, modifier = Modifier.size(22.dp))
             }
         }
+        val singlesByKey = remember(uiState.singles) {
+            buildMap<String, Album>(uiState.singles.size) {
+                for (s in uiState.singles) {
+                    putIfAbsent(s.title.lowercase(java.util.Locale.ROOT), s)
+                }
+            }
+        }
+        val albumsByKey = remember(uiState.albums) {
+            buildMap<String, Album>(uiState.albums.size) {
+                for (a in uiState.albums) {
+                    putIfAbsent(a.title.lowercase(java.util.Locale.ROOT), a)
+                }
+            }
+        }
         fun rankingSubtitle(track: com.ikko.aura.data.model.Track): String {
             // The line the catalogue gave whole, with the page: the album, its kind and its year at once.
             uiState.subtitleOf[track.id]?.let { return it }
@@ -307,8 +324,9 @@ fun ArtistPageContent(
             // Still being looked for: nothing yet. Looked for and not found: the artist, as the library's rows have.
             val albumName = track.album.takeUnless { it.isBlank() || it == "YouTube Music" }
                 ?: looked?.ifBlank { null } ?: return if (looked == null && !rankingWaitOver) "" else track.artist
-            val small = uiState.singles.firstOrNull { it.title.equals(albumName, ignoreCase = true) }
-            val release = small ?: uiState.albums.firstOrNull { it.title.equals(albumName, ignoreCase = true) }
+            val key = albumName.lowercase(java.util.Locale.ROOT)
+            val small = singlesByKey[key]
+            val release = small ?: albumsByKey[key]
             val kind = when {
                 small == null -> ""
                 small.title.equals(track.title, ignoreCase = true) -> " - Single"
@@ -519,11 +537,12 @@ fun ArtistPageContent(
                 }
                 itemsIndexed(ranking, key = { _, it -> "ranking_${it.id}" }, contentType = { _, _ -> "track" }) { index, track ->
                     Box(Modifier.then(sideIn).heroRipple(pageKey = rippleKey).heroRise(index, rows = true).arriving(index, loadedAt, beganLoading).then(if (rankingLate) Modifier.softArrival(index) else Modifier).padding(horizontal = 16.dp)) {
+                    val isPlayingTrack by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingIdProvider() == track.id } }
                     // The very row of the library's songs; under the title, the album as the sources name it (a single says so) and its year.
                     com.ikko.aura.ui.screens.library.LibraryListRow(
                         coverUri = track.artworkUri, coverKey = track.albumId.toString(), coverDescription = track.album,
                         title = track.title, subtitle = rankingSubtitle(track), trailingText = null,
-                        playing = nowPlayingId == track.id, accent = rankAccent, compact = false,
+                        playing = isPlayingTrack, accent = rankAccent, compact = false,
                         onClick = { playerViewModel.playQueue(ranking, index) },
                         onLongClick = { menu.show(track) },
                     )

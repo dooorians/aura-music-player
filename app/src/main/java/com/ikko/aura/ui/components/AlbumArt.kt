@@ -474,6 +474,22 @@ object AlbumArtCache {
 private const val DERIVE_FROM_PX = 200
 private const val REVEAL_MS = 130
 
+/**
+ * Lightweight dirty counter provided only inside cached offscreen folder layers ([LibraryFolders])
+ * so async cover loads and fade-ins trigger layer re-recording without penalizing scrolling lists.
+ */
+@androidx.compose.runtime.Stable
+internal class FolderLayerTracker {
+    var version by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    fun markDirty() {
+        version++
+    }
+}
+
+internal val LocalFolderLayerTracker = androidx.compose.runtime.staticCompositionLocalOf<FolderLayerTracker?> { null }
+
 @Composable
 fun AlbumArt(
     uri: Uri?,
@@ -517,6 +533,7 @@ fun AlbumArt(
     // popping in; one that was there from the start is simply there.
     val reveal = remember(effectiveKey, targetSizePx) { Animatable(if (seeded != null) 1f else 0f) }
 
+    val folderTracker = LocalFolderLayerTracker.current
     LaunchedEffect(effectiveKey, targetSizePx) {
         if (bitmap == null) {
             bitmap = if (keepLoading) {
@@ -528,7 +545,24 @@ fun AlbumArt(
             }
             settled = true
         }
-        if (bitmap != null) reveal.animateTo(1f, tween(REVEAL_MS))
+        if (bitmap != null) {
+            if (folderTracker != null) {
+                folderTracker.markDirty()
+                reveal.animateTo(1f, tween(REVEAL_MS)) { folderTracker.markDirty() }
+                folderTracker.markDirty()
+            } else {
+                reveal.animateTo(1f, tween(REVEAL_MS))
+            }
+        } else if (settled) {
+            folderTracker?.markDirty()
+        }
+    }
+
+    if (folderTracker != null) {
+        remember(bitmap, settled) {
+            folderTracker.markDirty()
+            true
+        }
     }
 
     Box(

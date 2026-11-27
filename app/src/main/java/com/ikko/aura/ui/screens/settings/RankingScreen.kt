@@ -48,9 +48,10 @@ fun RankingScreen(navController: NavHostController, playerViewModel: PlayerViewM
     val u = designUnit()
     val pageKey = rememberSettingsPageKey()
     val accent = rememberPlayerAccent()
-    val nowPlayingId by remember(playerViewModel) {
+    val nowPlayingIdState = remember(playerViewModel) {
         playerViewModel.uiState.map { it.currentTrack?.id }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = playerViewModel.uiState.value.currentTrack?.id)
+    val nowPlayingIdProvider: () -> String? = remember(nowPlayingIdState) { { nowPlayingIdState.value } }
 
     GradientScreenScaffold(applyStatusBarInset = false) {
         MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
@@ -69,10 +70,11 @@ fun RankingScreen(navController: NavHostController, playerViewModel: PlayerViewM
                                 .heroRise(index, rows = true)
                                 .padding(horizontal = u * 40f),
                         ) {
+                            val isPlayingTrack by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingIdProvider() == track.id } }
                             LibraryListRow(
                                 coverUri = track.artworkUri, coverKey = track.albumId.toString(), coverDescription = track.album,
                                 title = track.title, subtitle = subtitles[track.id].orEmpty(), trailingText = null,
-                                playing = track.id == nowPlayingId, accent = accent, compact = false,
+                                playing = isPlayingTrack, accent = accent, compact = false,
                                 onClick = { playerViewModel.playQueue(tracks, index) },
                                 onLongClick = { menu.show(track) },
                             )

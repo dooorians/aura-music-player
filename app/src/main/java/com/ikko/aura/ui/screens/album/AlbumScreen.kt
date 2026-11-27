@@ -274,14 +274,14 @@ fun AlbumPageContent(
         else -> null
     }
 
-    // Narrowed to the two things a row cares about. Collecting the whole player state here would
-    // recompose the page twice a second for the progress bar's sake. Seeded from the current state:
-    // starting from "nothing playing" made the playing row light up a beat after the page appeared.
-    val nowPlaying by remember(playerViewModel) {
+    // Narrowed to the two things a row cares about, read inside per-row derivedStateOf so track taps/skips
+    // recompose only the two affected rows instead of the whole album page.
+    val nowPlayingState = remember(playerViewModel) {
         playerViewModel.uiState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(
         initialValue = playerViewModel.uiState.value.let { it.currentTrack?.id to it.isPlaying },
     )
+    val nowPlayingProvider: () -> Pair<String?, Boolean> = remember(nowPlayingState) { { nowPlayingState.value } }
 
     // Nothing of the page is drawn until its colours and tags are ready — a few frames, inside the
     // transition that brought us here — so it appears whole instead of assembling itself: buttons
@@ -296,7 +296,10 @@ fun AlbumPageContent(
 
     // The background behind this page is lit with this album, not with what is playing.
     val pageTheme = LocalPageTheme.current
-    val localPageThemeState = remember(theme) { mutableStateOf<com.ikko.aura.ui.components.AlbumTheme?>(theme) }
+    val localPageThemeState = remember { mutableStateOf<com.ikko.aura.ui.components.AlbumTheme?>(theme) }
+    androidx.compose.runtime.SideEffect {
+        if (localPageThemeState.value != theme) localPageThemeState.value = theme
+    }
     DisposableEffect(theme) {
         pageTheme.value = theme
         onDispose { if (pageTheme.value === theme) pageTheme.value = null }
@@ -442,8 +445,7 @@ fun AlbumPageContent(
                                     },
                                     onPlayNext = { playerViewModel.playNext(uiState.tracks) },
                                     streamed = streamed,
-                                    downloadedAll = streamed != null && uiState.tracks.isNotEmpty() &&
-                                        uiState.tracks.all { streamed.downloads[it.id]?.state == DownloadState.DONE },
+                                    tracks = uiState.tracks,
                                     onDeleteFromLibrary = { menu.delete(uiState.tracks) },
                                     // The library page lists what is downloaded; the source's page lists the whole album.
                                     onShowFullAlbum = fullAlbum,
@@ -467,13 +469,20 @@ fun AlbumPageContent(
                     }
                     itemsIndexed(uiState.tracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
                         Box(Modifier.heroRipple(pageKey = "album:").heroRise(index, rows = true).arrivesAfterLoading(index, loadedAt, beganLoading)) {
+                        val isCurrent by remember(track.id) { derivedStateOf { nowPlayingProvider().first == track.id } }
+                        val isPlaying by remember(track.id) {
+                            derivedStateOf {
+                                val np = nowPlayingProvider()
+                                np.first == track.id && np.second
+                            }
+                        }
                         AlbumTrackRow(
                             number = index + 1,
                             track = track,
                             albumArtist = uiState.artist,
-                            isCurrent = nowPlaying.first == track.id,
+                            isCurrent = isCurrent,
                             // Only the current row shows it: the others keep false, so play/pause does not recompose every row.
-                            isPlaying = nowPlaying.first == track.id && nowPlaying.second,
+                            isPlaying = isPlaying,
                             accent = accent,
                             onClick = {
                                 playerViewModel.playQueue(uiState.tracks, index)
@@ -514,7 +523,7 @@ private fun AlbumMoreMenu(
     onAddToPlaylist: () -> Unit,
     onPlayNext: () -> Unit,
     streamed: StreamedAlbumControls?,
-    downloadedAll: Boolean,
+    tracks: List<Track>,
     onDeleteFromLibrary: () -> Unit,
     onShowFullAlbum: (() -> Unit)? = null,
 ) {
@@ -534,6 +543,11 @@ private fun AlbumMoreMenu(
         }
         com.ikko.aura.ui.components.DesignMenuDivider()
         if (streamed != null) {
+            val downloadedAll by remember(streamed, tracks) {
+                derivedStateOf {
+                    tracks.isNotEmpty() && tracks.all { streamed.downloads[it.id]?.state == DownloadState.DONE }
+                }
+            }
             if (downloadedAll) {
                 com.ikko.aura.ui.components.DesignMenuRow("Supprimer le téléchargement", go { confirmRemoveDownloads = true }, icon = CupertinoIcons.Close)
             } else {

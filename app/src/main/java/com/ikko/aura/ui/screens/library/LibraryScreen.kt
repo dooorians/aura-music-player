@@ -526,7 +526,17 @@ fun LibraryScreen(
                         ScanningState()
                     } else {
                         if (LIBRARY_STYLE == LibraryStyle.FOLDERS) {
-                            val favorites = playlists.firstOrNull { it.isFavorites }
+                            val favorites = remember(playlists) { playlists.firstOrNull { it.isFavorites } }
+                            val menuAnchors = remember(rowBounds, rowAnchors) { LibraryMenuAnchors(rowBounds, rowAnchors) }
+                            val latestOpenPage by androidx.compose.runtime.rememberUpdatedState(::openPage)
+                            val stableOpenPage: (LibraryFilter, androidx.compose.ui.geometry.Rect) -> Unit = remember {
+                                { filter, bounds -> latestOpenPage(filter, bounds) }
+                            }
+                            val latestOpenFavorites by androidx.compose.runtime.rememberUpdatedState {
+                                if (favorites != null) navController.navigate(AuraDestination.PlaylistPattern.route(favorites.id.toString()))
+                                else openPage(LibraryFilter.PLAYLISTS, androidx.compose.ui.geometry.Rect.Zero)
+                            }
+                            val stableOpenFavorites: () -> Unit = remember { { latestOpenFavorites() } }
                             LibraryFoldersRoot(
                                 counts = counts,
                                 favorites = favorites,
@@ -537,13 +547,9 @@ fun LibraryScreen(
                                 artists = uiState.artists,
                                 albums = uiState.recentlyAdded,
                                 genres = genres,
-                                onOpen = ::openPage,
-                                onOpenFavorites = {
-                                    if (favorites != null) navController.navigate(AuraDestination.PlaylistPattern.route(favorites.id.toString()))
-                                    else openPage(LibraryFilter.PLAYLISTS, androidx.compose.ui.geometry.Rect.Zero)
-                                },
-                                rowBounds = rowBounds,
-                                rowAnchors = rowAnchors,
+                                onOpen = stableOpenPage,
+                                onOpenFavorites = stableOpenFavorites,
+                                menuAnchors = menuAnchors,
                                 scrollState = rootScrollState,
                             )
                         } else if (LIBRARY_STYLE == LibraryStyle.TILES) {

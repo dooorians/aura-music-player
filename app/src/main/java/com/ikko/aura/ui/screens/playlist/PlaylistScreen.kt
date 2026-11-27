@@ -117,11 +117,12 @@ fun PlaylistScreen(
     val recoRefreshing by playlistDetailViewModel.refreshing.collectAsStateWithLifecycle()
     val menuState = rememberGlassMenuState()
     var renaming by remember { mutableStateOf(false) }
-    val nowPlaying by remember(playerViewModel) {
+    val nowPlayingState = remember(playerViewModel) {
         playerViewModel.uiState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(
         initialValue = playerViewModel.uiState.value.let { it.currentTrack?.id to it.isPlaying },
     )
+    val nowPlayingProvider: () -> Pair<String?, Boolean> = remember(nowPlayingState) { { nowPlayingState.value } }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -161,11 +162,42 @@ fun PlaylistScreen(
         detail?.name.orEmpty(),
         autoKey,
     )
-    val mixCoverBitmap = mixCoverResId?.let { res ->
-        remember(res) { com.ikko.aura.ui.components.MixPageArtCache.get(context, res) }
+    val mixCoverState by androidx.compose.runtime.produceState(
+        initialValue = mixCoverResId?.let { res ->
+            val peeked = com.ikko.aura.ui.components.MixPageArtCache.peek(res)
+            MixCoverLoad(resId = res, bitmap = peeked, settled = peeked != null)
+        } ?: MixCoverLoad(resId = null, bitmap = null, settled = true),
+        key1 = mixCoverResId,
+    ) {
+        val res = mixCoverResId
+        if (res == null) {
+            value = MixCoverLoad(resId = null, bitmap = null, settled = true)
+            return@produceState
+        }
+        val cached = com.ikko.aura.ui.components.MixPageArtCache.peek(res)
+        if (cached != null) {
+            value = MixCoverLoad(resId = res, bitmap = cached, settled = true)
+            return@produceState
+        }
+        value = MixCoverLoad(resId = res, bitmap = null, settled = false)
+        val decoded = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            com.ikko.aura.ui.components.MixPageArtCache.get(context, res)
+        }
+        value = MixCoverLoad(resId = res, bitmap = decoded, settled = true)
     }
+    val mixCoverBitmap = if (mixCoverResId == null) {
+        null
+    } else if (mixCoverState.resId == mixCoverResId) {
+        mixCoverState.bitmap
+    } else {
+        com.ikko.aura.ui.components.MixPageArtCache.peek(mixCoverResId)
+    }
+    val currentCustomBmp = customBitmap
+    val mixCoverSettled = mixCoverResId == null || mixCoverBitmap != null ||
+        (mixCoverState.resId == mixCoverResId && mixCoverState.settled)
+    val awaitingMixCover = mixCoverResId != null && !mixCoverSettled && currentCustomBmp == null
     // Mix playlists take their art from their WebP cover; the others, from their poster or gradient.
-    val artwork = if (mixCoverBitmap != null) null else com.ikko.aura.ui.components.mixArtworkForPlaylist(
+    val artwork = if (mixCoverBitmap != null || awaitingMixCover) null else com.ikko.aura.ui.components.mixArtworkForPlaylist(
         playlistIdLong,
         detail?.name.orEmpty(),
         autoKey,
@@ -176,16 +208,20 @@ fun PlaylistScreen(
             android.graphics.BitmapFactory.decodeResource(context.resources, res)
         }
     }
-    val cardArt = mixCoverBitmap ?: poster ?: ambience?.let { rememberMixArt(it, detail?.tracks.orEmpty()) }
+    val cardArt = if (awaitingMixCover) {
+        null
+    } else {
+        mixCoverBitmap ?: poster ?: ambience?.let { rememberMixArt(it, detail?.tracks.orEmpty()) }
+    }
     val artSeed = (ambience?.ordinal ?: 0) * 31 + 7
     val firstTrack = detail?.tracks?.firstOrNull()
-    val currentCustomBmp = customBitmap
     var theme by remember {
         mutableStateOf<com.ikko.aura.ui.components.AlbumTheme?>(
-            com.ikko.aura.ui.components.PictureThemes.peek(currentCustomBmp ?: cardArt),
+            if (awaitingMixCover) null else com.ikko.aura.ui.components.PictureThemes.peek(currentCustomBmp ?: cardArt),
         )
     }
-    androidx.compose.runtime.LaunchedEffect(currentCustomBmp, cardArt, ambience, firstTrack?.albumId, firstTrack?.artworkUri, detail != null, mixCoverResId) {
+    androidx.compose.runtime.LaunchedEffect(currentCustomBmp, cardArt, ambience, firstTrack?.albumId, firstTrack?.artworkUri, detail != null, mixCoverResId, awaitingMixCover) {
+        if (awaitingMixCover) return@LaunchedEffect
         val made = when {
             currentCustomBmp != null -> com.ikko.aura.ui.components.PictureThemes.of(currentCustomBmp, seed = 42)
             cardArt != null && (mixCoverBitmap != null || ambience != null || artwork != null) ->
@@ -197,7 +233,10 @@ fun PlaylistScreen(
         if (made != null) theme = made
     }
     val pageTheme = LocalPageTheme.current
-    val localPageThemeState = remember(theme) { mutableStateOf(theme) }
+    val localPageThemeState = remember { mutableStateOf(theme) }
+    androidx.compose.runtime.SideEffect {
+        if (localPageThemeState.value != theme) localPageThemeState.value = theme
+    }
     DisposableEffect(theme) {
         theme?.let { pageTheme.value = it }
         onDispose { if (pageTheme.value === theme) pageTheme.value = null }
@@ -461,13 +500,20 @@ fun PlaylistScreen(
                             )
                             .heroRise(index, rows = true),
                     ) {
+                    val isCurrent by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingProvider().first == track.id } }
+                    val isPlaying by remember(track.id) {
+                        androidx.compose.runtime.derivedStateOf {
+                            val np = nowPlayingProvider()
+                            np.first == track.id && np.second
+                        }
+                    }
                     AlbumTrackRow(
                         number = index + 1,
                         track = track,
                         albumArtist = "",
-                        isCurrent = nowPlaying.first == track.id,
+                        isCurrent = isCurrent,
                         // Only the current row shows it: the others keep false, so play/pause does not recompose every row.
-                        isPlaying = nowPlaying.first == track.id && nowPlaying.second,
+                        isPlaying = isPlaying,
                         accent = accent,
                         onClick = { playerViewModel.playQueue(current.tracks, index, context = autoKey) },
                         onLongClick = { menu.show(track) },
@@ -602,6 +648,14 @@ private fun RecoRowMenu(
         }
     }
 }
+
+/** Async mix cover decode state keyed by resource id so cold cache misses wait cleanly without flashing a fallback cover/theme. */
+@androidx.compose.runtime.Immutable
+private data class MixCoverLoad(
+    val resId: Int?,
+    val bitmap: android.graphics.Bitmap?,
+    val settled: Boolean,
+)
 
 /** "d MMMM" in French, for the line saying when a recommended playlist was made; built once, not per recomposition. */
 private val UPDATED_DATE_FORMAT: java.time.format.DateTimeFormatter =

@@ -59,6 +59,8 @@ object MixCoverCache {
 object MixPageArtCache {
     private val bitmaps = java.util.concurrent.ConcurrentHashMap<Int, Bitmap>()
 
+    fun peek(resId: Int): Bitmap? = bitmaps[resId]
+
     fun get(context: android.content.Context, resId: Int): Bitmap? {
         bitmaps[resId]?.let { return it }
         val options = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
@@ -94,6 +96,14 @@ fun CustomPlaylistArt(uriString: String, modifier: Modifier = Modifier) {
                     }
                 }.also { playlistCustomArtCache.put(uriString, it) }
             }.getOrNull()
+        }
+    }
+
+    val folderTracker = LocalFolderLayerTracker.current
+    if (folderTracker != null) {
+        remember(bitmap) {
+            folderTracker.markDirty()
+            true
         }
     }
 
@@ -145,6 +155,13 @@ fun PlaylistSquareCover(
     if (mixCoverResId != null) {
         val context = LocalContext.current
         val imageBitmap = remember(mixCoverResId) { MixCoverCache.get(context, mixCoverResId) }
+        val folderTracker = LocalFolderLayerTracker.current
+        if (folderTracker != null) {
+            remember(imageBitmap) {
+                folderTracker.markDirty()
+                true
+            }
+        }
         if (imageBitmap != null) {
             Image(
                 bitmap = imageBitmap,
@@ -261,6 +278,13 @@ fun PlaylistSquareCover(
     }
     if (ambience != null) {
         val art = com.ikko.aura.ui.screens.home.rememberMixArt(ambience, emptyList())
+        val folderTracker = LocalFolderLayerTracker.current
+        if (folderTracker != null) {
+            remember(art) {
+                folderTracker.markDirty()
+                true
+            }
+        }
         if (art != null) {
             Image(bitmap = remember(art) { art.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier.fillMaxSize())
             return

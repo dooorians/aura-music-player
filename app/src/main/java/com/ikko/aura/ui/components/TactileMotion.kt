@@ -2,7 +2,6 @@ package com.ikko.aura.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -15,36 +14,57 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.DelegatingNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.invalidatePlacement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ikko.aura.ui.theme.CupertinoIcons
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
 
 private const val PRESS_DELAY_MS = 45L
 private const val QUICK_TAP_HOLD_MS = 120L
+
+private val PRESS_SPRING = spring<Float>(dampingRatio = 0.82f, stiffness = 540f, visibilityThreshold = 0.001f)
+private val RELEASE_SPRING = spring<Float>(dampingRatio = 0.58f, stiffness = 360f, visibilityThreshold = 0.001f)
+private val REDUCED_MOTION_TWEEN = tween<Float>(90)
+private val GLOW_IN_TWEEN = tween<Float>(60, easing = FastOutSlowInEasing)
+private val GLOW_OUT_TWEEN = tween<Float>(240, easing = FastOutSlowInEasing)
+
+internal fun pressScaleTargetDown(pressedScale: Float, reduceMotion: Boolean): Float =
+    if (reduceMotion) 0.985f else pressedScale
 
 /**
  * Briefly freezes [pillBackdrop] offscreen re-recording during non-scrolling press/tap bounce
@@ -79,43 +99,172 @@ fun Modifier.pressScale(
     highlightRadius: Dp = 18.dp,
     highlightOutset: Dp = 0.dp,
     highlightInsetY: Dp = 0.dp,
-): Modifier = if (!enabled) this else composed {
-    val reduceMotion = LocalPageMotion.current?.reduceMotion == true
-    val scope = rememberCoroutineScope()
-    val scale = remember { Animatable(1f) }
-    val glow = remember(highlightAlpha > 0f) { if (highlightAlpha > 0f) Animatable(0f) else null }
-    val targetDown = if (reduceMotion) 0.985f else pressedScale
-    val pressSpec = remember(reduceMotion) {
-        if (reduceMotion) tween<Float>(90) else spring(dampingRatio = 0.82f, stiffness = 540f, visibilityThreshold = 0.001f)
+): Modifier = if (!enabled) {
+    this
+} else {
+    this then PressScaleElement(
+        pressedScale = pressedScale,
+        enabled = enabled,
+        highlightAlpha = highlightAlpha,
+        highlightRadius = highlightRadius,
+        highlightOutset = highlightOutset,
+        highlightInsetY = highlightInsetY,
+    )
+}
+
+internal data class PressScaleElement(
+    val pressedScale: Float,
+    val enabled: Boolean,
+    val highlightAlpha: Float,
+    val highlightRadius: Dp,
+    val highlightOutset: Dp,
+    val highlightInsetY: Dp,
+) : ModifierNodeElement<PressScaleNode>() {
+    override fun create(): PressScaleNode = PressScaleNode(
+        pressedScale = pressedScale,
+        enabled = enabled,
+        highlightAlpha = highlightAlpha,
+        highlightRadius = highlightRadius,
+        highlightOutset = highlightOutset,
+        highlightInsetY = highlightInsetY,
+    )
+
+    override fun update(node: PressScaleNode) {
+        node.updateParams(
+            pressedScale = pressedScale,
+            enabled = enabled,
+            highlightAlpha = highlightAlpha,
+            highlightRadius = highlightRadius,
+            highlightOutset = highlightOutset,
+            highlightInsetY = highlightInsetY,
+        )
     }
-    val releaseSpec = remember(reduceMotion) {
-        if (reduceMotion) tween<Float>(90) else spring(dampingRatio = 0.58f, stiffness = 360f, visibilityThreshold = 0.001f)
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "pressScale"
+        properties["pressedScale"] = pressedScale
+        properties["enabled"] = enabled
+        properties["highlightAlpha"] = highlightAlpha
+        properties["highlightRadius"] = highlightRadius
+        properties["highlightOutset"] = highlightOutset
+        properties["highlightInsetY"] = highlightInsetY
     }
-    val radiusPx = with(LocalDensity.current) { highlightRadius.toPx() }
-    val outsetPx = with(LocalDensity.current) { highlightOutset.toPx() }
-    val insetYPx = with(LocalDensity.current) { highlightInsetY.toPx() }
-    val animJob = remember { arrayOfNulls<Job>(1) }
-    val glowJob = remember { arrayOfNulls<Job>(1) }
-    fun animatePressed(down: Boolean) {
-        animJob[0]?.cancel()
-        animJob[0] = scope.launch {
-            scale.animateTo(if (down) targetDown else 1f, if (down) pressSpec else releaseSpec)
+}
+
+internal class PressScaleNode(
+    var pressedScale: Float,
+    var enabled: Boolean,
+    var highlightAlpha: Float,
+    var highlightRadius: Dp,
+    var highlightOutset: Dp,
+    var highlightInsetY: Dp,
+) : DelegatingNode(), LayoutModifierNode, DrawModifierNode, CompositionLocalConsumerModifierNode {
+
+    private var scaleAnim: Animatable<Float, *>? = null
+    private var glowAnim: Animatable<Float, *>? = null
+    private var animJob: Job? = null
+    private var glowJob: Job? = null
+
+    internal val currentScale: Float get() = scaleAnim?.value ?: 1f
+    internal val hasAllocatedScaleAnimatable: Boolean get() = scaleAnim != null
+    internal val hasAllocatedGlowAnimatable: Boolean get() = glowAnim != null
+
+    fun updateParams(
+        pressedScale: Float,
+        enabled: Boolean,
+        highlightAlpha: Float,
+        highlightRadius: Dp,
+        highlightOutset: Dp,
+        highlightInsetY: Dp,
+    ) {
+        val wasEnabled = this.enabled
+        this.pressedScale = pressedScale
+        this.enabled = enabled
+        this.highlightAlpha = highlightAlpha
+        this.highlightRadius = highlightRadius
+        this.highlightOutset = highlightOutset
+        this.highlightInsetY = highlightInsetY
+        if (wasEnabled && !enabled) {
+            animatePressed(false)
         }
+    }
+
+    private fun ensureScaleAnim(): Animatable<Float, *> {
+        scaleAnim?.let { return it }
+        val created = Animatable(1f)
+        scaleAnim = created
+        if (isAttached) invalidatePlacement()
+        return created
+    }
+
+    private fun ensureGlowAnim(): Animatable<Float, *>? {
+        if (highlightAlpha <= 0f) return null
+        glowAnim?.let { return it }
+        val created = Animatable(0f)
+        glowAnim = created
+        if (isAttached) invalidateDraw()
+        return created
+    }
+
+    private fun reduceMotion(): Boolean =
+        if (isAttached) currentValueOf(LocalPageMotion)?.reduceMotion == true else false
+
+    private fun animatePressed(down: Boolean) {
+        if (!isAttached) return
+        if (!down && scaleAnim == null && glowAnim == null) return
+        val reduce = reduceMotion()
+        val targetDown = pressScaleTargetDown(pressedScale, reduce)
+        val pressSpec = if (reduce) REDUCED_MOTION_TWEEN else PRESS_SPRING
+        val releaseSpec = if (reduce) REDUCED_MOTION_TWEEN else RELEASE_SPRING
+        val scale = if (down) ensureScaleAnim() else scaleAnim
+        if (scale != null) {
+            animJob?.cancel()
+            animJob = coroutineScope.launch {
+                scale.animateTo(if (down) targetDown else 1f, if (down) pressSpec else releaseSpec)
+            }
+        }
+        val glow = if (down) ensureGlowAnim() else glowAnim
         if (glow != null) {
-            glowJob[0]?.cancel()
-            glowJob[0] = scope.launch {
+            glowJob?.cancel()
+            glowJob = coroutineScope.launch {
                 glow.animateTo(
                     if (down) highlightAlpha else 0f,
-                    if (down) tween(60, easing = FastOutSlowInEasing) else tween(240, easing = FastOutSlowInEasing),
+                    if (down) GLOW_IN_TWEEN else GLOW_OUT_TWEEN,
                 )
             }
         }
     }
-    this
-        .pointerInput(Unit) {
+
+    private fun runQuickTapBounce() {
+        if (!isAttached) return
+        val reduce = reduceMotion()
+        val targetDown = pressScaleTargetDown(pressedScale, reduce)
+        val pressSpec = if (reduce) REDUCED_MOTION_TWEEN else PRESS_SPRING
+        val releaseSpec = if (reduce) REDUCED_MOTION_TWEEN else RELEASE_SPRING
+        val scale = ensureScaleAnim()
+        animJob?.cancel()
+        animJob = coroutineScope.launch {
+            scale.animateTo(targetDown, pressSpec)
+            scale.animateTo(1f, releaseSpec)
+        }
+        val glow = ensureGlowAnim()
+        if (glow != null) {
+            val targetGlow = highlightAlpha
+            glowJob?.cancel()
+            glowJob = coroutineScope.launch {
+                glow.animateTo(targetGlow, GLOW_IN_TWEEN)
+                glow.animateTo(0f, GLOW_OUT_TWEEN)
+            }
+        }
+    }
+
+    @Suppress("unused")
+    private val pointerInputNode = delegate(
+        SuspendingPointerInputModifierNode {
             val slop = viewConfiguration.touchSlop
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                if (!enabled) return@awaitEachGesture
                 var dx = 0f
                 var dy = 0f
                 var movedOrMulti = false
@@ -147,18 +296,7 @@ fun Modifier.pressScale(
                 }
                 if (liftedCleanly) {
                     PillBackdropFreeze.freezeFor(260L)
-                    animJob[0]?.cancel()
-                    animJob[0] = scope.launch {
-                        scale.animateTo(targetDown, pressSpec)
-                        scale.animateTo(1f, releaseSpec)
-                    }
-                    if (glow != null) {
-                        glowJob[0]?.cancel()
-                        glowJob[0] = scope.launch {
-                            glow.animateTo(highlightAlpha, tween(60, easing = FastOutSlowInEasing))
-                            glow.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
-                        }
-                    }
+                    runQuickTapBounce()
                     return@awaitEachGesture
                 }
 
@@ -181,32 +319,58 @@ fun Modifier.pressScale(
                     animatePressed(false)
                 }
             }
-        }
-        .then(
-            if (glow == null) {
-                Modifier
+        },
+    )
+
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            val anim = scaleAnim
+            if (anim == null) {
+                placeable.place(0, 0)
             } else {
-                Modifier.drawBehind {
-                    val a = glow.value
-                    if (a > 0.001f) {
-                        drawRoundRect(
-                            color = Color.White.copy(alpha = a),
-                            topLeft = androidx.compose.ui.geometry.Offset(-outsetPx, insetYPx),
-                            size = androidx.compose.ui.geometry.Size(
-                                size.width + outsetPx * 2f,
-                                (size.height - insetYPx * 2f).coerceAtLeast(0f),
-                            ),
-                            cornerRadius = CornerRadius(radiusPx, radiusPx),
-                        )
-                    }
+                placeable.placeWithLayer(0, 0) {
+                    val s = anim.value
+                    scaleX = s
+                    scaleY = s
                 }
-            },
-        )
-        .graphicsLayer {
-            val s = scale.value
-            scaleX = s
-            scaleY = s
+            }
         }
+    }
+
+    override fun ContentDrawScope.draw() {
+        val g = glowAnim
+        if (g != null && highlightAlpha > 0f) {
+            val a = g.value
+            if (a > 0.001f) {
+                val radiusPx = highlightRadius.toPx()
+                val outsetPx = highlightOutset.toPx()
+                val insetYPx = highlightInsetY.toPx()
+                drawRoundRect(
+                    color = Color.White.copy(alpha = a),
+                    topLeft = Offset(-outsetPx, insetYPx),
+                    size = Size(
+                        size.width + outsetPx * 2f,
+                        (size.height - insetYPx * 2f).coerceAtLeast(0f),
+                    ),
+                    cornerRadius = CornerRadius(radiusPx, radiusPx),
+                )
+            }
+        }
+        drawContent()
+    }
+
+    override fun onDetach() {
+        animJob?.cancel()
+        animJob = null
+        glowJob?.cancel()
+        glowJob = null
+        scaleAnim = null
+        glowAnim = null
+    }
 }
 
 private val SWIPE_QUEUE_THRESHOLD = 72.dp

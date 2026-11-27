@@ -226,9 +226,10 @@ private fun GenrePage(name: String, navController: NavHostController, playerView
     val pageKey = rememberSettingsPageKey()
     val hero = LocalHero.current
     val accent = rememberPlayerAccent()
-    val nowPlayingId by remember(playerViewModel) {
+    val nowPlayingIdState = remember(playerViewModel) {
         playerViewModel.uiState.map { it.currentTrack?.id }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = playerViewModel.uiState.value.currentTrack?.id)
+    val nowPlayingIdProvider: () -> String? = remember(nowPlayingIdState) { { nowPlayingIdState.value } }
     GradientScreenScaffold(applyStatusBarInset = false) {
         MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
             Box(Modifier.fillMaxSize()) {
@@ -249,10 +250,11 @@ private fun GenrePage(name: String, navController: NavHostController, playerView
                     }
                     itemsIndexed(tracks, key = { _, it -> it.id }, contentType = { _, _ -> "track" }) { index, track ->
                         Box(Modifier.heroRipple(pageKey = pageKey).heroRise(index + 1, rows = true).padding(horizontal = u * 40f)) {
+                            val isPlayingTrack by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingIdProvider() == track.id } }
                             LibraryListRow(
                                 coverUri = track.artworkUri, coverKey = track.albumId.toString(), coverDescription = track.album,
                                 title = track.title, subtitle = track.artist, trailingText = null,
-                                playing = track.id == nowPlayingId, accent = accent, compact = false,
+                                playing = isPlayingTrack, accent = accent, compact = false,
                                 onClick = {
                                     if (hero.phase != com.ikko.aura.ui.components.HeroPhase.Closing) {
                                         playerViewModel.playQueue(tracks, index)

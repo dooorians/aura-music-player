@@ -1178,37 +1178,120 @@ fun Modifier.heroRise(index: Int, hero: HeroState = LocalHero.current, rows: Boo
             HeroPhase.Idle -> -1
         }
     }
+    // Outside any active hero trip (Idle / no trip), heroRise is a mathematical no-op:
+    // skip Animatable, LaunchedEffect and GraphicsLayer allocations completely.
+    if (!fromTrip && myTripId == -1) return this
+
+    val unitPx = with(LocalDensity.current) { designUnit().toPx() }
+    if (!fromTrip) {
+        // Rows composed after Opening has settled (e.g. scrolling a 7,000-track list) never run an
+        // entrance animation: skip Animatable and only attach a layer if/when this page starts closing.
+        return this then HeroRiseElement(
+            hero = hero,
+            myTripId = myTripId,
+            riseAnim = null,
+            riseDone = null,
+            rows = rows,
+            unitPx = unitPx,
+        )
+    }
+
     // A list's rows (and the actions above them) only fade in, in place and all but together, once the words of the trip
     // have gone over where they stand: before, the flying title crossed them and neither could be read.
-    val p = remember { Animatable(if (fromTrip) 0f else 1f) }
-    if (fromTrip) {
-        LaunchedEffect(Unit) {
-            val elapsed = (System.nanoTime() - hero.tripStartNanos) / 1_000_000L
-            // Tight, so the page reads as arriving in one gesture: the words, the actions and the rows are still a beat
-            // apart (the wave), but no group waits its turn visibly.
-            val wait = if (rows) 170L + index.coerceIn(0, 7) * 12L else 90L + index.coerceIn(0, 9) * 18L
-            delay((wait - elapsed).coerceAtLeast(0L))
-            p.animateTo(1f, tween(if (rows) 300 else 280, easing = if (rows) FastOutSlowInEasing else EaseOut))
-        }
+    val p = remember { Animatable(0f) }
+    val riseDone = remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val elapsed = (System.nanoTime() - hero.tripStartNanos) / 1_000_000L
+        // Tight, so the page reads as arriving in one gesture: the words, the actions and the rows are still a beat
+        // apart (the wave), but no group waits its turn visibly.
+        val wait = if (rows) 170L + index.coerceIn(0, 7) * 12L else 90L + index.coerceIn(0, 9) * 18L
+        delay((wait - elapsed).coerceAtLeast(0L))
+        p.animateTo(1f, tween(if (rows) 300 else 280, easing = if (rows) FastOutSlowInEasing else EaseOut))
+        riseDone.value = true
     }
-    val unitPx = with(LocalDensity.current) { designUnit().toPx() }
+    return this then HeroRiseElement(
+        hero = hero,
+        myTripId = myTripId,
+        riseAnim = p,
+        riseDone = riseDone,
+        rows = rows,
+        unitPx = unitPx,
+    )
+}
+
+private data class HeroRiseElement(
+    val hero: HeroState,
+    val myTripId: Int,
+    val riseAnim: Animatable<Float, *>?,
+    val riseDone: State<Boolean>?,
+    val rows: Boolean,
+    val unitPx: Float,
+) : androidx.compose.ui.node.ModifierNodeElement<HeroRiseNode>() {
+    override fun create(): HeroRiseNode = HeroRiseNode(hero, myTripId, riseAnim, riseDone, rows, unitPx)
+
+    override fun update(node: HeroRiseNode) {
+        node.hero = hero
+        node.myTripId = myTripId
+        node.riseAnim = riseAnim
+        node.riseDone = riseDone
+        node.rows = rows
+        node.unitPx = unitPx
+    }
+
+    override fun androidx.compose.ui.platform.InspectorInfo.inspectableProperties() {
+        name = "heroRise"
+        properties["myTripId"] = myTripId
+        properties["rows"] = rows
+    }
+}
+
+private class HeroRiseNode(
+    var hero: HeroState,
+    var myTripId: Int,
+    var riseAnim: Animatable<Float, *>?,
+    var riseDone: State<Boolean>?,
+    var rows: Boolean,
+    var unitPx: Float,
+) : androidx.compose.ui.node.LayoutModifierNode, Modifier.Node() {
     // Once the page has been sent away it stays away: the trip's end (Idle) must not bring it back for the frames the
     // navigation still keeps it composed.
-    val left = remember { BooleanArray(1) }
-    return this.graphicsLayer {
-        // Only the trip this page came with is its own: a page opened without one (-1) is not closing when the album it opened is.
-        val isClosingMine = !hero.fromPlayer && hero.phase == HeroPhase.Closing && myTripId != -1 && hero.tripId == myTripId
-        if (isClosingMine) left[0] = true
-        // A trip that is only restored (the one this page's own was opened from, put back as the return ends) does not bring a
-        // page that has left back for the frames it is still kept: only a new trip does, or its own, resting again.
-        else if (hero.phase == HeroPhase.Opening || (hero.phase == HeroPhase.Settled && hero.tripId == myTripId)) left[0] = false
-        // The leaving value is read only once this return's clocks have been reset (returnRunning): before that it still holds the 1 of
-        // the page that closed just before, and the page it belongs to was gone for the frames until the reset, then back.
-        val out = if (isClosingMine || left[0]) EaseIn.transform(if (isClosingMine) (if (hero.returnRunning) hero.contentOut.value else 0f) else 1f) else 0f
-        alpha = p.value * (1f - out)
-        // Rows rise less than the page's other parts (14 against 28 design px): enough to read as arriving, not enough to
-        // cross the title in flight.
-        translationY = (if (rows) 14f else 28f) * unitPx * (1f - p.value) + 16f * unitPx * out
+    private var left = false
+
+    override fun androidx.compose.ui.layout.MeasureScope.measure(
+        measurable: androidx.compose.ui.layout.Measurable,
+        constraints: Constraints,
+    ): androidx.compose.ui.layout.MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            val phase = hero.phase
+            // Only the trip this page came with is its own: a page opened without one (-1) is not closing when the album it opened is.
+            val isClosingMine = !hero.fromPlayer && phase == HeroPhase.Closing && myTripId != -1 && hero.tripId == myTripId
+            if (isClosingMine) left = true
+            // A trip that is only restored (the one this page's own was opened from, put back as the return ends) does not bring a
+            // page that has left back for the frames it is still kept: only a new trip does, or its own, resting again.
+            else if (phase == HeroPhase.Opening || (phase == HeroPhase.Settled && hero.tripId == myTripId)) left = false
+
+            val rising = riseAnim != null && riseDone?.value != true
+            if (!rising && !isClosingMine && !left) {
+                placeable.place(0, 0)
+            } else {
+                placeable.placeWithLayer(0, 0) {
+                    val closingNow = !hero.fromPlayer && hero.phase == HeroPhase.Closing && myTripId != -1 && hero.tripId == myTripId
+                    if (closingNow) left = true
+                    else if (hero.phase == HeroPhase.Opening || (hero.phase == HeroPhase.Settled && hero.tripId == myTripId)) left = false
+                    // The leaving value is read only once this return's clocks have been reset (returnRunning): before that it still holds the 1 of
+                    // the page that closed just before, and the page it belongs to was gone for the frames until the reset, then back.
+                    val out = if (closingNow || left) {
+                        EaseIn.transform(if (closingNow) (if (hero.returnRunning) hero.contentOut.value else 0f) else 1f)
+                    } else 0f
+                    val pv = riseAnim?.value ?: 1f
+                    alpha = pv * (1f - out)
+                    // Rows rise less than the page's other parts (14 against 28 design px): enough to read as arriving, not enough to
+                    // cross the title in flight.
+                    translationY = (if (rows) 14f else 28f) * unitPx * (1f - pv) + 16f * unitPx * out
+                }
+            }
+        }
     }
 }
 
@@ -1567,9 +1650,7 @@ fun HeroOverlay(hero: HeroState = LocalHero.current, reduceMotion: Boolean = fal
                                 translationX = curLeft - curW * (z - 1f) * 0.5f
                                 translationY = curTop - curH * (z - 1f) * 0.5f
                                 val blurPx = 70f * p * curW / 1080f
-                                renderEffect = if (blurPx >= 1f) {
-                                    androidx.compose.ui.graphics.BlurEffect(blurPx, blurPx, androidx.compose.ui.graphics.TileMode.Decal)
-                                } else null
+                                renderEffect = drawCache.blurCache.get(blurPx)
                             } else {
                                 scaleX = sx
                                 scaleY = sy
@@ -1667,12 +1748,10 @@ private fun HeroTextCopy(hero: HeroState, from: HeroText?, to: HeroText?) {
         ) {
             val p = hero.drawn(hero.tp())
             val progressOut = smooth(p, 0f, 0.32f)
-            TextPlacement(
-                x = from.rect.left,
-                y = from.rect.top + dy * progressOut,
-                scaleX = 1f,
-                scaleY = 1f,
-            )
+            x = from.rect.left
+            y = from.rect.top + dy * progressOut
+            scaleX = 1f
+            scaleY = 1f
         }
         if (to != null) {
             HeroTextLayer(
@@ -1686,18 +1765,21 @@ private fun HeroTextCopy(hero: HeroState, from: HeroText?, to: HeroText?) {
             ) {
                 val p = hero.drawn(hero.tp())
                 val progressIn = 1f - smooth(p, 0.42f, 0.95f)
-                TextPlacement(
-                    x = end.rect.left,
-                    y = end.rect.top - dy * progressIn,
-                    scaleX = 1f,
-                    scaleY = 1f,
-                )
+                x = end.rect.left
+                y = end.rect.top - dy * progressIn
+                scaleX = 1f
+                scaleY = 1f
             }
         }
     }
 }
 
-private data class TextPlacement(val x: Float, val y: Float, val scaleX: Float, val scaleY: Float)
+private class MutableTextPlacement {
+    var x: Float = 0f
+    var y: Float = 0f
+    var scaleX: Float = 1f
+    var scaleY: Float = 1f
+}
 
 /**
  * The width a copy is laid out in: the element's own. An element that hugs its text measured it at a fractional width
@@ -1723,11 +1805,12 @@ private fun HeroTextLayer(
     t: HeroText,
     tintColor: () -> Color,
     alpha: () -> Float,
-    place: () -> TextPlacement,
+    place: MutableTextPlacement.() -> Unit,
 ) {
     // Room round the words for their shadow (a blur of up to 24 px), so the smaller layer cuts nothing of what was drawn.
     val padPx = with(LocalDensity.current) { 24.dp.toPx() }.roundToInt()
     val lineHeightPx = with(LocalDensity.current) { if (t.style.lineHeight.isSp) t.style.lineHeight.toPx() else 0f }
+    val placement = remember { MutableTextPlacement() }
     Text(
         text = t.text,
         style = t.style.copy(textAlign = t.align),
@@ -1744,12 +1827,14 @@ private fun HeroTextLayer(
                 layout(pl.width + 2 * padPx, pl.height + 2 * padPx) { pl.place(padPx, padPx) }
             }
             .graphicsLayer {
-                val p = place()
+                placement.scaleX = 1f
+                placement.scaleY = 1f
+                placement.place()
                 transformOrigin = TransformOrigin(0f, 0f)
-                scaleX = p.scaleX
-                scaleY = p.scaleY
-                translationX = p.x - padPx
-                translationY = p.y - padPx
+                scaleX = placement.scaleX
+                scaleY = placement.scaleY
+                translationX = placement.x - padPx
+                translationY = placement.y - padPx
                 this.alpha = alpha()
                 compositingStrategy = CompositingStrategy.Offscreen
             }
@@ -1814,10 +1899,37 @@ fun Modifier.verticalFadingEdge(
         }
     }
 
+/** Quantized [BlurEffect] cache so animated blurs reuse native RenderEffects across frames. */
+internal class BlurEffectCache(
+    private val stepPx: Float = 0.5f,
+    private val minRadiusPx: Float = 1f,
+    private val tileMode: androidx.compose.ui.graphics.TileMode = androidx.compose.ui.graphics.TileMode.Decal,
+    private val maxEntries: Int = 64,
+) {
+    private val cache = HashMap<Int, androidx.compose.ui.graphics.BlurEffect>()
+
+    fun quantize(radiusPx: Float): Float {
+        if (!radiusPx.isFinite() || radiusPx < minRadiusPx) return 0f
+        val bucket = (radiusPx / stepPx).roundToInt()
+        return if (bucket <= 0) 0f else bucket * stepPx
+    }
+
+    fun get(radiusPx: Float): androidx.compose.ui.graphics.BlurEffect? {
+        if (!radiusPx.isFinite() || radiusPx < minRadiusPx) return null
+        val bucket = (radiusPx / stepPx).roundToInt()
+        if (bucket <= 0) return null
+        cache[bucket]?.let { return it }
+        if (cache.size >= maxEntries) cache.clear()
+        val q = bucket * stepPx
+        return androidx.compose.ui.graphics.BlurEffect(q, q, tileMode).also { cache[bucket] = it }
+    }
+}
+
 /** The travelling copy's drawing objects, reused frame after frame (see [HeroOverlay]). */
 private class HeroDrawCache {
     val layerPaint = androidx.compose.ui.graphics.Paint()
     val triangle = Path()
+    val blurCache = BlurEffectCache(stepPx = 0.5f, minRadiusPx = 1f, tileMode = androidx.compose.ui.graphics.TileMode.Decal)
     private var fadeBottom = Float.NaN
     private var fade: androidx.compose.ui.graphics.Brush? = null
 
