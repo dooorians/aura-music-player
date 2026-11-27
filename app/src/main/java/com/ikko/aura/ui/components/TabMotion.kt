@@ -116,9 +116,14 @@ fun Modifier.tabTextRise(
 
 /** Ends the panel's arrival as soon as the list inside it is being scrolled: a flung list never waits for a turn. */
 @Composable
-fun EndTabEntryWhenScrolled(scrolling: Boolean) {
+fun EndTabEntryWhenScrolled(isScrolling: () -> Boolean) {
     val entry = LocalTabEntry.current
-    LaunchedEffect(scrolling) { if (scrolling) entry.entering = false }
+    val latestIsScrolling by androidx.compose.runtime.rememberUpdatedState(isScrolling)
+    LaunchedEffect(entry) {
+        snapshotFlow { latestIsScrolling() }.collect { scrolling ->
+            if (scrolling) entry.entering = false
+        }
+    }
 }
 
 /** Something of the panel that is not an item (an action): it simply appears, [delayMs] in, over [durationMs]. */

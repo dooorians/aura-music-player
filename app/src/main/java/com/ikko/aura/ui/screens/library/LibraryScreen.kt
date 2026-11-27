@@ -184,6 +184,14 @@ private val HEADER_BUTTON_GAP = 10.dp
 /** How long the list takes to slide when the capsule changes the view. */
 private const val FILTER_SLIDE_MS = 320
 
+private val ITEM_FADE_IN_SPEC = tween<Float>(180)
+private val ITEM_FADE_OUT_SPEC = tween<Float>(140)
+private val ITEM_PLACEMENT_SPEC = androidx.compose.animation.core.spring(
+    dampingRatio = 0.88f,
+    stiffness = 460f,
+    visibilityThreshold = IntOffset.VisibilityThreshold,
+)
+
 @Composable
 fun LibraryScreen(
     navController: NavHostController,
@@ -196,7 +204,7 @@ fun LibraryScreen(
     val playlists by playlistsViewModel.playlists.collectAsStateWithLifecycle()
     val isLoaded by playlistsViewModel.isLoaded.collectAsStateWithLifecycle()
     val customArtworks by playlistsViewModel.customArtworks.collectAsStateWithLifecycle()
-    val tracksById = remember(uiState.tracks) { uiState.tracks.associateBy { it.id } }
+    val tracksById by libraryViewModel.tracksById.collectAsStateWithLifecycle()
     val homeViewModel: com.ikko.aura.viewmodel.HomeWidgetsViewModel = hiltViewModel()
     val profileUri by homeViewModel.profileImageUri.collectAsStateWithLifecycle()
 
@@ -617,24 +625,30 @@ fun LibraryScreen(
                                 .fillMaxSize()
                                 .nestedScroll(subMenuScrollConnection),
                         ) {
-                            com.ikko.aura.ui.components.EndTabEntryWhenScrolled(
+                            com.ikko.aura.ui.components.EndTabEntryWhenScrolled {
                                 when (page) {
                                     LibraryFilter.TRACKS -> tracksGridState.isScrollInProgress
                                     LibraryFilter.ALBUMS -> albumsGridState.isScrollInProgress
                                     LibraryFilter.ARTISTS -> artistsListState.isScrollInProgress
                                     LibraryFilter.PLAYLISTS -> playlistsListState.isScrollInProgress
                                     LibraryFilter.RECENT, LibraryFilter.GENRES -> false
-                                },
-                            )
+                                }
+                            }
+                            val currentTracksState = androidx.compose.runtime.rememberUpdatedState(uiState.tracks)
+                            val onTrackClick: (Int) -> Unit = remember(playerViewModel) {
+                                { index -> playerViewModel.playQueue(currentTracksState.value, index) }
+                            }
+                            val onTrackLongPress: (Track) -> Unit = remember(context) { { context.show(it) } }
+                            val nowPlayingIdProvider: () -> String? = remember(nowPlayingIdState) { { nowPlayingIdState.value } }
                             when (page) {
                                 LibraryFilter.TRACKS -> TrackList(
                                     tracks = uiState.tracks,
                                     sort = uiState.sort,
                                     layoutMode = uiState.trackLayoutMode,
                                     gridState = tracksGridState,
-                                    nowPlayingIdProvider = { nowPlayingIdState.value },
-                                    onTrackClick = { index -> playerViewModel.playQueue(uiState.tracks, index) },
-                                    onTrackLongPress = { context.show(it) },
+                                    nowPlayingIdProvider = nowPlayingIdProvider,
+                                    onTrackClick = onTrackClick,
+                                    onTrackLongPress = onTrackLongPress,
                                     onJumped = ::settleHeaderAfterJump,
                                 )
                                 LibraryFilter.ALBUMS -> AlbumGrid(
@@ -828,13 +842,9 @@ private fun TrackList(
                 Box(
                     Modifier
                         .animateItem(
-                            fadeInSpec = androidx.compose.animation.core.tween(180),
-                            fadeOutSpec = androidx.compose.animation.core.tween(140),
-                            placementSpec = androidx.compose.animation.core.spring(
-                                dampingRatio = 0.88f,
-                                stiffness = 460f,
-                                visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold,
-                            ),
+                            fadeInSpec = ITEM_FADE_IN_SPEC,
+                            fadeOutSpec = ITEM_FADE_OUT_SPEC,
+                            placementSpec = ITEM_PLACEMENT_SPEC,
                         )
                         .heroRise(index, rows = true),
                 ) {
@@ -843,8 +853,8 @@ private fun TrackList(
                     track = track,
                     playing = isPlayingTrack,
                     compact = columns > 1,
-                    onClick = { onTrackClick(index) },
-                    onLongClick = { onTrackLongPress(track) },
+                    onClick = remember(onTrackClick, index) { { onTrackClick(index) } },
+                    onLongClick = remember(onTrackLongPress, track) { { onTrackLongPress(track) } },
                 )
                 }
             }
@@ -1090,13 +1100,9 @@ private fun AlbumGrid(
                 Box(
                     Modifier
                         .animateItem(
-                            fadeInSpec = androidx.compose.animation.core.tween(180),
-                            fadeOutSpec = androidx.compose.animation.core.tween(140),
-                            placementSpec = androidx.compose.animation.core.spring(
-                                dampingRatio = 0.88f,
-                                stiffness = 460f,
-                                visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold,
-                            ),
+                            fadeInSpec = ITEM_FADE_IN_SPEC,
+                            fadeOutSpec = ITEM_FADE_OUT_SPEC,
+                            placementSpec = ITEM_PLACEMENT_SPEC,
                         )
                         .heroRise(albumIndex, rows = true),
                 ) {
@@ -1312,13 +1318,9 @@ private fun ArtistList(
             Row(
                 modifier = Modifier
                     .animateItem(
-                        fadeInSpec = androidx.compose.animation.core.tween(180),
-                        fadeOutSpec = androidx.compose.animation.core.tween(140),
-                        placementSpec = androidx.compose.animation.core.spring(
-                            dampingRatio = 0.88f,
-                            stiffness = 460f,
-                            visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold,
-                        ),
+                        fadeInSpec = ITEM_FADE_IN_SPEC,
+                        fadeOutSpec = ITEM_FADE_OUT_SPEC,
+                        placementSpec = ITEM_PLACEMENT_SPEC,
                     )
                     .heroRise(rowIndex, rows = true)
                     .fillMaxWidth()
@@ -1497,13 +1499,9 @@ internal fun PlaylistsList(
             Row(
                 modifier = Modifier
                     .animateItem(
-                        fadeInSpec = androidx.compose.animation.core.tween(180),
-                        fadeOutSpec = androidx.compose.animation.core.tween(140),
-                        placementSpec = androidx.compose.animation.core.spring(
-                            dampingRatio = 0.88f,
-                            stiffness = 460f,
-                            visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold,
-                        ),
+                        fadeInSpec = ITEM_FADE_IN_SPEC,
+                        fadeOutSpec = ITEM_FADE_OUT_SPEC,
+                        placementSpec = ITEM_PLACEMENT_SPEC,
                     )
                     .heroRise(rowIndex, rows = true)
                     .fillMaxWidth(),

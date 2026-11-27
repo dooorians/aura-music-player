@@ -98,7 +98,7 @@ fun ectoPaletteFromCover(hue: Float?, saturation: Float): EctoPalette {
 }
 
 /** The palette of Home and Library, for the pages' own text and accents. */
-val LocalEctoPalette = androidx.compose.runtime.staticCompositionLocalOf { ectoPaletteFromCover(null, 0f) }
+val LocalEctoPalette = androidx.compose.runtime.compositionLocalOf { ectoPaletteFromCover(null, 0f) }
 
 /**
  * How long the background takes to change its colours, and when a page's colours are no longer the background's.

@@ -48,7 +48,7 @@ fun rememberCombinedBackdrop(vararg backdrops: Backdrop): Backdrop {
 }
 
 @Immutable
-private class Combined2Backdrops(
+internal class Combined2Backdrops(
     val backdrop1: Backdrop,
     val backdrop2: Backdrop
 ) : Backdrop {
@@ -66,10 +66,22 @@ private class Combined2Backdrops(
         with(backdrop1) { drawBackdrop(density, coordinates, layerBlock) }
         with(backdrop2) { drawBackdrop(density, coordinates, layerBlock) }
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is Combined2Backdrops) return false
+        return backdrop1 == other.backdrop1 && backdrop2 == other.backdrop2
+    }
+
+    override fun hashCode(): Int {
+        var result = backdrop1.hashCode()
+        result = 31 * result + backdrop2.hashCode()
+        return result
+    }
 }
 
 @Immutable
-private class Combined3Backdrops(
+internal class Combined3Backdrops(
     val backdrop1: Backdrop,
     val backdrop2: Backdrop,
     val backdrop3: Backdrop
@@ -91,10 +103,25 @@ private class Combined3Backdrops(
         with(backdrop2) { drawBackdrop(density, coordinates, layerBlock) }
         with(backdrop3) { drawBackdrop(density, coordinates, layerBlock) }
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is Combined3Backdrops) return false
+        return backdrop1 == other.backdrop1 &&
+                backdrop2 == other.backdrop2 &&
+                backdrop3 == other.backdrop3
+    }
+
+    override fun hashCode(): Int {
+        var result = backdrop1.hashCode()
+        result = 31 * result + backdrop2.hashCode()
+        result = 31 * result + backdrop3.hashCode()
+        return result
+    }
 }
 
 @Immutable
-private class CombinedBackdrops(
+internal class CombinedBackdrops(
     vararg val backdrops: Backdrop
 ) : Backdrop {
 
@@ -112,4 +139,12 @@ private class CombinedBackdrops(
             with(backdrop) { drawBackdrop(density, coordinates, layerBlock) }
         }
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is CombinedBackdrops) return false
+        return backdrops.contentEquals(other.backdrops)
+    }
+
+    override fun hashCode(): Int = backdrops.contentHashCode()
 }

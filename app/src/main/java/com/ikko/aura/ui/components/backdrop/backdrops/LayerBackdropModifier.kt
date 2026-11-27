@@ -9,6 +9,7 @@
  */
 package com.ikko.aura.ui.components.backdrop.backdrops
 
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -50,13 +51,20 @@ private class LayerBackdropElement(
             node.resetCoordinatesCache()
             changed = true
         }
-        if (node.enabled != enabled) {
+        val enabledParamChanged = node.enabled != enabled
+        if (enabledParamChanged) {
             node.enabled = enabled
-            changed = true
         }
-        if (node.enabledProvider !== enabledProvider) {
+        val providerChanged = node.enabledProvider !== enabledProvider
+        if (providerChanged) {
             node.enabledProvider = enabledProvider
-            changed = true
+        }
+        if (enabledParamChanged || providerChanged) {
+            val nowEnabled = enabled && (enabledProvider == null || Snapshot.withoutReadObservation { enabledProvider.invoke() })
+            if (node.lastEvaluatedEnabled != nowEnabled) {
+                node.lastEvaluatedEnabled = nowEnabled
+                changed = true
+            }
         }
         if (changed) {
             node.invalidateDraw()
@@ -96,9 +104,12 @@ private class LayerBackdropNode(
     private var lastPositionInWindow = Offset.Unspecified
     private var lastSize = IntSize.Zero
     private var wasRecording = false
+    internal var lastEvaluatedEnabled: Boolean? = null
 
     override fun ContentDrawScope.draw() {
-        if (!enabled || (enabledProvider != null && !enabledProvider!!.invoke())) {
+        val isEnabled = enabled && (enabledProvider == null || enabledProvider!!.invoke())
+        lastEvaluatedEnabled = isEnabled
+        if (!isEnabled) {
             wasRecording = false
             drawContent()
             return
@@ -150,6 +161,7 @@ private class LayerBackdropNode(
     override fun onDetach() {
         backdrop.layerCoordinates = null
         backdrop.changed()
+        lastEvaluatedEnabled = null
         resetCoordinatesCache()
     }
 

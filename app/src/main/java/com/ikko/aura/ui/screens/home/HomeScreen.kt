@@ -62,7 +62,6 @@ import com.ikko.aura.ui.components.HeroAnchor
 import com.ikko.aura.ui.components.HeroState
 import com.ikko.aura.ui.components.HeroText
 import com.ikko.aura.ui.components.LibraryContextTarget
-import com.ikko.aura.ui.components.LocalEctoPalette
 import com.ikko.aura.ui.components.LocalHero
 import com.ikko.aura.ui.components.LocalPageMotion
 import com.ikko.aura.ui.components.MediaContextHost
@@ -136,7 +135,6 @@ fun HomeScreen(
         }
     }
     val u = designUnit()
-    val palette = LocalEctoPalette.current
     val tracksOf = rememberAlbumTracks()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val selection = hiltViewModel<TabCapsuleViewModel>().selection

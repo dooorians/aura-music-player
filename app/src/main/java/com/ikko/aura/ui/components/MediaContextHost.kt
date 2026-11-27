@@ -31,7 +31,31 @@ import com.ikko.aura.navigation.route
 import com.ikko.aura.navigation.streamedAlbumRoute
 import com.ikko.aura.navigation.streamedArtistRoute
 import com.ikko.aura.viewmodel.PlayerViewModel
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+
+/**
+ * Plain non-snapshot holder for the last touch coordinates in window space so 96 Hz pointer moves
+ * during scrolling perform zero Compose Snapshot writes.
+ */
+internal class PressTracker {
+    var rootPos: Offset = Offset.Zero
+        private set
+    var press: Offset? = null
+        private set
+
+    fun updateRoot(pos: Offset) {
+        rootPos = pos
+    }
+
+    fun updatePress(localPosition: Offset) {
+        press = localPosition + rootPos
+    }
+
+    fun clear() {
+        press = null
+    }
+}
 
 /** Opens the context menu. Handed to [MediaContextHost]'s content so any row can raise one. */
 @Stable
@@ -99,29 +123,22 @@ fun MediaContextHost(
         val request = MediaStore.createDeleteRequest(context.contentResolver, doomed.map { it.contentUri })
         deleteLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
     }
-    val keptStreamed by playerViewModel.keptStreamedIds.collectAsStateWithLifecycle()
-    val downloads by playerViewModel.downloadStates.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    val albumsVm: com.ikko.aura.viewmodel.AlbumTracksViewModel = androidx.hilt.navigation.compose.hiltViewModel()
-    val favoriteAlbums by albumsVm.favoriteAlbumIds.collectAsStateWithLifecycle()
-    val likedIds by playerViewModel.likedTrackIds.collectAsStateWithLifecycle()
-    val likedAlbums by playerViewModel.likedAlbumKeys.collectAsStateWithLifecycle()
 
-    var rootPos by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-    var pressAt by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
-    var origin by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    val pressTracker = remember { PressTracker() }
+    var menuOrigin by remember { mutableStateOf<Offset?>(null) }
     val controller = remember {
-        MediaContextController(onShow = { origin = pressAt; target = it }, onDelete = { deleteTracks(it) })
+        MediaContextController(onShow = { menuOrigin = pressTracker.press; target = it }, onDelete = { deleteTracks(it) })
     }
     // The last finger down, in window coordinates: the menu opens out of it.
     androidx.compose.foundation.layout.Box(
         Modifier
-            .onGloballyPositioned { rootPos = it.positionInWindow() }
+            .onGloballyPositioned { pressTracker.updateRoot(it.positionInWindow()) }
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
                         val e = awaitPointerEvent(PointerEventPass.Initial)
-                        e.changes.firstOrNull { it.pressed }?.let { pressAt = it.position + rootPos }
+                        e.changes.firstOrNull { it.pressed }?.let { pressTracker.updatePress(it.position) }
                     }
                 }
             },
@@ -140,7 +157,7 @@ fun MediaContextHost(
             route.startsWith("ytm_artist/") || route.startsWith("remote_artist/") -> "artist:menu"
             else -> null
         }
-        val at = origin ?: pressAt
+        val at = menuOrigin ?: pressTracker.press
         if (key == null || at == null) { navController.navigate(route); return }
         val anchor = HeroAnchor().also { it.fixed = Rect(at.x - 24f, at.y - 24f, at.x + 24f, at.y + 24f) }
         if (hero.begin(
@@ -161,10 +178,16 @@ fun MediaContextHost(
     }
 
     target?.let { shown ->
+        val keptStreamed by playerViewModel.keptStreamedIds.collectAsStateWithLifecycle()
+        val downloads by playerViewModel.downloadStates.collectAsStateWithLifecycle()
+        val albumsVm: com.ikko.aura.viewmodel.AlbumTracksViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+        val favoriteAlbums by albumsVm.favoriteAlbumIds.collectAsStateWithLifecycle()
+        val likedIds by playerViewModel.likedTrackIds.collectAsStateWithLifecycle()
+        val likedAlbums by playerViewModel.likedAlbumKeys.collectAsStateWithLifecycle()
         MediaContextSheet(
             target = shown,
             onDismiss = { target = null },
-            origin = origin,
+            origin = menuOrigin,
             onPlayNext = { withTracks(shown) { playerViewModel.playNext(it) } },
             onAddToQueue = { withTracks(shown) { playerViewModel.addToQueue(it) } },
             // A streamed song is made known first, so the playlist can name it afterwards.

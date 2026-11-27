@@ -167,6 +167,17 @@ private const val PILL_FADE_OUT_MS = 30
 /** Routes presented as a sheet over the page, fading in and out, rather than pushed in from the side. */
 /** What the navigation transitions have worked out about the player's card, for the screen to read. */
 /**
+ * The back of a page that the player can be open over: off while the player owns the back (unless, [sideways], the player is stepping aside for
+ * a page). It reads the player's card in its own small scope: read by the page itself, every opening and closing of the player recomposed the
+ * whole page, on the heaviest frame of the move.
+ */
+@Composable
+fun PageBackHandler(enabled: Boolean = true, sideways: Boolean = true, onBack: () -> Unit) {
+    val card = LocalSheetCard.current
+    androidx.activity.compose.BackHandler(enabled = enabled && (card.owner == null || (sideways && card.leavingSideways)), onBack = onBack)
+}
+
+/**
  * Where the player's card is, and who is driving it.
  *
  * One object, with one owner, because everything else on screen is arranged around it: the page under the
@@ -179,17 +190,6 @@ private const val PILL_FADE_OUT_MS = 30
  * to it: what it says is true as long as [owner] is not null, and means nothing once it is.
  */
 @Stable
-/**
- * The back of a page that the player can be open over: off while the player owns the back (unless, [sideways], the player is stepping aside for
- * a page). It reads the player's card in its own small scope: read by the page itself, every opening and closing of the player recomposed the
- * whole page, on the heaviest frame of the move.
- */
-@Composable
-fun PageBackHandler(enabled: Boolean = true, sideways: Boolean = true, onBack: () -> Unit) {
-    val card = LocalSheetCard.current
-    androidx.activity.compose.BackHandler(enabled = enabled && (card.owner == null || (sideways && card.leavingSideways)), onBack = onBack)
-}
-
 class SheetCard {
     /** The card's top edge, as a fraction of the screen's height. 0 is up, 1 is no card. Read in draw. */
     var edge by mutableFloatStateOf(1f)
@@ -971,6 +971,12 @@ fun MainLayout() {
         else -> navigationBarHeight
     }
 
+    val sheetDimProvider = remember(sheetCard) { { sheetCard.dim } }
+    val openSearchLatest = rememberUpdatedState(::openSearch)
+    val openSearchProvider = remember { { openSearchLatest.value() } }
+    val openDeckLatest = rememberUpdatedState(::openDeck)
+    val openDeckProvider = remember { { openDeckLatest.value() } }
+
     Surface(color = AuraColors.NonAmoledBlack, modifier = Modifier.fillMaxSize()) {
         PermissionGate {
         CompositionLocalProvider(
@@ -985,13 +991,13 @@ fun MainLayout() {
             LocalAuraBackdrop provides glassBackdrop,
             com.ikko.aura.ui.components.LocalWispBackdrop provides meshSnapshot,
             com.ikko.aura.ui.components.LocalMeshBackdrop provides meshSnapshot,
-            LocalSearchOpener provides ::openSearch,
-            com.ikko.aura.ui.theme.LocalWispDeckOpener provides ::openDeck,
+            LocalSearchOpener provides openSearchProvider,
+            com.ikko.aura.ui.theme.LocalWispDeckOpener provides openDeckProvider,
             com.ikko.aura.ui.components.LocalHero provides hero,
             LocalPageTheme provides pageTheme,
             com.ikko.aura.ui.theme.LocalCoverColors provides coverColors,
             LocalPageMotion provides pageMotion,
-            LocalSheetDim provides { sheetCard.dim },
+            LocalSheetDim provides sheetDimProvider,
             LocalSheetCard provides sheetCard,
             LocalTabCapsule provides capsule,
         ) {
@@ -1168,6 +1174,13 @@ fun MainLayout() {
                 drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes,
             )
         }
+        val pillBackdropAllowed = rememberUpdatedState(miniPlayerGlass && showPill && !playerOpen)
+        val pillBackdropEnabledProvider = remember(sheetCard) {
+            {
+                pillBackdropAllowed.value && sheetCard.owner == null && !sheetCard.frozen &&
+                    !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()
+            }
+        }
         Box(
             Modifier
                 .fillMaxSize()
@@ -1189,10 +1202,7 @@ fun MainLayout() {
                 .graphicsLayer { }
                 .layerBackdrop(
                     pillBackdrop,
-                    enabledProvider = {
-                        miniPlayerGlass && showPill && !playerOpen && sheetCard.owner == null && !sheetCard.frozen &&
-                            !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()
-                    },
+                    enabledProvider = pillBackdropEnabledProvider,
                 ),
         ) {
         Column(
@@ -1772,7 +1782,7 @@ fun MainLayout() {
                         onSelect = capsuleViewModel.selection::select,
                         backdrop = pillBackdrop,
                         enabled = capsuleEnabled,
-                        onSearchClick = ::openSearch,
+                        onSearchClick = openSearchProvider,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(horizontal = 12.dp)

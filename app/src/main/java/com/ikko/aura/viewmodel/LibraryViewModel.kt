@@ -75,7 +75,11 @@ class LibraryViewModel @Inject constructor(
     private val localGenres: com.ikko.aura.reco.LocalGenres,
     private val smartDao: com.ikko.aura.reco.SmartDao,
     private val trackMetaDao: com.ikko.aura.reco.TrackMetaDao,
+    private val playlistRepository: com.ikko.aura.data.playlist.PlaylistRepository,
 ) : ViewModel() {
+
+    /** All library tracks keyed by id, computed off the main thread by [PlaylistRepository]. */
+    val tracksById: StateFlow<Map<String, Track>> = playlistRepository.tracksById
 
     /**
      * Builds a shuffled queue sequenced so consecutive tracks are ones Automix can mix — see
