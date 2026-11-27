@@ -168,6 +168,7 @@ dependencies {
     // Background work the system runs when its constraints hold (a network, an unmetered one, a battery not low):
     // pending scrobbles and the library's Last.fm enrichment, instead of the app polling for those conditions.
     implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.profileinstaller)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

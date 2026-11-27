@@ -174,7 +174,7 @@ object HomeSections {
         }
         // 1. What has just come out, by the artists played or close to the taste.
         add(
-            "new", "Nouvelles sorties", "Pour toi",
+            "new", null, "Nouvelles sorties",
             fresh.filter { it.reason!!.code == ReasonCode.NEW_FROM_ARTIST || it.reason.code == ReasonCode.NEW_RELEASE }.map(::ext),
         )
 

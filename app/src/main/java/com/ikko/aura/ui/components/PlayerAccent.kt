@@ -7,7 +7,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
+import com.ikko.aura.ui.theme.Hct
 import com.ikko.aura.ui.theme.LocalNowPlayingMesh
+import com.ikko.aura.ui.theme.VibrantInk
 import kotlin.math.abs
 
 /**
@@ -23,13 +25,20 @@ fun rememberPlayerAccentState(onDarkGlass: Boolean = true, followPage: Boolean =
     // [followPage] false: the mini player and its pills always wear the colour of the track playing, on every page.
     val pageTheme = if (followPage) com.ikko.aura.ui.theme.LocalPageTheme.current.value else null
     val target = remember(mesh, playing, onDarkGlass, pageTheme) {
-        if (pageTheme != null && pageTheme !== com.ikko.aura.ui.components.AlbumTheme.Neutral) {
-            // The same choice as the player's, made among the album's own colours.
-            playerAccentFor(listOf(pageTheme.accent) + pageTheme.glows, true)
-        } else if (playing !== com.ikko.aura.ui.components.AlbumTheme.Neutral) {
-            // The track playing: from the theme of its cover, as the pages are, and not from the mesh (another set of colours for the same cover).
-            playerAccentFor(listOf(playing.accent) + playing.glows, true)
-        } else playerAccentFor(mesh, onDarkGlass)
+        fun themeSwatches(t: AlbumTheme): List<Color> =
+            if (t.sourceSwatches.isNotEmpty()) t.sourceSwatches else listOf(t.accent) + t.glows
+        when {
+            pageTheme != null && !pageTheme.isAchromatic ->
+                playerAccentFor(themeSwatches(pageTheme), true)
+            pageTheme != null ->
+                Color(0xFFDADADA)
+            !playing.isAchromatic ->
+                playerAccentFor(themeSwatches(playing), true)
+            playing !== AlbumTheme.Neutral ->
+                Color(0xFFDADADA)
+            else ->
+                playerAccentFor(mesh, onDarkGlass)
+        }
     }
     return androidx.compose.runtime.rememberUpdatedState(target)
 }
@@ -55,21 +64,18 @@ fun rememberPlayerInk(): Color = com.ikko.aura.ui.theme.vibrantTitle(rememberPla
  */
 internal fun playerAccentFor(mesh: List<Color>, onDarkGlass: Boolean = false): Color {
     if (mesh.isEmpty()) return Color.White
-    // A cover with no colour at all has no hue to take (its swatches' hues are noise, or zero: a red tint): pale grey, as its type is white.
-    if (mesh.maxOf { hslOf(it)[1] } < com.ikko.aura.ui.theme.VibrantInk.COLOURLESS) return hslColor(0f, 0f, if (!onDarkGlass && mesh.map { it.luminance() }.average() > 0.38) 0.20f else 0.82f)
-    val choice = hueChoiceOf(mesh)
     val bgLum = (mesh.map { it.luminance() }.average()).toFloat()
     val bgIsLight = !onDarkGlass && bgLum > 0.38f
-    val hue: Float
-    val sat: Float
-    if (choice.secondary != null) {
-        hue = choice.secondary[0]; sat = choice.secondary[1].coerceIn(0.55f, 0.95f)
+    val picked = VibrantInk.pickHueAndChroma(mesh)
+        ?: return hslColor(0f, 0f, if (bgIsLight) 0.20f else 0.85f)
+    val (chosenHue, peakChroma) = picked
+    val tone = if (bgIsLight) 28.0 else 86.0
+    val chroma = if (peakChroma < 20.0) {
+        6.0 + ((peakChroma - VibrantInk.ACHROMATIC_CHROMA) / (20.0 - VibrantInk.ACHROMATIC_CHROMA)) * 12.0
     } else {
-        // Nothing of another hue on this cover: its own hue, lightly coloured, as pale (or deep) as the contrast needs.
-        hue = choice.bgHue; sat = 0.35f
+        18.0 + (((peakChroma - 20.0) / 70.0).coerceIn(0.0, 1.0)) * 24.0
     }
-    val light = if (bgIsLight) 0.20f else 0.82f
-    return Color(ColorUtils.HSLToColor(floatArrayOf(hue, sat, light)))
+    return Hct.color(chosenHue, chroma, tone)
 }
 
 /**

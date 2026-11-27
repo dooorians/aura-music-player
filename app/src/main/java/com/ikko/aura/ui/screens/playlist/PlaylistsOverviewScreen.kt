@@ -170,16 +170,16 @@ fun PlaylistsOverviewScreen(
                     }
                     .padding(top = u * 112f, start = u * 40f, end = u * 40f, bottom = u * 24f),
             ) {
-                // Title at exactly 40, 112 with 84sp ExtraBold, translucent at 42%
+                val titleInk = com.ikko.aura.ui.theme.rememberListInk().title
                 Text(
                     text = "Playlists",
-                    color = Color.White,
+                    color = titleInk,
                     style = titleStyle,
                     maxLines = 1,
                     modifier = Modifier
                         .align(Alignment.CenterStart)
-                        .heroRipple(pageKey = pageKey, blend = androidx.compose.ui.graphics.BlendMode.Plus, baseAlpha = { 0.42f })
-                        .settingsPageTitle("Playlists", titleStyle),
+                        .heroRipple(pageKey = pageKey)
+                        .settingsPageTitle("Playlists", titleStyle, titleInk),
                 )
 
                 // Actions: Search and Add buttons

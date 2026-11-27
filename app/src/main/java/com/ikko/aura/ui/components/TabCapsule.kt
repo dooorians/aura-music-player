@@ -351,7 +351,9 @@ fun TabCapsule(
                             val w = ((constraints.maxWidth - (SLOTS - 1) * gap) / SLOTS).coerceAtLeast(0)
                             val placeable = measurable.measure(Constraints.fixed(w, constraints.maxHeight))
                             layout(constraints.maxWidth, constraints.maxHeight) {
-                                placeable.place((shownAt() * (w + gap)).roundToInt(), 0)
+                                placeable.placeWithLayer(0, 0) {
+                                    translationX = shownAt() * (w + gap)
+                                }
                             }
                         }
                         .clip(CapsuleShape)

@@ -93,7 +93,7 @@ private fun ArtistListPage(
             SettingsGroup(footer = footer) {
                 if (entries.isEmpty()) {
                     Text(
-                        empty, color = Color.White.copy(alpha = 0.6f),
+                        empty, color = com.ikko.aura.ui.theme.rememberListInk().secondary,
                         style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = designSp(32f), lineHeight = designSp(42f)),
                         modifier = Modifier.padding(u * 28f),
                     )

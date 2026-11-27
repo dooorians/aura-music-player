@@ -48,6 +48,7 @@ class PlayerController @Inject constructor(
     private val controllerReady = CompletableDeferred<MediaController>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val fadeScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+    private var pendingQueueFillJob: kotlinx.coroutines.Job? = null
 
     private val _connectionFailed = MutableStateFlow(false)
 
@@ -134,16 +135,32 @@ class PlayerController @Inject constructor(
     }
 
     /** Asks for [change] (a change of track), after a fade down if it should have one. [changes] is false for a press that only restarts the track. */
-    private fun changeTrack(changes: Boolean = true, change: (Player) -> Unit) {
+    private fun changeTrack(changes: Boolean = true, replacePending: Boolean = false, change: (Player) -> Unit) {
         val p = player ?: return
         val busy = AutomixSettings.transitionRunning()
         if (!AutomixSettings.smoothSkipEnabled.value || !changes || busy || !(p.isPlaying || fadingOut)) {
             if (!fadingOut) { change(p); return }
+            if (replacePending && fadingOut) {
+            // Spamming another track while a fade-out is already running: switch immediately
+            // instead of queuing behind another 100ms volume-IPC fade loop.
+            cancelFade(restoreVolume = false)
+            change(p)
+            return
+        }
+        if (replacePending) pendingChanges.clear()
             // A fade down is under way and this press cannot be faded: it goes after the ones waiting.
             pendingChanges += { change(p) }
             hurry = true
             return
         }
+        if (replacePending && fadingOut) {
+            // Spamming another track while a fade-out is already running: switch immediately
+            // instead of queuing behind another 100ms volume-IPC fade loop.
+            cancelFade(restoreVolume = false)
+            change(p)
+            return
+        }
+        if (replacePending) pendingChanges.clear()
         pendingChanges += { change(p) }
         if (fadingOut) {
             hurry = true
@@ -184,10 +201,12 @@ class PlayerController @Inject constructor(
     fun playQueue(tracks: List<Track>, startIndex: Int, startPositionMs: Long = 0L, context: String? = null) {
         if (tracks.isEmpty()) return
         player ?: return
-        changeTrack { startQueue(it, tracks, startIndex, startPositionMs, context) }
+        pendingQueueFillJob?.cancel()
+        changeTrack(replacePending = true) { startQueue(it, tracks, startIndex, startPositionMs, context) }
     }
 
     private fun startQueue(player: Player, tracks: List<Track>, startIndex: Int, startPositionMs: Long, context: String? = null) {
+        pendingQueueFillJob?.cancel()
         player.shuffleModeEnabled = false
         val safeStart = startIndex.coerceIn(0, tracks.lastIndex)
         fun itemAt(i: Int) = toMediaItem(
@@ -199,11 +218,67 @@ class PlayerController @Inject constructor(
             player.setMediaItem(itemAt(safeStart), startPositionMs)
             player.prepare()
             player.play()
-            if (safeStart > 0) {
-                player.addMediaItems(0, (0 until safeStart).map(::itemAt))
-            }
-            if (safeStart + 1 < tracks.size) {
-                player.addMediaItems((safeStart + 1 until tracks.size).map(::itemAt))
+            // Build and push the remaining queue only once the user is not actively tapping or scrolling,
+            // in small spaced chunks so tapping a track then immediately scrolling stays locked at 90 FPS.
+            pendingQueueFillJob = fadeScope.launch {
+                val prevIdx = safeStart - 1
+                val nextIdx = safeStart + 1
+                var loadedBeforeCount = 0
+                var loadedAfterCount = 0
+                // Wait briefly, then add just the immediate prev/next track so skip buttons work right away.
+                kotlinx.coroutines.delay(180)
+                while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 250L) {
+                    kotlinx.coroutines.delay(120)
+                }
+                if (prevIdx >= 0) {
+                    player.addMediaItem(0, itemAt(prevIdx))
+                    loadedBeforeCount = 1
+                }
+                if (nextIdx < tracks.size) {
+                    player.addMediaItem(itemAt(nextIdx))
+                    loadedAfterCount = 1
+                }
+
+                // Wait until the screen has been idle before building and pushing the rest of a huge list.
+                while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 900L) {
+                    kotlinx.coroutines.delay(220)
+                }
+                val beforeEnd = (safeStart - loadedBeforeCount).coerceAtLeast(0)
+                val afterStart = safeStart + 1 + loadedAfterCount
+                val before = if (beforeEnd > 0) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        (0 until beforeEnd).map(::itemAt)
+                    }
+                } else {
+                    emptyList()
+                }
+                val after = if (afterStart < tracks.size) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        (afterStart until tracks.size).map(::itemAt)
+                    }
+                } else {
+                    emptyList()
+                }
+                if (before.isNotEmpty()) {
+                    var offset = 0
+                    for (chunk in before.chunked(60)) {
+                        while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 700L) {
+                            kotlinx.coroutines.delay(200)
+                        }
+                        player.addMediaItems(offset, chunk)
+                        offset += chunk.size
+                        kotlinx.coroutines.delay(32)
+                    }
+                }
+                if (after.isNotEmpty()) {
+                    for (chunk in after.chunked(60)) {
+                        while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 700L) {
+                            kotlinx.coroutines.delay(200)
+                        }
+                        player.addMediaItems(chunk)
+                        kotlinx.coroutines.delay(32)
+                    }
+                }
             }
         } else {
             player.setMediaItems(tracks.indices.map(::itemAt), safeStart, startPositionMs)
@@ -316,9 +391,11 @@ class PlayerController @Inject constructor(
         player?.repeatMode = mode
     }
 
+    fun hasQueueSize(expectedSize: Int): Boolean = (player?.mediaItemCount ?: 0) == expectedSize
+
     fun seekToQueueIndex(index: Int) {
         val player = player ?: return
-        if (index in 0 until player.mediaItemCount) changeTrack(changes = index != player.currentMediaItemIndex) { it.seekTo(index, 0L) }
+        if (index in 0 until player.mediaItemCount) changeTrack(changes = index != player.currentMediaItemIndex, replacePending = true) { it.seekTo(index, 0L) }
     }
 
     /**

@@ -164,6 +164,14 @@ internal class GlassMenuSession(
   fun reopen() {
     expanded = true
     animating = true
+    touchInside = false
+    dismissOnUp = false
+    scrolling = false
+    activeRow = null
+    plateVisible = false
+    plateAlpha.reset(0f)
+    overlay.anchorRect(anchor, source)
+    motion.updateSource(source, if (throughRect.isEmpty) source else throughRect)
     motion.retarget(true)
   }
 

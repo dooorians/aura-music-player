@@ -11,6 +11,7 @@ import com.ikko.aura.ui.components.AuraMenu
 import com.ikko.aura.ui.components.DesignMenu
 import com.ikko.aura.ui.components.DesignMenuDivider
 import com.ikko.aura.ui.components.DesignMenuRow
+import androidx.compose.animation.core.VisibilityThreshold
 import com.ikko.aura.ui.components.glassMenuAnchor
 import com.ikko.aura.ui.components.rememberGlassMenuState
 import com.ikko.aura.data.playlist.FAVORITES_PLAYLIST_ID
@@ -258,10 +259,12 @@ fun PlaylistScreen(
                         val kindColor = com.ikko.aura.ui.theme.vibrantSubtitle(androidx.compose.ui.graphics.lerp(rememberPlayerAccent(), Color.White, 0.55f))
                         val nameInk = com.ikko.aura.ui.theme.vibrantTitle(Color.White)
                         val metaInk = com.ikko.aura.ui.theme.vibrantMeta(Color.White.copy(alpha = 0.78f))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.heroRise(0),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             val coverModifier = Modifier
                                 .heroTarget(heroKey, radiusPx = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.toPx() })
-                                .coverArrival(heroKey)
                                 .size(u * 240f)
                             val shownArt = currentCustomBmp ?: cardArt
                             if (shownArt != null) {
@@ -360,7 +363,15 @@ fun PlaylistScreen(
                                 )
                             }
                         }
-                        if (renaming) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = renaming,
+                            enter = androidx.compose.animation.expandVertically(
+                                androidx.compose.animation.core.spring(dampingRatio = 0.88f, stiffness = 480f),
+                            ) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)),
+                            exit = androidx.compose.animation.shrinkVertically(
+                                androidx.compose.animation.core.tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                            ) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)),
+                        ) {
                             RenameField(
                                 initialName = current.name,
                                 onConfirm = { name -> playlistDetailViewModel.rename(name); renaming = false },
@@ -437,7 +448,19 @@ fun PlaylistScreen(
                     }
                 }
                 itemsIndexed(current.tracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
-                    Box(Modifier.heroRise(index, rows = true)) {
+                    Box(
+                        Modifier
+                            .animateItem(
+                                fadeInSpec = androidx.compose.animation.core.tween(180),
+                                fadeOutSpec = androidx.compose.animation.core.tween(140),
+                                placementSpec = androidx.compose.animation.core.spring(
+                                    dampingRatio = 0.88f,
+                                    stiffness = 460f,
+                                    visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold,
+                                ),
+                            )
+                            .heroRise(index, rows = true),
+                    ) {
                     AlbumTrackRow(
                         number = index + 1,
                         track = track,
@@ -448,6 +471,7 @@ fun PlaylistScreen(
                         accent = accent,
                         onClick = { playerViewModel.playQueue(current.tracks, index, context = autoKey) },
                         onLongClick = { menu.show(track) },
+                        onQueueNext = { playerViewModel.playNext(listOf(track)) },
                         leading = {
                             AlbumArt(
                                 uri = track.artworkUri,
@@ -470,7 +494,7 @@ fun PlaylistScreen(
                                 )
                             } else {
                             IconButton(onClick = { playlistDetailViewModel.removeTrack(track.id) }, modifier = Modifier.size(com.ikko.aura.ui.components.designUnit() * 88f)) {
-                                Icon(CupertinoIcons.Delete, contentDescription = "Retirer de la playlist", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(com.ikko.aura.ui.components.designUnit() * 36f))
+                                Icon(CupertinoIcons.Delete, contentDescription = "Retirer de la playlist", tint = com.ikko.aura.ui.theme.vibrantSubtitle(Color.White.copy(alpha = 0.78f)), modifier = Modifier.size(com.ikko.aura.ui.components.designUnit() * 36f))
                             }
                             }
                         },
@@ -566,7 +590,7 @@ private fun RecoRowMenu(
         IconButton(onClick = { state.open() }, modifier = Modifier.size(com.ikko.aura.ui.components.designUnit() * 88f)) {
             Icon(
                 CupertinoIcons.MoreVertical, contentDescription = "Plus d'options",
-                tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(com.ikko.aura.ui.components.designUnit() * 40f),
+                tint = com.ikko.aura.ui.theme.vibrantSubtitle(Color.White.copy(alpha = 0.78f)), modifier = Modifier.size(com.ikko.aura.ui.components.designUnit() * 40f),
             )
         }
         DesignMenu(state = state, width = 260.dp, shade = 0.24f) {

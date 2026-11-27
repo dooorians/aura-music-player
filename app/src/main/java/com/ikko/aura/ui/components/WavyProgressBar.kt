@@ -56,6 +56,7 @@ fun WavyProgressBar(
     transitionWindow: () -> com.ikko.aura.player.smart.TransitionWindow? = { null },
 ) {
     val accent = rememberPlayerInk()
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     val safeDuration = durationMs().coerceAtLeast(1L)
@@ -70,8 +71,8 @@ fun WavyProgressBar(
     val height = animateDpAsState(
         targetValue = if (dragging) ACTIVE_HEIGHT else IDLE_HEIGHT,
         animationSpec = spring(
-            dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMediumLow,
+            dampingRatio = 0.78f,
+            stiffness = 620f,
         ),
         label = "progress-height",
     )
@@ -95,8 +96,10 @@ fun WavyProgressBar(
                             val width = (size.width - 2f * start).coerceAtLeast(1f)
                             return ((x - start) / width).coerceIn(0f, 1f)
                         }
-                        dragFraction = fractionAt(down.position.x)
-                        onSeek((dragFraction!! * safeDuration).toLong())
+                        var current = fractionAt(down.position.x)
+                        var atEdge = current <= 0.001f || current >= 0.999f
+                        dragFraction = current
+                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
 
                         while (true) {
                             val event = awaitPointerEvent()
@@ -106,11 +109,17 @@ fun WavyProgressBar(
                                 break
                             }
                             if (pointer.positionChanged()) {
-                                dragFraction = fractionAt(pointer.position.x)
-                                onSeek((dragFraction!! * safeDuration).toLong())
+                                current = fractionAt(pointer.position.x)
+                                dragFraction = current
+                                val nowAtEdge = current <= 0.001f || current >= 0.999f
+                                if (nowAtEdge && !atEdge) {
+                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                }
+                                atEdge = nowAtEdge
                                 pointer.consume()
                             }
                         }
+                        onSeek((current * safeDuration).toLong())
                         dragging = false
                         dragFraction = null
                     }

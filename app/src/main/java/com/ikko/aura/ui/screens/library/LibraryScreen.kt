@@ -160,7 +160,9 @@ import com.ikko.aura.ui.components.AuraGroupIcon
 import com.ikko.aura.ui.components.GlassMenu
 import com.ikko.aura.ui.components.GlassMenuItem
 import com.ikko.aura.ui.components.GlassMenuState
+import androidx.compose.animation.core.VisibilityThreshold
 import com.ikko.aura.ui.components.glassMenuAnchor
+import com.ikko.aura.ui.components.pressScale
 import com.ikko.aura.ui.components.rememberGlassMenuState
 import com.ikko.aura.ui.components.ButtonTone
 import androidx.compose.foundation.layout.width
@@ -434,7 +436,7 @@ fun LibraryScreen(
             LibraryFilter.GENRES to genres.size,
         )
     }
-    val nowPlayingId by remember(playerViewModel) {
+    val nowPlayingIdState = remember(playerViewModel) {
         playerViewModel.uiState.map { it.currentTrack?.id }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
 
@@ -579,6 +581,9 @@ fun LibraryScreen(
                 // slides. Where no trip runs (a page asked for from elsewhere with no row to leave) it only fades. [clip] is how far in
                 // it is, 0 gone, 1 in place.
                 val pageGround = com.ikko.aura.ui.components.rememberHeroGround()
+                val settledOnPage by remember {
+                    androidx.compose.runtime.derivedStateOf { clip.value >= 0.999f && !libraryTripRunning(hero) }
+                }
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -588,8 +593,14 @@ fun LibraryScreen(
                             alpha = clip.value
                         },
                 ) {
-                    Box(Modifier.fillMaxSize().graphicsLayer { if (libraryTripRunning(hero)) alpha = pageGround.value }) {
-                        com.ikko.aura.ui.components.EctoMesh(com.ikko.aura.ui.components.LocalEctoPalette.current, drifting = false)
+                    // Only draw a page-local ground while transitioning over the Library menu underneath.
+                    // Once settled, LibraryFoldersRoot is not drawn and MainLayout's root EctoMesh sits directly
+                    // behind pillBackdrop — omitting this duplicate EctoMesh stops it from invalidating
+                    // pillBackdrop and re-blurring GlassPlayerPill/CommonHeader 30 times a second!
+                    if (!settledOnPage) {
+                        Box(Modifier.fillMaxSize().graphicsLayer { if (libraryTripRunning(hero)) alpha = pageGround.value }) {
+                            com.ikko.aura.ui.components.EctoMesh(com.ikko.aura.ui.components.LocalEctoPalette.current, drifting = false)
+                        }
                     }
                     androidx.compose.runtime.CompositionLocalProvider(LocalLibraryPageKey provides libraryTripKey(page)) {
                     Box(Modifier.fillMaxSize().heroPageOut()) {
@@ -621,7 +632,7 @@ fun LibraryScreen(
                                     sort = uiState.sort,
                                     layoutMode = uiState.trackLayoutMode,
                                     gridState = tracksGridState,
-                                    nowPlayingId = nowPlayingId,
+                                    nowPlayingIdProvider = { nowPlayingIdState.value },
                                     onTrackClick = { index -> playerViewModel.playQueue(uiState.tracks, index) },
                                     onTrackLongPress = { context.show(it) },
                                     onJumped = ::settleHeaderAfterJump,
@@ -787,7 +798,7 @@ private fun TrackList(
     sort: LibrarySort,
     layoutMode: TrackLayoutMode,
     gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
-    nowPlayingId: String?,
+    nowPlayingIdProvider: () -> String?,
     onTrackClick: (Int) -> Unit,
     onTrackLongPress: (Track) -> Unit,
     onJumped: (Boolean) -> Unit,
@@ -814,10 +825,23 @@ private fun TrackList(
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             gridItemsIndexed(tracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
-                Box(Modifier.heroRise(index, rows = true)) {
+                Box(
+                    Modifier
+                        .animateItem(
+                            fadeInSpec = androidx.compose.animation.core.tween(180),
+                            fadeOutSpec = androidx.compose.animation.core.tween(140),
+                            placementSpec = androidx.compose.animation.core.spring(
+                                dampingRatio = 0.88f,
+                                stiffness = 460f,
+                                visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold,
+                            ),
+                        )
+                        .heroRise(index, rows = true),
+                ) {
+                val isPlayingTrack by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingIdProvider() == track.id } }
                 LibraryTrackRow(
                     track = track,
-                    playing = track.id == nowPlayingId,
+                    playing = isPlayingTrack,
                     compact = columns > 1,
                     onClick = { onTrackClick(index) },
                     onLongClick = { onTrackLongPress(track) },
@@ -905,7 +929,13 @@ internal fun LibraryListRow(
     // Every album cover has Apple Music's small corners, the same everywhere (the Home's four cards and the mini player aside).
     val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
     val face = com.ikko.aura.ui.theme.AuraFontFamily
-    Box(Modifier.fillMaxWidth().height(u * 138f).combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(u * 138f)
+            .pressScale(0.965f)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+    ) {
         Row(
             Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1057,7 +1087,19 @@ private fun AlbumGrid(
             verticalArrangement = Arrangement.spacedBy(u * 32f),
         ) {
             itemsIndexed(albums, key = { _, album -> album.id }, contentType = { _, _ -> if (isList) "album_row" else "album_cell" }) { albumIndex, album ->
-                Box(Modifier.heroRise(albumIndex, rows = true)) {
+                Box(
+                    Modifier
+                        .animateItem(
+                            fadeInSpec = androidx.compose.animation.core.tween(180),
+                            fadeOutSpec = androidx.compose.animation.core.tween(140),
+                            placementSpec = androidx.compose.animation.core.spring(
+                                dampingRatio = 0.88f,
+                                stiffness = 460f,
+                                visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold,
+                            ),
+                        )
+                        .heroRise(albumIndex, rows = true),
+                ) {
                     AlbumGridCell(album, isList, columns, navController, onAlbumLongPress, pageKey = LocalLibraryPageKey.current)
                 }
             }
@@ -1133,7 +1175,7 @@ internal fun AlbumGridCell(
                     val subAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
                     val tileDensity = androidx.compose.ui.platform.LocalDensity.current
                     Column(
-                        modifier = Modifier.heroRipple(heroKey, pageKey = pageKey),
+                        modifier = Modifier.heroRipple(heroKey, pageKey = pageKey).pressScale(),
                         verticalArrangement = Arrangement.spacedBy(u * 12f),
                     ) { // 316 px cover, 12 px under it
                         Box(
@@ -1268,7 +1310,19 @@ private fun ArtistList(
     ) {
         itemsIndexed(rows, key = { _, r -> r.joinToString("_") { it.id.toString() } }, contentType = { _, _ -> "track_pair" }) { rowIndex, pair ->
             Row(
-                modifier = Modifier.heroRise(rowIndex, rows = true).fillMaxWidth().height(u * 132f),
+                modifier = Modifier
+                    .animateItem(
+                        fadeInSpec = androidx.compose.animation.core.tween(180),
+                        fadeOutSpec = androidx.compose.animation.core.tween(140),
+                        placementSpec = androidx.compose.animation.core.spring(
+                            dampingRatio = 0.88f,
+                            stiffness = 460f,
+                            visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold,
+                        ),
+                    )
+                    .heroRise(rowIndex, rows = true)
+                    .fillMaxWidth()
+                    .height(u * 132f),
                 horizontalArrangement = Arrangement.spacedBy(u * 40f),
             ) {
                 pair.forEach { artist ->
@@ -1288,6 +1342,7 @@ private fun ArtistList(
                             .weight(1f)
                             .fillMaxHeight()
                             .heroRipple(heroKey, pageKey = LocalLibraryPageKey.current)
+                            .pressScale(0.97f)
                             .clickable {
                                 if (hero.begin(
                                     key = heroKey,
@@ -1440,7 +1495,18 @@ internal fun PlaylistsList(
 
         itemsIndexed(rows, key = { _, r -> r.joinToString("_") { it.id.toString() } }, contentType = { _, _ -> "playlist_trio" }) { rowIndex, trio ->
             Row(
-                modifier = Modifier.heroRise(rowIndex, rows = true).fillMaxWidth(),
+                modifier = Modifier
+                    .animateItem(
+                        fadeInSpec = androidx.compose.animation.core.tween(180),
+                        fadeOutSpec = androidx.compose.animation.core.tween(140),
+                        placementSpec = androidx.compose.animation.core.spring(
+                            dampingRatio = 0.88f,
+                            stiffness = 460f,
+                            visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold,
+                        ),
+                    )
+                    .heroRise(rowIndex, rows = true)
+                    .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(u * 26f),
             ) {
                 trio.forEach { playlist ->
@@ -1458,6 +1524,7 @@ internal fun PlaylistsList(
                         Modifier
                             .weight(1f)
                             .heroRipple(heroKey, pageKey = activePageKey)
+                            .pressScale()
                             .clickable {
                                 if (hero.begin(
                                     key = heroKey,

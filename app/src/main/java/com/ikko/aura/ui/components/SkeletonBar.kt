@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
@@ -20,11 +21,11 @@ import androidx.compose.ui.unit.dp
 /** A part of a page that is still being fetched: a soft grey shape that breathes. */
 @Composable
 fun SkeletonBar(modifier: Modifier, shape: Shape = RoundedCornerShape(6.dp)) {
-    val pulse by rememberInfiniteTransition(label = "skeleton").animateFloat(
+    val pulse = rememberInfiniteTransition(label = "skeleton").animateFloat(
         initialValue = 0.07f,
         targetValue = 0.15f,
         animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "skeleton-pulse",
     )
-    Box(modifier.clip(shape).background(Color.White.copy(alpha = pulse)))
+    Box(modifier.clip(shape).drawBehind { drawRect(Color.White.copy(alpha = pulse.value)) })
 }

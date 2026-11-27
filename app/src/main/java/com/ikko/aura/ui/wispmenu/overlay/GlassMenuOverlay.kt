@@ -47,7 +47,10 @@ internal class GlassMenuOverlay private constructor(
   private var animationScale = 1f
   private var startupFrames = 0
   private var finishing = 0
+  private var finishNotified = false
   private var frameInterval = 1f / DefaultRefreshRate
+
+  val isFinishing: Boolean get() = finishing > 0
 
   init {
     setWillNotDraw(false)
@@ -67,11 +70,15 @@ internal class GlassMenuOverlay private constructor(
     if (session?.anchor === anchor) finishSession(notify = false)
     anchors.remove(anchor)
     if (anchors.isEmpty()) {
-      root.post {
-        if (anchors.isEmpty()) {
-          overlays.remove(root)
-          root.removeView(this)
+      if (isAttachedToWindow) {
+        root.post {
+          if (anchors.isEmpty() && session == null) {
+            overlays.remove(root)
+            root.removeView(this)
+          }
         }
+      } else {
+        overlays.remove(root)
       }
     } else {
       invalidate()
@@ -81,16 +88,23 @@ internal class GlassMenuOverlay private constructor(
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     viewTreeObserver.addOnPreDrawListener(this)
+    if (session != null || anchors.any { !it.jelly.isSettled }) requestFrame()
   }
 
   override fun onDetachedFromWindow() {
     viewTreeObserver.removeOnPreDrawListener(this)
     Choreographer.getInstance().removeFrameCallback(this)
     framePending = false
+    unregisterBack()
+    if (session != null) finishSession(notify = true)
     super.onDetachedFromWindow()
   }
 
+  private fun needsBackdropDraw(active: GlassMenuSession? = session): Boolean =
+    active != null || anchors.any { it.drawsGlass && it.isShown && it.effectiveAlpha() > 0f }
+
   override fun onPreDraw(): Boolean {
+    if (!needsBackdropDraw()) return true
     if (backdropChanged() or anchorsMoved()) invalidate()
     return true
   }
@@ -119,8 +133,9 @@ internal class GlassMenuOverlay private constructor(
   }
 
   override fun onDraw(canvas: Canvas) {
-    limits.set(0, 0, width, height)
     val active = session
+    if (!needsBackdropDraw(active)) return
+    limits.set(0, 0, width, height)
     if (!supportsGlass || !canvas.isHardwareAccelerated) {
       active?.drawFallback(canvas)
       return
@@ -197,10 +212,16 @@ internal class GlassMenuOverlay private constructor(
   }
 
   fun open(anchor: WispMenuAnchor, through: RectF?) {
-    if (session?.anchor !== anchor) finishSession(notify = true)
+    if (finishing > 0 || session?.anchor !== anchor) {
+      finishSession(notify = session?.anchor !== anchor)
+    }
+    finishing = 0
+    finishNotified = false
+    register(anchor)
     val current = session
     if (current != null) {
       current.reopen()
+      current.refreshItems()
     } else {
       session = GlassMenuSession(this, anchor, density, supportsGlass, through, root.width, root.height, insets())
     }
@@ -245,12 +266,14 @@ internal class GlassMenuOverlay private constructor(
 
   private fun finishSession(notify: Boolean) {
     finishing = 0
+    val alreadyNotified = finishNotified
+    finishNotified = false
     val active = session ?: return
-    active.release()
     session = null
+    active.release()
     releaseInput()
     if (notify && active.expanded) active.anchor.notifyOpenChange(false)
-    active.anchor.onSessionFinished()
+    if (!alreadyNotified) active.anchor.onSessionFinished()
     unregister(active.anchor)
     invalidate()
   }
@@ -289,7 +312,10 @@ internal class GlassMenuOverlay private constructor(
         val speed = active.anchor.config.speed
         active.anchor.onSourcePose(active.crossfade, active.lobeScale, active.lobeDx, active.lobeDy)
         if (active.tick(seconds * speed)) {
-          active.anchor.onSessionFinished()
+          if (!finishNotified) {
+            finishNotified = true
+            active.anchor.onSessionFinished()
+          }
           finishing = LingerFrames
           running = true
         } else {
@@ -392,7 +418,12 @@ internal class GlassMenuOverlay private constructor(
     private val overlays = WeakHashMap<ViewGroup, GlassMenuOverlay>()
 
     fun obtain(root: ViewGroup): GlassMenuOverlay {
-      val overlay = overlays.getOrPut(root) { GlassMenuOverlay(root.context, root) }
+      val existing = overlays[root]
+      val overlay = if (existing != null && (existing.parent == null || existing.parent === root)) {
+        existing
+      } else {
+        GlassMenuOverlay(root.context, root).also { overlays[root] = it }
+      }
       if (overlay.parent == null) {
         root.addView(overlay, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
       }

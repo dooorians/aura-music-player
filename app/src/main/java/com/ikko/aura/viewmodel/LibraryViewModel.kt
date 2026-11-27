@@ -73,6 +73,8 @@ class LibraryViewModel @Inject constructor(
     private val settingsStore: SettingsStore,
     private val recentlyPlayed: com.ikko.aura.data.RecentlyPlayedTracker,
     private val localGenres: com.ikko.aura.reco.LocalGenres,
+    private val smartDao: com.ikko.aura.reco.SmartDao,
+    private val trackMetaDao: com.ikko.aura.reco.TrackMetaDao,
 ) : ViewModel() {
 
     /**
@@ -118,12 +120,41 @@ class LibraryViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), com.ikko.aura.source.ytm.YtmLibrary.AlbumDeviceState(emptySet(), emptySet()))
 
     /**
-     * The genres the files of the device carry (their own tags: a file with no genre is in none), the most filled first, each with its songs in the
-     * order of a listen (artist, album, disc, track). The streamed songs have none here.
+     * The genres carried by the device's files (local MediaStore tracks + downloaded streamed tracks), sorted by
+     * track count descending. Resolves MediaStore genres first, then scanned track tags, then artist metadata.
      */
-    val genres: StateFlow<List<GenreEntry>> = repository.tracks.map { tracks ->
+    val genres: StateFlow<List<GenreEntry>> = combine(
+        repository.tracks,
+        ytmLibrary.observeKept(),
+        ytmLibrary.observeDoneKeys(),
+    ) { localTracks, kept, doneKeys ->
+        val doneSet = doneKeys.toHashSet()
+        val downloaded = kept.filter { it.id in doneSet }
+        val allTracks = if (downloaded.isEmpty()) localTracks else {
+            val seen = HashSet<String>(localTracks.size + downloaded.size)
+            val merged = ArrayList<Track>(localTracks.size + downloaded.size)
+            for (t in localTracks) if (seen.add(t.id)) merged.add(t)
+            for (t in downloaded) if (seen.add(t.id)) merged.add(t)
+            merged
+        }
         val byTrack = localGenres.byTrackId()
-        tracks.mapNotNull { t -> byTrack[t.id]?.let { it to t } }
+        val tagGenresByTrack = runCatching { trackMetaDao.allTags() }.getOrDefault(emptyList()).associate { row ->
+            val list = row.genres.split('\u0000').mapNotNull { com.ikko.aura.reco.GenreNormalizer.normalize(it) }
+            row.trackId to (list.firstOrNull { !com.ikko.aura.reco.GenreNormalizer.isGeneric(it) } ?: list.firstOrNull())
+        }
+        val artistGenresByKey = runCatching { smartDao.allArtists() }.getOrDefault(emptyList()).associate { row ->
+            val parsed = runCatching {
+                val arr = org.json.JSONArray(row.genresJson)
+                (0 until arr.length()).mapNotNull { i -> com.ikko.aura.reco.GenreNormalizer.normalize(arr.optString(i)) }
+            }.getOrDefault(emptyList())
+            row.artistKey to (parsed.firstOrNull { !com.ikko.aura.reco.GenreNormalizer.isGeneric(it) } ?: parsed.firstOrNull())
+        }
+        allTracks.mapNotNull { t ->
+            val genre = byTrack[t.id]
+                ?: tagGenresByTrack[t.id]
+                ?: artistGenresByKey[com.ikko.aura.reco.ArtistNames.primaryKey(t.artist)]
+            genre?.let { it to t }
+        }
             .groupBy({ it.first }, { it.second })
             .map { (name, songs) ->
                 GenreEntry(

@@ -103,30 +103,63 @@ class GlassMenuState internal constructor(private val context: Context) {
     }
 
     private var triggerIsGlass = true
+    private var openToken = 0
+
+    private fun bindCallbacks(anchorView: WispMenuAnchor, token: Int) {
+        anchorView.onSourcePose = { opacity, scale, dx, dy ->
+            if (token == openToken) pose = ButtonPose(opacity, scale, dx, dy)
+        }
+        anchorView.onFirstFrame = {
+            if (token == openToken) visible = true
+        }
+        anchorView.onSelect = { item, _ -> item.onSelect() }
+        anchorView.onOpenChange = { open ->
+            if (token == openToken) isOpen = open
+        }
+        anchorView.onFinished = {
+            if (token == openToken) resetVisualState(anchorView)
+        }
+    }
+
+    private fun resetVisualState(anchorView: WispMenuAnchor? = wisp) {
+        visible = false
+        isOpen = false
+        pose = ButtonPose.Rest
+        anchorView?.frost = null
+    }
 
     fun open() {
-        if (isOpen || visible || items.isEmpty() || anchor == Rect.Zero) return
+        if (isOpen || items.isEmpty() || anchor == Rect.Zero) return
         val root = context.activity()?.window?.decorView as? ViewGroup ?: return
         val a = wisp ?: WispMenuAnchor(context).also { wisp = it }
         a.rect.set(anchor.left, anchor.top, anchor.right, anchor.bottom)
+        a.menuWidth = widthDp
+        a.alignment = if (alignStart) "start" else "auto"
+        a.items = items
+
+        // If the same menu is still actively closing (before linger), reverse-open it in place
+        // instead of capturing a FrostStill over the collapsing panel.
+        val existingOverlay = a.overlay
+        val reopeningClosing = visible &&
+            existingOverlay != null &&
+            existingOverlay.isAttachedToWindow &&
+            !existingOverlay.isFinishing &&
+            existingOverlay.menuSession?.let { it.anchor === a && !it.expanded } == true
+
+        val token = ++openToken
+        bindCallbacks(a, token)
+        if (reopeningClosing) {
+            isOpen = true
+            existingOverlay.open(a, null)
+            return
+        }
+
+        visible = false
         a.resetCapture()
         val frosted = com.ikko.aura.ui.wispmenu.render.FrostStill.enabled
         a.frost = null
         a.glass = triggerIsGlass && !frosted
         pose = ButtonPose.Rest
-        a.onSourcePose = { opacity, scale, dx, dy -> pose = ButtonPose(opacity, scale, dx, dy) }
-        a.onFirstFrame = { visible = true }
-        a.menuWidth = widthDp
-        a.alignment = if (alignStart) "start" else "auto"
-        a.items = items
-        a.onSelect = { item, _ -> item.onSelect() }
-        a.onOpenChange = { isOpen = it }
-        a.onFinished = {
-            visible = false
-            isOpen = false
-            pose = ButtonPose.Rest
-            a.frost = null
-        }
         val overlay = GlassMenuOverlay.obtain(root)
         a.overlay = overlay
         overlay.register(a)
@@ -138,8 +171,17 @@ class GlassMenuState internal constructor(private val context: Context) {
                 overlay.open(a, null)
             } else {
                 com.ikko.aura.ui.wispmenu.render.FrostStill.capture(window, context.resources.displayMetrics.density) { still ->
+                    if (token != openToken) return@capture
+                    val currentRoot = context.activity()?.window?.decorView as? ViewGroup
+                    if (currentRoot == null || !currentRoot.isAttachedToWindow) {
+                        if (token == openToken) resetVisualState(a)
+                        return@capture
+                    }
+                    val activeOverlay = GlassMenuOverlay.obtain(currentRoot)
+                    a.overlay = activeOverlay
+                    activeOverlay.register(a)
                     a.frost = still
-                    overlay.open(a, null)
+                    activeOverlay.open(a, null)
                 }
             }
         } else {
@@ -153,8 +195,28 @@ class GlassMenuState internal constructor(private val context: Context) {
     }
 
     fun close() {
-        if (!isOpen) return
-        wisp?.overlay?.requestClose()
+        if (!isOpen && !visible) return
+        val a = wisp
+        val overlay = a?.overlay
+        val active = overlay?.menuSession
+        if (overlay != null && active?.anchor === a && active.expanded) {
+            overlay.requestClose()
+        } else {
+            openToken++
+            resetVisualState(a)
+            if (overlay != null) overlay.unregister(a)
+        }
+    }
+
+    internal fun dispose() {
+        val a = wisp ?: return
+        openToken++
+        val overlay = a.overlay
+        if (overlay?.menuSession?.anchor === a) {
+            overlay.unregister(a)
+        }
+        resetVisualState(a)
+        a.release()
     }
 }
 
@@ -242,7 +304,12 @@ internal fun WispMenuRows(state: GlassMenuState, width: Dp?, alignStart: Boolean
         }, parent)
     }
     composition.setContent(content)
-    DisposableEffect(composition) { onDispose { composition.dispose() } }
+    DisposableEffect(composition, state) {
+        onDispose {
+            state.dispose()
+            composition.dispose()
+        }
+    }
 }
 
 /**

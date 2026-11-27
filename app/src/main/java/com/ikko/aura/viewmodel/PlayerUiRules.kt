@@ -39,6 +39,18 @@ internal class PendingQueueGuard(private val windowMs: Long = WINDOW_MS) {
         return false
     }
 
+    /** Whether a newly requested queue is still settling and shouldn't flash a pause state. */
+    fun isExpecting(nowMs: Long): Boolean {
+        if (pendingId == null) return false
+        if (nowMs - askedAtMs < windowMs) return true
+        pendingId = null
+        return false
+    }
+
+    fun clear() {
+        pendingId = null
+    }
+
     private companion object {
         const val WINDOW_MS = 3_000L
     }

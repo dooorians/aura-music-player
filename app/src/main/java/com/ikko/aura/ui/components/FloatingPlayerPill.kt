@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -115,7 +116,7 @@ fun FloatingPlayerPill(
 
     val playMorph by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
-        animationSpec = tween(if (isPlaying) 220 else 320, easing = FastOutSlowInEasing),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 540f),
         label = "dock-play-morph",
     )
 
@@ -145,7 +146,7 @@ fun FloatingPlayerPill(
                             }
                             .pointerInput(hasRightButton) {
                                 val rightSlotPx = if (hasRightButton) (POLE_SIZE + RIGHT_SLOT_GAP).toPx() else 0f
-                                val nextWidthPx = (GLYPH_SIZE + GLYPH_GAP / 2).toPx()
+                                val nextWidthPx = maxOf((GLYPH_SIZE + GLYPH_GAP / 2).toPx(), 44.dp.toPx())
                                 val playWidthPx = (GLYPH_SIZE + GLYPH_GAP / 2 + 8.dp).toPx()
                                 detectTapGestures(
                                     onPress = { offset ->
@@ -203,6 +204,8 @@ fun FloatingPlayerPill(
                             }
                             .pointerInput(Unit) {
                                 val threshold = 40.dp.toPx()
+                                val flickVelX = 450.dp.toPx()
+                                val flickMinX = 12.dp.toPx()
                                 val slop = 6.dp.toPx()
                                 val commitDistance = 120.dp.toPx()
                                 val flickMin = 10.dp.toPx()
@@ -228,12 +231,13 @@ fun FloatingPlayerPill(
                                             )
                                             return@detectDragGestures
                                         }
+                                        val vx = tracker.calculateVelocity().x
                                         when {
-                                            abs(dx) > abs(dy) && dx <= -threshold -> {
+                                            vertical == false && (dx <= -threshold || (vx <= -flickVelX && dx <= -flickMinX)) -> {
                                                 if (wasPrewarmed) onPrewarmCancel()
                                                 onNext()
                                             }
-                                            abs(dx) > abs(dy) && dx >= threshold -> {
+                                            vertical == false && (dx >= threshold || (vx >= flickVelX && dx >= flickMinX)) -> {
                                                 if (wasPrewarmed) onPrewarmCancel()
                                                 onPrevious()
                                             }
@@ -432,22 +436,43 @@ fun FloatingPlayerPill(
                 .height(BAR_TOUCH_HEIGHT)
                 .pointerInput(enabled) {
                     if (!enabled) return@pointerInput
+                    val slop = viewConfiguration.touchSlop
                     awaitPointerEventScope {
                         while (true) {
-                            val down = awaitPointerEvent().changes.firstOrNull { it.pressed } ?: continue
+                            val down = awaitPointerEvent().changes.firstOrNull { it.pressed && !it.previousPressed } ?: continue
+                            val startX = down.position.x
+                            val startY = down.position.y
                             val inset = barInset.toPx()
                             val span = (size.width - 2 * inset).coerceAtLeast(1f)
                             fun frac(x: Float) = ((x - inset) / span).coerceIn(0f, 1f)
-                            down.consume()
-                            scrub = frac(down.position.x)
+                            var lockedScrub = false
+                            var yieldedVertical = false
                             while (true) {
                                 val ev = awaitPointerEvent()
-                                val ch = ev.changes.firstOrNull() ?: break
-                                ch.consume()
-                                if (!ch.pressed) break
-                                scrub = frac(ch.position.x)
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!ch.pressed) {
+                                    if (!yieldedVertical) {
+                                        if (!lockedScrub) scrub = frac(ch.position.x)
+                                        ch.consume()
+                                    }
+                                    break
+                                }
+                                val dx = ch.position.x - startX
+                                val dy = ch.position.y - startY
+                                if (!lockedScrub && !yieldedVertical && kotlin.math.hypot(dx, dy) > slop) {
+                                    if (abs(dy) > abs(dx) && dy < 0f) {
+                                        yieldedVertical = true
+                                        break
+                                    } else {
+                                        lockedScrub = true
+                                    }
+                                }
+                                if (lockedScrub) {
+                                    ch.consume()
+                                    scrub = frac(ch.position.x)
+                                }
                             }
-                            scrub?.let(onSeek)
+                            if (!yieldedVertical) scrub?.let(onSeek)
                             scrub = null
                         }
                     }

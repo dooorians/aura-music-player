@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import com.ikko.aura.ui.components.pressScale
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
@@ -140,13 +141,11 @@ fun HomeScreen(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val selection = hiltViewModel<TabCapsuleViewModel>().selection
     val recent = remember(state.resumeAlbums) { state.resumeAlbums.take(4) }
-    // The rows, then, last, the new releases of the favourites (what a row above already offers is not offered twice).
-    val favoriteReleases by viewModel.favoriteReleases.collectAsStateWithLifecycle()
-    val shownSections = remember(state.sections, favoriteReleases) {
-        val last = favoriteReleases ?: return@remember state.sections
-        val shown = state.sections.flatMapTo(HashSet()) { s -> s.albums.map { it.sameAs } }
-        val albums = last.albums.filter { it.sameAs !in shown }
-        if (albums.isEmpty()) state.sections else state.sections + last.copy(albums = albums, spare = last.spare.filter { it.sameAs !in shown })
+    // Drop bottom "En boucle" and "Favoris" rows and normalize "new" title even when restoring cached snapshots.
+    val shownSections = remember(state.sections) {
+        state.sections
+            .filterNot { it.id == "loop" || it.id == "favnew" }
+            .map { if (it.id == "new") it.copy(kicker = null, title = "Nouvelles sorties") else it }
     }
     val recentPairs = remember(recent) { recent.chunked(2) }
     // The covers are decoded ahead at their size, so they are there at once.
@@ -280,31 +279,46 @@ private fun HomeSectionBlock(
     }
     val lead = section.albums.first()
     Spacer(Modifier.height(u * 54f))
-    // The heading opens the page of everything the row holds, as a row of the settings opens its page: a trip from the heading, the
-    // rest of Home stepping back from it and coming back to it.
+    // "Plus de <artist>" headings jump straight to that artist's page; other rows open the full section grid.
     val hero = LocalHero.current
-    val allKey = com.ikko.aura.navigation.settingsTripKey("homesection/${section.id}")
+    val isPlusArtist = section.id.startsWith("artist:")
+    val artistTripKey = "artist:${section.title}"
+    val allKey = if (isPlusArtist) artistTripKey else com.ikko.aura.navigation.settingsTripKey("homesection/${section.id}")
     val allAnchor = remember { HeroAnchor() }
+    val titleAnchor = remember { HeroAnchor() }
+    val photo = if (section.id.startsWith("artist:") || section.id.startsWith("similar:")) com.ikko.aura.data.rememberArtistImage(section.title) else null
+    val coverAnchor = remember { HeroAnchor() }
+    val headingDensity = androidx.compose.ui.platform.LocalDensity.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = u * 40f).heroRipple()
+        Modifier.fillMaxWidth().padding(horizontal = u * 40f).heroRipple(key = if (isPlusArtist) artistTripKey else null)
             .heroAnchor(allKey, allAnchor)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                com.ikko.aura.ui.screens.settings.HomeSectionAll.section = section
-                if (hero.begin(
-                        key = allKey, uri = null, cacheKey = null, cover = allAnchor, radiusPx = 0f,
-                        title = null, sub = null, drawCover = false,
-                    )
-                ) navController.navigate(com.ikko.aura.navigation.AuraDestination.HomeSectionPattern.route(section.id)) { launchSingleTop = true }
+                if (isPlusArtist) {
+                    if (hero.begin(
+                            key = artistTripKey, uri = null, cacheKey = null,
+                            cover = if (photo != null) coverAnchor else allAnchor,
+                            radiusPx = with(headingDensity) { (u * 48f).toPx() },
+                            title = titleAnchor to HeroText(section.title, Rect.Zero, headingStyle, ink),
+                            sub = null, drawCover = false, anyOfKind = true,
+                        )
+                    ) navController.navigate(com.ikko.aura.navigation.AuraDestination.YtmArtistPattern.route(section.title))
+                } else {
+                    com.ikko.aura.ui.screens.settings.HomeSectionAll.section = section
+                    if (hero.begin(
+                            key = allKey, uri = null, cacheKey = null, cover = allAnchor, radiusPx = 0f,
+                            title = null, sub = null, drawCover = false,
+                        )
+                    ) navController.navigate(com.ikko.aura.navigation.AuraDestination.HomeSectionPattern.route(section.id)) { launchSingleTop = true }
+                }
             },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(u * 24f),
     ) {
         // "Plus de <artist>": the artist's own photo, round. A row that is not about an artist has none: the first album's cover
         // is right under it, and showing it twice only repeats.
-        val photo = if (section.id.startsWith("artist:") || section.id.startsWith("similar:")) com.ikko.aura.data.rememberArtistImage(section.title) else null
         if (photo != null) {
             val headShape = androidx.compose.foundation.shape.RoundedCornerShape(50)
-            Box(Modifier.size(u * 96f).clip(headShape)) {
+            Box(Modifier.size(u * 96f).then(if (isPlusArtist) Modifier.heroAnchor(artistTripKey, coverAnchor) else Modifier).clip(headShape)) {
                 AlbumArt(
                     uri = photo, contentDescription = null, shape = headShape, modifier = Modifier.fillMaxSize(),
                     targetSizeDp = u * 96f, cacheKey = photo.toString(),
@@ -321,6 +335,7 @@ private fun HomeSectionBlock(
             Text(
                 section.title, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = headingStyle,
+                modifier = if (isPlusArtist) Modifier.heroAnchor(artistTripKey, titleAnchor, HeroState.ROLE_TITLE) else Modifier,
             )
             if (section.subtitle != null) {
                 Text(
@@ -520,6 +535,7 @@ internal fun SectionTile(
     Column(
         modifier
             .heroRipple(heroKey, pageKey = pageKey)
+            .pressScale()
             .then(warmOnTouch)
             .combinedClickable(onClick = onItemClick, onLongClick = onItemLongClick),
         verticalArrangement = Arrangement.spacedBy(u * 12f),
@@ -636,6 +652,7 @@ private fun RecentAlbumRect(
         modifier
             .height(u * 150f)
             .heroRipple(heroKey)
+            .pressScale()
             // The buttons' glass itself, lit edge and all, as the mini player and the search bar are.
             .wispGlass(shape)
             .clip(shape)

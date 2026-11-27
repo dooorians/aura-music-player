@@ -47,6 +47,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import com.ikko.aura.ui.components.pressScale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -112,8 +114,8 @@ import com.ikko.aura.viewmodel.SearchViewModel
 import kotlin.math.roundToInt
 
 private val Morph = CubicBezierEasing(0.2f, 0.9f, 0.2f, 1f)
-private val EaseOut = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
-private val EaseIn = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+private val EaseOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+private val EaseIn = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 
 /**
  * The one clock of the search's own movement, in milliseconds since it opened (or since it started to close): every
@@ -226,22 +228,27 @@ fun SearchPanel(
                 ) {
                     ScopeSelector(scope = scope, onScope = { scope = it }, modifier = Modifier.weight(1f))
                     Box(
-                        Modifier.size(u * 84f).clip(CircleShape).background(Color(0xFF15151B)).clickable { sheetOpen = true },
+                        Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(u * 84f)
+                            .pressScale(0.95f)
+                            .clip(CircleShape)
+                            .background(Color(0xFF15151B))
+                            .clickable { sheetOpen = true },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(CupertinoIcons.Gear, "Sources de recherche", tint = Color.White, modifier = Modifier.size(u * 42f))
                     }
                 }
 
-                // Filters by kind when the library is searched; the sources in use when the search goes online. The one
-                // set leaves in 110 ms, the other comes in 90 ms later, 10 px up, in 280.
+                // Filters by kind when the library is searched; the sources in use when the search goes online.
                 Box(Modifier.fillMaxWidth().padding(top = u * 24f).height(u * 76f).settle(timeline, 1)) {
                     AnimatedContent(
                         targetState = scope == SearchScope.ONLINE,
                         transitionSpec = {
-                            (fadeIn(tween(280, delayMillis = 90, easing = EaseOut)) +
-                                slideInVertically(tween(280, delayMillis = 90, easing = EaseOut)) { with(androidx.compose.ui.unit.Density(1f)) { 10 } }) togetherWith
-                                fadeOut(tween(110, easing = EaseIn))
+                            (fadeIn(tween(160, delayMillis = 30, easing = EaseOut)) +
+                                slideInVertically(tween(160, delayMillis = 30, easing = EaseOut)) { with(androidx.compose.ui.unit.Density(1f)) { 10 } }) togetherWith
+                                fadeOut(tween(90, easing = EaseOut))
                         },
                         label = "search-chips",
                     ) { online ->
@@ -372,12 +379,29 @@ fun SearchPanel(
                                             .clickable { if (kept) searchViewModel.removeYtm(track) else searchViewModel.saveYtm(track) },
                                         contentAlignment = Alignment.Center,
                                     ) {
-                                        Icon(
-                                            if (kept) CupertinoIcons.Check else CupertinoIcons.ArrowDownCircle,
-                                            contentDescription = if (kept) "Retirer de la bibliothèque" else "Ajouter à la bibliothèque",
-                                            tint = if (kept) accent.value else Color.White,
-                                            modifier = Modifier.size(u * 44f),
-                                        )
+                                        androidx.compose.animation.AnimatedContent(
+                                            targetState = kept,
+                                            transitionSpec = {
+                                                (androidx.compose.animation.fadeIn(tween(180)) +
+                                                    androidx.compose.animation.scaleIn(
+                                                        androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 520f),
+                                                        initialScale = 0.78f,
+                                                    ))
+                                                    .togetherWith(
+                                                        androidx.compose.animation.fadeOut(tween(110)) +
+                                                            androidx.compose.animation.scaleOut(tween(110), targetScale = 0.82f),
+                                                    )
+                                            },
+                                            contentAlignment = Alignment.Center,
+                                            label = "search-keep-state",
+                                        ) { isKept ->
+                                            Icon(
+                                                if (isKept) CupertinoIcons.Check else CupertinoIcons.ArrowDownCircle,
+                                                contentDescription = if (isKept) "Retirer de la bibliothèque" else "Ajouter à la bibliothèque",
+                                                tint = if (isKept) accent.value else Color.White,
+                                                modifier = Modifier.size(u * 44f),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -656,6 +680,7 @@ private fun SearchFilterChip(text: String, selected: Boolean, accent: androidx.c
     Box(
         modifier = Modifier
             .height(u * 76f)
+            .pressScale(0.95f)
             .clip(CircleShape)
             .drawBehind { drawRect(bg.value) }
             .clickable(onClick = onClick)
@@ -675,6 +700,7 @@ private fun SourceChip(name: String, on: Boolean, accent: androidx.compose.runti
     Row(
         modifier = Modifier
             .height(u * 76f)
+            .pressScale(0.95f)
             .clip(CircleShape)
             .drawBehind { drawRect(bg.value) }
             .clickable(onClick = onClick)
@@ -893,35 +919,30 @@ private fun SourcesSheet(
     onDismiss: () -> Unit,
 ) {
     val u = designUnit()
-    val clock = remember { Animatable(0f) }
     val panelP = remember { Animatable(0f) }
     val scrimP = remember { Animatable(0f) }
     var shown by remember { mutableStateOf(false) }
+    val drawerEase = remember { CubicBezierEasing(0.32f, 0.72f, 0f, 1f) }
     LaunchedEffect(open) {
         if (open) {
             shown = true
             coroutineScope {
-                if (panelP.value < 0.05f) clock.snapTo(0f)
-                launch { clock.animateTo(900f, tween(900, easing = LinearEasing)) }
-                launch { scrimP.animateTo(1f, tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
-                launch { panelP.animateTo(1f, tween(440, easing = EaseOut)) }
+                launch { scrimP.animateTo(1f, tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+                launch { panelP.animateTo(1f, tween(300, easing = drawerEase)) }
             }
         } else if (shown) {
             coroutineScope {
                 launch {
-                    delay(40)
-                    scrimP.animateTo(0f, tween(260, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    scrimP.animateTo(0f, tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                 }
                 launch {
-                    panelP.animateTo(0f, tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    panelP.animateTo(0f, tween(240, easing = drawerEase))
                 }
             }
             if (!open) shown = false
         }
     }
     if (!shown) return
-    fun t(delay: Float, dur: Float, ease: androidx.compose.animation.core.Easing = LinearEasing) =
-        ease.transform(((clock.value - delay) / dur).coerceIn(0f, 1f))
 
     Box(
         Modifier
@@ -944,7 +965,7 @@ private fun SourcesSheet(
                 .pointerInput(Unit) { detectTapGestures { } }
                 .padding(start = u * 40f, end = u * 40f, top = u * 40f, bottom = u * 64f),
         ) {
-            Column(Modifier.graphicsLayer { rise(::t, 0, u.toPx()) }) {
+            Column {
                 Text(
                     "Sources de recherche", color = Color.White, fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold,
                     fontSize = designSp(44f), lineHeight = designSp(52f),
@@ -955,12 +976,11 @@ private fun SourcesSheet(
                 )
             }
             Spacer(Modifier.height(u * 24f))
-            sources.forEachIndexed { i, src ->
+            sources.forEach { src ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(u * 112f)
-                        .graphicsLayer { rise(::t, 1 + i, u.toPx()) }
                         .clickable { onToggle(src.id, !src.enabled) },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(u * 26f),
@@ -1026,26 +1046,14 @@ private fun Modifier.settle(timeline: SearchTimeline, index: Int): Modifier = th
     }
 }
 
-/**
- * A result of a new set: it rises 20 px and appears in 360 ms, 55 ms after the one before it, after [baseDelay] ms. Only
- * the first ten, and only while the set is new: one scrolled into view later is simply there.
- */
+/** Search results appear immediately without artificial stagger delay. */
 @Composable
-private fun Modifier.resultRise(index: Int, epoch: Int, epochAt: Long, baseDelay: Int): Modifier {
-    if (index >= 10) return this
-    val fresh = remember(epoch) { SystemClock.uptimeMillis() - epochAt < 900L }
-    val p = remember(epoch) { Animatable(if (fresh) 0f else 1f) }
-    LaunchedEffect(epoch) {
-        if (fresh) {
-            kotlinx.coroutines.delay(baseDelay + index * 55L)
-            p.animateTo(1f, tween(360, easing = EaseOut))
-        }
-    }
-    return this.graphicsLayer {
-        alpha = p.value
-        translationY = 20f * density * 0.4f * (1f - p.value)
-    }
-}
+private fun Modifier.resultRise(
+    @Suppress("UNUSED_PARAMETER") index: Int,
+    @Suppress("UNUSED_PARAMETER") epoch: Int,
+    @Suppress("UNUSED_PARAMETER") epochAt: Long,
+    @Suppress("UNUSED_PARAMETER") baseDelay: Int,
+): Modifier = this
 
 @Composable
 private fun GroupLabel(text: String, modifier: Modifier = Modifier) {

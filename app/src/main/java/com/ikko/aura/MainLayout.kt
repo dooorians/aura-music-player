@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.debounce
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -213,7 +214,20 @@ class SheetCard {
     /** The card's speed when the finger let go, in screen heights per second (negative is up); used once, by the next move. */
     var releaseVelocity: Float = 0f
 
+    private var activeJob: kotlinx.coroutines.Job? = null
+
+    fun cancelAnimation() {
+        activeJob?.cancel()
+        activeJob = null
+    }
+
+    fun launchAnimation(scope: kotlinx.coroutines.CoroutineScope, block: suspend () -> Unit): kotlinx.coroutines.Job {
+        activeJob?.cancel()
+        return scope.launch { block() }.also { activeJob = it }
+    }
+
     fun dragTo(edge: Float) {
+        cancelAnimation()
         dragEdge = edge
         this.edge = edge
     }
@@ -233,6 +247,7 @@ class SheetCard {
 
     /** Takes the card over, at [edge]. [ready] is false when the player still has to draw before it shows. */
     fun claim(token: Any, edge: Float, ready: Boolean = true) {
+        cancelAnimation()
         owner = token
         this.edge = edge
         this.ready = ready
@@ -312,6 +327,7 @@ class SheetCard {
     /** Gives it back, if it is still ours: another player may already have taken it. */
     fun release(token: Any) {
         if (owner === token) {
+            cancelAnimation()
             owner = null
             edge = 1f
             ready = true
@@ -321,10 +337,8 @@ class SheetCard {
     }
 
     /**
-     * Whether a tap on the mini player may open the player now: no player holds the card, or the one that did has
-     * taken it all the way back down to the pill. Not while a card is on its way down — the mini player is
-     * invisible over it, yet it still caught taps, and each one started a new player that took the card from the
-     * closing one mid-flight: two players driving one card, the stutter on spamming the pill.
+     * Whether a tap or drag on the mini player may open or re-catch the player now: no player holds the card,
+     * or the card is currently sinking back down so the user can interrupt and pull it back up immediately.
      */
     val acceptsOpen: Boolean
         get() = owner == null || (sinking && edge >= restEdge - 0.001f)
@@ -1175,7 +1189,10 @@ fun MainLayout() {
                 .graphicsLayer { }
                 .layerBackdrop(
                     pillBackdrop,
-                    enabledProvider = { miniPlayerGlass && showPill && !playerOpen && sheetCard.owner == null && !sheetCard.frozen },
+                    enabledProvider = {
+                        miniPlayerGlass && showPill && !playerOpen && sheetCard.owner == null && !sheetCard.frozen &&
+                            !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()
+                    },
                 ),
         ) {
         Column(
@@ -1363,7 +1380,11 @@ fun MainLayout() {
                         }
                     }
                 }
-                composable(AuraDestination.Equalizer.route) { UnderSheet { EqualizerScreen(navController) } }
+                composable(AuraDestination.Equalizer.route) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                        UnderSheet { EqualizerScreen(navController) }
+                    }
+                }
                 composable(AuraDestination.RankingPattern.route) {
                     CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
                         UnderSheet { com.ikko.aura.ui.screens.settings.RankingScreen(navController, playerViewModel) }
@@ -1389,10 +1410,26 @@ fun MainLayout() {
                         UnderSheet { com.ikko.aura.ui.screens.settings.SimilarArtistsScreen(navController) }
                     }
                 }
-                composable(AuraDestination.LikedArtists.route) { UnderSheet { com.ikko.aura.ui.screens.settings.LikedArtistsScreen(navController) } }
-                composable(AuraDestination.BlockedArtists.route) { UnderSheet { com.ikko.aura.ui.screens.settings.BlockedArtistsScreen(navController) } }
-                composable(AuraDestination.TastePicker.route) { UnderSheet { com.ikko.aura.ui.screens.taste.TastePickerScreen(navController) } }
-                composable(AuraDestination.TasteProfile.route) { UnderSheet { com.ikko.aura.ui.screens.settings.TasteProfileScreen(navController) } }
+                composable(AuraDestination.LikedArtists.route) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                        UnderSheet { com.ikko.aura.ui.screens.settings.LikedArtistsScreen(navController) }
+                    }
+                }
+                composable(AuraDestination.BlockedArtists.route) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                        UnderSheet { com.ikko.aura.ui.screens.settings.BlockedArtistsScreen(navController) }
+                    }
+                }
+                composable(AuraDestination.TastePicker.route) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                        UnderSheet { com.ikko.aura.ui.screens.taste.TastePickerScreen(navController) }
+                    }
+                }
+                composable(AuraDestination.TasteProfile.route) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                        UnderSheet { com.ikko.aura.ui.screens.settings.TasteProfileScreen(navController) }
+                    }
+                }
                 composable(AuraDestination.NowPlaying.route) {
                     LaunchedEffect(Unit) {
                         navController.popBackStack()
@@ -1483,25 +1520,29 @@ fun MainLayout() {
                     }
                 }
                 composable(AuraDestination.SourceOrder.route) {
-                    UnderSheet {
-                        SourceOrderScreen()
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                        UnderSheet { SourceOrderScreen() }
                     }
                 }
                 composable(AuraDestination.AlbumListPattern.route) { backStack ->
-                    UnderSheet {
-                        AlbumListScreen(
-                            mode = backStack.arguments?.getString("mode").orEmpty(),
-                            navController = navController,
-                            playerViewModel = playerViewModel,
-                        )
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                        UnderSheet {
+                            AlbumListScreen(
+                                mode = backStack.arguments?.getString("mode").orEmpty(),
+                                navController = navController,
+                                playerViewModel = playerViewModel,
+                            )
+                        }
                     }
                 }
                 composable(AuraDestination.Playlists.route) {
-                    UnderSheet {
-                        com.ikko.aura.ui.screens.playlist.PlaylistsOverviewScreen(
-                            navController = navController,
-                            playerViewModel = playerViewModel,
-                        )
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                        UnderSheet {
+                            com.ikko.aura.ui.screens.playlist.PlaylistsOverviewScreen(
+                                navController = navController,
+                                playerViewModel = playerViewModel,
+                            )
+                        }
                     }
                 }
             }
@@ -1667,8 +1708,7 @@ fun MainLayout() {
                     if (sheetCard.owner != null) {
                         pillAlpha.snapTo(1f)
                     } else {
-                        delay(PILL_RETURN_DELAY_MS)
-                        pillAlpha.animateTo(1f, tween(PILL_FADE_IN_MS))
+                        pillAlpha.animateTo(1f, tween(160, easing = FastOutSlowInEasing))
                     }
                 } else {
                     pillAlpha.snapTo(0f)
@@ -1885,9 +1925,11 @@ private data class BackdropState(
     val hasTrack: Boolean,
 )
 
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 @Composable
 private fun rememberBackdropState(playerViewModel: PlayerViewModel): State<BackdropState> {
     val flow = remember(playerViewModel) {
+        var prevHasTrack = false
         playerViewModel.uiState
             .map {
                 BackdropState(
@@ -1900,6 +1942,11 @@ private fun rememberBackdropState(playerViewModel: PlayerViewModel): State<Backd
                 )
             }
             .distinctUntilChanged()
+            .debounce { state ->
+                val delayMs = if (state.hasTrack && prevHasTrack) 110L else 0L
+                prevHasTrack = state.hasTrack
+                delayMs
+            }
     }
     return flow.collectAsStateWithLifecycle(
         BackdropState(null, null, AuraColors.DefaultMesh, AuraColors.DefaultPrimary, AlbumTheme.Neutral, false),
@@ -1929,10 +1976,6 @@ private fun PlayerPillHost(
     val track = currentTrack ?: return
     val queueState by playerViewModel.queueState.collectAsStateWithLifecycle()
     val playback by playerViewModel.playback.collectAsStateWithLifecycle()
-    val positionState = playerViewModel.positionMs.collectAsStateWithLifecycle()
-    val durationState = playerViewModel.durationMs.collectAsStateWithLifecycle()
-
-    val dockAccent = com.ikko.aura.ui.components.rememberPlayerAccentState(followPage = false)
 
     if (glass) {
         // The same slot as the docked bar (so the card's top edge and the pastille rise together as before), with the
@@ -1969,6 +2012,10 @@ private fun PlayerPillHost(
         }
         return
     }
+
+    val positionState = playerViewModel.positionMs.collectAsStateWithLifecycle()
+    val durationState = playerViewModel.durationMs.collectAsStateWithLifecycle()
+    val dockAccent = com.ikko.aura.ui.components.rememberPlayerAccentState(followPage = false)
 
     Box(
         modifier = modifier

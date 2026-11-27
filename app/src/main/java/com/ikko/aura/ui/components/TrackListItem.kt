@@ -1,5 +1,18 @@
 package com.ikko.aura.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -11,22 +24,23 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.ikko.aura.data.model.Track
-import androidx.compose.ui.graphics.Color
-import com.ikko.aura.ui.theme.LibraryTypography
-import com.ikko.aura.ui.theme.CoverText
-import com.ikko.aura.ui.theme.AuraColors
-import com.ikko.aura.ui.theme.AuraShapes
 
 private val ROW_PRESS_SHAPE = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
 
@@ -66,6 +80,7 @@ fun TrackListItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .pressScale(0.965f)
             // The press highlight is cut to a rounded shape: uncut, it is the row's own rectangle, a dark
             // square with sharp corners behind two rounded thumbnails.
             .clip(ROW_PRESS_SHAPE)

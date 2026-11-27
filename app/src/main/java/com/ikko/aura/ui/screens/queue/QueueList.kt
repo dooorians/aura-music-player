@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -75,22 +76,29 @@ fun QueueList(
     userScrollEnabled: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     // The row under the finger, and how far it has been dragged from where it sits. The
     // index moves with the row rather than staying where the drag began: each swap re-homes
     // it, which is what lets one long drag cross several rows instead of only ever one.
     var draggedIndex by remember { mutableStateOf<Int?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
-    var edgeScroll by remember { mutableFloatStateOf(0f) }
+    var settlingKey by remember { mutableStateOf<Any?>(null) }
+    val settlingOffset = remember { androidx.compose.animation.core.Animatable(0f) }
+    var edgeScrollSpeedPxPerSec by remember { mutableFloatStateOf(0f) }
 
-    // A queue longer than the screen cannot be reordered without this: the destination is
-    // off-view, and a drag that stops at the edge can only ever move a track as far as the
-    // viewport already showed.
-    LaunchedEffect(edgeScroll) {
-        if (edgeScroll == 0f) return@LaunchedEffect
+    // Frame-rate independent edge auto-scroll (consistent across 60 Hz and 90 Hz).
+    LaunchedEffect(edgeScrollSpeedPxPerSec != 0f) {
+        if (edgeScrollSpeedPxPerSec == 0f) return@LaunchedEffect
+        var lastNanos = 0L
         while (true) {
-            listState.scrollBy(edgeScroll)
-            withFrameNanos { }
+            withFrameNanos { now ->
+                if (lastNanos != 0L) {
+                    val dtSec = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                    listState.dispatchRawDelta(edgeScrollSpeedPxPerSec * dtSec)
+                }
+                lastNanos = now
+            }
         }
     }
 
@@ -108,12 +116,19 @@ fun QueueList(
     ) {
         val queueRow: @Composable LazyItemScope.(Int) -> Unit = { index ->
             val track = uiState.queue[index]
+            val itemKey = uiState.queueKeys.keyAt(index)
             // The row's position as it is now: the drag below outlives the moves it makes, and its gesture block is
             // keyed on the entry, not on where the entry was when the block was made.
             val rowIndex by rememberUpdatedState(index)
             val isCurrent = index == uiState.queueIndex
             val isDragged = draggedIndex == index
+            val isSettling = !isDragged && settlingKey == itemKey
             val isPlayed = dimPlayed && index < uiState.queueIndex
+            val liftScale = androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if (isDragged) DRAG_SCALE else 1f,
+                animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 500f),
+                label = "queue-lift",
+            )
 
             TrackListItem(
                 track = track,
@@ -124,18 +139,21 @@ fun QueueList(
                     .fillMaxWidth()
                     // Lifted above its neighbours while it moves, so it slides over them
                     // rather than being clipped between two of them.
-                    .zIndex(if (isDragged) 1f else 0f)
+                    .zIndex(if (isDragged || isSettling) 1f else 0f)
                     .alpha(if (isPlayed) PLAYED_ALPHA else 1f)
                     .graphicsLayer {
-                        if (isDragged) {
-                            translationY = dragOffset
-                            scaleX = DRAG_SCALE
-                            scaleY = DRAG_SCALE
+                        val s = liftScale.value
+                        scaleX = s
+                        scaleY = s
+                        translationY = when {
+                            isDragged -> dragOffset
+                            isSettling -> settlingOffset.value
+                            else -> 0f
                         }
                     }
                     // The rows being displaced animate into their new places; the one being
                     // dragged must not, or it would fight the finger for its position.
-                    .then(if (isDragged) Modifier else Modifier.animateItem())
+                    .then(if (isDragged || isSettling) Modifier else Modifier.animateItem())
                     .clip(AuraShapes.SquircleSmall)
                     .background(
                         when {
@@ -162,23 +180,37 @@ fun QueueList(
                                 // tap already means "play this", and a queue is a thing you
                                 // scroll, so a drag starting anywhere on it would fight the
                                 // list for every gesture.
-                                .pointerInput(uiState.queueKeys.keyAt(index)) {
+                                .pointerInput(itemKey) {
+                                    fun settleDrop() {
+                                        val releaseOffset = dragOffset
+                                        draggedIndex = null
+                                        dragOffset = 0f
+                                        edgeScrollSpeedPxPerSec = 0f
+                                        if (kotlin.math.abs(releaseOffset) > 0.5f) {
+                                            settlingKey = itemKey
+                                            scope.launch {
+                                                settlingOffset.snapTo(releaseOffset)
+                                                settlingOffset.animateTo(
+                                                    targetValue = 0f,
+                                                    animationSpec = androidx.compose.animation.core.spring(
+                                                        dampingRatio = 0.85f,
+                                                        stiffness = 550f,
+                                                        visibilityThreshold = 0.5f,
+                                                    ),
+                                                )
+                                                if (settlingKey == itemKey) settlingKey = null
+                                            }
+                                        }
+                                    }
                                     detectDragGestures(
                                         onDragStart = {
+                                            settlingKey = null
                                             draggedIndex = rowIndex
                                             dragOffset = 0f
                                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         },
-                                        onDragEnd = {
-                                            draggedIndex = null
-                                            dragOffset = 0f
-                                            edgeScroll = 0f
-                                        },
-                                        onDragCancel = {
-                                            draggedIndex = null
-                                            dragOffset = 0f
-                                            edgeScroll = 0f
-                                        },
+                                        onDragEnd = { settleDrop() },
+                                        onDragCancel = { settleDrop() },
                                     ) { change, drag ->
                                         change.consume()
                                         dragOffset += drag.y
@@ -205,9 +237,15 @@ fun QueueList(
 
                                         val viewport = listState.layoutInfo.viewportEndOffset
                                         val centre = (row.offset + dragOffset + rowHeight / 2f)
-                                        edgeScroll = when {
-                                            centre < EDGE_ZONE_PX -> -EDGE_SPEED_PX
-                                            centre > viewport - EDGE_ZONE_PX -> EDGE_SPEED_PX
+                                        edgeScrollSpeedPxPerSec = when {
+                                            centre < EDGE_ZONE_PX -> {
+                                                val ratio = ((EDGE_ZONE_PX - centre) / EDGE_ZONE_PX).coerceIn(0f, 1f)
+                                                -850f * ratio
+                                            }
+                                            centre > viewport - EDGE_ZONE_PX -> {
+                                                val ratio = ((centre - (viewport - EDGE_ZONE_PX)) / EDGE_ZONE_PX).coerceIn(0f, 1f)
+                                                850f * ratio
+                                            }
                                             else -> 0f
                                         }
                                     }

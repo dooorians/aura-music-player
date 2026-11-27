@@ -76,6 +76,7 @@ import com.ikko.aura.data.model.Track
 import com.ikko.aura.data.playlist.PlaylistSummary
 import com.ikko.aura.ui.components.AlbumArt
 import com.ikko.aura.ui.components.HeroAnchor
+import com.ikko.aura.ui.components.HeroPhase
 import com.ikko.aura.ui.components.HeroState
 import com.ikko.aura.ui.components.HeroText
 import com.ikko.aura.ui.components.LocalHero
@@ -282,35 +283,29 @@ internal fun LibraryFoldersRoot(
     fun PageFolder(filter: LibraryFilter, modifier: Modifier, subtitle: String, icon: ImageVector, cards: List<@Composable BoxScope.(Dp) -> Unit>, round: Boolean = false) {
         val bounds = remember { arrayOf(Rect.Zero) }
         val anchor = remember(filter) { rowAnchors.getOrPut(filter) { HeroAnchor() } }
+        val tripKey = libraryTripKey(filter)
         Folder(
             name = filterLabel(filter), subtitle = subtitle, icon = icon, cards = cards, round = round,
+            tripKey = tripKey,
             modifier = modifier
                 // Each folder steps back and clears from the touched one (the nearer first), and comes back from it.
                 .heroRipple()
-                .heroAnchor(libraryTripKey(filter), anchor)
+                .heroAnchor(tripKey, anchor)
                 .onGloballyPositioned { bounds[0] = it.boundsInRoot(); rowBounds[filter] = bounds[0] },
             onClick = { onOpen(filter, bounds[0]) },
         )
     }
 
-    // Favoris is a playlist: it opens by the trip a playlist's tile makes (the name and the count travel to the page, the other folders step back, and
-    // the way back plays it in reverse). Without a trip it only faded, while every other folder moved.
+    // Favoris opens like every other folder in the library: the whole menu ripples back from it
+    // without flying text, and PlaylistScreen rises in its place (coming back the same way).
     val hero = LocalHero.current
     val favoritesKey = "playlist:${favorites?.id}"
     val favoritesAnchor = remember { HeroAnchor() }
-    val favoritesTitle = remember { HeroAnchor() }
-    val favoritesSub = remember { HeroAnchor() }
-    val favoritesRadius = with(LocalDensity.current) { 8.dp.toPx() }
-    val titleStyle = folderTitleStyle()
-    val subStyle = folderSubStyle()
-    val ink = com.ikko.aura.ui.theme.rememberListInk()
     val favoritesCount = many(favorites?.trackCount ?: 0, "titre", "titres")
     val openFavorites = {
         if (favorites == null || hero.begin(
-                key = favoritesKey, uri = null, cacheKey = null, cover = favoritesAnchor, radiusPx = favoritesRadius,
-                title = favoritesTitle to HeroText("Favoris", Rect.Zero, titleStyle, ink.title),
-                sub = favoritesSub to HeroText(favoritesCount, Rect.Zero, subStyle, ink.secondary),
-                drawCover = false,
+                key = favoritesKey, uri = null, cacheKey = null, cover = favoritesAnchor, radiusPx = 0f,
+                title = null, sub = null, drawCover = false,
             )
         ) onOpenFavorites()
     }
@@ -326,9 +321,8 @@ internal fun LibraryFoldersRoot(
         Row(horizontalArrangement = Arrangement.spacedBy(u * 22f)) {
             Folder(
                 name = "Favoris", subtitle = favoritesCount, icon = CupertinoIcons.StarFilled, cards = trackCards(favoriteTracks),
-                modifier = Modifier.weight(1f).heroRipple(favoritesKey).heroAnchor(favoritesKey, favoritesAnchor),
-                titleModifier = Modifier.heroAnchor(favoritesKey, favoritesTitle, HeroState.ROLE_TITLE),
-                subModifier = Modifier.heroAnchor(favoritesKey, favoritesSub, HeroState.ROLE_SUB),
+                tripKey = favoritesKey,
+                modifier = Modifier.weight(1f).heroRipple().heroAnchor(favoritesKey, favoritesAnchor),
                 onClick = openFavorites,
             )
             PageFolder(
@@ -381,6 +375,8 @@ private fun Folder(
     modifier: Modifier,
     onClick: () -> Unit,
     round: Boolean = false,
+    /** Hero trip key of the page this folder opens, so its covers stay out until the page starts closing. */
+    tripKey: String? = null,
     /** For the words that travel to the page of what the folder opens. */
     titleModifier: Modifier = Modifier,
     subModifier: Modifier = Modifier,
@@ -394,18 +390,22 @@ private fun Folder(
     val front = remember(u, density) {
         with(density) { FolderShape(highTop = (u * 108f).toPx(), lowTop = (u * 134f).toPx(), tabLeft = true, corner = (u * 36f).toPx()) }
     }
+    val hero = LocalHero.current
+    val activeTrip = tripKey != null && hero.key == tripKey &&
+        (hero.phase == HeroPhase.Opening || hero.phase == HeroPhase.Settled)
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    // A tap is often over before the press has shown: the covers go out for the tap itself, and stay out while the page takes over.
+    // A tap is often over before the press has shown: the covers go out for the tap itself, and stay out while the page is open,
+    // then settle back as the page closes.
     var opened by remember { mutableStateOf(false) }
     LaunchedEffect(opened) {
         if (opened) {
-            kotlinx.coroutines.delay(700)
+            kotlinx.coroutines.delay(250)
             opened = false
         }
     }
     val out = animateFloatAsState(
-        targetValue = if (pressed || opened) 1f else 0f,
+        targetValue = if (pressed || opened || activeTrip) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.62f, stiffness = 320f),
         label = "folder-cards",
     )
@@ -444,13 +444,17 @@ private fun Folder(
             for (spot in look.spots) {
                 val card = cards.getOrNull(spot.card) ?: continue
                 val shape = if (round || spot.disc) CircleShape else RoundedCornerShape(u * 24f)
+                val pad = 4f
                 Box(
                     Modifier
                         .align(Alignment.TopCenter)
-                        .offset(x = u * spot.x, y = u * spot.top)
-                        .requiredSize(u * spot.side)
+                        .offset(x = u * spot.x, y = u * (spot.top - pad))
+                        .requiredSize(u * (spot.side + pad * 2f))
                         .graphicsLayer {
                             // Out of the folder: up, and as its look has it, further apart and more tilted.
+                            // Offscreen with transparent padding lets the GPU rotate a filtered texture so
+                            // tilted side cards keep smooth anti-aliased edges instead of jagged clip borders.
+                            compositingStrategy = CompositingStrategy.Offscreen
                             val p = out.value
                             translationY = -(u * spot.rise).toPx() * p
                             translationX = (u * spot.slide).toPx() * p
@@ -459,6 +463,7 @@ private fun Folder(
                             scaleX = grow
                             scaleY = grow
                         }
+                        .padding(u * pad)
                         .clip(shape)
                         .background(if (spot.disc) Color(0xFF0E0E10) else Color(0xFF2A2A31))
                         .border(u * 1.5f, Color.White.copy(alpha = if (spot.disc) 0.18f else 0.28f), shape),

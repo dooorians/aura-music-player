@@ -65,6 +65,7 @@ import com.ikko.aura.ui.components.ProvideTabEntry
 import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.components.glassMenuAnchor
+import com.ikko.aura.ui.components.pressScale
 import com.ikko.aura.ui.components.glassShadow
 import com.ikko.aura.ui.components.glassSurface
 import com.ikko.aura.ui.components.GlassMenuState
@@ -209,6 +210,7 @@ internal fun LibraryRoot(
                         .fillMaxWidth()
                         .then(if (shared) Modifier.weight(1f) else Modifier.height(u * LIBRARY_ROW_HEIGHT))
                         // Each row steps back and clears from the touched one (the nearer first), and comes back from it.
+                        .pressScale(0.965f)
                         .heroRipple()
                         .heroAnchor(libraryTripKey(filter), rowAnchor)
                         .onGloballyPositioned { bounds[0] = it.boundsInRoot(); rowBounds[filter] = bounds[0] }
@@ -276,7 +278,7 @@ internal fun LibraryRoot(
                         val coverAnchor = remember { HeroAnchor() }
                         val titleAnchor = remember { HeroAnchor() }
                         val subAnchor = remember { HeroAnchor() }
-                        Column(Modifier.weight(1f).heroRipple(heroKey), verticalArrangement = Arrangement.spacedBy(u * 12f)) {
+                        Column(Modifier.weight(1f).heroRipple(heroKey).pressScale(), verticalArrangement = Arrangement.spacedBy(u * 12f)) {
                             Box(
                                 Modifier
                                     .fillMaxWidth()
@@ -424,10 +426,11 @@ internal fun LibraryPageHeader(
                 }
             },
     ) {
-        // Page Title: same style, position and translucency as Accueil and Bibliothèque (x = 40, y = 112, 84sp ExtraBold, alpha 42%)
+        // Page Title: matches Home section titles ("Pour toi") and Library folder titles (ListInk.title).
+        val titleInk = com.ikko.aura.ui.theme.rememberListInk().title
         Text(
             text = filterLabel(filter),
-            color = Color.White.copy(alpha = 0.42f),
+            color = titleInk,
             style = TextStyle(
                 fontFamily = AuraFontFamily,
                 fontWeight = FontWeight.ExtraBold,

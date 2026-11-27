@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import kotlinx.coroutines.launch
@@ -111,10 +112,11 @@ fun ActionBar(
             if (source) androidx.compose.animation.AnimatedContent(
                 targetState = check != null,
                 transitionSpec = {
-                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) +
-                        androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(220), initialScale = 0.82f)) togetherWith
-                        (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) +
-                            androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(140), targetScale = 0.82f)) using
+                    val easeOut = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180, easing = easeOut)) +
+                        androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(180, easing = easeOut), initialScale = 0.92f)) togetherWith
+                        (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120, easing = easeOut)) +
+                            androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(120, easing = easeOut), targetScale = 0.92f)) using
                         androidx.compose.animation.SizeTransform(clip = false)
                 },
                 label = "source-or-check",
@@ -125,7 +127,7 @@ fun ActionBar(
             if (favorite != null) GlassCircle(onFavorite) {
                 FillableIcon(
                     outline = CupertinoIcons.Star, filled = CupertinoIcons.StarFilled, active = favorite,
-                    contentDescription = "Favori", tint = Color.White, modifier = Modifier.size(u * 52f),
+                    contentDescription = "Favori", tint = colors.secondaryContent, modifier = Modifier.size(u * 52f),
                 )
             }
             add?.invoke()
@@ -134,12 +136,12 @@ fun ActionBar(
                 // It appears as it always did (no movement: a button opening from the left, cut, is not a morph). It leaves as the switch
                 // does, shrinking a little and fading, nothing cut.
                 enter = androidx.compose.animation.EnterTransition.None,
-                exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(140)) +
-                    androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(140), targetScale = 0.82f),
+                exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f))) +
+                    androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(120, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)), targetScale = 0.92f),
             ) { lastDownload?.invoke() }
             Box(Modifier.weight(1f))
             if (playback) GlassCircle(onShuffle) {
-                Icon(CupertinoIcons.Shuffle, contentDescription = "Aléatoire", tint = Color.White, modifier = Modifier.size(u * 52f))
+                Icon(CupertinoIcons.Shuffle, contentDescription = "Aléatoire", tint = colors.secondaryContent, modifier = Modifier.size(u * 52f))
             }
             if (playback) Box(
                 modifier = Modifier
@@ -149,7 +151,12 @@ fun ActionBar(
                 contentAlignment = Alignment.Center,
             ) {
                 DoubleRim(colors.primaryFill)
-                Icon(CupertinoIcons.Play, contentDescription = "Lire", tint = colors.primaryInk, modifier = Modifier.size(u * 62f))
+                Icon(
+                    CupertinoIcons.Play,
+                    contentDescription = "Lire",
+                    tint = colors.primaryInk,
+                    modifier = Modifier.size(u * 62f).graphicsLayer { translationX = (u * 4f).toPx() },
+                )
             }
         }
         if (divider) {
@@ -194,8 +201,9 @@ private fun BoxScope.DoubleRim(fill: Color) {
 /** The three dots of a page: a round glass button that opens the page's menu. */
 @Composable
 fun MoreButton(onClick: () -> Unit) {
+    val tint = rememberAlbumButtonColors().secondaryContent
     GlassCircle(onClick) {
-        Icon(CupertinoIcons.MoreVertical, contentDescription = "Plus d'options", tint = Color.White, modifier = Modifier.size(designUnit() * 52f))
+        Icon(CupertinoIcons.MoreVertical, contentDescription = "Plus d'options", tint = tint, modifier = Modifier.size(designUnit() * 52f))
     }
 }
 
@@ -218,8 +226,9 @@ fun CheckButton(onClick: () -> Unit) {
 /** The "+" of a page: a round glass button that opens the page's menu (add to a playlist, play next, download…). */
 @Composable
 fun AddButton(onClick: () -> Unit) {
+    val tint = rememberAlbumButtonColors().secondaryContent
     GlassCircle(onClick) {
-        Icon(CupertinoIcons.Add, contentDescription = "Ajouter", tint = Color.White, modifier = Modifier.size(designUnit() * 56f))
+        Icon(CupertinoIcons.Add, contentDescription = "Ajouter", tint = tint, modifier = Modifier.size(designUnit() * 56f))
     }
 }
 
@@ -313,7 +322,12 @@ private fun SourceSwitch(
 @Composable
 private fun Segment(label: String, selected: Boolean, enabled: Boolean, ink: Color, modifier: Modifier, onClick: () -> Unit) {
     val u = designUnit()
-    val text by animateColorAsState(if (selected) ink else Color.White.copy(alpha = 0.78f), label = "segment-ink")
+    val unselected = com.ikko.aura.ui.theme.vibrantSubtitle(Color.White.copy(alpha = 0.78f))
+    val text by animateColorAsState(
+        targetValue = if (selected) ink else unselected,
+        animationSpec = androidx.compose.animation.core.tween(170, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
+        label = "segment-ink",
+    )
     Box(
         modifier = modifier
             .height(u * (BUTTON_U * LocalButtonScale.current - 14f))

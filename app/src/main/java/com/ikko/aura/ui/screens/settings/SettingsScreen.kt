@@ -129,6 +129,7 @@ internal fun SettingsHeader(title: String, onBack: () -> Unit) {
         lineHeight = designSp(96f),
         letterSpacing = designSp(84f * -0.03f),
     )
+    val titleInk = com.ikko.aura.ui.theme.rememberListInk().title
     Box(
         Modifier
             .fillMaxWidth()
@@ -136,12 +137,12 @@ internal fun SettingsHeader(title: String, onBack: () -> Unit) {
     ) {
         Text(
             title,
-            // The translucent title of Home and the library: white added to what is behind, at 42 %.
-            color = Color.White,
+            // Same ink as Home section titles ("Pour toi") and Library folders (ListInk.title).
+            color = titleInk,
             style = titleStyle,
             modifier = Modifier
-                .heroRipple(pageKey = pageKey, blend = androidx.compose.ui.graphics.BlendMode.Plus, baseAlpha = { 0.42f })
-                .settingsPageTitle(title, titleStyle),
+                .heroRipple(pageKey = pageKey)
+                .settingsPageTitle(title, titleStyle, titleInk),
         )
     }
 }

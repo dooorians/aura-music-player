@@ -50,6 +50,7 @@ fun SimilarArtistsScreen(navController: NavHostController) {
     }
     val u = designUnit()
     val pageKey = rememberSettingsPageKey()
+    val ink = com.ikko.aura.ui.theme.rememberListInk()
     val size = designSp(40f)
     val line = designSp(48f)
     val face = remember(size, line) { TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = size, lineHeight = line) }
@@ -77,7 +78,7 @@ fun SimilarArtistsScreen(navController: NavHostController) {
                             if (hero.begin(
                                     key = tripKey, uri = null, cacheKey = null, cover = coverAnchor,
                                     radiusPx = with(tripDensity) { (u * 58f).toPx() },
-                                    title = titleAnchor to com.ikko.aura.ui.components.HeroText(artist.name, androidx.compose.ui.geometry.Rect.Zero, face, androidx.compose.ui.graphics.Color.White),
+                                    title = titleAnchor to com.ikko.aura.ui.components.HeroText(artist.name, androidx.compose.ui.geometry.Rect.Zero, face, ink.title),
                                     sub = null, drawCover = false,
                                 )
                             ) navController.navigate(AuraDestination.YtmArtistPattern.route(artist.name))
@@ -92,7 +93,7 @@ fun SimilarArtistsScreen(navController: NavHostController) {
                             modifier = Modifier.fillMaxSize(), targetSizeDp = u * 116f, cacheKey = artist.pictureUrl ?: artist.name,
                         )
                     }
-                    Text(artist.name, color = androidx.compose.ui.graphics.Color.White, style = face, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.heroAnchor(tripKey, titleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE))
+                    Text(artist.name, color = ink.title, style = face, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.heroAnchor(tripKey, titleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE))
                 }
             }
         }

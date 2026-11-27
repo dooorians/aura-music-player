@@ -50,6 +50,10 @@ internal object FrostStill {
   /** Takes the still of [window] and hands it to [done] on the main thread (null when the window could not be copied). */
   fun capture(window: Window, density: Float, done: (Bitmap?) -> Unit) {
     val decor = window.decorView
+    if (!decor.isAttachedToWindow || decor.width <= 0 || decor.height <= 0) {
+      done(null)
+      return
+    }
     val width = max(decor.width / Reduction, 1)
     val height = max(decor.height / Reduction, 1)
     val copy = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -64,7 +68,7 @@ internal object FrostStill {
           main.post { done(frost) }
         }
       }, main)
-    } catch (_: IllegalArgumentException) {
+    } catch (_: Throwable) {
       done(null)
     }
   }

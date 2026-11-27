@@ -198,14 +198,8 @@ fun WispDeckOverlay(
     // Opened afresh each time: what was asked or composed the last time is not what the listener comes for.
     LaunchedEffect(Unit) { viewModel.reset() }
 
-    val clock = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { clock.animateTo(900f, tween(900, easing = LinearEasing)) }
-    fun t(delay: Float, dur: Float, ease: Easing = LinearEasing) = ease.transform(((clock.value - delay) / dur).coerceIn(0f, 1f))
-    fun Modifier.rise(index: Int) = graphicsLayer {
-        val p = t(180f + index * 45f, 320f, EaseOut)
-        alpha = p
-        translationY = 16f * unitPx * (1f - p)
-    }
+    // Single container entrance (the sheet itself rises): internal rows appear immediately without a 900 ms cascade.
+    fun Modifier.rise(@Suppress("UNUSED_PARAMETER") index: Int) = this
 
     var dragPx by remember { mutableFloatStateOf(0f) }
     var panelHeightPx by remember { mutableFloatStateOf(1f) }

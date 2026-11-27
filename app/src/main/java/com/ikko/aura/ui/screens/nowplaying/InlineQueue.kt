@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -195,14 +196,15 @@ class QueueSlide(private val scope: CoroutineScope, private val animations: () -
         progress = value.coerceIn(0f, 1f)
     }
 
-    /** The finger let go: on to [toOpen] from wherever it left off. */
-    fun endDrag(toOpen: Boolean) {
+    /** The finger let go: on to [toOpen] from wherever it left off, carrying its release velocity. */
+    fun endDrag(toOpen: Boolean, upwardVelocityPxPerS: Float = 0f) {
         dragging = false
         open = toOpen
-        settle()
+        val velocityFraction = if (travelPx > 1f) upwardVelocityPxPerS / travelPx else 0f
+        settle(initialVelocity = velocityFraction, fromGesture = true)
     }
 
-    private fun settle() {
+    private fun settle(initialVelocity: Float = 0f, fromGesture: Boolean = false) {
         job?.cancel()
         val target = if (open) 1f else 0f
         val from = progress
@@ -212,11 +214,25 @@ class QueueSlide(private val scope: CoroutineScope, private val animations: () -
         }
         job = scope.launch {
             if (animations()) {
+                val spec = if (fromGesture) {
+                    androidx.compose.animation.core.spring(
+                        dampingRatio = 0.88f,
+                        stiffness = 420f,
+                        visibilityThreshold = 0.001f,
+                    )
+                } else {
+                    androidx.compose.animation.core.spring(
+                        dampingRatio = 1f,
+                        stiffness = 500f,
+                        visibilityThreshold = 0.001f,
+                    )
+                }
                 animate(
                     initialValue = from,
                     targetValue = target,
-                    animationSpec = tween((QUEUE_TRAVEL_MS * abs(target - from)).roundToInt(), easing = FastOutSlowInEasing),
-                ) { value, _ -> progress = value }
+                    initialVelocity = initialVelocity,
+                    animationSpec = spec,
+                ) { value, _ -> progress = value.coerceIn(0f, 1f) }
             }
             progress = target
             if (target == 0f) follows = false
@@ -234,8 +250,8 @@ fun rememberQueueSlide(): QueueSlide {
     }
 }
 
-/** How far the list has faded up while a finger is pulling it in: nothing until the names are almost half way. */
-private fun pullAlpha(progress: Float): Float = ((progress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+/** How far the list has faded up while sliding in (both gesture and button opening run in parallel with travel). */
+private fun pullAlpha(progress: Float): Float = ((progress - 0.25f) / 0.75f).coerceIn(0f, 1f)
 
 /**
  * The queue's own part of the player: a line of titles and two actions, then the whole queue, opened on what comes next (what was
@@ -278,19 +294,11 @@ internal fun QueuePanel(
         }
     }
     LaunchedEffect(slide) {
-        snapshotFlow { slide.follows to (slide.open && slide.progress >= 1f) }.collectLatest { (follows, settled) ->
-            when {
-                // Pulled by a finger (and until it is back at the player): up and down with the progress, with no step between the drag and the travel.
-                follows -> snapshotFlow { pullAlpha(slide.progress) }.collect { fade.snapTo(it) }
-                // Opened by the menu or the button: built once the names have arrived, then faded up.
-                settled -> fade.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
-                else -> fade.snapTo(0f)
-            }
-        }
+        snapshotFlow { pullAlpha(slide.progress) }.collect { fade.snapTo(it) }
     }
     val shown by remember(slide) {
         derivedStateOf {
-            if (slide.follows) slide.dragging || slide.progress > 0.01f else slide.open && slide.progress >= 1f
+            slide.dragging || slide.progress > 0.01f
         }
     }
     if (!shown && !prewarmed) return
@@ -346,6 +354,39 @@ internal fun QueuePanel(
         // scrolled with the pull.
         val arrived by remember(slide) { derivedStateOf { !slide.dragging && slide.open && slide.progress >= 1f } }
         val density = LocalDensity.current
+        val dismissConnection = remember(slide) {
+            object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+                override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                    if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput && slide.dragging) {
+                        slide.dragTo(queueProgressAfterDrag(slide.progress, -available.y, slide.travelPx))
+                        return androidx.compose.ui.geometry.Offset(0f, available.y)
+                    }
+                    return androidx.compose.ui.geometry.Offset.Zero
+                }
+
+                override fun onPostScroll(
+                    consumed: androidx.compose.ui.geometry.Offset,
+                    available: androidx.compose.ui.geometry.Offset,
+                    source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+                ): androidx.compose.ui.geometry.Offset {
+                    if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput && available.y > 0f) {
+                        if (!slide.dragging) slide.beginDrag()
+                        slide.dragTo(queueProgressAfterDrag(slide.progress, -available.y, slide.travelPx))
+                        return androidx.compose.ui.geometry.Offset(0f, available.y)
+                    }
+                    return androidx.compose.ui.geometry.Offset.Zero
+                }
+
+                override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                    if (slide.dragging) {
+                        val upward = -available.y
+                        slide.endDrag(queueSettlesOpen(slide.progress, upward, true), upward)
+                        return androidx.compose.ui.unit.Velocity(0f, available.y)
+                    }
+                    return androidx.compose.ui.unit.Velocity.Zero
+                }
+            }
+        }
         QueueList(
             uiState = uiState,
             playerViewModel = viewModel,
@@ -360,7 +401,9 @@ internal fun QueuePanel(
             ),
             onRowLongClick = onRowLongClick,
             // The rows thin out as they climb: nothing left of them at the very top, whole again from the middle of the heading down (where the first row rests, under it).
-            modifier = Modifier.fadingEdges(
+            modifier = Modifier
+                .nestedScroll(dismissConnection)
+                .fadingEdges(
                 top = with(density) { (slide.abovePx + headingPx * 0.6f).toDp() },
                 bottom = 150.dp,
                 fadeAlpha = { if (shown) fade.value else 0f },

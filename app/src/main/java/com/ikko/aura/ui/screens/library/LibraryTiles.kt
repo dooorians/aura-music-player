@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import com.ikko.aura.ui.components.pressScale
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -186,6 +187,7 @@ private fun GlassTile(
     Box(
         modifier
             .height(height)
+            .pressScale()
             .wispGlass(shape)
             .clip(shape)
             .clickable(onClick = onClick),

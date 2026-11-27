@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -180,7 +181,7 @@ fun GlassPlayerPill(
     val chase = remember { Animatable(1f) }
     val playMorph by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
-        animationSpec = tween(if (isPlaying) 220 else 340, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = 540f),
         label = "pill-play-morph",
     )
     // White, whatever the cover: the pill's glyphs and text do not take the playing track's colour.
@@ -329,16 +330,8 @@ fun GlassPlayerPill(
                                         pressAnimJob?.cancel()
                                         scale.snapTo(1f)
                                     } else if (released) {
-                                        val elapsed = System.currentTimeMillis() - pressStart
                                         pressAnimJob?.cancel()
                                         pressAnimJob = scope.launch {
-                                            val minSinkMs = 100L
-                                            if (elapsed < minSinkMs) {
-                                                kotlinx.coroutines.delay(minSinkMs - elapsed)
-                                            }
-                                            // A hair of rebound at the end. The spring's default stopping threshold (0.01 of scale) is bigger than
-                                            // the whole press (0.045) and its rebound, so it was declared done at ~1.01 and snapped the
-                                            // rest — the hard stop. A threshold of 0.0004 lets it run its last tenth of a percent.
                                             scale.animateTo(
                                                 targetValue = 1f,
                                                 animationSpec = spring(
@@ -378,6 +371,8 @@ fun GlassPlayerPill(
                             // One drag detector for both axes: the horizontal one changes track; the one that goes up pulls the
                             // player up under the finger, exactly as the docked bar does.
                             val threshold = 40.dp.toPx()
+                            val flickVelX = 450.dp.toPx()
+                            val flickMinX = 12.dp.toPx()
                             val slop = 6.dp.toPx()
                             val commitDistance = 120.dp.toPx()
                             val flickMin = 10.dp.toPx()
@@ -400,9 +395,10 @@ fun GlassPlayerPill(
                                         onOpenDragEnd(up >= commitDistance || (vy < -FLICK_PX_S && up >= flickMin), vy)
                                         return@detectDragGestures
                                     }
+                                    val vx = tracker.calculateVelocity().x
                                     when {
-                                        abs(dx) > abs(dy) && dx <= -threshold -> { if (wasPrewarmed) onPrewarmCancel(); onNext() }
-                                        abs(dx) > abs(dy) && dx >= threshold -> { if (wasPrewarmed) onPrewarmCancel(); onPrevious() }
+                                        vertical == false && (dx <= -threshold || (vx <= -flickVelX && dx <= -flickMinX)) -> { if (wasPrewarmed) onPrewarmCancel(); onNext() }
+                                        vertical == false && (dx >= threshold || (vx >= flickVelX && dx >= flickMinX)) -> { if (wasPrewarmed) onPrewarmCancel(); onPrevious() }
                                         else -> if (wasPrewarmed) onPrewarmCancel()
                                     }
                                 },
@@ -434,56 +430,52 @@ fun GlassPlayerPill(
         modifier = Modifier.fillMaxSize().padding(start = START_INSET, end = END_INSET),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        androidx.compose.animation.AnimatedContent(
-            targetState = queueIndex to track,
-            transitionSpec = {
-                (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(150)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)))
-                    .using(androidx.compose.animation.SizeTransform(clip = false) { _, _ -> snap() })
-            },
-            label = "pill-art",
-        ) { (_, shown) ->
-            AlbumArt(
-                uri = shown.artworkUri,
-                contentDescription = shown.album,
-                shape = ART_SHAPE,
-                modifier = Modifier.size(ART_SIZE),
-                targetSizeDp = ART_SIZE,
-                cacheKey = shown.albumId.toString(),
-            )
-        }
-
         AnimatedContent(
-            targetState = queueIndex to track,
+            targetState = track,
+            contentKey = { it.id },
             transitionSpec = {
                 (fadeIn(tween(150)) togetherWith fadeOut(tween(150)))
                     .using(SizeTransform(clip = false) { _, _ -> snap() })
             },
-            modifier = Modifier.weight(1f).padding(start = ART_TEXT_GAP, end = ART_TEXT_GAP),
+            modifier = Modifier.weight(1f),
             label = "pill-track",
-        ) { (_, shown) ->
-            Column(
-                modifier = Modifier.fillMaxWidth().graphicsLayer(),
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.Center,
+        ) { shown ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = shown.title,
-                    style = LibraryTypography.PlayerTitle,
-                    color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip,
-                    textAlign = TextAlign.Start,
-                    modifier = Modifier.basicMarquee(iterations = 1),
+                AlbumArt(
+                    uri = shown.artworkUri,
+                    contentDescription = shown.album,
+                    shape = ART_SHAPE,
+                    modifier = Modifier.size(ART_SIZE),
+                    targetSizeDp = ART_SIZE,
+                    cacheKey = shown.albumId.toString(),
                 )
-                Text(
-                    text = shown.artist,
-                    style = LibraryTypography.PlayerArtist,
-                    color = accent.copy(alpha = 0.72f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip,
-                    textAlign = TextAlign.Start,
-                    modifier = Modifier.basicMarquee(iterations = 1),
-                )
+                Column(
+                    modifier = Modifier.weight(1f).padding(start = ART_TEXT_GAP, end = ART_TEXT_GAP).graphicsLayer(),
+                    horizontalAlignment = Alignment.Start,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text(
+                        text = shown.title,
+                        style = LibraryTypography.PlayerTitle,
+                        color = accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
+                        textAlign = TextAlign.Start,
+                        modifier = Modifier.basicMarquee(iterations = 1),
+                    )
+                    Text(
+                        text = shown.artist,
+                        style = LibraryTypography.PlayerArtist,
+                        color = accent.copy(alpha = 0.72f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
+                        textAlign = TextAlign.Start,
+                        modifier = Modifier.basicMarquee(iterations = 1),
+                    )
+                }
             }
         }
 

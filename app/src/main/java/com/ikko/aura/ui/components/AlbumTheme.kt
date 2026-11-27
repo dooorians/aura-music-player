@@ -10,8 +10,15 @@ import androidx.compose.ui.graphics.lerp
 import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
 import com.ikko.aura.data.model.Track
+import com.ikko.aura.ui.theme.Hct
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
 
 /**
  * The colours an album page is built from, read off the cover: nothing here is the picture itself,
@@ -34,8 +41,12 @@ class AlbumTheme(
     val art: Bitmap? = null,
     /** The hue, in degrees, the cover has as a whole — what the library's accent is made from; null for a grey cover. */
     val hue: Float? = null,
+    /** Raw un-dimmed palette swatches from the cover, in population order, so text ink & controls read true cover hues and chromas. */
+    val sourceSwatches: List<Color> = emptyList(),
+    /** True when the cover as a whole is pure grey, black or white without even a subtle tint. */
+    val isAchromatic: Boolean = false,
 ) {
-    fun withArt(seed: Int, art: Bitmap) = AlbumTheme(accent, accentSoft, onAccent, solid, glows, seed, art, hue)
+    fun withArt(seed: Int, art: Bitmap) = AlbumTheme(accent, accentSoft, onAccent, solid, glows, seed, art, hue, sourceSwatches, isAchromatic)
 
     /**
      * Whether this theme lights the background exactly as [other] does. Every track change builds a new theme object,
@@ -61,11 +72,12 @@ class AlbumTheme(
         )
 
         val Neutral = AlbumTheme(
-            accent = Color(0xFFE6E6EA),
-            accentSoft = Color(0xFFF4F4F6),
-            onAccent = Color(0xFF0B0B0F),
-            solid = Color(0xFF0E0E11),
-            glows = listOf(Color(0xFF3A3A44), Color(0xFF26262E)),
+            accent = Color(0xFFE6E6E6),
+            accentSoft = Color(0xFFF3F3F3),
+            onAccent = Color(0xFF0E0E0E),
+            solid = Color(0xFF0E0E0E),
+            glows = listOf(Color(0xFF363636), Color(0xFF242424)),
+            isAchromatic = true,
         )
     }
 }
@@ -80,7 +92,6 @@ fun vividAccent(colour: Color): Color? {
     return Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], hsl[1].coerceIn(0.55f, 0.95f), hsl[2].coerceIn(0.46f, 0.66f))))
 }
 
-private const val DOMINANT_MIN_SATURATION = 0.30f
 private const val THEME_SIZE_PX = 192
 
 /**
@@ -103,88 +114,157 @@ suspend fun buildAlbumTheme(context: Context, track: Track): AlbumTheme =
 
 /** The theme of an already-decoded cover; the player view model reads it off the bitmap it has. */
 fun albumThemeFromBitmap(bitmap: Bitmap, seed: Int): AlbumTheme {
-    val theme = themeFrom(bitmap)
-    if (theme === AlbumTheme.Neutral) return theme.withArt(seed, bitmap)
-    val hue = auroraHue(bitmap) ?: return theme.withArt(seed, bitmap)
-    // What the record looks like as a whole — the colour of the aurora behind the app — is the colour
-    // everything else takes: the buttons, the artist's name, the flat colour an album page rests on.
-    // Picked from a single swatch instead, they could be any colour of the sleeve (a teal button on a
-    // red background) and the page read as unrelated parts.
-    val accent = Color(
-        ColorUtils.HSLToColor(floatArrayOf(hue.first, hue.second.coerceIn(0.48f, 0.84f), 0.52f)),
-    )
-    val solid = atLuma(
-        Color(ColorUtils.HSLToColor(floatArrayOf(hue.first, hue.second.coerceIn(0.28f, 0.58f), 0.16f))),
-        SOLID_LUMA,
-    )
+    val palette = Palette.from(bitmap).maximumColorCount(16).resizeBitmapArea(96 * 96).generate()
+    val stats = coverPixelStats(bitmap)
+    val swatchHcts = palette.swatches.map { sw ->
+        val c = Color(sw.rgb)
+        Triple(c, Hct.of(c), sw.population)
+    }
+
+    // Meaningful chromatic swatches: ignores tiny 1-2 RGB step JPEG noise on pure black/white sleeves.
+    val vividSwatches = swatchHcts.filter { (_, hct, _) -> hct.chroma >= 20.0 }
+    val tintedSwatches = swatchHcts.filter { (_, hct, _) -> hct.chroma >= 7.0 }
+    val totalPop = swatchHcts.sumOf { it.third }.coerceAtLeast(1)
+    val vividShare = vividSwatches.sumOf { it.third }.toFloat() / totalPop
+
+    // 1. Pure grey / white / black covers without meaningful chromatic or tinted pixels.
+    if (vividSwatches.isEmpty() && tintedSwatches.isEmpty() && stats.tintChroma < 6.0) {
+        return neutralFor(palette, stats.meanLuma).withArt(seed, bitmap)
+    }
+
+    // 2. Subtle monochrome (cream white, cool slate/platinum grey, warm sepia/taupe) with no vivid accent.
+    if (vividSwatches.isEmpty()) {
+        val raw = tintedSwatches.sortedByDescending { it.third }.map { it.first }
+            .ifEmpty { listOfNotNull(stats.tintSample) }
+        val tintHue = stats.tintHue ?: tintedSwatches.maxByOrNull { it.third * it.second.chroma }?.second?.hue?.toFloat()
+            ?: return neutralFor(palette, stats.meanLuma).withArt(seed, bitmap)
+        val tintChroma = maxOf(stats.tintChroma, tintedSwatches.maxOfOrNull { it.second.chroma } ?: 0.0)
+            .coerceIn(6.0, 20.0)
+        // Restraint: warm cream / cool silver keeps subtle charcoal ground & softly tinted controls, never loud neon.
+        val accentHct = Hct.color(tintHue.toDouble(), (tintChroma * 1.4).coerceIn(10.0, 28.0), 82.0)
+        val baseSolid = Hct.color(tintHue.toDouble(), (tintChroma * 0.45).coerceIn(3.0, 10.0), 10.0)
+        val baseGlow = Hct.color(tintHue.toDouble(), (tintChroma * 0.65).coerceIn(4.0, 14.0), (24.0 + stats.meanLuma * 12.0).coerceIn(22.0, 36.0))
+        val secondGlow = Hct.color(tintHue.toDouble(), (tintChroma * 0.45).coerceIn(3.0, 10.0), 17.0)
+        return AlbumTheme(
+            accent = accentHct,
+            accentSoft = lerp(accentHct, Color.White, 0.55f),
+            onAccent = if (accentHct.luminance() > 0.34f) Color(0xFF0E0E0E) else Color.White,
+            solid = atLuma(baseSolid, SOLID_LUMA),
+            glows = listOf(baseGlow, secondGlow),
+            hue = tintHue,
+            sourceSwatches = raw,
+            isAchromatic = false,
+        ).withArt(seed, bitmap)
+    }
+
+    // 3. Colored cover (or black/white minimalist cover with a crisp vivid graphic accent).
+    // Cluster chromatic swatches by HCT hue so opposite colors (e.g. blue + orange) don't average into mud.
+    val primaryHue = dominantHctHue(vividSwatches)
+    val primaryCluster = vividSwatches.filter { (_, hct, _) -> hctHueGap(hct.hue, primaryHue) <= 38.0 }
+    val representative = primaryCluster.maxByOrNull { (_, hct, pop) -> pop * hct.chroma }
+        ?: vividSwatches.maxBy { (_, hct, pop) -> pop * hct.chroma }
+    val primaryColor = representative.first
+    val primaryHct = representative.second
+
+    // If color only lives on a small detail (< 18% of a mostly black/white sleeve), restrain ground saturation
+    // so the page stays faithful to the dark/white cover while buttons and text ink carry the crisp accent.
+    val groundChromaScale = if (vividShare < 0.18f) (0.28 + vividShare * 2.5).coerceIn(0.28, 0.72) else 1.0
+    val accent = Hct.color(primaryHue, primaryHct.chroma.coerceIn(36.0, 68.0), 62.0)
+    val solidTone = (11.0 + (stats.meanLuma * 3.0)).coerceIn(9.0, 14.0)
+    val solid = Hct.color(primaryHue, (primaryHct.chroma * 0.38 * groundChromaScale).coerceIn(8.0, 28.0), solidTone)
+
+    val rawGlowColors = distinctGlows(palette, primaryColor)
+    val glows = rawGlowColors.map { c ->
+        if (vividShare < 0.18f) lerp(Color(0xFF28282A), atmosphereTone(c), 0.55f) else atmosphereTone(c)
+    }
+    val rawSwatches = (listOf(primaryColor) + vividSwatches.sortedByDescending { it.third }.map { it.first } + rawGlowColors)
+        .distinct()
+        .take(6)
+
     return AlbumTheme(
         accent = accent,
-        accentSoft = lerp(accent, Color.White, 0.72f),
-        onAccent = if (accent.luminance() > 0.34f) Color(0xFF0B0B0F) else Color.White,
+        accentSoft = lerp(accent, Color.White, 0.68f),
+        onAccent = if (accent.luminance() > 0.34f) Color(0xFF0E0E0E) else Color.White,
         solid = solid,
-        glows = theme.glows,
-        hue = hue.first,
+        glows = glows,
+        hue = primaryHue.toFloat(),
+        sourceSwatches = rawSwatches,
+        isAchromatic = false,
     ).withArt(seed, bitmap)
 }
 
-/**
- * The hue and saturation the aurora made from this cover has as a whole, weighted towards its
- * coloured parts; null when it is essentially grey.
- */
-private fun auroraHue(art: Bitmap): Pair<Float, Float>? {
+private class CoverStats(val meanLuma: Float, val tintHue: Float?, val tintChroma: Double, val tintSample: Color?)
+
+private fun coverPixelStats(art: Bitmap): CoverStats {
     val small = if (art.width == 24 && art.height == 24) art else Bitmap.createScaledBitmap(art, 24, 24, true)
     val pixels = IntArray(24 * 24)
     small.getPixels(pixels, 0, 24, 0, 0, 24, 24)
-    var r = 0.0; var g = 0.0; var b = 0.0; var weight = 0.0
+    var lumaSum = 0.0
+    var x = 0.0; var y = 0.0; var tintWeight = 0.0
+    var rSum = 0.0; var gSum = 0.0; var bSum = 0.0
     for (px in pixels) {
         val cr = (px ushr 16) and 0xFF
         val cg = (px ushr 8) and 0xFF
         val cb = px and 0xFF
-        val chroma = (maxOf(cr, cg, cb) - minOf(cr, cg, cb)).toDouble()
-        val w = chroma * chroma + 1.0
-        r += cr * w; g += cg * w; b += cb * w; weight += w
+        lumaSum += (0.2126 * cr + 0.7152 * cg + 0.0722 * cb) / 255.0
+        val maxC = maxOf(cr, cg, cb)
+        val minC = minOf(cr, cg, cb)
+        val diff = maxC - minC
+        // Ignore ultra-dark near-black pixels (where 2-bit JPEG noise creates fake high HSL saturation).
+        if (maxC >= 26 && diff >= 4) {
+            val c = Color(px)
+            val h = Hct.of(c)
+            if (h.chroma >= 3.5) {
+                val rad = h.hue * (PI / 180.0)
+                val w = h.chroma
+                x += cos(rad) * w
+                y += sin(rad) * w
+                rSum += cr * w; gSum += cg * w; bSum += cb * w
+                tintWeight += w
+            }
+        }
     }
-    if (weight <= 0.0) return null
-    val hsl = FloatArray(3)
-    ColorUtils.RGBToHSL((r / weight).toInt(), (g / weight).toInt(), (b / weight).toInt(), hsl)
-    return if (hsl[1] < 0.12f) null else hsl[0] to hsl[1]
+    val meanLuma = (lumaSum / pixels.size).toFloat().coerceIn(0f, 1f)
+    if (tintWeight <= 0.0) return CoverStats(meanLuma, null, 0.0, null)
+    val sample = Color((rSum / tintWeight).toInt(), (gSum / tintWeight).toInt(), (bSum / tintWeight).toInt())
+    val sampleHct = Hct.of(sample)
+    val hue = ((atan2(y, x) * 180.0 / PI) + 360.0) % 360.0
+    return CoverStats(meanLuma, hue.toFloat(), sampleHct.chroma, sample)
 }
 
-private fun themeFrom(bitmap: Bitmap): AlbumTheme {
-    val palette = Palette.from(bitmap).maximumColorCount(16).resizeBitmapArea(96 * 96).generate()
-
-    // The colour that takes up the most of the sleeve among those that are actually coloured. The
-    // dominant swatch alone is no good — on a cover that is mostly white paper or black it is white or
-    // black, which says nothing about the record — so greys are ignored, and where nothing coloured is
-    // large enough the vibrant swatch stands in.
-    val coloured = palette.swatches.filter { swatch ->
-        val h = FloatArray(3).also { ColorUtils.colorToHSL(swatch.rgb, it) }
-        h[1] >= DOMINANT_MIN_SATURATION && h[2] in 0.14f..0.90f
+private fun dominantHctHue(swatches: List<Triple<Color, Hct, Int>>): Double {
+    // 18 hue bins (20° each) weighted by population * chroma^1.3 so clean major color clusters win without muddying opposites.
+    val bins = DoubleArray(18)
+    for ((_, hct, pop) in swatches) {
+        val idx = (((hct.hue % 360.0) + 360.0) % 360.0 / 20.0).toInt().coerceIn(0, 17)
+        bins[idx] += pop.toDouble() * hct.chroma.coerceAtLeast(1.0).pow(1.3)
     }
-    val base = (
-        coloured.maxByOrNull { it.population }
-            ?: palette.vibrantSwatch ?: palette.lightVibrantSwatch ?: palette.darkVibrantSwatch
-            ?: palette.mutedSwatch ?: palette.dominantSwatch
-        )?.rgb ?: return AlbumTheme.Neutral
-
-    val hsl = FloatArray(3).also { ColorUtils.colorToHSL(base, it) }
-    if (hsl[1] < NEUTRAL_SATURATION) return neutralFor(palette)
-
-    val accent = vividAccent(Color(base)) ?: return neutralFor(palette)
-    val accentSoft = lerp(accent, Color.White, 0.55f)
-    val onAccent = if (accent.luminance() > 0.34f) Color(0xFF0B0B0F) else Color.White
-
-    // The resting colour is the record's own colour, darkened — not a near-black with a tint. Same hue
-    // as the accent and still richly saturated, so the page reads as this album's colour all the way
-    // down (a deep wine for a red sleeve, a deep olive for a lime one), just dark enough to carry
-    // white type.
-    val solid = atLuma(
-        Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], (hsl[1] * 0.74f).coerceIn(0.38f, 0.64f), 0.15f))),
-        SOLID_LUMA,
-    )
-
-    return AlbumTheme(accent, accentSoft, onAccent, solid, distinctGlows(palette, accent).map(::atmosphereTone))
+    var bestBin = 0
+    var bestScore = -1.0
+    for (i in bins.indices) {
+        val prev = bins[(i + 17) % 18]
+        val next = bins[(i + 1) % 18]
+        val smoothed = bins[i] + 0.45 * (prev + next)
+        if (smoothed > bestScore) {
+            bestScore = smoothed
+            bestBin = i
+        }
+    }
+    val centerHue = bestBin * 20.0 + 10.0
+    var x = 0.0; var y = 0.0; var wSum = 0.0
+    for ((_, hct, pop) in swatches) {
+        if (hctHueGap(hct.hue, centerHue) <= 32.0) {
+            val rad = hct.hue * (PI / 180.0)
+            val w = pop.toDouble() * hct.chroma
+            x += cos(rad) * w; y += sin(rad) * w; wSum += w
+        }
+    }
+    if (wSum <= 0.0) return centerHue
+    return ((atan2(y, x) * 180.0 / PI) + 360.0) % 360.0
 }
+
+private fun hctHueGap(a: Double, b: Double): Double =
+    abs(a - b).let { if (it > 180.0) 360.0 - it else it }
 
 /**
  * The hues the background is lit with: the accent first, then up to four more — whichever other
@@ -234,19 +314,33 @@ private fun atmosphereTone(colour: Color): Color {
     return Color(ColorUtils.HSLToColor(hsl))
 }
 
-/** A black-and-white cover gets a neutral page, tinted a touch by whatever it does have. */
-private fun neutralFor(palette: Palette): AlbumTheme {
-    val tone = palette.dominantSwatch?.rgb?.let { Color(it) }
-    return AlbumTheme.Neutral.let {
-        if (tone == null) it
-        else AlbumTheme(
-            accent = it.accent,
-            accentSoft = it.accentSoft,
-            onAccent = it.onAccent,
-            solid = lerp(it.solid, tone, 0.06f),
-            glows = listOf(lerp(Color(0xFF34343C), tone, 0.35f), Color(0xFF26262E)),
-        )
+/** A black-and-white / grey / white cover gets a pure neutral page, scaled gently to its brightness without fake hue tint. */
+private fun neutralFor(palette: Palette, meanLuma: Float = 0.35f): AlbumTheme {
+    // Black/obsidian sleeves get a deeper floor (#0A0A0B); white/bright paper sleeves get a slightly softer charcoal (#141416)
+    // and brighter top neutral glows (#3E3E40) so white covers look bright/airy rather than flat black, while keeping crisp contrast.
+    val solidShade = when {
+        meanLuma > 0.62f -> Color(0xFF141414)
+        meanLuma < 0.22f -> Color(0xFF0A0A0A)
+        else -> Color(0xFF0E0E0E)
     }
+    val highGlow = when {
+        meanLuma > 0.62f -> Color(0xFF424242)
+        meanLuma < 0.22f -> Color(0xFF282828)
+        else -> Color(0xFF363636)
+    }
+    val lowGlow = when {
+        meanLuma > 0.62f -> Color(0xFF2C2C2C)
+        meanLuma < 0.22f -> Color(0xFF1A1A1A)
+        else -> Color(0xFF242424)
+    }
+    return AlbumTheme(
+        accent = AlbumTheme.Neutral.accent,
+        accentSoft = AlbumTheme.Neutral.accentSoft,
+        onAccent = AlbumTheme.Neutral.onAccent,
+        solid = solidShade,
+        glows = listOf(highGlow, lowGlow),
+        isAchromatic = true,
+    )
 }
 
 /** The comparison behind [AlbumTheme.sameLook]: one cover instance and one seed. Separate so it can be tested on any objects. */

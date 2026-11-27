@@ -224,11 +224,9 @@ internal fun LyricsPanel(
             prewarmed = false
         }
     }
-    val shown by remember(slide) { derivedStateOf { slide.open && slide.progress >= 1f } }
+    val shown by remember(slide) { derivedStateOf { slide.dragging || slide.progress > 0.01f } }
     LaunchedEffect(slide) {
-        snapshotFlow { shown }.collectLatest { arrived ->
-            if (arrived) fade.animateTo(1f, tween(200, easing = FastOutSlowInEasing)) else fade.snapTo(0f)
-        }
+        snapshotFlow { ((slide.progress - 0.25f) / 0.75f).coerceIn(0f, 1f) }.collect { fade.snapTo(it) }
     }
     if (!shown && !prewarmed) return
 

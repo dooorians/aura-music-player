@@ -38,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,22 +74,65 @@ fun AddToPlaylistDialog(
     val recent = remember(playlists, recentIds, query) {
         if (query.isNotBlank()) emptyList() else recentIds.mapNotNull { id -> playlists.firstOrNull { it.id == id } }.take(3)
     }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scrimP = remember { androidx.compose.animation.core.Animatable(0f) }
+    val sheetP = remember { androidx.compose.animation.core.Animatable(0f) }
+    var dismissing by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.coroutineScope {
+            launch { scrimP.animateTo(1f, androidx.compose.animation.core.tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+            launch { sheetP.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.90f, stiffness = 420f)) }
+        }
+    }
+
+    fun dismissWithMotion() {
+        if (dismissing) return
+        dismissing = true
+        scope.launch {
+            kotlinx.coroutines.coroutineScope {
+                launch { sheetP.animateTo(0f, androidx.compose.animation.core.tween(200, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f))) }
+                launch { scrimP.animateTo(0f, androidx.compose.animation.core.tween(180)) }
+            }
+            onDismiss()
+        }
+    }
+
     fun add(playlist: PlaylistSummary) {
         trackIds.forEach { playlistsViewModel.addTrack(playlist.id, it) }
-        onDismiss()
+        dismissWithMotion()
     }
 
     // A dialog of its own rather than a bottom sheet: the sheet's drag took the list's upward scroll for its own and
     // moved the whole panel. This one has nothing to drag; it closes with the X, the back gesture or a tap outside.
     androidx.compose.ui.window.Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::dismissWithMotion,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-      Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+      Box(
+          Modifier
+              .fillMaxSize()
+              .graphicsLayer { alpha = scrimP.value }
+              .background(Color.Black.copy(alpha = 0.45f))
+              .clickable(
+                  interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                  indication = null,
+                  onClick = ::dismissWithMotion,
+              ),
+          contentAlignment = Alignment.BottomCenter,
+      ) {
       Box(
         Modifier
             .fillMaxWidth()
             .fillMaxHeight(0.92f)
+            .graphicsLayer {
+                translationY = size.height * (1f - sheetP.value)
+            }
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
             .clip(AuraMenu.SheetShape)
             .background(AuraMenu.tint()),
       ) {
@@ -97,7 +142,7 @@ fun AddToPlaylistDialog(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AuraIconButton(onClick = onDismiss, size = 44.dp) {
+                    AuraIconButton(onClick = ::dismissWithMotion, size = 44.dp) {
                         Icon(CupertinoIcons.Close, contentDescription = "Fermer", modifier = Modifier.size(18.dp))
                     }
                     Text(

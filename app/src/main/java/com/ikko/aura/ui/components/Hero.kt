@@ -528,7 +528,15 @@ class HeroState {
         if (phase == HeroPhase.Opening) return false
         val rect = cover.rect()
         val clip = cover.clip()
-        start(key, uri, cacheKey, rect, clip, radiusPx, cover, title, sub)
+        val unifiedHeader = key.startsWith("album:") || key.startsWith("artist:") || key.startsWith("playlist:")
+        start(
+            key, uri, cacheKey, rect, clip, radiusPx, cover,
+            if (unifiedHeader) null else title,
+            if (unifiedHeader) null else sub,
+        )
+        if (unifiedHeader && pageTitle == null) {
+            this.pageTitle = title?.second?.text?.trim()?.takeIf { it.isNotEmpty() }
+        }
         anyPageOfKind = anyOfKind
         srcVisibleFromY = visibleFromY
         srcPlayButton = playButton
@@ -566,11 +574,17 @@ class HeroState {
         // came from, as it would have without the player. Anything else left over is dropped.
         val keepUnder = phase == HeroPhase.Settled && !fromPlayer && key != null
         if (!keepUnder) savedTrips.clear()
-        start(key, uri, cacheKey, cover, OPEN_CLIP, radiusPx, null, title, sub, pushCurrentIfSettled = keepUnder)
+        val unifiedHeader = !lyrics && (key.startsWith("album:") || key.startsWith("artist:") || key.startsWith("playlist:"))
+        start(
+            key, uri, cacheKey, cover, OPEN_CLIP, radiusPx, null,
+            if (unifiedHeader) null else title,
+            if (unifiedHeader) null else sub,
+            pushCurrentIfSettled = keepUnder,
+        )
         srcVisibleFromY = null
         srcPicture = picture
         fromPlayer = true
-        this.pageTitle = pageTitle?.trim()?.takeIf { it.isNotEmpty() }
+        this.pageTitle = (pageTitle ?: title?.second?.text)?.trim()?.takeIf { it.isNotEmpty() }
         anyPageOfKind = anyOfKind
         this.coverAlbumId = coverAlbumId
         this.coverAlbumTitle = coverAlbumTitle?.trim()?.takeIf { it.isNotEmpty() }
@@ -918,13 +932,10 @@ class HeroState {
     }
 
     /**
-     * The page's cover while the trip carries no copy of it (see [COVERS_FLY]): it comes in with the page's words instead of
-     * waiting hidden for a copy to land, and is simply there on the way back. Null when the cover does travel (or no trip).
+     * When covers do not fly ([COVERS_FLY] is false), [coverArrival] drives the cover's entrance and exit directly
+     * via [heroRise] so Album and Playlist headers match the Library pages symmetrically.
      */
-    fun coverWithoutFlightAlpha(key: String): Float? {
-        if (lyricsMode || drawCover || !matchesTarget(key)) return null
-        return if (phase == HeroPhase.Opening) smooth(tp(), 0.3f, 0.85f) else null
-    }
+    fun coverWithoutFlightAlpha(@Suppress("UNUSED_PARAMETER") key: String): Float? = null
 
     /**
      * The page's line that the trip has no copy of (the artist under an album's title, when the item left only showed the
@@ -1202,18 +1213,12 @@ fun Modifier.heroRise(index: Int, hero: HeroState = LocalHero.current, rows: Boo
 }
 
 /**
- * A cover's own arrival, read off the trip's clock (the one the title fades on) rather than an animation of its own: it
- * therefore always moves, and at the very speed of the words beside it. [coverWithoutFlightAlpha] gives the fade;
- * the rise is the same progress. Null outside such a trip, where the cover is simply there.
+ * A cover's own arrival and return when covers do not fly: uses the same smooth symmetrical [heroRise]
+ * motion (+14u rise over 300 ms on entry, +16u fade-down over 140 ms on exit) as Library pages.
  */
 @Composable
-fun Modifier.coverArrival(key: String, hero: HeroState = LocalHero.current): Modifier {
-    val unitPx = with(LocalDensity.current) { designUnit().toPx() }
-    return this.graphicsLayer {
-        val fade = hero.coverWithoutFlightAlpha(key) ?: return@graphicsLayer
-        translationY = 28f * unitPx * (1f - fade)
-    }
-}
+fun Modifier.coverArrival(@Suppress("UNUSED_PARAMETER") key: String, hero: HeroState = LocalHero.current): Modifier =
+    if (hero.drawCover) this else this.heroRise(0, hero = hero, rows = true)
 
 /**
  * The body of a page a trip ends on (its list): on the way back it leaves as a whole in 140 ms, wherever it was scrolled
@@ -1229,14 +1234,27 @@ fun Modifier.heroPageOut(hero: HeroState = LocalHero.current): Modifier {
         }
     }
     val left = remember { BooleanArray(1) }
-    return this.graphicsLayer {
-        if (!hero.fromPlayer && hero.phase == HeroPhase.Closing && myTripId != -1 && hero.tripId == myTripId) {
-            left[0] = true
-            alpha = 1f - EaseIn.transform(if (hero.returnRunning) hero.contentOut.value else 0f)
-        } else if (left[0]) {
-            if (hero.phase == HeroPhase.Opening || (hero.phase == HeroPhase.Settled && hero.tripId == myTripId)) left[0] = false else alpha = 0f
-        }
+    fun currentOut(): Float {
+        val isClosingMine = !hero.fromPlayer && hero.phase == HeroPhase.Closing && myTripId != -1 && hero.tripId == myTripId
+        if (isClosingMine) left[0] = true
+        else if (hero.phase == HeroPhase.Opening || (hero.phase == HeroPhase.Settled && hero.tripId == myTripId)) left[0] = false
+        return if (isClosingMine || left[0]) {
+            EaseIn.transform(if (isClosingMine) (if (hero.returnRunning) hero.contentOut.value else 0f) else 1f)
+        } else 0f
     }
+    return this
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) {
+                // Once faded out during NavHost's popExitTransition keep-alive window, stop placing the
+                // leaving page so its invisible rows can never intercept touches on the page underneath.
+                if (currentOut() < 0.95f) placeable.place(0, 0)
+            }
+        }
+        .graphicsLayer {
+            val out = currentOut()
+            if (out > 0f) alpha = 1f - out
+        }
 }
 
 /** A page's background: arrives in 460 ms after 100 when it comes with a trip, leaves in 380 ms after 140 on the way back. */
@@ -1378,8 +1396,8 @@ fun HeroOverlay(hero: HeroState = LocalHero.current, reduceMotion: Boolean = fal
                     hero.buttonAlpha.snapTo(1f)
                     hero.running = true
                 }
-                val closeDur = if (hero.lyricsMode) 380 else 520
-                val closeEasing = if (hero.lyricsMode) FastOutSlowInEasing else Morph
+                val closeDur = if (hero.lyricsMode) 280 else 260
+                val closeEasing = if (hero.lyricsMode) FastOutSlowInEasing else CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                 coroutineScope {
                     launch { hero.contentOut.animateTo(1f, tween(ms(if (hero.lyricsMode) 260 else 140), easing = FastOutSlowInEasing)) }
                     launch { hero.coverP.animateTo(0f, tween(ms(closeDur), easing = closeEasing)) }
@@ -1442,8 +1460,9 @@ fun HeroOverlay(hero: HeroState = LocalHero.current, reduceMotion: Boolean = fal
         }
         // Restarted on the way (a place reported late): carries on from where it is.
         coroutineScope {
-            launch { hero.coverP.animateTo(1f, tween(ms(if (hero.lyricsMode) 640 else 620), easing = Morph)) }
-            launch { hero.textP.animateTo(1f, tween(ms(if (hero.lyricsMode) 560 else 540), easing = Morph)) }
+            val openEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+            launch { hero.coverP.animateTo(1f, tween(ms(if (hero.lyricsMode) 320 else 300), easing = openEasing)) }
+            launch { hero.textP.animateTo(1f, tween(ms(if (hero.lyricsMode) 300 else 280), easing = openEasing)) }
             launch { hero.buttonAlpha.animateTo(0f, tween(ms(110), easing = LinearEasing)) }
             // The player's controls go when the copy leaves, not before: a page that is slow to say where things go
             // (an artist's albums) left the player stripped and still for half a second.

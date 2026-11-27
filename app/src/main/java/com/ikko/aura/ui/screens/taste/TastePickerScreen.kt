@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
@@ -104,26 +105,27 @@ internal fun TastePickerContent(state: TastePickerUiState, onToggle: (PickerArti
                 verticalArrangement = Arrangement.spacedBy(u * 34f),
             ) {
                 item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "header", contentType = "header") {
-                    // The header of the settings pages, as it is: 112 down, 40 in, 84 design px, ExtraBold, 72 % white.
+                    val ink = com.ikko.aura.ui.theme.rememberListInk()
                     Column(Modifier.padding(top = u * 112f, bottom = u * 24f)) {
                         Text(
-                            "Tes artistes", color = Color.White,
+                            "Tes artistes", color = ink.title,
                             style = TextStyle(
                                 fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold,
                                 fontSize = designSp(84f), lineHeight = designSp(96f), letterSpacing = designSp(84f * -0.03f),
                             ),
                             modifier = Modifier
-                                .heroRipple(pageKey = rememberSettingsPageKey(), blend = androidx.compose.ui.graphics.BlendMode.Plus, baseAlpha = { 0.42f })
+                                .heroRipple(pageKey = rememberSettingsPageKey())
                                 .settingsPageTitle(
                                     "Tes artistes",
                                     TextStyle(
                                         fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold,
                                         fontSize = designSp(84f), lineHeight = designSp(96f), letterSpacing = designSp(84f * -0.03f),
                                     ),
+                                    ink.title,
                                 ),
                         )
                         Text(
-                            "Touche ceux que tu aimes : d'autres, proches de tes choix, arrivent à côté. Reste appuyé sur un artiste pour le bloquer.", color = Muted,
+                            "Touche ceux que tu aimes : d'autres, proches de tes choix, arrivent à côté. Reste appuyé sur un artiste pour le bloquer.", color = ink.secondary,
                             style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = designSp(34f), lineHeight = designSp(44f)),
                             modifier = Modifier.padding(top = u * 12f),
                         )
@@ -150,9 +152,9 @@ internal fun TastePickerContent(state: TastePickerUiState, onToggle: (PickerArti
                         onLongClick = { onBlock(artist) },
                         // New bubbles slide to their place and fade in; the others make room, with no jump.
                         modifier = Modifier.animateItem(
-                            fadeInSpec = tween(320, easing = FastOutSlowInEasing),
-                            placementSpec = tween(380, easing = FastOutSlowInEasing),
-                            fadeOutSpec = tween(160),
+                            fadeInSpec = tween(180),
+                            placementSpec = tween(220, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
+                            fadeOutSpec = tween(120),
                         ),
                     )
                 }
@@ -172,19 +174,17 @@ fun ArtistBubbleItem(
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val u = designUnit()
     val accent = LocalEctoPalette.current.cols[3]
-    // A bubble that comes in grows from a little smaller: its own arrival, on top of the grid's.
-    var arrived by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { arrived = true }
-    val arrival by animateFloatAsState(if (arrived) 1f else 0.7f, tween(320, easing = FastOutSlowInEasing), label = "bubble-in")
-    val press by animateFloatAsState(if (selected) 0.94f else 1f, tween(180, easing = FastOutSlowInEasing), label = "bubble-pick")
-    val ring by animateFloatAsState(if (selected) 1f else 0f, tween(180), label = "bubble-ring")
-    val block by animateFloatAsState(if (blocked) 1f else 0f, tween(200), label = "bubble-block")
+    val easeOut = remember { androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f) }
+    val press = animateFloatAsState(if (selected) 0.94f else 1f, tween(160, easing = easeOut), label = "bubble-pick")
+    val ring = animateFloatAsState(if (selected) 1f else 0f, tween(160, easing = easeOut), label = "bubble-ring")
+    val block = animateFloatAsState(if (blocked) 1f else 0f, tween(160, easing = easeOut), label = "bubble-block")
+    val ringVisible by remember { androidx.compose.runtime.derivedStateOf { ring.value > 0.01f } }
+    val blockVisible by remember { androidx.compose.runtime.derivedStateOf { block.value > 0.01f } }
     val danger = Color(0xFFE5484D)
     val photo = rememberArtistImage(artist.name)
 
     Column(
         modifier
-            .graphicsLayer { scaleX = arrival; scaleY = arrival; alpha = ((arrival - 0.7f) / 0.3f).coerceIn(0f, 1f) }
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick,
                 onLongClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onLongClick() },
@@ -194,10 +194,37 @@ fun ArtistBubbleItem(
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
             Box(
-                Modifier.fillMaxSize().graphicsLayer { scaleX = press; scaleY = press }
-                    .clip(CircleShape).background(Color(0xFF1F1F27))
-                    .graphicsLayer { alpha = 1f - 0.6f * block }
-                    .border(BorderStroke(u * 6f * ring, accent.copy(alpha = ring)), CircleShape),
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val s = press.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = 1f - 0.6f * block.value
+                    }
+                    .clip(CircleShape)
+                    .background(Color(0xFF1F1F27))
+                    .drawWithContent {
+                        drawContent()
+                        val strokePx = (u * 6f).toPx()
+                        val r = ring.value
+                        if (r > 0.001f) {
+                            drawCircle(Color.Black.copy(alpha = 0.28f * r))
+                            drawCircle(
+                                color = accent.copy(alpha = r),
+                                radius = (size.minDimension - strokePx) / 2f,
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx),
+                            )
+                        }
+                        val b = block.value
+                        if (b > 0.001f) {
+                            drawCircle(
+                                color = danger.copy(alpha = b),
+                                radius = (size.minDimension - strokePx) / 2f,
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx),
+                            )
+                        }
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -210,23 +237,28 @@ fun ArtistBubbleItem(
                         modifier = Modifier.fillMaxSize(), targetSizeDp = u * 316f, cacheKey = it.toString(),
                     )
                 }
-                // Picked: the picture dims a little under the ring, so that the check reads on any photo.
-                if (ring > 0f) Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f * ring)))
             }
-            // Blocked: the bubble is dimmed under a red ring and a crossed-out badge; the name is struck through.
-            if (block > 0f) {
-                Box(Modifier.fillMaxSize().border(BorderStroke(u * 6f * block, danger.copy(alpha = block)), CircleShape))
+            // Blocked: crossed-out badge; the name is struck through.
+            if (blockVisible) {
                 Box(
                     Modifier.align(Alignment.BottomEnd).padding(end = u * 6f, bottom = u * 6f).size(u * 76f)
-                        .graphicsLayer { scaleX = block; scaleY = block; alpha = block }
+                        .graphicsLayer {
+                            val b = block.value
+                            val sc = 0.88f + 0.12f * b
+                            scaleX = sc; scaleY = sc; alpha = b
+                        }
                         .clip(CircleShape).background(danger),
                     contentAlignment = Alignment.Center,
                 ) { Icon(CupertinoIcons.Close, "Bloqué", tint = Color.White, modifier = Modifier.size(u * 40f)) }
             }
-            if (ring > 0f) {
+            if (ringVisible) {
                 Box(
                     Modifier.align(Alignment.BottomEnd).padding(end = u * 6f, bottom = u * 6f).size(u * 76f)
-                        .graphicsLayer { scaleX = ring; scaleY = ring; alpha = ring }
+                        .graphicsLayer {
+                            val r = ring.value
+                            val sc = 0.88f + 0.12f * r
+                            scaleX = sc; scaleY = sc; alpha = r
+                        }
                         .clip(CircleShape).background(accent),
                     contentAlignment = Alignment.Center,
                 ) { Icon(CupertinoIcons.Check, null, tint = Color.White, modifier = Modifier.size(u * 40f)) }

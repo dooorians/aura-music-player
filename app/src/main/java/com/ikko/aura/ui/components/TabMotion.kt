@@ -32,23 +32,23 @@ import androidx.compose.ui.platform.LocalDensity
  * two overlap and the screen is never empty.
  */
 object TabMotion {
-    val Exit = CubicBezierEasing(0.4f, 0f, 1f, 1f)
-    val Enter = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
-    const val EXIT_MS = 170
-    const val ENTER_MS = 360
+    val Exit = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+    val Enter = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+    const val EXIT_MS = 120
+    const val ENTER_MS = 200
     /** The new panel starts arriving this long after the old one has started to leave. */
-    const val ENTER_DELAY_MS = 90
-    const val COVER_MS = 440
-    const val TEXT_MS = 380
-    const val ROW_MS = 420
-    const val COVER_STEP_MS = 60
-    const val ROW_STEP_MS = 30
+    const val ENTER_DELAY_MS = 30
+    const val COVER_MS = 200
+    const val TEXT_MS = 200
+    const val ROW_MS = 200
+    const val COVER_STEP_MS = 0
+    const val ROW_STEP_MS = 0
     /** A list's rows: past the tenth, they all come with the tenth. */
-    const val ROW_STEP_CAP = 9
-    const val TEXT_DELAY_MS = 120
+    const val ROW_STEP_CAP = 0
+    const val TEXT_DELAY_MS = 0
     const val REDUCED_MS = 140
-    /** How long a panel's arrival lasts at most (the twelfth card's text): after it, items are simply there. */
-    const val ARRIVAL_MS = ENTER_DELAY_MS + 12 * COVER_STEP_MS + TEXT_DELAY_MS + TEXT_MS + 80
+    /** How long a panel's arrival lasts at most. */
+    const val ARRIVAL_MS = ENTER_DELAY_MS + ENTER_MS
 }
 
 /** What the items of a panel that has just come in need to know to settle: whether it is a tab change, and which way. */
@@ -76,7 +76,8 @@ fun <S> tabPanelTransition(
             val d = direction(initialState, targetState)
             val outPx = (56f * unitPx).toInt()
             val inPx = (80f * unitPx).toInt()
-            slideInHorizontally(tween(TabMotion.ENTER_MS, TabMotion.ENTER_DELAY_MS, TabMotion.Enter)) { inPx * d } togetherWith (
+            (slideInHorizontally(tween(TabMotion.ENTER_MS, TabMotion.ENTER_DELAY_MS, TabMotion.Enter)) { inPx * d } +
+                fadeIn(tween(180, TabMotion.ENTER_DELAY_MS, TabMotion.Enter))) togetherWith (
                 slideOutHorizontally(tween(TabMotion.EXIT_MS, easing = TabMotion.Exit)) { -outPx * d } +
                     fadeOut(tween(TabMotion.EXIT_MS, easing = TabMotion.Exit))
                 )
@@ -87,86 +88,31 @@ fun <S> tabPanelTransition(
 /** Tells the items of a panel composed in the middle of a transition that they are entering, and which way. */
 @Composable
 fun ProvideTabEntry(entering: Boolean, direction: Int, content: @Composable () -> Unit) {
-    val entry = remember { TabEntry(entering, direction) }
-    // The motion belongs to the arrival only: once the last staggered item has settled, an item that comes into view
-    // by scrolling is simply there, instead of replaying its entrance.
-    LaunchedEffect(entry) {
-        if (entry.entering) {
-            kotlinx.coroutines.delay(TabMotion.ARRIVAL_MS.toLong())
-            entry.entering = false
-        }
-    }
+    val entry = remember { TabEntry(entering = false, direction = direction) }
     CompositionLocalProvider(LocalTabEntry provides entry, content = content)
 }
 
 /**
- * An item that settles in: rises [risePx] design px (comes [slidePx] from the side the panel comes from) from 96 % of
- * its size and appears, [index] steps (at most [stepCap]) after the panel starts arriving. Does nothing outside a tab
- * change, so scrolling and first display are untouched.
+ * Retained for source compatibility; high-frequency tab navigation shows items immediately with the panel transition.
  */
 @Composable
 fun Modifier.tabStagger(
-    index: Int,
-    stepMs: Int,
-    durationMs: Int,
-    risePx: Float = 22f,
-    slidePx: Float = 0f,
-    extraDelayMs: Int = 0,
-    stepCap: Int = TabMotion.ROW_STEP_CAP,
-    /** Where the cascade starts: after the old panel has begun to leave for a tab change, at once for a page opening. */
-    baseMs: Int = TabMotion.ENTER_DELAY_MS,
-): Modifier {
-    val entry = LocalTabEntry.current
-    // Decided once, when the item first composes: an item scrolled back into view later is a new composition, and by
-    // then the arrival is over.
-    val animate = remember { entry.entering }
-    if (!animate) return this
-    val unitPx = with(LocalDensity.current) { designUnit().toPx() }
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        // The arrival ends the moment the listener scrolls: whatever is still waiting for its turn is there at once.
-        launch { snapshotFlow { entry.entering }.first { !it }; progress.snapTo(1f) }
-        progress.animateTo(
-            1f,
-            tween(durationMs, baseMs + minOf(index, stepCap) * stepMs + extraDelayMs, TabMotion.Enter),
-        )
-    }
-    return graphicsLayer {
-        val p = progress.value
-        val left = 1f - p
-        alpha = p
-        scaleX = 0.96f + 0.04f * p
-        scaleY = scaleX
-        translationY = risePx * unitPx * left
-        translationX = slidePx * unitPx * left * entry.direction
-    }
-}
+    @Suppress("UNUSED_PARAMETER") index: Int,
+    @Suppress("UNUSED_PARAMETER") stepMs: Int,
+    @Suppress("UNUSED_PARAMETER") durationMs: Int,
+    @Suppress("UNUSED_PARAMETER") risePx: Float = 22f,
+    @Suppress("UNUSED_PARAMETER") slidePx: Float = 0f,
+    @Suppress("UNUSED_PARAMETER") extraDelayMs: Int = 0,
+    @Suppress("UNUSED_PARAMETER") stepCap: Int = TabMotion.ROW_STEP_CAP,
+    @Suppress("UNUSED_PARAMETER") baseMs: Int = TabMotion.ENTER_DELAY_MS,
+): Modifier = this
 
-/** A text under a cover: rises [risePx] and appears [TabMotion.TEXT_DELAY_MS] after its cover. */
+/** Retained for source compatibility; titles appear immediately with the panel transition. */
 @Composable
-fun Modifier.tabTextRise(index: Int, risePx: Float = 14f): Modifier {
-    val entry = LocalTabEntry.current
-    val animate = remember { entry.entering }
-    if (!animate) return this
-    val unitPx = with(LocalDensity.current) { designUnit().toPx() }
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        launch { snapshotFlow { entry.entering }.first { !it }; progress.snapTo(1f) }
-        progress.animateTo(
-            1f,
-            tween(
-                TabMotion.TEXT_MS,
-                TabMotion.ENTER_DELAY_MS + index * TabMotion.COVER_STEP_MS + TabMotion.TEXT_DELAY_MS,
-                TabMotion.Enter,
-            ),
-        )
-    }
-    return graphicsLayer {
-        val p = progress.value
-        alpha = p
-        translationY = risePx * unitPx * (1f - p)
-    }
-}
+fun Modifier.tabTextRise(
+    @Suppress("UNUSED_PARAMETER") index: Int,
+    @Suppress("UNUSED_PARAMETER") risePx: Float = 14f,
+): Modifier = this
 
 /** Ends the panel's arrival as soon as the list inside it is being scrolled: a flung list never waits for a turn. */
 @Composable

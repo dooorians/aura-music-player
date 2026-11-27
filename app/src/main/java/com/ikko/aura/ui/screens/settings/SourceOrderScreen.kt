@@ -68,20 +68,21 @@ fun SourceOrderScreen(viewModel: SourceOrderViewModel = hiltViewModel()) {
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = statusBarTop, bottom = LocalPlayerPillHeight.current + 12.dp),
         ) {
             item(key = "source_order_header", contentType = "header") {
+                val ink = com.ikko.aura.ui.theme.rememberListInk()
                 Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 16.dp)) {
                     Text(
                         text = "Priorité des sources",
                         style = MaterialTheme.typography.headlineLarge,
                         fontWeight = FontWeight.Bold,
-                        color = AuraColors.TextPrimary,
+                        color = ink.title,
                         modifier = Modifier.settingsPageTitle(
-                            "Priorité des sources", MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold), AuraColors.TextPrimary,
+                            "Priorité des sources", MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold), ink.title,
                         ),
                     )
                     Text(
                         text = "Glisse une source par sa poignée : plus elle est haut, plus elle passe en premier dans la recherche.",
                         style = MaterialTheme.typography.bodyLarge,
-                        color = AuraColors.TextSecondary,
+                        color = ink.secondary,
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }

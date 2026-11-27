@@ -443,7 +443,7 @@ class PlayerViewModel @Inject constructor(
 
     /** What the screens show of "playing": not interrupted by the moment the player loads the next song (see [shownAsPlaying]). */
     private fun syncShownPlaying(player: Player, isPlaying: Boolean) {
-        val shown = shownAsPlaying(isPlaying, player.playWhenReady, player.playbackState)
+        val shown = shownAsPlaying(isPlaying, player.playWhenReady, player.playbackState) || queueGuard.isExpecting(nowMs())
         _uiState.update { if (it.isPlaying == shown) it else it.copy(isPlaying = shown) }
     }
 
@@ -490,8 +490,7 @@ class PlayerViewModel @Inject constructor(
             _positionMs.value = 0L
             _durationMs.value = player.duration.takeIf { it > 0L && it != androidx.media3.common.C.TIME_UNSET }
                 ?: track.durationMs.coerceAtLeast(0L)
-            extractPalette(track)
-            recentlyPlayedTracker.recordPlayed(track.albumForPlays(), track.id)
+            extractPalette(track, recordPlayed = true)
         }
 
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -612,8 +611,7 @@ class PlayerViewModel @Inject constructor(
         _positionMs.value = player.currentPosition.coerceAtLeast(0L)
         val dur = player.duration
         _durationMs.value = if (dur > 0L && dur != androidx.media3.common.C.TIME_UNSET) dur else track.durationMs.coerceAtLeast(0L)
-        extractPalette(track)
-        recentlyPlayedTracker.recordPlayed(track.albumForPlays(), track.id)
+        extractPalette(track, recordPlayed = true)
     }
 
     /**
@@ -719,8 +717,10 @@ class PlayerViewModel @Inject constructor(
 
     /** Streamed songs of a queue are remembered as they enter it, so a playlist, a heart or a restored queue can name them. */
     private fun rememberStreamed(tracks: List<Track>) {
-        if (tracks.none(YtmLibrary::isStreamed)) return
-        viewModelScope.launch(Dispatchers.IO) { runCatching { ytmLibrary.get().remember(tracks) } }
+        viewModelScope.launch(Dispatchers.IO) {
+            if (tracks.none(YtmLibrary::isStreamed)) return@launch
+            runCatching { ytmLibrary.get().remember(tracks) }
+        }
     }
 
     /** The streamed songs kept in the library. */
@@ -772,16 +772,39 @@ class PlayerViewModel @Inject constructor(
         if (tracks.isEmpty()) return
         skipGuard.pressedOther()
         listeningContext = context
-        rememberStreamed(tracks)
-        originalQueue = tracks
-        val keys = entryKeys.fresh(tracks.size)
-        originalQueueKeys = keys
 
         val safeStartIndex = startIndex.coerceIn(0, tracks.lastIndex)
         val startTrack = tracks[safeStartIndex]
         queueGuard.expect(startTrack.id, nowMs())
         _positionMs.value = 0L
         _durationMs.value = startTrack.durationMs.coerceAtLeast(0L)
+
+        // Fast path: tapping another track in the exact same queue (e.g. Morceaux) skips
+        // reallocating 7,000+ entryKeys and scanning for streamed tracks on every spammed tap.
+        if (!shuffle && !alreadyShuffled && !_uiState.value.shuffleEnabled &&
+            originalQueue === tracks && _uiState.value.queue === tracks
+        ) {
+            _uiState.update {
+                it.copy(
+                    currentTrack = startTrack,
+                    isPlaying = true,
+                    queueIndex = safeStartIndex,
+                )
+            }
+            extractPalette(startTrack, recordPlayed = true)
+            if (playerController.hasQueueSize(tracks.size)) {
+                playerController.seekToQueueIndex(safeStartIndex)
+            } else {
+                playerController.playQueue(tracks, safeStartIndex, context = context)
+            }
+            refillIfNeeded()
+            return
+        }
+
+        rememberStreamed(tracks)
+        originalQueue = tracks
+        val keys = entryKeys.fresh(tracks.size)
+        originalQueueKeys = keys
 
         if (shuffle) {
             val newQueue: List<Track>
@@ -808,8 +831,7 @@ class PlayerViewModel @Inject constructor(
                     shuffleEnabled = true,
                 )
             }
-            extractPalette(startTrack)
-            recentlyPlayedTracker.recordPlayed(startTrack.albumForPlays(), startTrack.id)
+            extractPalette(startTrack, recordPlayed = true)
             viewModelScope.launch { settingsStore.setShuffleEnabled(true) }
             playerController.playQueue(newQueue, newIndex, context = context)
             refillIfNeeded()
@@ -824,8 +846,7 @@ class PlayerViewModel @Inject constructor(
                     shuffleEnabled = false,
                 )
             }
-            extractPalette(startTrack)
-            recentlyPlayedTracker.recordPlayed(startTrack.albumForPlays(), startTrack.id)
+            extractPalette(startTrack, recordPlayed = true)
             viewModelScope.launch { settingsStore.setShuffleEnabled(false) }
             playerController.playQueue(tracks, safeStartIndex, context = context)
             refillIfNeeded()
@@ -838,7 +859,10 @@ class PlayerViewModel @Inject constructor(
         playQueue(tracks, start, shuffle = true, context = context)
     }
 
-    fun togglePlayPause() = playerController.togglePlayPause()
+    fun togglePlayPause() {
+        queueGuard.clear()
+        playerController.togglePlayPause()
+    }
     fun skipNext() {
         skipGuard.pressedNext(nowMs())
         playerController.skipNext()
@@ -1106,9 +1130,10 @@ class PlayerViewModel @Inject constructor(
     /** Routes playback to one of the outputs in [PlayerUiState.audioOutput], or back to the system's. */
     fun selectAudioOutput(deviceId: Int?) = audioOutputMonitor.select(deviceId)
 
-    private fun extractPalette(track: Track) {
+    private fun extractPalette(track: Track, recordPlayed: Boolean = false) {
         val artworkUri = track.artworkUri ?: run {
             _uiState.update { it.copy(meshColors = AuraColors.DefaultMesh, albumTheme = AlbumTheme.Neutral) }
+            if (recordPlayed) recentlyPlayedTracker.recordPlayed(track.albumForPlays(), track.id)
             return
         }
         // Cancels the previous one: swiping through the queue used to start a decode, a palette
@@ -1117,9 +1142,14 @@ class PlayerViewModel @Inject constructor(
         // cache when the track was made ahead, else on the spot, off the main thread); what waits for the track to hold still is the rest,
         // the notification's cover, and the neighbours' palettes.
         paletteJob?.cancel()
-        val ready = cachedPalette(track)
         paletteJob = viewModelScope.launch {
-            // From the cache this does not suspend: the colours are in the state before the frame is drawn.
+            // Brief settle delay and wait while the finger is actively scrolling so tapping a track
+            // then scrolling doesn't run Palette, EctoMesh color crossfades, HomeRotation, or notification IPCs mid-scroll.
+            delay(140)
+            while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 260L) {
+                delay(100)
+            }
+            val ready = cachedPalette(track)
             var bitmap: Bitmap? = null
             val palette = ready ?: run {
                 // Keyed by album and loaded small (the backdrop's own cache entry).
@@ -1141,9 +1171,13 @@ class PlayerViewModel @Inject constructor(
                 )
             }
             prefetchPalettes()
-            // After the player's ground has finished changing: the notification's cover (its decode, its encode, the rebuild that
-            // follows) is not made on the frames of the backdrop's swap.
+            // After the player's ground has finished changing: wait until the user stops scrolling/tapping
+            // before recording plays (which triggers HomeWidgetsViewModel / HomeRotation) and building the notification cover.
             delay(NOTIFICATION_COVER_DELAY_MS)
+            while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 900L) {
+                delay(200)
+            }
+            if (recordPlayed) recentlyPlayedTracker.recordPlayed(track.albumForPlays(), track.id)
             // The notification's and lock screen's cover is not the palette's 192 px picture (which made it soft whatever the
             // source): it is read at its own size, and cut to a square — a video's 16:9 frame holds its art in the middle.
             val cover = AlbumArtCache.load(
@@ -1174,6 +1208,9 @@ class PlayerViewModel @Inject constructor(
         palettePrefetchJob?.cancel()
         palettePrefetchJob = viewModelScope.launch {
             delay(PALETTE_PREFETCH_DELAY_MS)
+            while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 700L) {
+                delay(200)
+            }
             val state = _uiState.value
             val around = listOf(1, 2, -1).mapNotNull { state.queue.getOrNull(state.queueIndex + it) }
             for (next in around) {

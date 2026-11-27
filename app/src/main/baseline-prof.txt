@@ -14,5 +14,7 @@
 HSPLcom/ikko/aura/**->**(**)**
 Lcom/ikko/aura/**;
 
-# Compose runtime/UI and Media3 ship their own profiles inside their AARs, so they are already
-# covered and are deliberately not repeated here.
+# Compose runtime/UI and Media3 ship their own profiles inside their AARs, plus hot paths
+# observed in simpleperf during rapid track switching and list scrolling on the Wisp 2.
+HSPLandroidx/compose/ui/spatial/RectManager;->**(**)**
+HSPLandroidx/media3/exoplayer/PlaylistTimeline;->**(**)**

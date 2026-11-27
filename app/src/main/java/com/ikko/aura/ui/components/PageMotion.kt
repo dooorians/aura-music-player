@@ -423,7 +423,7 @@ suspend fun Animatable<Float, androidx.compose.animation.core.AnimationVector1D>
         animateTo(1f, spring(PageMotionSpec.CAPSULE_SHOW_DAMPING, PageMotionSpec.CAPSULE_SHOW_STIFFNESS, PageMotionSpec.PAGE_REST_THRESHOLD))
     } else if (!windUp) {
         // Leaving the library: a plain, quick sink — no wind-up, so nothing rises while the page is leaving.
-        animateTo(0f, tween(PageMotionSpec.CAPSULE_LEAVE_MS, easing = androidx.compose.animation.core.FastOutLinearInEasing))
+        animateTo(0f, tween(PageMotionSpec.CAPSULE_LEAVE_MS, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)))
     } else {
         animateTo(0f, tween(PageMotionSpec.CAPSULE_HIDE_MS, easing = PageMotionSpec.CapsuleHideEasing))
     }

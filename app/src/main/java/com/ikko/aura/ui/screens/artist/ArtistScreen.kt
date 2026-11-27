@@ -328,11 +328,14 @@ fun ArtistPageContent(
                 Column(modifier = Modifier.heroRipple(pageKey = rippleKey).padding(horizontal = 16.dp, vertical = 20.dp)) {
                     // As the album pages: the picture on the left, the name and the counts beside it, then one row of actions.
                     val u = com.ikko.aura.ui.components.designUnit()
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.heroRise(0),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         // The picture's place: a grey disc while it is not known (one never played comes a moment after the page), and the
                         // picture itself, which fades in over the disc when it comes late, instead of standing there all at once.
                         if (photo != null || headerLoading || photoPending) {
-                            Box(Modifier.size(u * 240f).heroRise(0)) {
+                            Box(Modifier.size(u * 240f)) {
                                 if (photo == null || photoLate) LoadingBar(Modifier.fillMaxSize(), CircleShape)
                                 photo?.let { photo ->
                                     val fade = remember { androidx.compose.animation.core.Animatable(if (photoLate) 0f else 1f) }
@@ -378,7 +381,7 @@ fun ArtistPageContent(
                             )
                             if (headerLoading) {
                                 // The real line's own height (a transparent space in its style), the grey bar inside it.
-                                Box(Modifier.heroRise(0), contentAlignment = Alignment.CenterStart) {
+                                Box(contentAlignment = Alignment.CenterStart) {
                                     Text("\u00A0", style = MaterialTheme.typography.bodyLarge, color = androidx.compose.ui.graphics.Color.Transparent, maxLines = 1)
                                     LoadingBar(Modifier.width(150.dp).height(14.dp))
                                 }
@@ -390,7 +393,7 @@ fun ArtistPageContent(
                                 lineHeight = com.ikko.aura.ui.components.designSp(40f),
                                 color = com.ikko.aura.ui.theme.vibrantMeta(AuraColors.TextSecondary),
                                 maxLines = 1,
-                                modifier = Modifier.heroRise(0).arriving(0, loadedAt, beganLoading),
+                                modifier = Modifier.arriving(0, loadedAt, beganLoading),
                             )
                         }
                     }

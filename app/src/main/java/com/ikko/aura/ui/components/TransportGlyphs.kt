@@ -9,8 +9,8 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 
 /** The press halo of a transport glyph: how strong it is at once, and how long it takes to fade after the finger. */
 internal const val HALO_ALPHA = 0.16f
-internal const val HALO_FADE_MS = 450
-internal const val CHASE_MS = 460
+internal const val HALO_FADE_MS = 240
+internal const val CHASE_MS = 280
 
 /**
  * The skip glyph: two rounded triangles that, as [progress] runs 0→1, move one slot along the direction of travel — a

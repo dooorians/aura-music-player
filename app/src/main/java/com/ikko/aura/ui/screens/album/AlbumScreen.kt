@@ -109,7 +109,9 @@ import com.ikko.aura.ui.components.AuraIconButton
 import com.ikko.aura.ui.components.ButtonTone
 import com.ikko.aura.ui.components.GradientScreenScaffold
 import com.ikko.aura.ui.components.MediaContextHost
+import androidx.compose.animation.togetherWith
 import com.ikko.aura.ui.components.glassMenuAnchor
+import com.ikko.aura.ui.components.pressScale
 import com.ikko.aura.ui.theme.AuraColors
 import com.ikko.aura.ui.theme.AuraShapes
 import com.ikko.aura.ui.theme.CupertinoIcons
@@ -300,7 +302,8 @@ fun AlbumPageContent(
         onDispose { if (pageTheme.value === theme) pageTheme.value = null }
     }
 
-    val accent = rememberUpdatedState(theme.accent)
+    val inkTitle = com.ikko.aura.ui.theme.LocalVibrantInk.current?.title?.copy(alpha = 1f)
+    val accent = rememberUpdatedState(if (theme.isAchromatic) theme.accent else inkTitle ?: theme.accent)
     val accentSoft = rememberUpdatedState(theme.accentSoft)
 
     val density = LocalDensity.current
@@ -476,6 +479,7 @@ fun AlbumPageContent(
                                 playerViewModel.playQueue(uiState.tracks, index)
                             },
                             onLongClick = { menu.show(track) },
+                            onQueueNext = { playerViewModel.playNext(listOf(track)) },
                             trailing = streamed?.let { controls ->
                                 { DownloadBadge(controls.downloads[track.id], accent) { controls.onDownloadTrack(track) } }
                             },
@@ -716,7 +720,10 @@ private fun AlbumHeader(
     ) {
         val u = com.ikko.aura.ui.components.designUnit()
         val accentInk = rememberPlayerAccent()
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.heroRise(0),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             val activeHero = com.ikko.aura.ui.components.LocalHero.current
             val tripKey = activeHero.key?.takeIf { it.startsWith("album:") && activeHero.matchesTarget(it) }
             val firstAlbumId = uiState.tracks.firstOrNull()?.albumId
@@ -747,9 +754,6 @@ private fun AlbumHeader(
                 shape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover,
                 modifier = Modifier
                     .heroTarget(heroKey, radiusPx = with(heroDensity) { 8.dp.toPx() })
-                    // The cover does not fly (see COVERS_FLY), but it must not be set in place before the rest either:
-                    // its own arrival fades and rises it with the words, on its first composition (see coverArrival).
-                    .coverArrival(heroKey)
                     .size(u * 240f),
                 targetSizeDp = u * 240f,
                 cacheKey = if (keepTripCover) null else uiState.tracks.firstOrNull()?.albumId?.toString(),
@@ -866,34 +870,40 @@ internal data class AlbumButtonColors(
 @Composable
 internal fun rememberAlbumButtonColors(): AlbumButtonColors {
     val pageTheme = com.ikko.aura.ui.theme.LocalPageTheme.current.value
+    val vibrantInk = com.ikko.aura.ui.theme.LocalVibrantInk.current
     val fallbackAccent = rememberPlayerAccent()
-    return remember(pageTheme, fallbackAccent) {
-        if (pageTheme != null && pageTheme !== com.ikko.aura.ui.components.AlbumTheme.Neutral) {
-            val hsl = FloatArray(3)
-            androidx.core.graphics.ColorUtils.colorToHSL(pageTheme.accent.toArgb(), hsl)
-            val deepInk = Color(
-                androidx.core.graphics.ColorUtils.HSLToColor(
-                    floatArrayOf(hsl[0], hsl[1].coerceIn(0.55f, 0.90f), 0.13f),
-                ),
-            )
-            // Deep dark onyx-velvet (much darker than the Aurora & solid ground so it never blends in),
-            // paired with a soft tonal contour in the album's own hue (never white).
+    return remember(pageTheme, vibrantInk, fallbackAccent) {
+        if (pageTheme != null && !pageTheme.isAchromatic) {
+            // Lock buttons onto the exact HCT hue family as LocalVibrantInk (page text)
+            // so Play, Check, SourceSwitch and secondary icons always share the text's colour.
+            val inkOpaque = (vibrantInk?.title ?: pageTheme.accentSoft).copy(alpha = 1f)
+            val inkHct = com.ikko.aura.ui.theme.Hct.of(inkOpaque)
+            val fill = if (inkHct.chroma >= 4.0) {
+                com.ikko.aura.ui.theme.Hct.color(inkHct.hue, (inkHct.chroma * 1.15).coerceIn(8.0, 42.0), 86.0)
+            } else {
+                Color(0xFFF2F2F2)
+            }
+            val deepInk = if (inkHct.chroma >= 4.0) {
+                com.ikko.aura.ui.theme.Hct.color(inkHct.hue, (inkHct.chroma * 1.35).coerceIn(10.0, 46.0), 14.0)
+            } else {
+                Color(0xFF0E0E0E)
+            }
             val deepVelvet = androidx.compose.ui.graphics.lerp(Color(0xFF07080C), pageTheme.solid, 0.35f)
-            val tonalBorder = androidx.compose.ui.graphics.lerp(pageTheme.accent, pageTheme.accentSoft, 0.45f).copy(alpha = 0.32f)
+            val tonalBorder = fill.copy(alpha = 0.32f)
             AlbumButtonColors(
-                primaryFill = androidx.compose.ui.graphics.lerp(pageTheme.accentSoft, Color.White, 0.45f),
+                primaryFill = fill,
                 primaryInk = deepInk,
                 secondaryFill = deepVelvet,
                 secondaryBorder = tonalBorder,
-                secondaryContent = androidx.compose.ui.graphics.lerp(pageTheme.accentSoft, Color.White, 0.55f),
+                secondaryContent = inkOpaque,
             )
         } else {
             AlbumButtonColors(
-                primaryFill = Color(0xFFF2F2F7),
-                primaryInk = Color(0xFF0E0E12),
-                secondaryFill = Color(0xFF121318),
+                primaryFill = Color(0xFFF2F2F2),
+                primaryInk = Color(0xFF0E0E0E),
+                secondaryFill = Color(0xFF141414),
                 secondaryBorder = Color.White.copy(alpha = 0.16f),
-                secondaryContent = Color(0xFFF2F2F7),
+                secondaryContent = Color(0xFFF2F2F2),
             )
         }
     }
@@ -935,6 +945,7 @@ internal fun PlayAllButton(onClick: () -> Unit, label: String = "Lire", modifier
     Row(
         modifier = modifier
             .height(u * ACTION_BTN_HEIGHT_U)
+            .pressScale()
             .clip(CircleShape)
             .background(colors.primaryFill)
             .clickable(onClick = onClick)
@@ -960,6 +971,7 @@ internal fun SecondaryPillButton(
     Row(
         modifier = modifier
             .height(u * ACTION_BTN_HEIGHT_U)
+            .pressScale()
             .clip(CircleShape)
             .background(colors.secondaryFill)
             .border(1.dp, colors.secondaryBorder, CircleShape)
@@ -999,6 +1011,7 @@ internal fun CircleAction(onClick: () -> Unit, content: @Composable () -> Unit) 
     Box(
         modifier = Modifier
             .size(u * ACTION_BTN_HEIGHT_U)
+            .pressScale()
             .clip(CircleShape)
             .background(colors.secondaryFill)
             .border(1.dp, colors.secondaryBorder, CircleShape)
@@ -1018,6 +1031,7 @@ internal fun AlbumTrackRow(
     accent: State<Color>,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onQueueNext: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     /** Replaces the track number: a playlist shows each song's cover there instead. */
     leading: (@Composable () -> Unit)? = null,
@@ -1039,9 +1053,11 @@ internal fun AlbumTrackRow(
     val rowSubInk = com.ikko.aura.ui.theme.vibrantSubtitle(Color.White.copy(alpha = 0.78f))
     val rowMetaInk = com.ikko.aura.ui.theme.vibrantMeta(Color.White.copy(alpha = 0.78f))
 
+    com.ikko.aura.ui.components.SwipeToQueueRow(onQueueNext = onQueueNext) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .pressScale(0.965f)
             // The row (its press mark and the playing row's highlight) reaches HIGHLIGHT_OUTSET past the page's margin on each
             // side, with rounded corners; its content sits back on the margin, on the cover's and the buttons' line.
             .padding(horizontal = com.ikko.aura.ui.components.designUnit() * 40f - HIGHLIGHT_OUTSET)
@@ -1122,28 +1138,43 @@ internal fun AlbumTrackRow(
             Box(modifier = Modifier.size(com.ikko.aura.ui.components.designUnit() * 88f), contentAlignment = Alignment.Center) { trailing() }
         }
     }
+    }
 }
 
 /** A song's download as a small mark: an arrow to start it, a ring while it runs, a check once it is a file. */
 @Composable
 private fun DownloadBadge(entry: DownloadEntry?, accent: State<Color>, onDownload: () -> Unit) {
-    when (entry?.state) {
-        DownloadState.DONE -> Icon(CupertinoIcons.Check, contentDescription = "Téléchargé", tint = accent.value, modifier = Modifier.size(18.dp))
-        DownloadState.DOWNLOADING -> CircularProgressIndicator(
-            progress = { entry.progress.coerceIn(0.03f, 1f) },
-            modifier = Modifier.size(18.dp),
-            strokeWidth = 2.dp,
-            color = accent.value,
-            trackColor = Color.White.copy(alpha = 0.15f),
-        )
-        DownloadState.QUEUED -> CircularProgressIndicator(
-            modifier = Modifier.size(18.dp),
-            strokeWidth = 2.dp,
-            color = AuraColors.TextTertiary,
-            trackColor = Color.White.copy(alpha = 0.15f),
-        )
-        else -> IconButton(onClick = onDownload, modifier = Modifier.size(32.dp)) {
-            Icon(CupertinoIcons.ArrowDownCircle, contentDescription = "Télécharger", tint = AuraColors.TextTertiary, modifier = Modifier.size(20.dp))
+    androidx.compose.animation.AnimatedContent(
+        targetState = entry?.state,
+        transitionSpec = {
+            (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)) +
+                androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.68f, stiffness = 550f), initialScale = 0.78f))
+                .togetherWith(
+                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(110)) +
+                        androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(110), targetScale = 0.82f),
+                )
+        },
+        contentAlignment = Alignment.Center,
+        label = "download-badge-state",
+    ) { state ->
+        when (state) {
+            DownloadState.DONE -> Icon(CupertinoIcons.Check, contentDescription = "Téléchargé", tint = accent.value, modifier = Modifier.size(18.dp))
+            DownloadState.DOWNLOADING -> CircularProgressIndicator(
+                progress = { (entry?.progress ?: 0f).coerceIn(0.03f, 1f) },
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = accent.value,
+                trackColor = Color.White.copy(alpha = 0.15f),
+            )
+            DownloadState.QUEUED -> CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = AuraColors.TextTertiary,
+                trackColor = Color.White.copy(alpha = 0.15f),
+            )
+            else -> IconButton(onClick = onDownload, modifier = Modifier.size(32.dp)) {
+                Icon(CupertinoIcons.ArrowDownCircle, contentDescription = "Télécharger", tint = AuraColors.TextTertiary, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }
@@ -1153,19 +1184,33 @@ private fun DownloadBadge(entry: DownloadEntry?, accent: State<Color>, onDownloa
 internal fun AlbumDownloadButton(tracks: List<Track>, controls: StreamedAlbumControls) {
     val states = remember(tracks, controls.downloads) { tracks.map { controls.downloads[it.id] } }
     val busy = remember(states) { states.any { it?.state == DownloadState.QUEUED || it?.state == DownloadState.DOWNLOADING } }
-    if (busy) {
-        val progress = states.sumOf { (it?.progress ?: 0f).toDouble() }.toFloat() / tracks.size.coerceAtLeast(1)
-        com.ikko.aura.ui.components.GlassCircle(onClick = {}) {
-            CircularProgressIndicator(
-                progress = { progress.coerceIn(0.03f, 1f) },
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.dp,
-                color = Color.White,
-                trackColor = Color.White.copy(alpha = 0.2f),
-            )
+    androidx.compose.animation.AnimatedContent(
+        targetState = busy,
+        transitionSpec = {
+            (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)) +
+                androidx.compose.animation.scaleIn(androidx.compose.animation.core.spring(dampingRatio = 0.68f, stiffness = 550f), initialScale = 0.78f))
+                .togetherWith(
+                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(110)) +
+                        androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(110), targetScale = 0.82f),
+                )
+        },
+        contentAlignment = Alignment.Center,
+        label = "album-download-button",
+    ) { isBusy ->
+        if (isBusy) {
+            val progress = states.sumOf { (it?.progress ?: 0f).toDouble() }.toFloat() / tracks.size.coerceAtLeast(1)
+            com.ikko.aura.ui.components.GlassCircle(onClick = {}) {
+                CircularProgressIndicator(
+                    progress = { progress.coerceIn(0.03f, 1f) },
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.2f),
+                )
+            }
+        } else {
+            com.ikko.aura.ui.components.AddButton(onClick = { controls.onDownloadAlbum() })
         }
-    } else {
-        com.ikko.aura.ui.components.AddButton(onClick = { controls.onDownloadAlbum() })
     }
 }
 

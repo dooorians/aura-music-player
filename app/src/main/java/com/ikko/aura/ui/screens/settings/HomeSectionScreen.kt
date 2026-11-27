@@ -127,7 +127,7 @@ fun HomeSectionScreen(
     val resolveSong: suspend (com.ikko.aura.data.home.SectionAlbum) -> com.ikko.aura.data.model.Track? = remember(homeViewModel) {
         { item -> kotlinx.coroutines.withTimeoutOrNull(8_000L) { homeViewModel.songFor(item.title, item.artist) } }
     }
-    val title = remember(initialSection) { listOfNotNull(initialSection.kicker, initialSection.title).joinToString(" ") }
+    val title = initialSection.title
     GradientScreenScaffold(applyStatusBarInset = false) {
         MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
             Box(Modifier.fillMaxSize()) {

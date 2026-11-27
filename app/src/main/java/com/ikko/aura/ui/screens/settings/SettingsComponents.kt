@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,11 +37,13 @@ import com.ikko.aura.ui.components.LocalHero
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.heroRipple
 import com.ikko.aura.ui.components.heroRise
+import com.ikko.aura.ui.components.pressScale
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -89,13 +92,14 @@ internal fun SettingsGroup(
     val pageKey = rememberSettingsPageKey()
     val riseCounter = LocalSettingsRise.current
     val order = remember { if (riseCounter == null) 0 else riseCounter.next++ }
+    val ink = com.ikko.aura.ui.theme.rememberListInk()
     // The page's groups arrive on the header's clock (from 90 ms), not on the rows' (170): with no title travelling, a
     // later start left the page empty but for its title.
     Column(Modifier.fillMaxWidth().heroRise(order).padding(horizontal = u * 40f)) {
         if (title != null) {
             Text(
                 title,
-                color = Color.White.copy(alpha = 0.55f),
+                color = ink.secondary,
                 style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = designSp(32f), lineHeight = designSp(40f)),
                 modifier = Modifier.heroRipple(pageKey = pageKey).padding(start = u * 20f, top = u * 40f, bottom = u * 14f),
             )
@@ -107,7 +111,7 @@ internal fun SettingsGroup(
         if (footer != null) {
             Text(
                 footer,
-                color = Color.White.copy(alpha = 0.5f),
+                color = ink.secondary,
                 style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = designSp(28f), lineHeight = designSp(36f)),
                 modifier = Modifier.heroRipple(pageKey = pageKey).padding(start = u * 20f, end = u * 20f, top = u * 14f),
             )
@@ -156,6 +160,7 @@ internal fun SettingsRow(
             // first. No key: no cover or title travels from the touched row, so it must not wait for one to land on the way back.
             .heroRipple(pageKey = pageKey)
             .then(if (tripKey != null) Modifier.heroAnchor(tripKey, rowAnchor) else Modifier)
+            .pressScale(0.98f, enabled = onClick != null)
             .then(
                 if (onClick != null) Modifier.clickable {
                     if (tripKey == null) onClick()
@@ -179,32 +184,45 @@ internal fun SettingsRow(
             ) { Icon(icon, null, tint = Color.White, modifier = Modifier.size(u * 44f)) }
             Spacer(Modifier.width(u * 26f))
         }
+        val rowInk = com.ikko.aura.ui.theme.rememberListInk()
         Column(Modifier.weight(1f)) {
             Text(
                 title,
-                color = if (danger) DangerColor else Color.White,
+                color = if (danger) DangerColor else rowInk.title,
                 style = titleStyle,
             )
             if (summary != null) {
                 Text(
                     summary,
-                    color = Color.White.copy(alpha = 0.6f),
+                    color = rowInk.secondary,
                     style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = designSp(30f), lineHeight = designSp(38f)),
                 )
             }
             if (detail != null) {
-                Text(
-                    if (open) "Masquer" else "Détails",
-                    color = accent,
-                    style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = designSp(30f), lineHeight = designSp(38f)),
+                val easeOut = remember { androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f) }
+                Box(
                     modifier = Modifier
-                        .padding(top = u * 8f)
+                        .padding(top = u * 4f)
+                        .defaultMinSize(minHeight = 44.dp)
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { open = !open },
-                )
-                AnimatedVisibility(open) {
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        if (open) "Masquer" else "Détails",
+                        color = accent,
+                        style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = designSp(30f), lineHeight = designSp(38f)),
+                    )
+                }
+                AnimatedVisibility(
+                    visible = open,
+                    enter = androidx.compose.animation.fadeIn(tween(180, easing = easeOut)) +
+                        androidx.compose.animation.expandVertically(tween(200, easing = easeOut)),
+                    exit = androidx.compose.animation.fadeOut(tween(120)) +
+                        androidx.compose.animation.shrinkVertically(tween(150, easing = easeOut)),
+                ) {
                     Text(
                         detail,
-                        color = Color.White.copy(alpha = 0.72f),
+                        color = rowInk.title.copy(alpha = 0.72f),
                         style = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Medium, fontSize = designSp(30f), lineHeight = designSp(40f)),
                         modifier = Modifier.padding(top = u * 10f),
                     )
@@ -292,10 +310,17 @@ internal fun PreviewOption(
 ) {
     val u = designUnit()
     val accent = settingsAccent()
-    val ring by animateColorAsState(if (selected) accent else Color.White.copy(alpha = 0.08f), tween(180), label = "preview-ring")
+    val ring = animateColorAsState(
+        targetValue = if (selected) accent else Color.White.copy(alpha = 0.08f),
+        animationSpec = tween(160, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
+        label = "preview-ring",
+    )
     val shape = remember(u) { RoundedCornerShape(u * 28f) }
+    val cornerRadiusDp = u * 28f
     Column(
-        modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton, onClick = onClick),
+        modifier
+            .pressScale()
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, role = Role.RadioButton, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -304,7 +329,19 @@ internal fun PreviewOption(
                 .aspectRatio(ratio)
                 .clip(shape)
                 .background(Color.White.copy(alpha = 0.06f))
-                .border(if (selected) u * 4f else u * 1.5f, ring, shape)
+                .drawWithContent {
+                    drawContent()
+                    val strokePx = (if (selected) u * 4f else u * 1.5f).toPx()
+                    val half = strokePx / 2f
+                    val cr = cornerRadiusDp.toPx()
+                    drawRoundRect(
+                        color = ring.value,
+                        topLeft = androidx.compose.ui.geometry.Offset(half, half),
+                        size = androidx.compose.ui.geometry.Size(size.width - strokePx, size.height - strokePx),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(cr, cr),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokePx),
+                    )
+                }
                 .padding(u * 18f),
         ) { Canvas(Modifier.fillMaxSize()) { draw() } }
         Text(

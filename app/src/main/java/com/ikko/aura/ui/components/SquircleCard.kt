@@ -30,6 +30,7 @@ fun SquircleCard(
 ) {
     Box(
         modifier = modifier
+            .pressScale(enabled = onClick != null)
             .clip(shape)
             .groundFill(background, shape)
             .then(if (border != null) Modifier.border(border, shape) else Modifier)

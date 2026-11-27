@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
+import com.ikko.aura.ui.components.pressScale
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -257,6 +258,7 @@ fun ForYouCardView(
     Box(
         modifier = modifier
             .size(width, height)
+            .pressScale()
             .clip(RoundedCornerShape(CARD_RADIUS))
             // Its own layer, drawn offscreen: Screen and Overlay blend with the card's colours, never with the page.
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }

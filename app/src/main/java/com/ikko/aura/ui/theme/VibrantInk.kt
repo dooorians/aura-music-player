@@ -1,22 +1,25 @@
 package com.ikko.aura.ui.theme
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import com.ikko.aura.ui.components.hslColor
-import com.ikko.aura.ui.components.hslOf
-import com.ikko.aura.ui.components.hueChoiceOf
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * The colours of the type of a page lit by a cover (its title, its artist or sub-line, its small print): a pale pastel of the cover's own
  * colours, in three strengths of one translucent ink, so the page's ground shows faintly through the letters (the vibrancy of Apple Music).
  *
- * They change at once, with the composition that changes the page's cover (no fade): the type is never seen between two colours.
+ * Uses perceptual CAM16 / HCT chroma instead of HSL saturation so pure white, grey, and black sleeves (even with slight compression noise)
+ * stay cleanly achromatic, tinted monochrome sleeves (cream paper, cool slate, sepia) receive a delicate proportional tint, and colourful
+ * covers keep accurate hue and saturation while guaranteeing legibility over dark and glowing backdrops alike.
  */
 @androidx.compose.runtime.Immutable
 class VibrantInk internal constructor(private val targets: Targets) {
@@ -29,66 +32,159 @@ class VibrantInk internal constructor(private val targets: Targets) {
     /** The small print: a count, a date, a duration. */
     val meta: Color get() = targets.meta
 
-    class Targets(val title: Color, val subtitle: Color, val meta: Color)
+    class Targets(val title: Color, val subtitle: Color, val meta: Color) {
+        override fun equals(other: Any?): Boolean =
+            other is Targets && title == other.title && subtitle == other.subtitle && meta == other.meta
+
+        override fun hashCode(): Int = ((title.hashCode() * 31) + subtitle.hashCode()) * 31 + meta.hashCode()
+    }
 
     companion object {
         const val TITLE_ALPHA = 0.88f
         const val SUBTITLE_ALPHA = 0.68f
         const val META_ALPHA = 0.48f
 
-        /** The pastel's tone (the L* of HCT) and its chroma: light enough to read on the page's dark ground, coloured enough to be a colour and no more. */
+        /** Base pastel lightness (CIE L*). */
         private const val TONE = 90.0
-        private const val CHROMA = 32.0
-
-        /** How far the hue of a cover with no second colour is moved on, so that the type is not the very colour of its ground. */
-        private const val HUE_SHIFT = 8.0
-
-        /** WCAG contrast of the faintest line, over the ground, under which the pastel is made paler still (and, last, white). */
-        private const val MIN_CONTRAST = 3.0
 
         /**
-         * The strongest saturation among a cover's colours under which it has no colour at all (a pure grey): its type is white, as its controls are
-         * pale grey. Above it, even a cover that looks grey is given the very tint its controls wear (see [com.ikko.aura.ui.components.playerAccentFor]).
+         * Perceptual CAM16 chroma threshold below which a colour is visually neutral grey / white / black.
+         * Unlike HSL saturation, CAM16 chroma does not explode near pure black or pure white.
          */
+        internal const val ACHROMATIC_CHROMA = 5.5
+
+        /** Retained for compatibility with callers referencing the legacy constant name. */
         internal const val COLOURLESS = 0.03f
 
-        /** White, translucent as the pastel is: what a grey cover, and a cover whose colours cannot be read on its ground, wear. */
+        /** Minimum WCAG contrast ratios guaranteed on the backdrop. */
+        private const val MIN_TITLE_CONTRAST = 4.5f
+        private const val MIN_SUBTITLE_CONTRAST = 3.6f
+        private const val MIN_META_CONTRAST = 3.0f
+
+        /** White, translucent as the pastel is: what an achromatic cover wears on a dark ground. */
         val Neutral = Targets(
             Color.White.copy(alpha = TITLE_ALPHA), Color.White.copy(alpha = SUBTITLE_ALPHA), Color.White.copy(alpha = META_ALPHA),
         )
 
-        private fun targetsAt(hue: Double, chroma: Double, tone: Double): Targets {
-            val pastel = Hct.color(hue, chroma, tone)
-            return Targets(pastel.copy(alpha = TITLE_ALPHA), pastel.copy(alpha = SUBTITLE_ALPHA), pastel.copy(alpha = META_ALPHA))
-        }
+        private fun targetsAt(
+            baseColor: Color,
+            titleAlpha: Float = TITLE_ALPHA,
+            subtitleAlpha: Float = SUBTITLE_ALPHA,
+            metaAlpha: Float = META_ALPHA,
+        ): Targets = Targets(
+            baseColor.copy(alpha = titleAlpha),
+            baseColor.copy(alpha = subtitleAlpha),
+            baseColor.copy(alpha = metaAlpha),
+        )
 
         private fun contrast(a: Color, b: Color): Float {
             val l1 = a.luminance(); val l2 = b.luminance()
             return (maxOf(l1, l2) + 0.05f) / (minOf(l1, l2) + 0.05f)
         }
 
+        private fun minAlphaForContrast(inkOpaque: Color, ground: Color, minRatio: Float, baseAlpha: Float): Float {
+            var a = baseAlpha
+            while (a < 0.96f && contrast(inkOpaque.copy(alpha = a).compositeOver(ground), ground) < minRatio) {
+                a = (a + 0.04f).coerceAtMost(0.98f)
+            }
+            return a
+        }
+
+        /** Readable achromatic white targets over [ground], lifting alphas only if [ground] is lighter (e.g. bright white covers' glows). */
+        fun neutralFor(ground: Color, brightestGlow: Color? = null): Targets {
+            val check = if (brightestGlow != null && brightestGlow.luminance() > ground.luminance()) {
+                brightestGlow
+            } else ground
+            val titleA = minAlphaForContrast(Color.White, check, MIN_TITLE_CONTRAST, TITLE_ALPHA)
+            val subA = minAlphaForContrast(Color.White, check, MIN_SUBTITLE_CONTRAST, SUBTITLE_ALPHA)
+            val metaA = minAlphaForContrast(Color.White, check, MIN_META_CONTRAST, META_ALPHA)
+            if (titleA == TITLE_ALPHA && subA == SUBTITLE_ALPHA && metaA == META_ALPHA) return Neutral
+            return Targets(
+                Color.White.copy(alpha = titleA),
+                Color.White.copy(alpha = subA),
+                Color.White.copy(alpha = metaA),
+            )
+        }
+
+        private fun hueGap(a: Double, b: Double): Double = abs(a - b).let { if (it > 180.0) 360.0 - it else it }
+
         /**
-         * The inks for a page whose colours are [swatches], on a [ground]: the pastel of the swatch of a hue other than the ground's when the cover
-         * has one, else of the ground's own hue, moved on a little. The hue is the one the page's controls take (the same choice, [hueChoiceOf]), a
-         * grey-looking cover included: type and controls are never of two different colours. White only for a cover with no colour at all.
+         * Shared perceptual HCT hue + peak chroma selection used by both [targetsFor] and controls ([playerAccentFor])
+         * so typography and buttons always belong to the exact same colour family of the cover.
+         * Returns null when the swatches are pure grey, white or black ([ACHROMATIC_CHROMA]).
          */
-        fun targetsFor(swatches: List<Color>, ground: Color): Targets {
-            if (swatches.isEmpty()) return Neutral
-            // A cover with no colour (black and white) is not given one.
-            val vivid = swatches.maxOf { c -> hslOf(c)[1] }
-            if (vivid < COLOURLESS) return Neutral
-            val choice = hueChoiceOf(swatches)
-            val hue = if (choice.secondaryColor != null) {
-                Hct.of(choice.secondaryColor).hue
+        internal fun pickHueAndChroma(swatches: List<Color>): Pair<Double, Double>? {
+            if (swatches.isEmpty()) return null
+            val hcts = swatches.map { Hct.of(it) }
+            val maxChroma = hcts.maxOf { it.chroma }
+            if (maxChroma < ACHROMATIC_CHROMA) return null
+
+            // Circular mean hue weighted by perceptual chroma.
+            var x = 0.0; var y = 0.0
+            hcts.forEach { h ->
+                val rad = h.hue * (PI / 180.0)
+                val w = h.chroma.coerceAtLeast(0.5)
+                x += cos(rad) * w; y += sin(rad) * w
+            }
+            val bgHue = ((atan2(y, x) * 180.0 / PI) + 360.0) % 360.0
+
+            // Strong secondary chromatic swatch (for multi-colour covers) that reads clearly against the backdrop hue.
+            val secondary = hcts
+                .filter { hueGap(it.hue, bgHue) > 38.0 && it.chroma >= 24.0 }
+                .maxByOrNull { hueGap(it.hue, bgHue) * (0.3 + it.chroma / 100.0) }
+
+            val chosenHue = secondary?.hue ?: bgHue
+            val peakChroma = secondary?.chroma
+                ?: hcts.filter { hueGap(it.hue, chosenHue) <= 36.0 }.maxOfOrNull { it.chroma }
+                ?: maxChroma
+            return chosenHue to peakChroma
+        }
+
+        /**
+         * The inks for a page whose colours are [swatches], on a [ground] (and optional [brightestGlow] where the header sits).
+         */
+        fun targetsFor(swatches: List<Color>, ground: Color, brightestGlow: Color? = null): Targets {
+            val checkGround = if (brightestGlow != null && brightestGlow.luminance() > ground.luminance()) {
+                brightestGlow
+            } else ground
+            val (chosenHue, peakChroma) = pickHueAndChroma(swatches) ?: return neutralFor(ground, brightestGlow)
+
+            // Proportional chroma: subtle tinted neutrals (cream paper, slate grey) stay refined (6..16),
+            // vivid covers keep faithful saturation (16..36).
+            val targetChroma = if (peakChroma < 20.0) {
+                6.0 + ((peakChroma - ACHROMATIC_CHROMA) / (20.0 - ACHROMATIC_CHROMA)) * 10.0
             } else {
-                Hct.of(hslColor(choice.bgHue, 0.6f, 0.5f)).hue + HUE_SHIFT
+                16.0 + (((peakChroma - 20.0) / 70.0).coerceIn(0.0, 1.0)) * 20.0
             }
-            // Paler and paler, always of the same hue, until the faintest line reads on the ground.
-            for ((tone, chroma) in listOf(TONE to CHROMA, 94.0 to CHROMA, 98.0 to CHROMA / 2)) {
-                val t = targetsAt(hue, chroma, tone)
-                if (contrast(t.meta.compositeOver(ground), ground) >= MIN_CONTRAST) return t
+
+            // Step tone gently up while tapering chroma softly until standard alphas clear contrast.
+            val steps = listOf(
+                TONE to targetChroma,
+                92.0 to targetChroma * 0.90,
+                94.0 to targetChroma * 0.78,
+                96.5 to targetChroma * 0.58,
+            )
+            for ((tone, chroma) in steps) {
+                val pastel = Hct.color(chosenHue, chroma, tone)
+                val t = targetsAt(pastel)
+                if (
+                    contrast(t.meta.compositeOver(checkGround), checkGround) >= MIN_META_CONTRAST &&
+                    contrast(t.subtitle.compositeOver(checkGround), checkGround) >= MIN_SUBTITLE_CONTRAST &&
+                    contrast(t.title.compositeOver(checkGround), checkGround) >= MIN_TITLE_CONTRAST
+                ) {
+                    return t
+                }
             }
-            return Neutral
+
+            // On especially bright backdrops, boost translucent alphas instead of discarding the cover's tint.
+            val lightestTint = Hct.color(chosenHue, (targetChroma * 0.60).coerceAtLeast(5.0), 96.0)
+            val titleA = minAlphaForContrast(lightestTint, checkGround, MIN_TITLE_CONTRAST, TITLE_ALPHA)
+            val subA = minAlphaForContrast(lightestTint, checkGround, MIN_SUBTITLE_CONTRAST, SUBTITLE_ALPHA)
+            val metaA = minAlphaForContrast(lightestTint, checkGround, MIN_META_CONTRAST, META_ALPHA)
+            if (contrast(lightestTint.copy(alpha = metaA).compositeOver(checkGround), checkGround) >= MIN_META_CONTRAST) {
+                return targetsAt(lightestTint, titleA, subA, metaA)
+            }
+            return neutralFor(ground, brightestGlow)
         }
     }
 }
@@ -114,17 +210,40 @@ fun rememberPageVibrantInk(
     page: androidx.compose.runtime.State<com.ikko.aura.ui.components.AlbumTheme?>,
     waiting: Boolean = true,
 ): VibrantInk {
-    val theme = page.value?.takeIf { it !== com.ikko.aura.ui.components.AlbumTheme.Neutral }
-    return rememberVibrantInk(theme, LocalNowPlayingMesh.current, waiting)
+    val active = page.value?.takeIf { !it.isAchromatic }
+    val neutral = page.value?.takeIf { it.isAchromatic }
+    return rememberVibrantInk(active, neutral, LocalNowPlayingMesh.current, waiting)
 }
 
 @Composable
-private fun rememberVibrantInk(theme: com.ikko.aura.ui.components.AlbumTheme?, mesh: List<Color>, waiting: Boolean): VibrantInk {
-    val swatches = remember(theme, mesh) { if (theme != null) listOf(theme.accent) + theme.glows else mesh }
-    val ground = remember(theme, mesh) { theme?.solid ?: meshGround(mesh) }
-    val holding = theme == null && waiting
-    // Made in the composition itself (a few hundredths of a millisecond of arithmetic): the type has its colours in the very frame the cover has its own.
-    return remember(swatches, ground, holding) { VibrantInk(if (holding) VibrantInk.Neutral else VibrantInk.targetsFor(swatches, ground)) }
+private fun rememberVibrantInk(
+    theme: com.ikko.aura.ui.components.AlbumTheme?,
+    achromaticTheme: com.ikko.aura.ui.components.AlbumTheme?,
+    mesh: List<Color>,
+    waiting: Boolean,
+): VibrantInk {
+    val swatches = remember(theme, mesh) {
+        when {
+            theme != null && theme.sourceSwatches.isNotEmpty() -> theme.sourceSwatches
+            theme != null -> listOf(theme.accent) + theme.glows
+            else -> mesh
+        }
+    }
+    val ground = remember(theme, achromaticTheme, mesh) {
+        theme?.solid ?: achromaticTheme?.solid ?: meshGround(mesh)
+    }
+    val brightestGlow = remember(theme, achromaticTheme) {
+        (theme ?: achromaticTheme)?.glows?.maxByOrNull { it.luminance() }
+    }
+    val holding = theme == null && achromaticTheme == null && waiting
+    return remember(swatches, ground, brightestGlow, achromaticTheme, holding) {
+        val targets = when {
+            holding -> VibrantInk.Neutral
+            achromaticTheme != null -> VibrantInk.neutralFor(achromaticTheme.solid, brightestGlow)
+            else -> VibrantInk.targetsFor(swatches, ground, brightestGlow)
+        }
+        VibrantInk(targets)
+    }
 }
 
 /** The page's title ink where a page is lit by a cover, else [fallback] (the type's own colour). */

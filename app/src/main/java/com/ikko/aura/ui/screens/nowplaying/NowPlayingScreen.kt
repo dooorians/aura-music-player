@@ -268,9 +268,16 @@ fun NowPlayingScreen(
     /** Called when navigating from the player to one of its own destinations (Queue, Lyrics, Album, Artist). */
     onNavigateFromPlayer: (String) -> Unit = { navController.navigate(it) },
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val lyricsState by lyricsViewModel.uiState.collectAsStateWithLifecycle()
-    val isLiked by viewModel.isLiked.collectAsStateWithLifecycle()
+    val liveActive = active || sheetCard.owner != null
+    val uiState by remember(viewModel, liveActive) {
+        if (liveActive) viewModel.uiState else kotlinx.coroutines.flow.flowOf(viewModel.uiState.value)
+    }.collectAsStateWithLifecycle(initialValue = viewModel.uiState.value)
+    val lyricsState by remember(lyricsViewModel, liveActive) {
+        if (liveActive) lyricsViewModel.uiState else kotlinx.coroutines.flow.flowOf(lyricsViewModel.uiState.value)
+    }.collectAsStateWithLifecycle(initialValue = lyricsViewModel.uiState.value)
+    val isLiked by remember(viewModel, liveActive) {
+        if (liveActive) viewModel.isLiked else kotlinx.coroutines.flow.flowOf(viewModel.isLiked.value)
+    }.collectAsStateWithLifecycle(initialValue = viewModel.isLiked.value)
     val albumScope = androidx.compose.runtime.rememberCoroutineScope()
     val closeScope = androidx.compose.runtime.rememberCoroutineScope()
     val composeView = androidx.compose.ui.platform.LocalView.current
@@ -346,8 +353,12 @@ fun NowPlayingScreen(
         coverAlbumId = playing.albumId,
         coverAlbumTitle = playing.album,
     )
-    val positionMsState = viewModel.positionMs.collectAsStateWithLifecycle()
-    val durationMsState = viewModel.durationMs.collectAsStateWithLifecycle()
+    val positionMsState = remember(viewModel, liveActive) {
+        if (liveActive) viewModel.positionMs else kotlinx.coroutines.flow.flowOf(viewModel.positionMs.value)
+    }.collectAsStateWithLifecycle(initialValue = viewModel.positionMs.value)
+    val durationMsState = remember(viewModel, liveActive) {
+        if (liveActive) viewModel.durationMs else kotlinx.coroutines.flow.flowOf(viewModel.durationMs.value)
+    }.collectAsStateWithLifecycle(initialValue = viewModel.durationMs.value)
     // Where the Automix will blend into the next song; read while the bar draws, so a new plan does not recompose the player.
     val windowState = com.ikko.aura.player.smart.AutomixSettings.smartTransitionWindow.collectAsStateWithLifecycle()
     val automixOn = uiState.automixEnabled
@@ -379,8 +390,8 @@ fun NowPlayingScreen(
         queue.toggle()
     }
 
-    LaunchedEffect(uiState.currentTrack?.id) {
-        lyricsViewModel.loadFor(uiState.currentTrack)
+    LaunchedEffect(uiState.currentTrack?.id, liveActive) {
+        if (liveActive) lyricsViewModel.loadFor(uiState.currentTrack)
     }
 
     // The player as a card, in Apple's way (see AuraMotion). [sheetCard] says where the card's top edge is,
@@ -508,13 +519,20 @@ fun NowPlayingScreen(
                         initialValue = sheetCard.edge.coerceAtMost(sheetCard.restEdge),
                         targetValue = sheetCard.restEdge,
                         initialVelocity = handedVelocity,
-                        // From the finger's release: the same spring as the opening, carrying its speed. By a tap or the
-                        // back button: the eased fall.
-                        animationSpec = if (handedVelocity != 0f) spring(1f, AuraMotion.SHEET_STIFFNESS, 0.0002f)
-                        else tween(AuraMotion.SHEET_EXIT_MS, easing = AuraMotion.EaseInOut),
-                    ) { value, _ -> sheetCard.edge = value }
-                    sheetCard.release(token)
-                    onClosedState.value()
+                        animationSpec = spring(
+                            dampingRatio = 1f,
+                            stiffness = if (handedVelocity != 0f) 620f else 650f,
+                            visibilityThreshold = 0.0002f,
+                        ),
+                    ) { value, _ ->
+                        if (!sheetCard.holding && sheetCard.owner === token) {
+                            sheetCard.edge = value.coerceIn(0f, sheetCard.restEdge)
+                        }
+                    }
+                    if (!sheetCard.holding && sheetCard.owner === token) {
+                        sheetCard.release(token)
+                        onClosedState.value()
+                    }
                 } finally {
                     settle.frozen = false
                     sheetCard.frozen = false
@@ -554,9 +572,15 @@ fun NowPlayingScreen(
                             initialValue = sheetCard.edge,
                             targetValue = 0f,
                             initialVelocity = handedVelocity,
-                            animationSpec = spring(1f, AuraMotion.SHEET_STIFFNESS, 0.0002f),
+                            animationSpec = if (handedVelocity != 0f) {
+                                spring(dampingRatio = 0.90f, stiffness = 620f, visibilityThreshold = 0.0002f)
+                            } else {
+                                spring(dampingRatio = 1f, stiffness = 650f, visibilityThreshold = 0.0002f)
+                            },
                         ) { value, _ ->
-                            sheetCard.edge = value
+                            if (!sheetCard.holding && sheetCard.owner === token) {
+                                sheetCard.edge = value
+                            }
                             if (!sheetCard.ready && value < sheetCard.restEdge) {
                                 sheetCard.markReady()
                             }
@@ -609,11 +633,15 @@ fun NowPlayingScreen(
                 val rawEdge = sheetCard.edge
                 val isReady = sheetCard.ready
                 val cAlpha = sheetCard.cardAlpha
-                if (!isActive) {
-                    alpha = if (!isWarmed) WARMING_ALPHA else 0f
+                if (!isActive || sheetCard.owner !== token) {
+                    alpha = if (!isActive && !isWarmed) WARMING_ALPHA else 0f
                     return@graphicsLayer
                 }
-                val o = if (rawEdge >= 1f) 0f else rawEdge
+                val o = when {
+                    sheetCard.sinking -> rawEdge.coerceIn(0f, sheetCard.restEdge)
+                    rawEdge >= 1f -> 0f
+                    else -> rawEdge
+                }
                 translationY = o * size.height
                 val s = 1f - AuraMotion.SHEET_NARROWING * o
                 scaleX = s
@@ -625,16 +653,6 @@ fun NowPlayingScreen(
                 alpha = if (!isReady) WARMING_ALPHA else cAlpha
             }
             .onSizeChanged { cardHeightPx = it.height }
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                        if (activeState.value && !landedRef[0]) {
-                            event.changes.forEach { it.consume() }
-                        }
-                    }
-                }
-            }
             .onGloballyPositioned { settle.anchor = it }
             .drawWithContent {
                 if (!activeState.value) {
@@ -691,11 +709,14 @@ fun NowPlayingScreen(
                 // does this — the gesture and the system back are how it is dismissed.
                 .pointerInput(Unit) {
                     val threshold = 56.dp.toPx()
+                    val flickVelX = 450.dp.toPx()
+                    val flickMinX = 12.dp.toPx()
                     awaitEachGesture {
                         // A touch that begins on a control, or on the seek bar, is theirs: they have already taken its press,
                         // and this skips it. Taken as a swipe instead, a thumb that rolled a few millimetres while pressing a
                         // button had its press cancelled from here — the button seemed to work one time in two.
                         val down = awaitFirstDown(requireUnconsumed = true)
+                        sheetCard.cancelAnimation()
                         var dx = 0f
                         var dy = 0f
                         var started = false
@@ -709,6 +730,7 @@ fun NowPlayingScreen(
                         // Set while the card follows the finger down: the player closes under it (as it opened under it),
                         // and what happens on release depends on how far and how fast it went.
                         var followClose = false
+                        var closeStartEdge = 0f
                         val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                         val slop = viewConfiguration.touchSlop
                         val lifted = drag(down.id) { change ->
@@ -731,17 +753,28 @@ fun NowPlayingScreen(
                                 }
                                 if (!queueDrag && !followClose && dy > 0f && dy > abs(dx) && activeState.value && !closeRequested) {
                                     followClose = true
+                                    closeStartEdge = sheetCard.edge
                                     sheetCard.holding = true
                                 }
                                 if (followClose) {
-                                    sheetCard.dragTo((dy / composeView.height.coerceAtLeast(1)).coerceIn(0f, sheetCard.restEdge))
+                                    val effectiveDy = dy - slop
+                                    val rawEdge = closeStartEdge + (effectiveDy / composeView.height.coerceAtLeast(1))
+                                    val clamped = if (rawEdge < 0f) {
+                                        (rawEdge * 0.18f).coerceAtLeast(-0.035f)
+                                    } else {
+                                        rawEdge.coerceAtMost(sheetCard.restEdge)
+                                    }
+                                    sheetCard.dragTo(clamped)
                                 }
                             }
                         }
                         if (queueDrag) {
                             // Up is positive here: the queue opens when the finger was going up.
                             val upward = -tracker.calculateVelocity().y
-                            queue.endDrag(if (lifted) queueSettlesOpen(queue.progress, upward, queueWasOpen) else queueWasOpen)
+                            queue.endDrag(
+                                toOpen = if (lifted) queueSettlesOpen(queue.progress, upward, queueWasOpen) else queueWasOpen,
+                                upwardVelocityPxPerS = upward,
+                            )
                             return@awaitEachGesture
                         }
                         if (followClose) {
@@ -754,25 +787,26 @@ fun NowPlayingScreen(
                                 // Closes from where the finger left it.
                                 close()
                             } else {
-                                // Not far enough: back up to the top.
-                                closeScope.launch {
+                                // Not far enough: back up to the top, cancellable if the user catches it again.
+                                sheetCard.launchAnimation(closeScope) {
                                     val handed = sheetCard.releaseVelocity
                                     sheetCard.releaseVelocity = 0f
                                     animate(
                                         initialValue = sheetCard.edge,
                                         targetValue = 0f,
                                         initialVelocity = handed,
-                                        animationSpec = spring(1f, AuraMotion.SHEET_STIFFNESS, 0.0002f),
-                                    ) { value, _ -> if (!closeRequested) sheetCard.dragTo(value) }
+                                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 620f, visibilityThreshold = 0.0002f),
+                                    ) { value, _ -> if (!closeRequested && !sheetCard.holding) sheetCard.edge = value }
                                 }
                             }
                             return@awaitEachGesture
                         }
                         if (!started) return@awaitEachGesture
+                        val vx = tracker.calculateVelocity().x
                         when {
                             !lifted -> Unit
-                            abs(dx) > abs(dy) && dx <= -threshold -> viewModel.skipNext()
-                            abs(dx) > abs(dy) && dx >= threshold -> viewModel.skipPrevious()
+                            abs(dx) > abs(dy) && (dx <= -threshold || (vx <= -flickVelX && dx <= -flickMinX)) -> viewModel.skipNext()
+                            abs(dx) > abs(dy) && (dx >= threshold || (vx >= flickVelX && dx >= flickMinX)) -> viewModel.skipPrevious()
                             dy >= threshold -> close()
                         }
                     }
@@ -1297,10 +1331,17 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
                 a.current?.albumId == b.current?.albumId && a.ordered.map { it.albumId } == b.ordered.map { it.albumId }
             }
     }.collectAsStateWithLifecycle(GroundTargets(null, null, emptyList()))
-    LaunchedEffect(tracks) {
-        // Once the track change has settled, and the rest of the screen with it.
+    LaunchedEffect(tracks, deepAhead) {
+        // Once the track change has settled, and while the player is closed never bake
+        // full-screen software ground bitmaps while the user is still tapping or scrolling a list.
         kotlinx.coroutines.delay(GROUND_PREFETCH_DELAY_MS)
+        while (!deepAhead && android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 850L) {
+            kotlinx.coroutines.delay(220)
+        }
         tracks.current?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels) }
+        while (!deepAhead && android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 850L) {
+            kotlinx.coroutines.delay(220)
+        }
         tracks.next?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels) }
     }
     // While the player is open, the pictures of the songs the next skips may land on, nearest first: a skip, even a run of them, finds its picture made,
@@ -1445,10 +1486,12 @@ private fun HeroPanel(
                         val artistMenu = rememberGlassMenuState()
                         Text(
                             text = shown?.title ?: "Aucun titre",
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                            ),
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = designSp(60f),
-                            lineHeight = designSp(68f),
+                            lineHeight = designSp(76f),
                             letterSpacing = designSp(60f * -0.02f),
                             color = com.ikko.aura.ui.theme.vibrantTitle(Color.White),
                             // One line, as in the mini player: a longer title is cut and scrolls once to be read in full,
@@ -1456,24 +1499,25 @@ private fun HeroPanel(
                             maxLines = 1,
                             overflow = TextOverflow.Clip,
                             modifier = Modifier
-                                // The line is as tall as its line height whatever the script: a font that stands in for
-                                // the letters (Japanese...) is taller, and it raised the names and the buttons beside them.
-                                .height(designUnit() * 76f)
+                                // The line is tall enough for Latin descenders (y, g, p, q, j) while still bounding taller fallback scripts.
+                                .height(designUnit() * 82f)
                                 .clip(RoundedCornerShape(6.dp))
                                 .basicMarquee(iterations = 1),
                         )
-                        Spacer(Modifier.height(designUnit() * 6f))
+                        Spacer(Modifier.height(designUnit() * 2f))
                         Text(
                             text = shown?.artist ?: "—",
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                            ),
                             fontWeight = FontWeight.Bold,
                             fontSize = designSp(42f),
-                            lineHeight = designSp(50f),
+                            lineHeight = designSp(56f),
                             color = com.ikko.aura.ui.theme.vibrantSubtitle(rememberPlayerAccent().copy(alpha = 0.8f)),
                             maxLines = 1,
                             overflow = TextOverflow.Clip,
                             modifier = Modifier
-                                .height(designUnit() * 50f)
+                                .height(designUnit() * 60f)
                                 .glassMenuAnchor(artistMenu)
                                 .clip(RoundedCornerShape(6.dp))
                                 .then(if (shown == null) Modifier else Modifier.clickable { artistMenu.open() })
@@ -1577,7 +1621,7 @@ private fun TransportRow(
             playing = isPlaying,
             contentDescription = if (isPlaying) "Pause" else "Lecture",
             onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onPlayPause()
             },
         )
@@ -1667,15 +1711,15 @@ private fun RowScope.TransportTile(
                 onClick = onClick,
             ),
     ) {
-        if (framed && false) {
-            // No glass any more (kept for the record): the button the glyph sits in: 136 design px across, centred on the glyph.
-            Box(
-                Modifier
-                    .padding(bottom = glyphCenter - width / 2)
-                    .size(width)
-                    .playerFrosted(CircleShape),
-            )
-        }
+        val sinkState = androidx.compose.animation.core.animateFloatAsState(
+            targetValue = if (pressed) 0.88f else 1f,
+            animationSpec = if (pressed) {
+                spring(dampingRatio = 1f, stiffness = 1200f)
+            } else {
+                spring(dampingRatio = 0.55f, stiffness = 520f)
+            },
+            label = "transport-sink",
+        )
         val glyphModifier = Modifier.padding(bottom = glyphCenter - glyphSize / 2).size(glyphSize)
         // The halo is drawn behind the glyph, centred on it, about twice its size.
         Box(
@@ -1690,22 +1734,21 @@ private fun RowScope.TransportTile(
                     forward = skipDirection > 0,
                     color = glyphColor,
                     progress = { chase.value },
-                    modifier = Modifier.fillMaxSize().semantics { this.contentDescription = contentDescription },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val s = sinkState.value
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .semantics { this.contentDescription = contentDescription },
                 )
             } else if (playing != null) {
-                // As recorded: the glyph sinks a little under the finger; on the change, the one leaving shrinks to a third of
-                // its size and fades while the other grows out of that same small size and lights up. Pause arriving is quick
-                // (about 0.22 s), play arriving a little slower (about 0.34 s).
                 // Read only in the two layers below: the morph and the sink move the glyphs, they do not recompose them.
                 val morphState = androidx.compose.animation.core.animateFloatAsState(
                     targetValue = if (playing) 1f else 0f,
-                    animationSpec = tween(if (playing) 220 else 340, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 540f),
                     label = "play-pause-morph",
-                )
-                val sinkState = androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (pressed) 0.88f else 1f,
-                    animationSpec = tween(90),
-                    label = "play-sink",
                 )
                 Icon(
                     imageVector = CupertinoIcons.Play,
@@ -1734,7 +1777,11 @@ private fun RowScope.TransportTile(
                     imageVector = icon,
                     contentDescription = contentDescription,
                     tint = glyphColor,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        val s = sinkState.value
+                        scaleX = s
+                        scaleY = s
+                    },
                 )
             }
         }
@@ -1915,11 +1962,31 @@ private fun UtilityIcon(
     /** A small dot under the glyph while the mode is on (shuffle, repeat), as drawn. */
     dot: Boolean = false,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val sinkState = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = if (pressed) {
+            spring(dampingRatio = 1f, stiffness = 1200f)
+        } else {
+            spring(dampingRatio = 0.55f, stiffness = 520f)
+        },
+        label = "utility-sink",
+    )
+    val dotState = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (dot && active) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 600f),
+        label = "utility-dot",
+    )
     Box(
         modifier = Modifier
             .size(touchWidth, touchHeight)
             .clip(ChipShape)
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         FillableIcon(
@@ -1928,13 +1995,25 @@ private fun UtilityIcon(
             active = active,
             contentDescription = contentDescription,
             tint = if (active) activeTint else rememberPlayerInk().copy(alpha = 0.64f),
-            modifier = Modifier.size(glyphSize),
+            modifier = Modifier
+                .size(glyphSize)
+                .graphicsLayer {
+                    val s = sinkState.value
+                    scaleX = s
+                    scaleY = s
+                },
         )
-        if (dot && active) {
+        if (dot) {
             Box(
                 Modifier
                     .offset(y = 30.dp)
                     .size(designUnit() * 8f)
+                    .graphicsLayer {
+                        val p = dotState.value
+                        scaleX = p
+                        scaleY = p
+                        alpha = p.coerceIn(0f, 1f)
+                    }
                     .background(activeTint, CircleShape),
             )
         }

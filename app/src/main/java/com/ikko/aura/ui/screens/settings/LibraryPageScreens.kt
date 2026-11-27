@@ -50,6 +50,7 @@ import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.heroRipple
 import com.ikko.aura.ui.components.heroRise
+import com.ikko.aura.ui.components.pressScale
 import com.ikko.aura.ui.components.rememberPlayerAccent
 import com.ikko.aura.ui.screens.library.AlbumGridCell
 import com.ikko.aura.ui.screens.library.LibraryListRow
@@ -196,7 +197,7 @@ private fun GenresPage(navController: NavHostController, playerViewModel: Player
 private fun GenreRow(name: String, count: Int, onClick: () -> Unit) {
     val u = designUnit()
     val ink = rememberListInk()
-    Box(Modifier.fillMaxWidth().height(u * 138f).combinedClickable(onClick = onClick)) {
+    Box(Modifier.fillMaxWidth().height(u * 138f).pressScale(0.98f).combinedClickable(onClick = onClick)) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(u * 28f)) {
             Text(
                 name, color = ink.title, fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
@@ -223,6 +224,7 @@ private fun GenrePage(name: String, navController: NavHostController, playerView
     }
     val u = designUnit()
     val pageKey = rememberSettingsPageKey()
+    val hero = LocalHero.current
     val accent = rememberPlayerAccent()
     val nowPlayingId by remember(playerViewModel) {
         playerViewModel.uiState.map { it.currentTrack?.id }.distinctUntilChanged()
@@ -251,8 +253,16 @@ private fun GenrePage(name: String, navController: NavHostController, playerView
                                 coverUri = track.artworkUri, coverKey = track.albumId.toString(), coverDescription = track.album,
                                 title = track.title, subtitle = track.artist, trailingText = null,
                                 playing = track.id == nowPlayingId, accent = accent, compact = false,
-                                onClick = { playerViewModel.playQueue(tracks, index) },
-                                onLongClick = { menu.show(track) },
+                                onClick = {
+                                    if (hero.phase != com.ikko.aura.ui.components.HeroPhase.Closing) {
+                                        playerViewModel.playQueue(tracks, index)
+                                    }
+                                },
+                                onLongClick = {
+                                    if (hero.phase != com.ikko.aura.ui.components.HeroPhase.Closing) {
+                                        menu.show(track)
+                                    }
+                                },
                             )
                         }
                     }
