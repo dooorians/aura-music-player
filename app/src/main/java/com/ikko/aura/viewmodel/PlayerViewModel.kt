@@ -1142,14 +1142,11 @@ class PlayerViewModel @Inject constructor(
         // cache when the track was made ahead, else on the spot, off the main thread); what waits for the track to hold still is the rest,
         // the notification's cover, and the neighbours' palettes.
         paletteJob?.cancel()
+        val ready = cachedPalette(track)
         paletteJob = viewModelScope.launch {
-            // Brief settle delay and wait while the finger is actively scrolling so tapping a track
-            // then scrolling doesn't run Palette, EctoMesh color crossfades, HomeRotation, or notification IPCs mid-scroll.
-            delay(140)
-            while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 260L) {
-                delay(100)
-            }
-            val ready = cachedPalette(track)
+            // From the cache this does not suspend: the colours are in the state before the frame is drawn. They are never held back for a
+            // finger on the screen: the tap on "next" is itself a touch, and the player showed the new cover under the old song's colours
+            // for half a second.
             var bitmap: Bitmap? = null
             val palette = ready ?: run {
                 // Keyed by album and loaded small (the backdrop's own cache entry).

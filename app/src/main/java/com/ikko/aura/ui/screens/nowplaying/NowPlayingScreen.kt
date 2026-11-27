@@ -83,7 +83,6 @@ import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.snapshotFlow
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.sync.withPermit
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.withFrameNanos
@@ -1397,19 +1396,12 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
         androidx.compose.runtime.snapshotFlow { tracks }.conflate().collect { (_, _, ahead) ->
             // Together, and without waiting for them: a picture takes 80 to 100 ms to make, and a run of skips asks for more than one in that time (and
             // for the one after them before these are done).
-            // Launched together, so a run of skips asks for each at once, but baked one at a time: several full-screen bakes at once took the cores
-            // a skip's own frames need.
             ahead.forEach { track ->
-                if (groundCache.get(track.albumId.toString()) == null) launch {
-                    groundWarmGate.withPermit { loadGround(context, track, metrics.widthPixels, metrics.heightPixels) }
-                }
+                if (groundCache.get(track.albumId.toString()) == null) launch { loadGround(context, track, metrics.widthPixels, metrics.heightPixels) }
             }
         }
     }
 }
-
-/** The pictures made ahead are made one at a time. */
-private val groundWarmGate = kotlinx.coroutines.sync.Semaphore(1)
 
 /** The last few pictures, by album: the next one made ahead, and the ones just left, so going back is free. */
 private val groundCache = object {
