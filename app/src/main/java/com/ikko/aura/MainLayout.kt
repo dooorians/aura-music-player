@@ -1631,8 +1631,10 @@ fun MainLayout() {
                         .fillMaxSize()
                         // Not placed while a page is over it: placed, its controls (invisible) would take the page's taps.
                         .layout { measurable, constraints ->
-                            val placeable = measurable.measure(constraints)
                             val visible = !playerLeavingSideways || playerSidewaysShows
+                            // Hidden under a page, it is not measured either: it was, on every song change, for nothing shown.
+                            if (!visible) return@layout layout(0, 0) {}
+                            val placeable = measurable.measure(constraints)
                             if (visible) {
                                 layout(placeable.width, placeable.height) {
                                     placeable.place(0, 0)

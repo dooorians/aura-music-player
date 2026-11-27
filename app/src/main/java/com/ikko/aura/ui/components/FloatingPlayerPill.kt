@@ -289,6 +289,8 @@ fun FloatingPlayerPill(
             ) {
                 AnimatedContent(
                     targetState = queueIndex to track,
+                    // A new place in the queue or another song cross-fades; the same song with fresher details (a like, a cover) does not.
+                    contentKey = { (i, t) -> i to t.id },
                     transitionSpec = {
                         (fadeIn(tween(150)) togetherWith fadeOut(tween(150)))
                             .using(SizeTransform(clip = false) { _, _ -> snap() })
@@ -311,6 +313,7 @@ fun FloatingPlayerPill(
             // Middle: Title + Artist right next to the album cover
             AnimatedContent(
                 targetState = queueIndex to track,
+                contentKey = { (i, t) -> i to t.id },
                 transitionSpec = {
                     (fadeIn(tween(150)) togetherWith fadeOut(tween(150)))
                         .using(SizeTransform(clip = false) { _, _ -> snap() })

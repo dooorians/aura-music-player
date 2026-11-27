@@ -83,6 +83,7 @@ import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.snapshotFlow
 import androidx.activity.compose.BackHandler
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.withPermit
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.withFrameNanos
@@ -615,6 +616,8 @@ fun NowPlayingScreen(
         Modifier
             .fillMaxSize()
             .layout { measurable, constraints ->
+                // Closed and already warm, it is neither placed nor measured: what changes in it while it is away (a song change) is measured once, when it opens.
+                if (!activeState.value && warmedUp) return@layout layout(0, 0) {}
                 val placeable = measurable.measure(constraints)
                 if (activeState.value || !warmedUp) {
                     layout(placeable.width, placeable.height) {
@@ -962,9 +965,15 @@ fun NowPlayingScreen(
                     .blockTouchesBehind(queue.open || lyrics.open)
                     .offset(y = TRANSPORT_EXTRA)
                     .graphicsLayer {
-                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
                         // They leave with the queue's own progress: faded out, and sunk a little towards the buttons (and the same way for the lyrics' full screen).
-                        alpha = heroState.playerUiAlpha() * (1f - queue.progress) * (1f - fullP.value)
+                        val a = heroState.playerUiAlpha() * (1f - queue.progress) * (1f - fullP.value)
+                        alpha = a
+                        // Offscreen only while partly faded, where the bar and its text must fade as one; whole or gone, the extra buffer drew the same.
+                        compositingStrategy = if (a > 0.001f && a < 0.999f) {
+                            androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                        } else {
+                            androidx.compose.ui.graphics.CompositingStrategy.Auto
+                        }
                         translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx() + fullP.value * LYRICS_FULL_DROP.toPx()
                     },
             ) {
@@ -1154,6 +1163,8 @@ private suspend fun ensureBlurred(picture: GroundPicture) {
  */
 @androidx.compose.runtime.Stable
 private class GroundPicture(val baked: androidx.compose.ui.graphics.ImageBitmap) {
+    /** Which picture this is, for [GroundBackdrop.version]: every picture made has a number of its own. */
+    val serial: Int = groundSerials.incrementAndGet() and Int.MAX_VALUE
     /**
      * The picture a tenth of its size and blurred (see [ensureBlurred]); null until it is made. State, so that what draws it is redrawn
      * the moment it arrives: a picture that came in while the queue was up stayed sharp until something else moved.
@@ -1168,6 +1179,17 @@ private class GroundBackdrop(
     private val blur: () -> Float = { 0f },
 ) : com.ikko.aura.ui.components.backdrop.Backdrop {
     override val isCoordinatesDependent: Boolean = true
+
+    /**
+     * Another number only when what is drawn changes (another picture, its blurred twin arriving, the blur moving by a step of alpha): with none,
+     * every glass button over the player recorded and blurred the ground again on every frame it drew, for the very same picture. A move of the
+     * button itself is seen by the glass on its own (it records again when it is placed elsewhere).
+     */
+    override val version: Int
+        get() {
+            val shown = picture.value ?: return groundBackdropVersion(0, false, 0f)
+            return groundBackdropVersion(shown.serial, shown.blurred != null, blur())
+        }
 
     override fun androidx.compose.ui.graphics.drawscope.DrawScope.drawBackdrop(
         density: androidx.compose.ui.unit.Density,
@@ -1190,6 +1212,19 @@ private class GroundBackdrop(
             )
         }
     }
+}
+
+/** Numbers the ground pictures, for [GroundPicture.serial]. */
+private val groundSerials = java.util.concurrent.atomic.AtomicInteger(0)
+
+/**
+ * What the ground backdrop draws, as one number: the picture, and how much of its blurred twin is laid over it, counted in the steps of alpha a
+ * paint has (finer steps draw the same). Without the twin, or at no blur, the twin is not drawn and counts for nothing. Never negative, so never
+ * [com.ikko.aura.ui.components.backdrop.BackdropRecording.UNKNOWN].
+ */
+internal fun groundBackdropVersion(serial: Int, blurredReady: Boolean, blur: Float): Int {
+    val level = if (blurredReady && blur > 0f) kotlin.math.round(blur.coerceAtMost(1f) * 255f).toInt() + 1 else 0
+    return ((serial shl 9) or level) and Int.MAX_VALUE
 }
 
 /** One bake per record whoever asks: the player, for its next song, and the warmer ask for the same picture at the same moment. */
@@ -1228,6 +1263,8 @@ private fun bakeGround(art: android.graphics.Bitmap?, cover: android.graphics.Bi
     // The aurora, over the whole screen, at its natural softness (it is a 64 px field drawn up smoothly).
     val aurora = stillAurora(art)
     canvas.drawBitmap(aurora, null, android.graphics.Rect(0, 0, w, h), smooth)
+    // Drawn into the ground, it is not needed again: its pixels are given back now rather than at the next collection.
+    aurora.recycle()
     // A little deeper towards the foot, for the white type and the controls.
     val veil = android.graphics.Paint().apply {
         shader = android.graphics.LinearGradient(
@@ -1360,12 +1397,19 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
         androidx.compose.runtime.snapshotFlow { tracks }.conflate().collect { (_, _, ahead) ->
             // Together, and without waiting for them: a picture takes 80 to 100 ms to make, and a run of skips asks for more than one in that time (and
             // for the one after them before these are done).
+            // Launched together, so a run of skips asks for each at once, but baked one at a time: several full-screen bakes at once took the cores
+            // a skip's own frames need.
             ahead.forEach { track ->
-                if (groundCache.get(track.albumId.toString()) == null) launch { loadGround(context, track, metrics.widthPixels, metrics.heightPixels) }
+                if (groundCache.get(track.albumId.toString()) == null) launch {
+                    groundWarmGate.withPermit { loadGround(context, track, metrics.widthPixels, metrics.heightPixels) }
+                }
             }
         }
     }
 }
+
+/** The pictures made ahead are made one at a time. */
+private val groundWarmGate = kotlinx.coroutines.sync.Semaphore(1)
 
 /** The last few pictures, by album: the next one made ahead, and the ones just left, so going back is free. */
 private val groundCache = object {
@@ -1399,10 +1443,10 @@ private const val GROUND_TRIM_DELAY_MS = 3_000L
 private const val GROUND_KEPT_CLOSED = 3
 
 /** How many songs, on each side of this one (next, previous), have their picture made while the player is open. */
-private const val GROUND_AHEAD = 8
+internal const val GROUND_AHEAD = 3
 
 /** How many pictures are kept: those of both sides, this one, and a spare. */
-private const val GROUND_KEPT = 2 * GROUND_AHEAD + 3
+internal const val GROUND_KEPT = 2 * GROUND_AHEAD + 3
 
 /** [first] and [second] taken one after the other, so the nearest of both come first. */
 private fun <T> interleaved(first: List<T>, second: List<T>): List<T> =
@@ -1792,7 +1836,8 @@ private fun RowScope.TransportTile(
 
 
 /** The dark wash under the player's frosted buttons: the record's flat colour, taken darker, at about a third. */
-private val LocalPlayerGlassTint = androidx.compose.runtime.staticCompositionLocalOf { Color(0x52081824) }
+// Not static: a static local recomposed the whole player under it at each change of record; this one, only the glass that reads it.
+private val LocalPlayerGlassTint = androidx.compose.runtime.compositionLocalOf { Color(0x52081824) }
 
 /** The ground picture now showing, so the two round buttons can look through to a blurred piece of it. */
 private val LocalGroundPicture = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<GroundPicture?>?> { null }
