@@ -1,5 +1,6 @@
 package com.ikko.aura.ui.screens.nowplaying
 
+import androidx.compose.ui.draw.drawWithCache
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -516,29 +517,28 @@ internal fun Modifier.fadingEdges(
         compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
         alpha = fadeAlpha()
     }
-    .drawWithContent {
-        drawContent()
+    // The two masks are made when the size or the foot's fade changes, not on every frame the list draws (it draws on every frame of a scroll).
+    .drawWithCache {
         val fadeTop = top.toPx()
         val fadeBottom = bottom.toPx() * bottomScale().coerceIn(0.2f, 1f)
         // Not a straight ramp: all but clear over the first half, so that what shows of the row above the first one (in the room the list leaves) is faint,
         // and whole again at the end of it, where the first row stands.
-        drawRect(
-            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                0f to Color.Transparent,
-                0.5f to Color.Black.copy(alpha = 0.06f),
-                0.8f to Color.Black.copy(alpha = 0.45f),
-                1f to Color.Black,
-                startY = 0f,
-                endY = fadeTop,
-            ),
-            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        val topMask = androidx.compose.ui.graphics.Brush.verticalGradient(
+            0f to Color.Transparent,
+            0.5f to Color.Black.copy(alpha = 0.06f),
+            0.8f to Color.Black.copy(alpha = 0.45f),
+            1f to Color.Black,
+            startY = 0f,
+            endY = fadeTop,
         )
-        drawRect(
-            brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                colors = listOf(Color.Black, Color.Transparent),
-                startY = size.height - fadeBottom,
-                endY = size.height,
-            ),
-            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        val bottomMask = androidx.compose.ui.graphics.Brush.verticalGradient(
+            colors = listOf(Color.Black, Color.Transparent),
+            startY = size.height - fadeBottom,
+            endY = size.height,
         )
+        onDrawWithContent {
+            drawContent()
+            drawRect(brush = topMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+            drawRect(brush = bottomMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+        }
     }

@@ -517,6 +517,9 @@ private fun LyricsList(
                 val isActive by remember(index) { derivedStateOf { sungIndex.intValue == index } }
                 val behind = if (run.delta >= 0f) index - leadIndex.intValue else leadIndex.intValue - index
                 val staggerDelay = behind.coerceIn(0, STAGGER_STEPS) * STAGGER_FRACTION * run.durationMs
+                // The row's blur of the last frame, kept while its radius is exactly the same (most frames: only the rows next to the one sung move).
+                val blurSlot = remember { arrayOfNulls<BlurEffect>(1) }
+                val blurSlotPx = remember { floatArrayOf(Float.NaN) }
                 val rowEffects = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
@@ -533,7 +536,8 @@ private fun LyricsList(
                         val blurDp = blurAt(distance) * (1f - mix) * (1f - (index - focus.value).coerceIn(0f, 1f))
                         renderEffect = if (blurDp > 0.05f) {
                             val px = blurDp * density.density
-                            BlurEffect(px, px, TileMode.Decal)
+                            blurSlot[0]?.takeIf { blurSlotPx[0] == px }
+                                ?: BlurEffect(px, px, TileMode.Decal).also { blurSlot[0] = it; blurSlotPx[0] = px }
                         } else {
                             null
                         }

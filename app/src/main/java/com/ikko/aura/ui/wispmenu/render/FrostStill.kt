@@ -60,11 +60,14 @@ internal object FrostStill {
     try {
       PixelCopy.request(window, copy, { result ->
         if (result != PixelCopy.SUCCESS) {
+          copy.recycle()
           done(null)
           return@request
         }
         worker.execute {
           val frost = runCatching { process(copy, density) }.getOrNull()
+          // The copy is read once, into the frost: its pixels are given back now rather than at the next collection.
+          copy.recycle()
           main.post { done(frost) }
         }
       }, main)

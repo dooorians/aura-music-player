@@ -1,5 +1,6 @@
 package com.ikko.aura.ui.components
 
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
@@ -85,7 +86,8 @@ fun rememberLiveLyricClock(
 ): MutableLongState {
     val clock = remember { mutableLongStateOf(livePosition() + leadMs) }
     val read = androidx.compose.runtime.rememberUpdatedState(livePosition)
-    LaunchedEffect(isPlaying, active) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(isPlaying, active, lifecycle) {
         clock.longValue = read.value() + leadMs
         if (!active) return@LaunchedEffect
         if (isPlaying) {
@@ -98,9 +100,13 @@ fun rememberLiveLyricClock(
                 clock.longValue = last
             }
         } else {
-            while (true) {
-                kotlinx.coroutines.delay(PAUSED_POLL_MS)
-                clock.longValue = read.value() + leadMs
+            // Only while the app is in front: in the background nobody sees the page, and the loop woke the process eight times a second for
+            // the whole pause. Back in front it reads the position at once, before its first wait.
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                while (true) {
+                    clock.longValue = read.value() + leadMs
+                    kotlinx.coroutines.delay(PAUSED_POLL_MS)
+                }
             }
         }
     }
@@ -222,7 +228,9 @@ fun SweepLyricLine(
                     )
                     onDrawWithContent {
                     val result = layout ?: return@onDrawWithContent
-                    val revealed = line.revealedChars(positionProvider())
+                    // Read once per frame: the sweep and the bloom below are at the same moment of the song.
+                    val pos = positionProvider()
+                    val revealed = line.revealedChars(pos)
                     if (revealed <= 0f) return@onDrawWithContent
 
                     var head = Offset.Unspecified
@@ -239,8 +247,9 @@ fun SweepLyricLine(
                             if (plain) {
                                 horizontalAtSpans(result, revealed, row, spans)
                             } else {
-                                head = Offset(horizontalAt(result, revealed, start, end), (top + bottom) / 2f)
-                                horizontalAt(result, revealed, start, end)
+                                val hx = horizontalAt(result, revealed, start, end)
+                                head = Offset(hx, (top + bottom) / 2f)
+                                hx
                             }
                         }
                         clipRect(left, top, right, bottom) { this@onDrawWithContent.drawContent() }
@@ -262,7 +271,7 @@ fun SweepLyricLine(
                     // word rattled off in a tenth of one barely registers, which is the
                     // difference between light that belongs to the singing and a lamp
                     // dragged along under the text.
-                    val glow = if (plain) 0f else line.glowIntensity(positionProvider())
+                    val glow = if (plain) 0f else line.glowIntensity(pos)
                     if (glow > 0.01f && head != Offset.Unspecified) {
                         translate(head.x, head.y) {
                             drawCircle(brush = glowBrush, radius = glowRadius, center = Offset.Zero, alpha = glow)

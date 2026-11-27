@@ -87,11 +87,9 @@ data class LyricLine(
      */
     fun revealedChars(positionMs: Long): Float {
         if (words.isEmpty()) return if (positionMs >= timeMs) text.length.toFloat() else 0f
-        var offset = 0
+        val starts = wordStarts
         words.forEachIndexed { index, word ->
-            // Where this word sits in [text]. Built by walking rather than
-            // searching, so a word repeated in the line still lines up.
-            val start = text.indexOf(word.text, offset).takeIf { it >= 0 } ?: offset
+            val start = starts[index]
             val end = start + word.text.length
             if (positionMs < word.startMs) return start.toFloat()
             if (positionMs < word.endMs) {
@@ -104,14 +102,39 @@ data class LyricLine(
             // on the word's last letter.
             val next = words.getOrNull(index + 1)
             if (next != null && positionMs < next.startMs) {
-                val gapStart = text.indexOf(next.text, end).takeIf { it >= 0 } ?: end
+                val gapStart = nextWordAfter[index]
                 val pause = (next.startMs - word.endMs).coerceAtLeast(1L)
                 val through = (positionMs - word.endMs).toFloat() / pause
                 return end + through * (gapStart - end)
             }
-            offset = end
         }
         return text.length.toFloat()
+    }
+
+    /**
+     * Where each word sits in [text]. Built by walking rather than searching, so a word repeated in the line still lines up; a word not
+     * found sits where the one before ended. Worked out once per line: the sweep asked for it with two string searches per word on every
+     * frame it drew.
+     */
+    internal val wordStarts: IntArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val out = IntArray(words.size)
+        var offset = 0
+        words.forEachIndexed { i, word ->
+            val start = text.indexOf(word.text, offset).takeIf { it >= 0 } ?: offset
+            out[i] = start
+            offset = start + word.text.length
+        }
+        out
+    }
+
+    /** For each word, where the next one is found from this one's end on (or this one's end): how far the gap between them fills. */
+    private val nextWordAfter: IntArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val starts = wordStarts
+        IntArray(words.size) { i ->
+            val end = starts[i] + words[i].text.length
+            val next = words.getOrNull(i + 1) ?: return@IntArray end
+            text.indexOf(next.text, end).takeIf { it >= 0 } ?: end
+        }
     }
 
     /**

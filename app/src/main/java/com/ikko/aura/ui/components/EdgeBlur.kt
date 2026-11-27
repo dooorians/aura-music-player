@@ -130,6 +130,13 @@ private class EdgeBlurNode(var start: () -> Float, var end: () -> Float) : Modif
     private var startBand: GraphicsLayer? = null
     private var endBand: GraphicsLayer? = null
 
+    // The effects and fades of the last frame, kept while what makes them is the same: at rest (both ends at 1, or a row that does not move)
+    // a new chain of two shader effects and two gradients was made for every frame the row drew, for the very same picture.
+    private val startEffect = EffectSlot()
+    private val endEffect = EffectSlot()
+    private val startFade = FadeSlot()
+    private val endFade = FadeSlot()
+
     override fun onDetach() {
         val context = requireGraphicsContext()
         listOfNotNull(row, startBand, endBand).forEach(context::releaseGraphicsLayer)
@@ -157,41 +164,73 @@ private class EdgeBlurNode(var start: () -> Float, var end: () -> Float) : Modif
 
         if (s > EPSILON) {
             val radius = EDGE_BLUR_RADIUS_DP.dp.toPx() * s
-            val effect = EdgeBlurShaders.effect(radius, band, edgeX = 0f, inward = 1f)
+            val effect = startEffect.get(radius, band, edgeX = 0f, inward = 1f)
             if (effect != null) {
                 val b = startBand ?: context.createGraphicsLayer().also { startBand = it }
                 b.record(IntSize(layerWidth, height)) { drawLayer(r) }
-                b.renderEffect = effect.asComposeRenderEffect()
+                if (b.renderEffect !== effect) b.renderEffect = effect
                 drawRect(Color.Transparent, size = Size(band, size.height), blendMode = BlendMode.Clear)
                 clipRect(right = band) { drawLayer(b) }
             }
-            fade(0f, band, 1f - (1f - EDGE_FADE_TO) * s, fromLeft = true)
+            fade(0f, band, 1f - (1f - EDGE_FADE_TO) * s, fromLeft = true, startFade)
         }
         if (e > EPSILON) {
             val radius = EDGE_BLUR_RADIUS_DP.dp.toPx() * e
             val left = size.width - layerWidth
-            val effect = EdgeBlurShaders.effect(radius, band, edgeX = layerWidth.toFloat(), inward = -1f)
+            val effect = endEffect.get(radius, band, edgeX = layerWidth.toFloat(), inward = -1f)
             if (effect != null) {
                 val b = endBand ?: context.createGraphicsLayer().also { endBand = it }
                 b.record(IntSize(layerWidth, height)) { translate(-left, 0f) { drawLayer(r) } }
-                b.renderEffect = effect.asComposeRenderEffect()
+                if (b.renderEffect !== effect) b.renderEffect = effect
                 val bandLeft = size.width - band
                 drawRect(Color.Transparent, topLeft = Offset(bandLeft, 0f), size = Size(band, size.height), blendMode = BlendMode.Clear)
                 clipRect(left = bandLeft) { translate(left, 0f) { drawLayer(b) } }
             }
-            fade(size.width - band, band, 1f - (1f - EDGE_FADE_TO) * e, fromLeft = false)
+            fade(size.width - band, band, 1f - (1f - EDGE_FADE_TO) * e, fromLeft = false, endFade)
         }
     }
 }
 
-/** Fades the band from [edgeAlpha] at the outer edge to fully kept [band] further in. */
-private fun ContentDrawScope.fade(x: Float, band: Float, edgeAlpha: Float, fromLeft: Boolean) {
-    val outer = Color.Black.copy(alpha = edgeAlpha)
-    val brush = if (fromLeft) {
-        Brush.horizontalGradient(0f to outer, 1f to Color.Black, startX = x, endX = x + band)
-    } else {
-        Brush.horizontalGradient(0f to Color.Black, 1f to outer, startX = x, endX = x + band)
+/** The effect of one end, made again only when one of the numbers it is made from changes (compared exactly: the same numbers, the same picture). */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class EffectSlot {
+    private var radius = Float.NaN
+    private var band = Float.NaN
+    private var edgeX = Float.NaN
+    private var inward = Float.NaN
+    private var effect: androidx.compose.ui.graphics.RenderEffect? = null
+
+    fun get(radius: Float, band: Float, edgeX: Float, inward: Float): androidx.compose.ui.graphics.RenderEffect? {
+        if (effect != null && radius == this.radius && band == this.band && edgeX == this.edgeX && inward == this.inward) return effect
+        effect = EdgeBlurShaders.effect(radius, band, edgeX, inward)?.asComposeRenderEffect()
+        this.radius = radius; this.band = band; this.edgeX = edgeX; this.inward = inward
+        return effect
     }
+}
+
+/** The fade of one end, made again only when where it is or how deep it goes changes. */
+private class FadeSlot {
+    private var x = Float.NaN
+    private var band = Float.NaN
+    private var edgeAlpha = Float.NaN
+    private var brush: Brush? = null
+
+    fun get(x: Float, band: Float, edgeAlpha: Float, fromLeft: Boolean): Brush {
+        brush?.let { if (x == this.x && band == this.band && edgeAlpha == this.edgeAlpha) return it }
+        val outer = Color.Black.copy(alpha = edgeAlpha)
+        val made = if (fromLeft) {
+            Brush.horizontalGradient(0f to outer, 1f to Color.Black, startX = x, endX = x + band)
+        } else {
+            Brush.horizontalGradient(0f to Color.Black, 1f to outer, startX = x, endX = x + band)
+        }
+        this.x = x; this.band = band; this.edgeAlpha = edgeAlpha; brush = made
+        return made
+    }
+}
+
+/** Fades the band from [edgeAlpha] at the outer edge to fully kept [band] further in. */
+private fun ContentDrawScope.fade(x: Float, band: Float, edgeAlpha: Float, fromLeft: Boolean, slot: FadeSlot = FadeSlot()) {
+    val brush = slot.get(x, band, edgeAlpha, fromLeft)
     drawRect(brush, topLeft = Offset(x, 0f), size = Size(band, size.height), blendMode = BlendMode.DstIn)
 }
 
