@@ -30,10 +30,12 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import com.ikko.aura.util.coalesced
+import com.ikko.aura.util.runCatchingCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.async
@@ -168,7 +170,10 @@ class HomeWidgetsViewModel @Inject constructor(
     private val auxData = MutableStateFlow(AuxHomeData())
     private val startupReady = MutableStateFlow(false)
 
-    private val initialUiState: ForYouUiState? = poolsCache.readUiSnapshot()?.let { snap ->
+    /** Loaded asynchronously on [Dispatchers.IO] in [init] so frame 0/1 never blocks Main thread on disk/JSON I/O. */
+    private val snapshotUiState = MutableStateFlow<ForYouUiState?>(null)
+
+    private fun buildSnapshotUiState(snap: com.ikko.aura.data.home.HomePoolsCache.UiSnapshot): ForYouUiState? =
         if (snap.resumeAlbums.isEmpty() || snap.cards.isEmpty() || snap.sections.isEmpty()) null
         else ForYouUiState(
             loaded = true,
@@ -193,15 +198,31 @@ class HomeWidgetsViewModel @Inject constructor(
             },
             sections = snap.sections,
         )
-    }
 
-    /** The rows of Home once they have settled for this session; starts null so frame 0 shows [initialUiState] and startup arranges fresh rows with [rotationSeed]. */
+    /** Cache for [com.ikko.aura.data.home.HomeRotation.arrange] so playback-volatile updates never recompute settled sections. */
+    private val rotationCache = com.ikko.aura.data.home.HomeRotationCache()
+
+    private class LibraryIndex(
+        val tracks: List<Track>,
+        val albums: List<Album>,
+        val ytmDownloads: List<String>,
+        val kept: List<Track>,
+        val allTracks: List<Track>,
+        val allAlbums: List<Album>,
+        val byId: Map<String, Track>,
+        val keptById: Map<String, Track>,
+        val tracksByAlbum: Map<Long, List<Track>>,
+        val albumsById: Map<Long, Album>,
+        val allTracksAndKeptById: Map<String, Track>,
+    )
+
+    /** The rows of Home once they have settled for this session; starts null so startup arranges fresh rows with [rotationSeed]. */
     private val sectionsHeld = MutableStateFlow<List<com.ikko.aura.data.home.HomeSection>?>(null)
     private val sectionsSettled = MutableStateFlow(false)
     private var freezeJob: kotlinx.coroutines.Job? = null
 
     /** The carousels as the listener first saw them: what is played meanwhile does not move them (see [refreshCarousels]). */
-    private val frozenCarousels = MutableStateFlow<ForYouUiState?>(initialUiState)
+    private val frozenCarousels = MutableStateFlow<ForYouUiState?>(null)
 
     /** Albums of the sources that were found to open (a page that loads, songs that play): the only ones that may be offered or take a place. */
     private val opened: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet<String>())
@@ -222,8 +243,11 @@ class HomeWidgetsViewModel @Inject constructor(
             }.getOrNull()
             if (id == null) {
                 autoPlaylistAsked.remove(key)
-            } else if (auxData.value.autoPlaylistIds[key] != id) {
-                auxData.value = auxData.value.copy(autoPlaylistIds = auxData.value.autoPlaylistIds + (key to id))
+            } else {
+                auxData.update { cur ->
+                    if (cur.autoPlaylistIds[key] == id) cur
+                    else cur.copy(autoPlaylistIds = cur.autoPlaylistIds + (key to id))
+                }
             }
         }
     }
@@ -328,7 +352,7 @@ class HomeWidgetsViewModel @Inject constructor(
                     }
 
                     val mergedCharts = chartsJob.await()
-                    if (mergedCharts.isNotEmpty()) chartAlbums.value = chartAlbums.value + mergedCharts
+                    if (mergedCharts.isNotEmpty()) chartAlbums.update { it + mergedCharts }
 
                     val mergedChosen = chosenPoolJob.await()
                     if (mergedChosen.isNotEmpty()) chosenAlbums.value = mergedChosen
@@ -345,14 +369,19 @@ class HomeWidgetsViewModel @Inject constructor(
                         map
                     }
 
-                    auxData.value = AuxHomeData(
-                        knownStreams = knownStreamsJob.await(),
-                        listenRows = listensJob.await(),
-                        tasteTags = tasteTags,
-                        autoPlaylistIds = autoIdsJob.await(),
-                        slowBpms = snap.slowBpms,
-                        relatedArtistKeys = snap.relatedArtistKeys,
-                    )
+                    val knownStreams = knownStreamsJob.await()
+                    val listenRows = listensJob.await()
+                    val autoIds = autoIdsJob.await()
+                    auxData.update { cur ->
+                        cur.copy(
+                            knownStreams = knownStreams,
+                            listenRows = listenRows,
+                            tasteTags = tasteTags,
+                            autoPlaylistIds = cur.autoPlaylistIds + autoIds,
+                            slowBpms = snap.slowBpms,
+                            relatedArtistKeys = cur.relatedArtistKeys + snap.relatedArtistKeys,
+                        )
+                    }
                 }
             }
             sectionsSettled.value = true
@@ -361,7 +390,8 @@ class HomeWidgetsViewModel @Inject constructor(
             // Keep knownStreams live in the background as new streamed songs are played.
             launch {
                 ytmLibrary.observeKnown().collect { list ->
-                    auxData.value = auxData.value.copy(knownStreams = list.associateBy { it.id })
+                    val map = list.associateBy { it.id }
+                    auxData.update { it.copy(knownStreams = map) }
                 }
             }
             // Refresh tasteTags and slowBpms in the background after the first frame is drawn.
@@ -376,7 +406,7 @@ class HomeWidgetsViewModel @Inject constructor(
                 val localTrackIds = repository.tracks.value.filter { !YtmLibrary.isStreamed(it) }.map { it.id }
                 val sound = runCatching { acoustics.of(localTrackIds) }.getOrDefault(emptyMap())
                     .mapNotNull { (k, v) -> v.bpm.takeIf { it > 0.0 }?.let { k to it } }.toMap()
-                auxData.value = auxData.value.copy(tasteTags = tasteTags, slowBpms = sound)
+                auxData.update { it.copy(tasteTags = tasteTags, slowBpms = sound) }
                 persistPools()
             }
         }
@@ -385,9 +415,18 @@ class HomeWidgetsViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             com.ikko.aura.startup.FirstFrame.await()
             startupReady.first { it }
-            for (id in CHART_GENRES) {
-                val albums = runCatching { deezer.chartAlbums(id) }.getOrDefault(emptyList())
-                if (albums.isNotEmpty()) chartAlbums.value = chartAlbums.value + (id to albums)
+            val gate = kotlinx.coroutines.sync.Semaphore(4)
+            val fetched = kotlinx.coroutines.coroutineScope {
+                CHART_GENRES.map { id ->
+                    async {
+                        gate.withPermit {
+                            id to runCatchingCancellable { deezer.chartAlbums(id) }.getOrDefault(emptyList())
+                        }
+                    }
+                }.awaitAll()
+            }.filter { it.second.isNotEmpty() }.toMap()
+            if (fetched.isNotEmpty()) {
+                chartAlbums.update { it + fetched }
             }
             chartsDone.value = true
             persistPools()
@@ -412,7 +451,7 @@ class HomeWidgetsViewModel @Inject constructor(
                 }.awaitAll().flatten()
             }
             if (batchAlbums.isNotEmpty()) {
-                chosenAlbums.value = (chosenAlbums.value + batchAlbums).distinctBy { "${it.id}:${it.title}:${it.artist}" }
+                chosenAlbums.update { cur -> (cur + batchAlbums).distinctBy { "${it.id}:${it.title}:${it.artist}" } }
             }
             chosenDone.value = true
             persistPools()
@@ -489,7 +528,7 @@ class HomeWidgetsViewModel @Inject constructor(
                     }
                 }.awaitAll().flatten()
             }
-            if (albums.isNotEmpty()) chosenAlbums.value = (albums + chosenAlbums.value).distinctBy { "${it.id}:${it.title}:${it.artist}" }.take(MAX_CHOSEN_ALBUMS)
+            if (albums.isNotEmpty()) chosenAlbums.update { cur -> (albums + cur).distinctBy { "${it.id}:${it.title}:${it.artist}" }.take(MAX_CHOSEN_ALBUMS) }
             fetchTags(batch.map { it.name })
         }
         // Ensure related-artist expansion covers every distinct scene/style the listener likes, plus rotated seeds.
@@ -509,20 +548,28 @@ class HomeWidgetsViewModel @Inject constructor(
                 allProfiles.drop(RELATED_ANCHORS).sortedBy { ((it.id * 2_654_435_761L) xor seed).hashCode() }
             ).distinctBy { it.id }.take(RELATED_FROM)
         val known = (done + allPlayed.map { it.artistKey } + blocked).toHashSet()
-        val related = seeds.flatMap { s -> runCatching { gate.withPermit { deezer.getRelatedArtists(s.id, RELATED_PER_ARTIST) } }.getOrDefault(emptyList()) }
+        val related = kotlinx.coroutines.coroutineScope {
+            seeds.map { s ->
+                async {
+                    gate.withPermit {
+                        runCatchingCancellable { deezer.getRelatedArtists(s.id, RELATED_PER_ARTIST) }.getOrDefault(emptyList())
+                    }
+                }
+            }.awaitAll().flatten()
+        }
             .distinctBy { it.id }
             .filter { com.ikko.aura.reco.ArtistNames.primaryKey(it.name).let { k -> k.isNotEmpty() && k !in known } }
             .sortedBy { ((it.id * 2_654_435_761L) xor seed).hashCode() }
             .take(RELATED_ARTISTS_ASKED)
         if (related.isNotEmpty()) {
             val relKeys = related.mapTo(HashSet()) { com.ikko.aura.reco.ArtistNames.primaryKey(it.name) }
-            auxData.value = auxData.value.copy(relatedArtistKeys = auxData.value.relatedArtistKeys + relKeys)
+            auxData.update { it.copy(relatedArtistKeys = it.relatedArtistKeys + relKeys) }
         }
         related.chunked(STOCK_BATCH).forEach { batch ->
             val albums = kotlinx.coroutines.coroutineScope {
                 batch.map { p -> async { gate.withPermit { runCatching { deezer.artistAlbumsWithCovers(p.id, p.name, limit = RELATED_ALBUMS) }.getOrDefault(emptyList()) } } }.awaitAll().flatten()
             }
-            if (albums.isNotEmpty()) chosenAlbums.value = (albums + chosenAlbums.value).distinctBy { "${it.id}:${it.title}:${it.artist}" }.take(MAX_CHOSEN_ALBUMS)
+            if (albums.isNotEmpty()) chosenAlbums.update { cur -> (albums + cur).distinctBy { "${it.id}:${it.title}:${it.artist}" }.take(MAX_CHOSEN_ALBUMS) }
             fetchTags(batch.map { it.name })
         }
         // The artists of the genres' charts: they fill a row of a style, so each is placed by its own tags first.
@@ -531,6 +578,7 @@ class HomeWidgetsViewModel @Inject constructor(
 
     /** An explicit refresh: another set of rows. */
     fun reshuffleSections() {
+        rotationCache.clear()
         sectionsHeld.value = null
         rotationSeed.value = kotlin.random.Random.nextLong()
         refreshCarousels()
@@ -551,7 +599,7 @@ class HomeWidgetsViewModel @Inject constructor(
             missing.chunked(20).forEach { batch ->
                 val found = batch.map { n -> async { gate.withPermit { com.ikko.aura.reco.ArtistNames.key(n) to runCatching { enricher.tagsOf(n) }.getOrDefault(emptySet()) } } }
                     .awaitAll().filter { it.second.isNotEmpty() }
-                if (found.isNotEmpty()) externalTags.value = externalTags.value + found
+                if (found.isNotEmpty()) externalTags.update { it + found }
             }
         }
     }
@@ -571,7 +619,7 @@ class HomeWidgetsViewModel @Inject constructor(
                     missing.chunked(20).forEach { batch ->
                         val found = batch.map { n -> async { gate.withPermit { com.ikko.aura.reco.ArtistNames.key(n) to runCatching { enricher.tagsOf(n) }.getOrDefault(emptySet()) } } }
                             .awaitAll().filter { it.second.isNotEmpty() }
-                        if (found.isNotEmpty()) externalTags.value = externalTags.value + found
+                        if (found.isNotEmpty()) externalTags.update { it + found }
                     }
                 }
                 tagsDone.value = true
@@ -717,81 +765,117 @@ class HomeWidgetsViewModel @Inject constructor(
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    val uiState: StateFlow<ForYouUiState> = combine(
-        repository.tracks,
-        repository.albums,
-        // At most once a second while the songs change (a few a second when skipping): the whole Home is arranged anew at each of these, and that
-        // took a third of the processor, on the very threads the screen needs.
-        recentlyPlayedTracker.recentAlbumIds.coalesced(RECENTS_GAP_MS),
-        favoritesStore.favoriteAlbumIds,
-        recentlyPlayedTracker.playCounts.coalesced(RECENTS_GAP_MS),
-        recentlyPlayedTracker.recentTrackIds.coalesced(RECENTS_GAP_MS),
-        ytmLibrary.observeDoneKeys(),
-        ytmLibrary.observeKept(),
-        playlistRepository.playlists,
-        settingsStore.homeCardOrder,
-        settingsStore.homeCardHidden,
-        recommendations.items,
-        recommendations.consent,
-        recommendations.status,
-        rotationSeed,
-        externalTags,
-        chartAlbums,
-        recommendations.blockedArtists,
-        recommendations.refusedAlbumKeys,
-        recommendations.pickedArtists,
-        recommendations.seedArtists,
-        chosenAlbums,
-        startupReady,
-        auxData,
-    ) { values ->
-        val ready = values[22] as Boolean
-        if (!ready) return@combine ForYouUiState(loaded = false)
+    val uiState: StateFlow<ForYouUiState> = run {
+        var cachedLibraryIndex: LibraryIndex? = null
+        combine(
+            repository.tracks,
+            repository.albums,
+            // At most once a second while the songs change (a few a second when skipping): the whole Home is arranged anew at each of these, and that
+            // took a third of the processor, on the very threads the screen needs.
+            recentlyPlayedTracker.recentAlbumIds.coalesced(RECENTS_GAP_MS),
+            favoritesStore.favoriteAlbumIds,
+            recentlyPlayedTracker.playCounts.coalesced(RECENTS_GAP_MS),
+            recentlyPlayedTracker.recentTrackIds.coalesced(RECENTS_GAP_MS),
+            ytmLibrary.observeDoneKeys(),
+            ytmLibrary.observeKept(),
+            playlistRepository.playlists,
+            settingsStore.homeCardOrder,
+            settingsStore.homeCardHidden,
+            recommendations.items,
+            recommendations.consent,
+            recommendations.status,
+            rotationSeed,
+            externalTags,
+            chartAlbums,
+            recommendations.blockedArtists,
+            recommendations.refusedAlbumKeys,
+            recommendations.pickedArtists,
+            recommendations.seedArtists,
+            chosenAlbums,
+            startupReady,
+            auxData,
+        ) { values ->
+            val ready = values[22] as Boolean
+            if (!ready) return@combine ForYouUiState(loaded = false)
 
-        @Suppress("UNCHECKED_CAST") val tracks = values[0] as List<Track>
-        @Suppress("UNCHECKED_CAST") val albums = values[1] as List<Album>
-        @Suppress("UNCHECKED_CAST") val recentAlbumIds = values[2] as List<Long>
-        @Suppress("UNCHECKED_CAST") val favoriteIds = values[3] as Set<Long>
-        @Suppress("UNCHECKED_CAST") val plays = values[4] as List<AlbumPlayEntity>
-        @Suppress("UNCHECKED_CAST") val recentTrackIds = values[5] as List<String>
-        @Suppress("UNCHECKED_CAST") val ytmDownloads = values[6] as List<String>
-        @Suppress("UNCHECKED_CAST") val kept = values[7] as List<Track>
-        @Suppress("UNCHECKED_CAST") val playlists = values[8] as List<PlaylistSummary>
-        @Suppress("UNCHECKED_CAST") val order = values[9] as List<String>
-        @Suppress("UNCHECKED_CAST") val hidden = values[10] as Set<String>
-        @Suppress("UNCHECKED_CAST") val recoItems = values[11] as Map<String, List<com.ikko.aura.reco.RecoItem>>
-        val recoConsent = values[12] as Boolean
-        @Suppress("UNCHECKED_CAST") val recoStatus = values[13] as Map<String, com.ikko.aura.reco.RecoStatus>
-        val seed = values[14] as Long
-        @Suppress("UNCHECKED_CAST") val sourceTags = values[15] as Map<String, Set<String>>
-        @Suppress("UNCHECKED_CAST") val charts = values[16] as Map<Int, List<com.ikko.aura.data.deezer.DeezerChartAlbum>>
-        @Suppress("UNCHECKED_CAST") val blockedNow = values[17] as List<com.ikko.aura.reco.BlockedArtist>
-        @Suppress("UNCHECKED_CAST") val refusedAlbums = values[18] as Set<String>
-        @Suppress("UNCHECKED_CAST") val chosenArtists = (values[19] as List<String>) + (values[20] as List<String>)
-        @Suppress("UNCHECKED_CAST") val chosenPool = values[21] as List<com.ikko.aura.data.deezer.DeezerChartAlbum>
-        val aux = values[23] as AuxHomeData
+            @Suppress("UNCHECKED_CAST") val tracks = values[0] as List<Track>
+            @Suppress("UNCHECKED_CAST") val albums = values[1] as List<Album>
+            @Suppress("UNCHECKED_CAST") val recentAlbumIds = values[2] as List<Long>
+            @Suppress("UNCHECKED_CAST") val favoriteIds = values[3] as Set<Long>
+            @Suppress("UNCHECKED_CAST") val plays = values[4] as List<AlbumPlayEntity>
+            @Suppress("UNCHECKED_CAST") val recentTrackIds = values[5] as List<String>
+            @Suppress("UNCHECKED_CAST") val ytmDownloads = values[6] as List<String>
+            @Suppress("UNCHECKED_CAST") val kept = values[7] as List<Track>
+            @Suppress("UNCHECKED_CAST") val playlists = values[8] as List<PlaylistSummary>
+            @Suppress("UNCHECKED_CAST") val order = values[9] as List<String>
+            @Suppress("UNCHECKED_CAST") val hidden = values[10] as Set<String>
+            @Suppress("UNCHECKED_CAST") val recoItems = values[11] as Map<String, List<com.ikko.aura.reco.RecoItem>>
+            val recoConsent = values[12] as Boolean
+            @Suppress("UNCHECKED_CAST") val recoStatus = values[13] as Map<String, com.ikko.aura.reco.RecoStatus>
+            val seed = values[14] as Long
+            @Suppress("UNCHECKED_CAST") val sourceTags = values[15] as Map<String, Set<String>>
+            @Suppress("UNCHECKED_CAST") val charts = values[16] as Map<Int, List<com.ikko.aura.data.deezer.DeezerChartAlbum>>
+            @Suppress("UNCHECKED_CAST") val blockedNow = values[17] as List<com.ikko.aura.reco.BlockedArtist>
+            @Suppress("UNCHECKED_CAST") val refusedAlbums = values[18] as Set<String>
+            @Suppress("UNCHECKED_CAST") val pickedArtists = values[19] as List<String>
+            @Suppress("UNCHECKED_CAST") val seedArtists = values[20] as List<String>
+            val chosenArtists = if (seedArtists.isEmpty()) pickedArtists else if (pickedArtists.isEmpty()) seedArtists else pickedArtists + seedArtists
+            @Suppress("UNCHECKED_CAST") val chosenPool = values[21] as List<com.ikko.aura.data.deezer.DeezerChartAlbum>
+            val aux = values[23] as AuxHomeData
 
-        // Streamed songs count as the library's own once played or kept, as on the old Home.
-        // Streamed songs count only as kept ones (not everything ever played from a source), and only the downloaded among
-        // them: one whose download was deleted is not a file any more, and its album used to linger in the recents.
-        val downloadedKeys = ytmDownloads.toHashSet()
-        val allTracks = (tracks + kept.filter { it.id in downloadedKeys }).distinctBy { it.id }
-        val allAlbums = (albums + YtmLibrary.albumsOf(kept.filter { it.id in downloadedKeys })).distinctBy { it.id }
-        val byId = allTracks.associateBy { it.id }
-        val keptById = kept.associateBy { it.id }
-        val data = HomeSourceData(
-            allTracks = allTracks,
-            tracksByAlbum = allTracks.groupBy { it.albumId },
-            albums = allAlbums,
-            favoriteAlbums = allAlbums.filter { it.id in favoriteIds },
-            recentTracks = recentTrackIds.mapNotNull { byId[it] },
-            recentAlbumIds = recentAlbumIds.toSet(),
-            albumPlays = plays.associate { it.albumId to it.playCount },
-            playlists = playlists,
-            day = System.currentTimeMillis() / MILLIS_PER_DAY,
-            bpm = aux.slowBpms,
-        )
-        val albumsById = allAlbums.associateBy { it.id }
+            // Streamed songs count only as kept ones (not everything ever played from a source), and only the downloaded among
+            // them: one whose download was deleted is not a file any more, and its album used to linger in the recents.
+            val prevIndex = cachedLibraryIndex
+            val index = if (
+                prevIndex != null &&
+                prevIndex.tracks === tracks &&
+                prevIndex.albums === albums &&
+                prevIndex.ytmDownloads === ytmDownloads &&
+                prevIndex.kept === kept
+            ) {
+                prevIndex
+            } else {
+                val downloadedKeys = ytmDownloads.toHashSet()
+                val keptDownloaded = kept.filter { it.id in downloadedKeys }
+                val builtAllTracks = (tracks + keptDownloaded).distinctBy { it.id }
+                val builtAllAlbums = (albums + YtmLibrary.albumsOf(keptDownloaded)).distinctBy { it.id }
+                val builtById = builtAllTracks.associateBy { it.id }
+                val builtKeptById = kept.associateBy { it.id }
+                val builtAllAndKeptById = HashMap<String, Track>(builtById.size + builtKeptById.size).apply {
+                    putAll(builtById)
+                    putAll(builtKeptById)
+                }
+                LibraryIndex(
+                    tracks = tracks,
+                    albums = albums,
+                    ytmDownloads = ytmDownloads,
+                    kept = kept,
+                    allTracks = builtAllTracks,
+                    allAlbums = builtAllAlbums,
+                    byId = builtById,
+                    keptById = builtKeptById,
+                    tracksByAlbum = builtAllTracks.groupBy { it.albumId },
+                    albumsById = builtAllAlbums.associateBy { it.id },
+                    allTracksAndKeptById = builtAllAndKeptById,
+                ).also { cachedLibraryIndex = it }
+            }
+            val allTracks = index.allTracks
+            val allAlbums = index.allAlbums
+            val byId = index.byId
+            val keptById = index.keptById
+            val albumsById = index.albumsById
+            val data = HomeSourceData(
+                allTracks = allTracks,
+                tracksByAlbum = index.tracksByAlbum,
+                albums = allAlbums,
+                favoriteAlbums = allAlbums.filter { it.id in favoriteIds },
+                recentTracks = recentTrackIds.mapNotNull { byId[it] },
+                recentAlbumIds = recentAlbumIds.toSet(),
+                albumPlays = plays.associate { it.albumId to it.playCount },
+                playlists = playlists,
+                day = System.currentTimeMillis() / MILLIS_PER_DAY,
+                bpm = aux.slowBpms,
+            )
         val ranked = CARDS.sortedBy { spec -> order.indexOf(spec.id).let { if (it < 0) Int.MAX_VALUE else it } }
         val built = ranked.mapNotNull { spec ->
                 // "Tes préférés": the songs the listener hearted, in the playlist they live in (which the card opens).
@@ -819,8 +903,11 @@ class HomeWidgetsViewModel @Inject constructor(
                             val id = runCatching {
                                 playlistRepository.replaceAutoPlaylist(spec.id, spec.heading, tracks, System.currentTimeMillis())
                             }.getOrNull()
-                            if (id != null && auxData.value.autoPlaylistIds[spec.id] != id) {
-                                auxData.value = auxData.value.copy(autoPlaylistIds = auxData.value.autoPlaylistIds + (spec.id to id))
+                            if (id != null) {
+                                auxData.update { cur ->
+                                    if (cur.autoPlaylistIds[spec.id] == id) cur
+                                    else cur.copy(autoPlaylistIds = cur.autoPlaylistIds + (spec.id to id))
+                                }
                             }
                         }
                     }
@@ -887,15 +974,13 @@ class HomeWidgetsViewModel @Inject constructor(
             .ifEmpty { allAlbums }
             .take(MAX_RECENT)
 
-        val newAlbums = (
-            allTracks.filter { it.year > 0 }
-                .sortedWith(compareByDescending<Track> { it.year }.thenBy { HomeWidgetRules.dailyRank(it.id, data.day) })
-                .mapNotNull { albumsById[it.albumId] } +
-                allTracks.sortedBy { HomeWidgetRules.dailyRank(it.id, data.day) }.mapNotNull { albumsById[it.albumId] }
-            )
-            .distinctBy { it.id }
-            .ifEmpty { allAlbums }
-            .take(MAX_RECENT)
+        val newAlbums = com.ikko.aura.data.home.HomeSelectionHelpers.selectNewAlbums(
+            allTracks = allTracks,
+            albumsById = albumsById,
+            allAlbums = allAlbums,
+            day = data.day,
+            limit = MAX_RECENT,
+        )
 
         val discoveryAlbums = (
             HomeWidgetResolver.resolve(HomeWidget("disc", WidgetKind.REDISCOVER), data).tracks
@@ -909,7 +994,7 @@ class HomeWidgetsViewModel @Inject constructor(
 
         val autoIds = aux.autoPlaylistIds.values.toSet()
         val autoHeadings = CARDS.map { it.heading }.toSet() + setOf("Découverte", "Favoris")
-        val allTracksAndKeptById = (allTracks + kept).associateBy { it.id }
+        val allTracksAndKeptById = index.allTracksAndKeptById
         val userPlaylists = playlists
             .filter { !it.isFavorites && it.id !in autoIds && it.name !in autoHeadings }
             .map { p ->
@@ -923,12 +1008,33 @@ class HomeWidgetsViewModel @Inject constructor(
 
         val favTracks = playlists.firstOrNull { it.isFavorites }?.trackIds.orEmpty().mapNotNull { byId[it] ?: keptById[it] ?: aux.knownStreams[it] }
         val topTracks = HomeWidgetResolver.resolve(HomeWidget("top", WidgetKind.TOP_PLAYED), data).tracks
-        val quickTracks = (data.recentTracks + favTracks + topTracks + allTracks)
-            .distinctBy { it.id }
-            .take(MAX_RECENT)
+        val quickTracks = com.ikko.aura.data.home.HomeSelectionHelpers.selectQuickTracks(
+            recentTracks = data.recentTracks,
+            favTracks = favTracks,
+            topTracks = topTracks,
+            allTracks = allTracks,
+            limit = MAX_RECENT,
+        )
 
-        var rotationOut: com.ikko.aura.data.home.RotationContext? = null
-        val arrangedSections = run {
+        val rotationKey = com.ikko.aura.data.home.RotationInputsKey(
+            seed = seed,
+            recoConsent = recoConsent,
+            recoItems = recoItems,
+            externalTags = sourceTags,
+            chartAlbums = charts,
+            blockedArtists = blockedNow,
+            refusedAlbums = refusedAlbums,
+            chosenArtists = chosenArtists,
+            chosenPool = chosenPool,
+            allAlbums = allAlbums,
+            kept = kept,
+            aux = aux,
+            unopenableCount = unopenable.size,
+        )
+        val rotationResult = rotationCache.getOrCompute(
+            sectionsSettled = sectionsHeld.value != null,
+            key = rotationKey,
+        ) {
             val knownStreams = aux.knownStreams
             val listenRows = aux.listenRows
             fun unwanted(artist: String) = com.ikko.aura.data.home.HomeRotation.isUnwantedStyle(sourceTags[com.ikko.aura.reco.ArtistNames.primaryKey(artist)].orEmpty())
@@ -1036,11 +1142,13 @@ class HomeWidgetsViewModel @Inject constructor(
                             .flatMap { com.ikko.aura.reco.ArtistNames.split(it.artist) + com.ikko.aura.reco.ArtistNames.primaryKey(it.artist) }
                     ).filter { it.isNotEmpty() }.toSet(),
             )
-            rotationOut = rotation
-            applyCachedCovers(com.ikko.aura.data.home.HomeRotation.arrange(rotation))
+            val arranged = applyCachedCovers(com.ikko.aura.data.home.HomeRotation.arrange(rotation))
+            com.ikko.aura.data.home.CachedRotationResult(arranged, rotation)
         }
-        if (sectionsHeld.value == null && arrangedSections.isNotEmpty()) {
-            sectionsHeld.value = arrangedSections
+        val arrangedSections = rotationResult.sections
+        val rotationOut = rotationResult.context
+        if (arrangedSections.isNotEmpty()) {
+            sectionsHeld.update { it ?: arrangedSections }
         }
         ForYouUiState(
             loaded = true,
@@ -1059,6 +1167,7 @@ class HomeWidgetsViewModel @Inject constructor(
             rotation = rotationOut,
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ForYouUiState())
+    }
 
     /** Applies any YouTube Music album cover URLs already cached on disk so tiles wear their album cover on the first frame. */
     private fun applyCachedCovers(sections: List<com.ikko.aura.data.home.HomeSection>): List<com.ikko.aura.data.home.HomeSection> {
@@ -1103,22 +1212,43 @@ class HomeWidgetsViewModel @Inject constructor(
             sectionsSettled.first { it }
             val live = uiState.first { it.loaded && it.sectionsSeed == seed }
             val initial = applyCachedCovers(live.sections)
-            if (sectionsHeld.value == null) {
-                sectionsHeld.value = initial
-            }
+            sectionsHeld.update { it ?: initial }
             if (initial.isNotEmpty()) {
                 launch(Dispatchers.IO) {
                     persistUiSnapshot(live.resumeAlbums, live.cards, initial)
                     com.ikko.aura.startup.FirstFrame.await()
                     val currentHeld = sectionsHeld.value ?: initial
                     val enrichedHeld = enrichSectionCovers(currentHeld)
-                    sectionsHeld.value = enrichedHeld
+                    val coverBySameAs = HashMap<String, String>()
+                    for (s in enrichedHeld) {
+                        for (a in s.albums) {
+                            val cov = a.albumCoverUrl
+                            if (!cov.isNullOrBlank()) coverBySameAs[a.sameAs] = cov
+                        }
+                    }
+                    if (coverBySameAs.isNotEmpty()) {
+                        sectionsHeld.update { current ->
+                            current?.map { s ->
+                                var changed = false
+                                val updatedAlbums = s.albums.map { a ->
+                                    val cov = coverBySameAs[a.sameAs]
+                                    if (cov != null && a.albumCoverUrl == null) {
+                                        changed = true
+                                        a.copy(albumCoverUrl = cov)
+                                    } else a
+                                }
+                                if (changed) s.copy(albums = updatedAlbums) else s
+                            }
+                        }
+                    }
                     val enrichedNext = if (currentHeld === initial) enrichedHeld else enrichSectionCovers(initial)
                     val latestLive = uiState.value.takeIf { it.loaded } ?: live
                     persistUiSnapshot(latestLive.resumeAlbums, latestLive.cards, enrichedNext)
                     persistPools()
                 }
-                fillSpares(sectionsHeld.value ?: initial, live.sections)
+                launch(Dispatchers.IO) {
+                    fillSpares(sectionsHeld.value ?: initial, live.sections)
+                }
             }
         }
     }
@@ -1156,53 +1286,92 @@ class HomeWidgetsViewModel @Inject constructor(
      * What was shown on trust is read behind the rows after the first frame: the page is fetched, as a tap would. An album whose
      * page does not load goes at once (when the network is online and answering), and the next album of the row's reserve takes its place.
      */
-    private fun fillSpares(held: List<com.ikko.aura.data.home.HomeSection>, original: List<com.ikko.aura.data.home.HomeSection>) {
-        viewModelScope.launch(Dispatchers.IO) {
-            com.ikko.aura.startup.FirstFrame.await()
-            if (!com.ikko.aura.net.NetGuard.isOnline()) return@launch
-            val gate = kotlinx.coroutines.sync.Semaphore(6)
-            val toCheck = held.flatMap { it.albums }.filter { it.sameAs !in opened && it.album == null && !it.isArtist && !it.playsItems }
-            val results = kotlinx.coroutines.coroutineScope {
-                toCheck.map { a ->
-                    async { a to gate.withPermit { opens(a) } }
-                }.awaitAll()
-            }
-            val anyAnswered = results.any { it.second != null }
-            if (anyAnswered) {
-                for ((a, ok) in results) {
-                    if (ok == null) dropShown(a)
-                }
-            }
-            for (section in held) {
-                val source = original.firstOrNull { it.id == section.id } ?: continue
-                val shownKeys = section.albums.mapTo(HashSet()) { it.sameAs }
-                for (candidate in source.spare) {
-                    if (candidate.sameAs in shownKeys || candidate.sameAs in unopenable) continue
-                    if ((sectionsHeld.value?.firstOrNull { it.id == section.id }?.spare?.size ?: 12) >= 12) break
-                    val ok = gate.withPermit { opens(candidate) } ?: continue
-                    sectionsHeld.value = sectionsHeld.value?.map { s ->
-                        if (s.id == section.id && s.spare.none { it.sameAs == ok.sameAs } && s.spare.size < 12) s.copy(spare = s.spare + ok) else s
-                    }
-                }
-            }
-            persistPools()
+    private suspend fun fillSpares(held: List<com.ikko.aura.data.home.HomeSection>, original: List<com.ikko.aura.data.home.HomeSection>) {
+        com.ikko.aura.startup.FirstFrame.await()
+        if (!com.ikko.aura.net.NetGuard.isOnline()) return
+        val gate = kotlinx.coroutines.sync.Semaphore(6)
+        val toCheck = held.flatMap { it.albums }.filter { it.sameAs !in opened && it.album == null && !it.isArtist && !it.playsItems }
+        val results = kotlinx.coroutines.coroutineScope {
+            toCheck.map { a ->
+                async { a to gate.withPermit { opens(a) } }
+            }.awaitAll()
         }
+        val anyAnswered = results.any { it.second != null }
+        if (anyAnswered) {
+            val badKeys = results.mapNotNull { (a, ok) -> if (ok == null) a.sameAs else null }.toHashSet()
+            if (badKeys.isNotEmpty()) dropShownBatch(badKeys)
+        }
+        val additionsBySection = kotlinx.coroutines.coroutineScope {
+            held.map { section ->
+                async {
+                    val currentSection = sectionsHeld.value?.firstOrNull { it.id == section.id } ?: return@async null
+                    val existingSpare = currentSection.spare
+                    val needed = 12 - existingSpare.size
+                    if (needed <= 0) return@async null
+                    val source = original.firstOrNull { it.id == section.id } ?: return@async null
+                    val skipKeys = currentSection.albums.mapTo(HashSet()) { it.sameAs }.apply {
+                        existingSpare.forEach { add(it.sameAs) }
+                    }
+                    val candidates = source.spare.filter { it.sameAs !in skipKeys && it.sameAs !in unopenable }
+                    if (candidates.isEmpty()) return@async null
+                    val collected = ArrayList<com.ikko.aura.data.home.SectionAlbum>(needed)
+                    var offset = 0
+                    while (collected.size < needed && offset < candidates.size) {
+                        val stillNeeded = needed - collected.size
+                        val windowSize = (stillNeeded + 2).coerceAtMost(candidates.size - offset)
+                        val batch = candidates.subList(offset, offset + windowSize)
+                        offset += windowSize
+                        val batchOk = batch.map { candidate ->
+                            async { gate.withPermit { opens(candidate) } }
+                        }.awaitAll().filterNotNull()
+                        for (ok in batchOk) {
+                            if (collected.size >= needed) break
+                            if (collected.none { it.sameAs == ok.sameAs }) collected += ok
+                        }
+                    }
+                    if (collected.isEmpty()) null else section.id to collected
+                }
+            }.awaitAll().filterNotNull().toMap()
+        }
+        if (additionsBySection.isNotEmpty()) {
+            sectionsHeld.update { current ->
+                current?.map { s ->
+                    val extra = additionsBySection[s.id] ?: return@map s
+                    if (s.spare.size >= 12) return@map s
+                    val seen = s.spare.mapTo(HashSet()) { it.sameAs }
+                    val toAdd = ArrayList<com.ikko.aura.data.home.SectionAlbum>()
+                    for (ok in extra) {
+                        if (s.spare.size + toAdd.size >= 12) break
+                        if (seen.add(ok.sameAs)) toAdd += ok
+                    }
+                    if (toAdd.isEmpty()) s else s.copy(spare = s.spare + toAdd)
+                }
+            }
+        }
+        persistPools()
     }
 
-    /** A shown album that does not open goes: the first of the row's reserve takes its place (without repeating an artist on the row), or the row goes when it has none. */
-    private fun dropShown(bad: com.ikko.aura.data.home.SectionAlbum) {
-        sectionsHeld.value = sectionsHeld.value?.mapNotNull { s ->
-            if (s.albums.none { it.sameAs == bad.sameAs }) return@mapNotNull s
-            val kept = s.albums.filter { it.sameAs != bad.sameAs }
-            val sameArtistAllowed = s.id.startsWith("artist:")
-            val keptArtists = if (sameArtistAllowed) emptySet() else kept.flatMapTo(HashSet()) { com.ikko.aura.data.home.HomeRotation.rowArtists(it) }
-            val next = s.spare.firstOrNull { cand ->
-                mayShow(cand) && kept.none { k -> k.sameAs == cand.sameAs } &&
-                    (sameArtistAllowed || com.ikko.aura.data.home.HomeRotation.rowArtists(cand).none { it in keptArtists })
-            }
-            when {
-                next != null -> s.copy(albums = kept + next, spare = s.spare.filter { it.sameAs != next.sameAs })
-                else -> null
+    /** Shown albums that do not open go in one batch: the first eligible albums from each row's reserve take their place, or the row goes when none remain. */
+    private fun dropShownBatch(badKeys: Set<String>) {
+        if (badKeys.isEmpty()) return
+        sectionsHeld.update { current ->
+            current?.mapNotNull { s ->
+                if (s.albums.none { it.sameAs in badKeys }) return@mapNotNull s
+                var kept = s.albums.filter { it.sameAs !in badKeys }
+                var spare = s.spare
+                val sameArtistAllowed = s.id.startsWith("artist:")
+                val keptArtists = if (sameArtistAllowed) HashSet() else kept.flatMapTo(HashSet()) { com.ikko.aura.data.home.HomeRotation.rowArtists(it) }
+                val missing = s.albums.size - kept.size
+                for (i in 0 until missing) {
+                    val next = spare.firstOrNull { cand ->
+                        mayShow(cand) && kept.none { k -> k.sameAs == cand.sameAs } &&
+                            (sameArtistAllowed || com.ikko.aura.data.home.HomeRotation.rowArtists(cand).none { it in keptArtists })
+                    } ?: return@mapNotNull null
+                    kept = kept + next
+                    if (!sameArtistAllowed) keptArtists += com.ikko.aura.data.home.HomeRotation.rowArtists(next)
+                    spare = spare.filter { it.sameAs != next.sameAs }
+                }
+                s.copy(albums = kept, spare = spare)
             }
         }
     }
@@ -1215,18 +1384,25 @@ class HomeWidgetsViewModel @Inject constructor(
     private suspend fun enrichSectionCovers(sections: List<com.ikko.aura.data.home.HomeSection>): List<com.ikko.aura.data.home.HomeSection> =
         withContext(Dispatchers.IO) {
             val gate = kotlinx.coroutines.sync.Semaphore(4)
-            sections.map { section ->
-                section.copy(albums = section.albums.map { item ->
-                    val ref = item.ref
-                    if (item.album != null || item.isArtist || item.playsItems || ref.isNullOrBlank() || ref.contains(':') || item.albumCoverUrl != null) {
-                        item
-                    } else {
-                        val cached = poolsCache.albumCovers[ref]
-                        val cover = cached ?: gate.withPermit { runCatching { ytmClient.album(ref).ref.thumbnailUrl }.getOrNull() }
-                            ?.also { if (it.isNotBlank()) poolsCache.albumCovers[ref] = it }
-                        if (cover.isNullOrBlank()) item else item.copy(albumCoverUrl = cover)
+            kotlinx.coroutines.coroutineScope {
+                sections.map { section ->
+                    async {
+                        val enrichedAlbums = section.albums.map { item ->
+                            async {
+                                val ref = item.ref
+                                if (item.album != null || item.isArtist || item.playsItems || ref.isNullOrBlank() || ref.contains(':') || item.albumCoverUrl != null) {
+                                    item
+                                } else {
+                                    val cached = poolsCache.albumCovers[ref]
+                                    val cover = cached ?: gate.withPermit { runCatchingCancellable { ytmClient.album(ref).ref.thumbnailUrl }.getOrNull() }
+                                        ?.also { if (it.isNotBlank()) poolsCache.albumCovers[ref] = it }
+                                    if (cover.isNullOrBlank()) item else item.copy(albumCoverUrl = cover)
+                                }
+                            }
+                        }.awaitAll()
+                        section.copy(albums = enrichedAlbums)
                     }
-                })
+                }.awaitAll()
             }
         }
 
@@ -1239,12 +1415,20 @@ class HomeWidgetsViewModel @Inject constructor(
         uiState,
         frozenCarousels,
         sectionsHeld,
-        recommendations.blockedArtists.let { f -> kotlinx.coroutines.flow.flow { emit(emptyList()); f.collect { emit(it) } } },
-        recommendations.refusedAlbumKeys.let { f -> kotlinx.coroutines.flow.flow { emit(emptySet()); f.collect { emit(it) } } },
-    ) { live, held, rows, blocked, refused ->
+        snapshotUiState,
+        recommendations.blockedArtists.let { f -> kotlinx.coroutines.flow.flow<List<com.ikko.aura.reco.BlockedArtist>> { emit(emptyList()); f.collect { emit(it) } } },
+        recommendations.refusedAlbumKeys.let { f -> kotlinx.coroutines.flow.flow<Set<String>> { emit(emptySet()); f.collect { emit(it) } } },
+    ) { values ->
+        val live = values[0] as ForYouUiState
+        val held = values[1] as ForYouUiState?
+        @Suppress("UNCHECKED_CAST") val rows = values[2] as List<com.ikko.aura.data.home.HomeSection>?
+        val snap = values[3] as ForYouUiState?
+        @Suppress("UNCHECKED_CAST") val blocked = values[4] as List<com.ikko.aura.reco.BlockedArtist>
+        @Suppress("UNCHECKED_CAST") val refused = values[5] as Set<String>
         if (!live.loaded) {
-            return@combine if (held != null && held.loaded) {
-                held.copy(sections = rows ?: held.sections)
+            val fallback = held?.takeIf { it.loaded } ?: snap
+            return@combine if (fallback != null && fallback.loaded) {
+                fallback.copy(sections = rows ?: fallback.sections)
             } else {
                 ForYouUiState(loaded = false)
             }
@@ -1270,9 +1454,14 @@ class HomeWidgetsViewModel @Inject constructor(
                 sections = sections,
             )
         }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, initialUiState ?: ForYouUiState())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, ForYouUiState())
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val snapState = poolsCache.readUiSnapshot()?.let(::buildSnapshotUiState) ?: return@launch
+            snapshotUiState.value = snapState
+            frozenCarousels.update { current -> current ?: snapState }
+        }
         startBackgroundLoad()
         startTagEnrichment()
         freezeSectionsWhenReady()
@@ -1282,15 +1471,18 @@ class HomeWidgetsViewModel @Inject constructor(
         viewModelScope.launch {
             uiState.collect { live ->
                 if (!live.loaded) return@collect
-                val current = frozenCarousels.value
-                if (current == null || (!current.cards.any { it.content.tracks.isNotEmpty() } && live.cards.isNotEmpty())) {
-                    frozenCarousels.value = if (current != null && current.resumeAlbums.isNotEmpty()) {
-                        live.copy(resumeAlbums = current.resumeAlbums, sections = sectionsHeld.value ?: current.sections)
-                    } else {
+                frozenCarousels.update { current ->
+                    if (current == null || (!current.cards.any { it.content.tracks.isNotEmpty() } && live.cards.isNotEmpty())) {
+                        if (current != null && current.resumeAlbums.isNotEmpty()) {
+                            live.copy(resumeAlbums = current.resumeAlbums, sections = sectionsHeld.value ?: current.sections)
+                        } else {
+                            live
+                        }
+                    } else if (live.sections.size > current.sections.size && sectionsHeld.value == null) {
                         live
+                    } else {
+                        current
                     }
-                } else if (live.sections.size > current.sections.size && sectionsHeld.value == null) {
-                    frozenCarousels.value = live
                 }
             }
         }
@@ -1304,7 +1496,7 @@ class HomeWidgetsViewModel @Inject constructor(
         val live = uiState.value
         if (live.loaded) frozenCarousels.value = live
         val loop = live.sections.lastOrNull { it.id == "loop" }
-        sectionsHeld.value = sectionsHeld.value?.let { com.ikko.aura.data.home.SectionHold.withLoop(it, loop) }
+        sectionsHeld.update { current -> current?.let { com.ikko.aura.data.home.SectionHold.withLoop(it, loop) } }
         if (live.loaded) {
             val rows = sectionsHeld.value ?: live.sections
             viewModelScope.launch(Dispatchers.IO) {

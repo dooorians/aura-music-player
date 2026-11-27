@@ -184,20 +184,23 @@ object HomeRotation {
     /** What fits the row as well as what it shows, one per artist: what takes the place of an album that is refused or of an artist that is blocked. */
     private fun spareFor(source: List<SectionAlbum>, used: Set<String>, picked: List<SectionAlbum>, sameArtist: Boolean): List<SectionAlbum> {
         val shown = picked.mapTo(HashSet()) { it.key }
+        val seenSameAs = picked.mapTo(HashSet()) { it.sameAs }
         val seen = HashSet<String>().also { s -> if (!sameArtist) picked.forEach { s += rowArtists(it) } }
         val out = ArrayList<SectionAlbum>()
         for (a in source) {
-            if (!free(a, used) || a.key in shown || out.any { it.sameAs == a.sameAs } || picked.any { it.sameAs == a.sameAs }) continue
+            if (!free(a, used) || a.key in shown || a.sameAs in seenSameAs) continue
             val r = rowArtists(a)
             if (!sameArtist && r.any { it in seen }) continue
             seen += r
+            seenSameAs += a.sameAs
             out += a
             if (out.size >= SPARE) break
         }
         // Outside single-artist rows ("Plus de ..."), never pad the reserve with extra albums from artists already present.
         if (sameArtist && out.size < SPARE) {
             for (a in source) {
-                if (!free(a, used) || a.key in shown || out.any { it.sameAs == a.sameAs } || picked.any { it.sameAs == a.sameAs }) continue
+                if (!free(a, used) || a.key in shown || a.sameAs in seenSameAs) continue
+                seenSameAs += a.sameAs
                 out += a
                 if (out.size >= SPARE) break
             }
@@ -241,10 +244,30 @@ object HomeRotation {
      * is placed by the one their tags put first, not in both; one the K-pop tags put in a Japanese scene is left out of it.
      */
     private fun sceneOf(tags: Set<String>): Scene? {
-        val ordered = tags.take(SCENE_TAGS)
-        val first = ordered.firstOrNull { t -> SCENES.any { t in it.words } } ?: return null
-        val scene = SCENES.first { first in it.words }
-        return scene.takeIf { s -> s.not.none { it in ordered } }
+        if (tags.isEmpty()) return null
+        var found: Scene? = null
+        var i = 0
+        for (t in tags) {
+            if (i >= SCENE_TAGS) break
+            for (s in SCENES) {
+                if (t in s.words) {
+                    found = s
+                    break
+                }
+            }
+            if (found != null) break
+            i++
+        }
+        val scene = found ?: return null
+        if (scene.not.isNotEmpty()) {
+            var j = 0
+            for (t in tags) {
+                if (j >= SCENE_TAGS) break
+                if (t in scene.not) return null
+                j++
+            }
+        }
+        return scene
     }
 
     /** An album of a concert: "Live at…", "Unplugged", "En concert", "(Live)". A song called "Live Forever" is not one. */
@@ -387,13 +410,20 @@ object HomeRotation {
      * when none is central enough or one of [not] is there. "Pop" in the fifth place is not a pop artist: it is what is left of whatever else they are.
      */
     private fun fit(tags: Collection<String>, wanted: List<String>, not: List<String>): Double {
-        if (tags.isEmpty() || not.any { it in tags }) return 0.0
-        val ordered = tags.toList()
-        return wanted.maxOf { w ->
-            val i = ordered.indexOf(w)
-            val weight = if (i < 0) 0.0 else RANK_WEIGHT.getOrElse(i) { 0.2 }
-            if (weight >= (if (w in BROAD) 0.85 else 0.6)) weight else 0.0
+        if (tags.isEmpty()) return 0.0
+        for (n in not) {
+            if (n in tags) return 0.0
         }
+        var i = 0
+        for (t in tags) {
+            if (i >= 3) break
+            if (t in wanted) {
+                val weight = RANK_WEIGHT[i]
+                if (weight >= (if (t in BROAD) 0.85 else 0.6)) return weight
+            }
+            i++
+        }
+        return 0.0
     }
 
     private fun matchesGenre(g: Genre, tags: Set<String>): Boolean = fit(tags, g.tags, g.not) > 0.0
@@ -471,8 +501,20 @@ object HomeRotation {
 
     private fun artistKey(artist: String) = ArtistNames.primaryKey(artist)
 
-    private fun tagsOfAlbum(a: SectionAlbum, c: RotationContext): Set<String> =
-        c.artistTags[artistKey(a.artist)].orEmpty().map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+    private fun normalizeArtistTags(raw: Map<String, Set<String>>): Map<String, Set<String>> {
+        if (raw.isEmpty()) return emptyMap()
+        val out = HashMap<String, Set<String>>(raw.size * 2)
+        for ((k, set) in raw) {
+            if (set.isEmpty()) continue
+            val norm = LinkedHashSet<String>(set.size)
+            for (tag in set) {
+                val cleaned = tag.trim().lowercase()
+                if (cleaned.isNotEmpty()) norm += cleaned
+            }
+            if (norm.isNotEmpty()) out[k] = norm
+        }
+        return out
+    }
 
     private fun matches(f: Family, tags: Set<String>): Boolean {
         if (f.needs.isNotEmpty() && f.needs.none { it in tags }) return false
@@ -481,12 +523,17 @@ object HomeRotation {
 
     private fun candidates(c: RotationContext): List<Candidate> {
         val list = ArrayList<Candidate>()
+        val normalizedTags = normalizeArtistTags(c.artistTags)
+        val primaryKeyCache = HashMap<String, String>()
+        fun cachedArtistKey(artist: String): String = primaryKeyCache.getOrPut(artist) { ArtistNames.primaryKey(artist) }
+        fun cachedTags(a: SectionAlbum): Set<String> =
+            if (normalizedTags.isEmpty()) emptySet() else normalizedTags[cachedArtistKey(a.artist)].orEmpty()
         val known = knownKeys(c)
         val knownSet = known.toHashSet()
         c.base.forEach { s ->
             when {
                 s.id.startsWith("artist:") -> {
-                    val artKey = artistKey(s.title)
+                    val artKey = cachedArtistKey(s.title)
                     if (artKey in knownSet) {
                         list += Candidate(s.id, s.id, "artist") { used -> freshOnline(s, used, sameArtist = true) }
                     }
@@ -504,7 +551,7 @@ object HomeRotation {
             }
         }
         for (k in known) {
-            if (isUnwantedStyle(c.artistTags[k].orEmpty())) continue
+            if (isUnwantedStyle(normalizedTags[k].orEmpty())) continue
             val albums = albumsByCredit[k] ?: continue
             val distinct = albums.filter { !HomeSections.isExcludedAlbum(it.title) }.distinctBy { it.sameAs }
             if (distinct.size < ROW) continue
@@ -518,7 +565,7 @@ object HomeRotation {
         // The scenes of the countries: discover new artists whose tags say where they come from before falling back to known ones.
         for (s in SCENES) {
             list += Candidate("scene:${s.id}", s.group, "scene") { used ->
-                val albums = c.external.filter { a -> a.album == null && sceneOf(tagsOfAlbum(a, c))?.id == s.id }
+                val albums = c.external.filter { a -> a.album == null && sceneOf(cachedTags(a))?.id == s.id }
                 row("scene:${s.id}", s.title, discoveryRanked(albums, c, "scene:${s.id}") { 1.0 }, used, c.seed, "scene:${s.id}", shuffle = false)
             }
         }
@@ -536,10 +583,10 @@ object HomeRotation {
         // The themes: albums of new/discovered artists first whose artist's sound the tags place in them.
         for (f in FAMILIES) {
             list += Candidate("family:${f.id}", "family:${f.id}", "style") { used ->
-                val albums = c.external.filter { it.album == null && tagsOfAlbum(it, c).let { tags -> matches(f, tags) && belongs(f.allowed, tags) } }
+                val albums = c.external.filter { it.album == null && cachedTags(it).let { tags -> matches(f, tags) && belongs(f.allowed, tags) } }
                 val title = f.titles[(hash(c.seed, f.id) % f.titles.size).toInt()]
                 row(
-                    "family:${f.id}", title, discoveryRanked(albums, c, f.id) { fit(tagsOfAlbum(it, c), f.tags, f.not) }, used, c.seed, f.id,
+                    "family:${f.id}", title, discoveryRanked(albums, c, f.id) { fit(cachedTags(it), f.tags, f.not) }, used, c.seed, f.id,
                     shuffle = false, subtitle = f.subtitle,
                 )
             }
@@ -547,9 +594,9 @@ object HomeRotation {
         // The rows of genres: new/discovered artists first, then known ones, then the genre's chart.
         for (g in genres(c)) {
             list += Candidate("tag:${g.id}", "tag:${g.id}", "genre", favored = g.favored) { used ->
-                val tagged = c.external.filter { it.album == null && tagsOfAlbum(it, c).let { tags -> matchesGenre(g, tags) && belongs(g.allowed, tags) } }
-                val charted = g.chart?.let { c.chartAlbums[it] }.orEmpty().filter { belongs(g.allowed, tagsOfAlbum(it, c), unknownOk = c.artistTags.isEmpty()) }
-                val own = discoveryRanked(tagged, c, "tag:${g.id}") { fit(tagsOfAlbum(it, c), g.tags, g.not) }
+                val tagged = c.external.filter { it.album == null && cachedTags(it).let { tags -> matchesGenre(g, tags) && belongs(g.allowed, tags) } }
+                val charted = g.chart?.let { c.chartAlbums[it] }.orEmpty().filter { belongs(g.allowed, cachedTags(it), unknownOk = c.artistTags.isEmpty()) }
+                val own = discoveryRanked(tagged, c, "tag:${g.id}") { fit(cachedTags(it), g.tags, g.not) }
                 val chart = charted.sortedBy { hash(c.seed, "tag:${g.id}" + it.key) }
                 row("tag:${g.id}", g.title, own + chart, used, c.seed, "tag:${g.id}", shuffle = false)
             }
@@ -562,7 +609,7 @@ object HomeRotation {
             }
         }
         // Time and rediscovery rows, strictly from online sources.
-        list += Candidate("decade", "decade", "time") { used -> decade(c, used) }
+        list += Candidate("decade", "decade", "time") { used -> decade(c, used, normalizedTags, ::cachedArtistKey) }
         list += Candidate("tastemix", "tastemix", "reco") { used -> tasteMix(c, used) }
         list += Candidate("routine", "routine", "time") { used -> routine(c, used) }
         return list
@@ -641,13 +688,18 @@ object HomeRotation {
     /** Only what is listened to on the sources: these rows are for discovering, the device's own albums have their places elsewhere. */
     private fun online(c: RotationContext) = c.listens.filter { it.album.album == null }
 
-    private fun decade(c: RotationContext, used: Set<String>): HomeSection? {
+    private fun decade(
+        c: RotationContext,
+        used: Set<String>,
+        normalizedTags: Map<String, Set<String>>,
+        artistKeyOf: (String) -> String,
+    ): HomeSection? {
         val fromListens = online(c).filter { it.year in 1950..2100 && free(it.album, used) }
             .groupBy({ it.year / 10 * 10 }, { it.album })
         val fromTags = HashMap<Int, MutableList<SectionAlbum>>()
         for (a in c.external) {
             if (a.album != null || !free(a, used)) continue
-            val tags = c.artistTags[artistKey(a.artist)].orEmpty()
+            val tags = normalizedTags[artistKeyOf(a.artist)].orEmpty()
             for (d in listOf(1970, 1980, 1990, 2000, 2010, 2020)) {
                 val short = "${(d % 100).toString().padStart(2, '0')}s"
                 if ("${d}s" in tags || short in tags || d.toString() in tags) {
