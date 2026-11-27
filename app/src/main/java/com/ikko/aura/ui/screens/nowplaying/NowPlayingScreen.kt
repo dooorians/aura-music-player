@@ -615,8 +615,6 @@ fun NowPlayingScreen(
         Modifier
             .fillMaxSize()
             .layout { measurable, constraints ->
-                // Closed and already warm, it is neither placed nor measured: what changes in it while it is away (a song change) is measured once, when it opens.
-                if (!activeState.value && warmedUp) return@layout layout(0, 0) {}
                 val placeable = measurable.measure(constraints)
                 if (activeState.value || !warmedUp) {
                     layout(placeable.width, placeable.height) {
@@ -1439,7 +1437,7 @@ private const val GROUND_TRIM_DELAY_MS = 3_000L
 private const val GROUND_KEPT_CLOSED = 3
 
 /** How many songs, on each side of this one (next, previous), have their picture made while the player is open. */
-internal const val GROUND_AHEAD = 3
+internal const val GROUND_AHEAD = 8
 
 /** How many pictures are kept: those of both sides, this one, and a spare. */
 internal const val GROUND_KEPT = 2 * GROUND_AHEAD + 3

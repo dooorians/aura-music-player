@@ -302,6 +302,9 @@ class SheetCard {
     /** Optional page-wide GlassSettle synchronized immediately when [frozen] changes. */
     internal var pageSettle: GlassSettle? = null
 
+    /** The glass of the pages and their header: still while the card travels over them (not when the player steps aside for a page). */
+    internal var pagesSettle: GlassSettle? = null
+
     /** Set by the player while its card is going back down to the mini player (its Closing phase). */
     var sinking by mutableStateOf(false)
         internal set
@@ -322,6 +325,7 @@ class SheetCard {
         internal set(value) {
             _frozen = value
             pageSettle?.frozen = value || owner != null
+            pagesSettle?.frozen = value && !leavingSideways
         }
 
     /** Gives it back, if it is still ours: another player may already have taken it. */
@@ -716,6 +720,8 @@ fun MainLayout() {
     val pillGlassSettle = remember { GlassSettle() }
     val sheetCard = remember { SheetCard().also { it.pageSettle = pillGlassSettle } }
     sheetCard.pageSettle = pillGlassSettle
+    val pagesGlassSettle = remember { GlassSettle() }
+    sheetCard.pagesSettle = pagesGlassSettle
     val sheetFlags = remember { SheetFlags(sheetCard) }
     // The dissolve back to the player lasts as long as the outgoing page's own exit (its start delay and its slide).
     LaunchedEffect(sheetCard.passing) {
@@ -1205,6 +1211,9 @@ fun MainLayout() {
                     enabledProvider = pillBackdropEnabledProvider,
                 ),
         ) {
+        // The page's glass keeps its picture while the player's card travels over it (it is redrawn once the card has landed): the page recedes
+        // under the card, so every glass on it had moved and blurred its backdrop again at every frame of the trip, for a page the card covers.
+        CompositionLocalProvider(com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides pagesGlassSettle) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1557,7 +1566,8 @@ fun MainLayout() {
                 }
             }
         }
-        }
+                }
+}
 
             // The Home/Library header, drawn here (above the page's recorded layer, not inside it) so its glass looks through the page as the mini player's does.
             // Off while the player is up, as the page under it is: it came back on as the player faded in over a page (the way back
@@ -1596,7 +1606,7 @@ fun MainLayout() {
                 }
             headerSlot.value?.let { headerContent ->
                 Box(Modifier.fillMaxSize().then(headerRecede)) {
-                    CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop) { headerContent() }
+                    CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop, com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides pagesGlassSettle) { headerContent() }
                 }
             }
             buttonsSlot.value?.let { buttonsContent ->
@@ -1632,8 +1642,6 @@ fun MainLayout() {
                         // Not placed while a page is over it: placed, its controls (invisible) would take the page's taps.
                         .layout { measurable, constraints ->
                             val visible = !playerLeavingSideways || playerSidewaysShows
-                            // Hidden under a page, it is not measured either: it was, on every song change, for nothing shown.
-                            if (!visible) return@layout layout(0, 0) {}
                             val placeable = measurable.measure(constraints)
                             if (visible) {
                                 layout(placeable.width, placeable.height) {

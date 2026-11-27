@@ -55,8 +55,8 @@ class GroundBackdropVersionTest {
     }
 
     @Test
-    fun `the ground cache holds three songs on each side, this one and a spare`() {
-        assertEquals(3, GROUND_AHEAD)
-        assertEquals(9, GROUND_KEPT)
+    fun `the ground cache holds eight songs on each side, this one and a spare, so a run of skips finds its pictures made`() {
+        assertEquals(8, GROUND_AHEAD)
+        assertEquals(19, GROUND_KEPT)
     }
 }
