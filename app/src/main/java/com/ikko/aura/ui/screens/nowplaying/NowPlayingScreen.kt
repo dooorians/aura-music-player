@@ -1064,6 +1064,10 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
     val nextKey = nextTrack?.albumId?.toString()
 
     var current by remember { mutableStateOf(groundCache.get(key)) }
+    // What is drawn: the new song's picture in the very composition that brings its title, when it is made already (nearly always: it is made
+    // ahead). Waiting for the effect below to hand it over put it one effect and one more composition behind the title, and on the slow frames
+    // of a skip that was the new title over the old cover for up to a fifth of a second. Only a picture not made yet waits for the effect.
+    val shown = groundCache.get(key) ?: current
     // The picture of a new song takes the place of the one before at once: no cross-fade (it was 260 ms).
     LaunchedEffect(key) {
         if (track == null) return@LaunchedEffect
@@ -1085,23 +1089,23 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
 
     // The blurred version the queue fades in is made as soon as the picture is the one shown (a few milliseconds, off the main thread), well
     // before anyone pulls the queue in.
-    LaunchedEffect(current) { current?.let { ensureBlurred(it) } }
+    LaunchedEffect(shown) { shown?.let { ensureBlurred(it) } }
         val holder = LocalGroundPicture.current
-    androidx.compose.runtime.SideEffect { if (holder != null && holder.value !== current) holder.value = current }
+    androidx.compose.runtime.SideEffect { if (holder != null && holder.value !== shown) holder.value = shown }
     // A trip from the player that is still out (on a page it opened) goes back as the player's ground of now.
     val heroForGround = com.ikko.aura.ui.components.LocalHero.current
-    androidx.compose.runtime.SideEffect { heroForGround.updatePlayerPicture(current?.baked, track?.artworkUri, track?.albumId?.toString()) }
+    androidx.compose.runtime.SideEffect { heroForGround.updatePlayerPicture(shown?.baked, track?.artworkUri, track?.albumId?.toString()) }
     // During a trip from the player the ground's cover is the copy that travels: the ground gives way to the record's
     // flat colour (the album page's own ground) while it is away, and is back as it lands.
     val hero = com.ikko.aura.ui.components.LocalHero.current
     Box(
         Modifier
             .fillMaxSize()
-            .then(if (current == null && !hero.lyricsMode) Modifier.background(solid) else Modifier)
+            .then(if (shown == null && !hero.lyricsMode) Modifier.background(solid) else Modifier)
             .drawBehind { if (hero.playerGroundAlpha() < 1f && !hero.lyricsMode) drawRect(solid) },
     ) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = hero.playerGroundAlpha() }) {
-            current?.let { GroundLayer(it, blur) }
+            shown?.let { GroundLayer(it, blur) }
         }
     }
 }
