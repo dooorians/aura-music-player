@@ -1601,8 +1601,9 @@ fun MainLayout() {
             // whole layer was rendered again at every frame of the player's trip (half the GPU of those frames, from the Morceaux page).
             // As the layer's colour filter it is the same sum on the same pixels, applied as the layer is drawn: the layer is rendered
             // when the header changes, not when the dimming does.
-            val headerLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
-            val headerRecede = Modifier
+            // One layer per box it is put on (the header, the buttons): with a single layer shared by both, each box recorded its content into
+            // it over the other's, and the header (the search bar, the profile picture) was replaced by the buttons.
+            val headerRecede: (androidx.compose.ui.graphics.layer.GraphicsLayer) -> Modifier = { headerLayer -> Modifier
                 .graphicsLayer {
                     alpha = headerHostAlpha
                     val t = if (sheetCard.leavingSideways) 0f else sheetCard.openProgress
@@ -1629,14 +1630,16 @@ fun MainLayout() {
                 .drawWithContent {
                     headerLayer.record { this@drawWithContent.drawContent() }
                     drawLayer(headerLayer)
-                }
+                } }
+            val headerOwnLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
+            val buttonsOwnLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             headerSlot.value?.let { headerContent ->
-                Box(Modifier.fillMaxSize().then(headerRecede)) {
+                Box(Modifier.fillMaxSize().then(headerRecede(headerOwnLayer))) {
                     CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop, com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides pagesGlassSettle) { headerContent() }
                 }
             }
             buttonsSlot.value?.let { buttonsContent ->
-                Box(Modifier.fillMaxSize().then(headerRecede)) {
+                Box(Modifier.fillMaxSize().then(headerRecede(buttonsOwnLayer))) {
                     CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop) { buttonsContent() }
                 }
             }
