@@ -1586,6 +1586,12 @@ fun MainLayout() {
             // The header goes back with the page as the player opens over it (and comes forward as it closes), as everything of the page does
             // (UnderSheet: a 5.5 % shrink from the top middle, 14 dp down, and the card's dimming); drawn here, outside the page, it stayed put.
             val recedeShiftPx = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.toPx() }
+            // The header's own picture, kept as a layer: drawn into it once, and put on the screen through the card's dimming. The dimming
+            // (black at d over the header's own pixels, SrcAtop) used to be drawn inside an offscreen layer as large as the screen, so the
+            // whole layer was rendered again at every frame of the player's trip (half the GPU of those frames, from the Morceaux page).
+            // As the layer's colour filter it is the same sum on the same pixels, applied as the layer is drawn: the layer is rendered
+            // when the header changes, not when the dimming does.
+            val headerLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             val headerRecede = Modifier
                 .graphicsLayer {
                     alpha = headerHostAlpha
@@ -1596,13 +1602,23 @@ fun MainLayout() {
                         scaleY = s
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                         translationY = recedeShiftPx * t
-                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                    }
+                    // Offscreen exactly when it was (the header's own blend modes then blend within it, as before).
+                    headerLayer.compositingStrategy = if (t > 0.001f) {
+                        androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+                    } else {
+                        androidx.compose.ui.graphics.layer.CompositingStrategy.Auto
+                    }
+                    val d = if (sheetCard.leavingSideways) 0f else sheetCard.dim
+                    headerLayer.colorFilter = if (d > 0.001f) {
+                        androidx.compose.ui.graphics.ColorFilter.tint(Color.Black.copy(alpha = d), androidx.compose.ui.graphics.BlendMode.SrcAtop)
+                    } else {
+                        null
                     }
                 }
                 .drawWithContent {
-                    drawContent()
-                    val d = if (sheetCard.leavingSideways) 0f else sheetCard.dim
-                    if (d > 0.001f) drawRect(Color.Black, alpha = d, blendMode = androidx.compose.ui.graphics.BlendMode.SrcAtop)
+                    headerLayer.record { this@drawWithContent.drawContent() }
+                    drawLayer(headerLayer)
                 }
             headerSlot.value?.let { headerContent ->
                 Box(Modifier.fillMaxSize().then(headerRecede)) {
