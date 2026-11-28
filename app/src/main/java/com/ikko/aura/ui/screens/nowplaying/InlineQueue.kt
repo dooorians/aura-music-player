@@ -514,8 +514,15 @@ internal fun Modifier.fadingEdges(
     bottomScale: () -> Float = { 1f },
 ): Modifier = this
     .graphicsLayer {
-        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-        alpha = fadeAlpha()
+        val a = fadeAlpha()
+        alpha = a
+        // No layer of its own while it is not seen (alpha 0): the lyrics and the queue are built ahead, hidden, and their offscreen layer
+        // (as tall as the list, which follows the player's card) was rendered again, every row in it, at each frame of the card's trip.
+        compositingStrategy = if (a > 0f) {
+            androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        } else {
+            androidx.compose.ui.graphics.CompositingStrategy.Auto
+        }
     }
     // The two masks are made when the size or the foot's fade changes, not on every frame the list draws (it draws on every frame of a scroll).
     .drawWithCache {
@@ -537,6 +544,8 @@ internal fun Modifier.fadingEdges(
             endY = size.height,
         )
         onDrawWithContent {
+            // Not seen: nothing is drawn, so nothing in it is drawn again while it waits.
+            if (fadeAlpha() <= 0f) return@onDrawWithContent
             drawContent()
             drawRect(brush = topMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
             drawRect(brush = bottomMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
