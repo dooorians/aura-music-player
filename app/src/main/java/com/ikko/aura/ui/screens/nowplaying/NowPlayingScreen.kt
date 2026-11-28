@@ -828,7 +828,20 @@ fun NowPlayingScreen(
                     .weight(1f)
                     // The room the names and the queue share (the page's margin is on each of them: the queue's rows run wider than it, see QUEUE_ROW_INSET). The queue has all of it, from just under the status bar to just above the buttons.
                     .onSizeChanged { queue.regionPx = it.height }
-                    .onGloballyPositioned { val top = it.positionInRoot().y.toInt().coerceAtLeast(0); lyrics.abovePx = top; queue.abovePx = top },
+                    // Where it is with the card at rest, not where the travelling card has it: read off the screen, the number changed at
+                    // every frame of an opening or a closing, and the queue and the lyrics (hidden, built ahead) were measured and placed
+                    // again for it at each one (and Compose walked their whole subtree again). At rest the two are the same number.
+                    .onGloballyPositioned {
+                        val anchor = settle.anchor
+                        val rest = if (anchor != null && anchor.isAttached) {
+                            settle.restOrigin.y + anchor.localPositionOf(it, androidx.compose.ui.geometry.Offset.Zero).y
+                        } else {
+                            it.positionInRoot().y
+                        }
+                        val top = rest.toInt().coerceAtLeast(0)
+                        lyrics.abovePx = top
+                        queue.abovePx = top
+                    },
                 contentAlignment = Alignment.BottomStart,
             ) {
                 androidx.compose.runtime.key(backEpoch) {
