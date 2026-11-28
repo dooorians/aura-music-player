@@ -364,7 +364,7 @@ class SheetCard {
 
     /** How dark the page under the card is: none of it when the card is at the mini player, all of it when the card is up. */
     val dim: Float
-        get() = if (owner == null || !ready) 0f else (AuraMotion.SHEET_DIM * openProgress).coerceIn(0f, 1f)
+        get() = if (!PAGE_RECEDES_UNDER_PLAYER || owner == null || !ready) 0f else (AuraMotion.SHEET_DIM * openProgress).coerceIn(0f, 1f)
 }
 
 val LocalSheetCard = androidx.compose.runtime.staticCompositionLocalOf { SheetCard() }
@@ -518,7 +518,7 @@ private fun UnderSheet(content: @Composable () -> Unit) {
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val t = if (isUnderPlayerEntry) card.openProgress else 0f
+                    val t = if (PAGE_RECEDES_UNDER_PLAYER && isUnderPlayerEntry) card.openProgress else 0f
                     if (t > 0.001f) {
                         val s = 1f - 0.055f * t
                         scaleX = s
@@ -1606,7 +1606,7 @@ fun MainLayout() {
             val headerRecede: (androidx.compose.ui.graphics.layer.GraphicsLayer) -> Modifier = { headerLayer -> Modifier
                 .graphicsLayer {
                     alpha = headerHostAlpha
-                    val t = if (sheetCard.leavingSideways) 0f else sheetCard.openProgress
+                    val t = if (!PAGE_RECEDES_UNDER_PLAYER || sheetCard.leavingSideways) 0f else sheetCard.openProgress
                     if (t > 0.001f) {
                         val s = 1f - 0.055f * t
                         scaleX = s
@@ -2501,3 +2501,9 @@ private fun TrackArtBackground(
         modifier = modifier,
     )
 }
+
+/**
+ * EXPERIMENT (branch exp/no-page-recede): whether the page under the player recedes (shrinks, moves down, rounds its top) and darkens as the
+ * player opens. Off, the page stays exactly as it is under the card, as BitChord's does.
+ */
+private const val PAGE_RECEDES_UNDER_PLAYER = false
