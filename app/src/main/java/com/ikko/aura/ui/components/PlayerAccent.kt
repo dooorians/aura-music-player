@@ -18,8 +18,9 @@ import kotlin.math.abs
  */
 @Composable
 fun rememberPlayerAccentState(onDarkGlass: Boolean = true, followPage: Boolean = true): State<Color> {
-    val mesh = LocalNowPlayingMesh.current
-    val playing = com.ikko.aura.ui.theme.LocalNowPlayingTheme.current
+    // Read here, where the accent is made: the State is provided once, and only what reads it follows the track playing.
+    val mesh = LocalNowPlayingMesh.current.value
+    val playing = com.ikko.aura.ui.theme.LocalNowPlayingTheme.current.value
     // A page lit with an album of its own (an album's page, a card's playlist) is coloured by that album, not by the
     // track playing: its controls take that album's soft accent.
     // [followPage] false: the mini player and its pills always wear the colour of the track playing, on every page.

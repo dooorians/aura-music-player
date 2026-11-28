@@ -768,8 +768,13 @@ fun MainLayout() {
     // the entire NavHost under it — to `positionMs`, which ticks every 500ms during playback, so
     // the whole tree recomposed four times a second while scrolling. Only the backdrop's inputs
     // are read at this level; everything position-related stays inside PlayerPillHost.
-    val backdrop by rememberBackdropState(playerViewModel)
-    val coverColors = com.ikko.aura.ui.theme.rememberCoverColors(backdrop.theme.hue)
+    // Kept as a State and read only where each part of it is used: read here, a change of song (its cover, then its colours) recomposed
+    // this whole layout, every page under it included, at each change (about 11 ms of the main thread each time).
+    val backdropState = rememberBackdropState(playerViewModel)
+    val coverColors = com.ikko.aura.ui.theme.rememberCoverColors { backdropState.value.theme.hue }
+    val nowPlayingMesh = remember(backdropState) { derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) { backdropState.value.meshColors } }
+    val nowPlayingTheme = remember(backdropState) { derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) { backdropState.value.theme } }
+    val backdropHasTrack by remember(backdropState) { derivedStateOf { backdropState.value.hasTrack } }
     // Set by a page that is lit with colours of its own; the playing track's are used otherwise.
     val pageTheme = remember { mutableStateOf<AlbumTheme?>(null) }
     // What a page held while it was on show (an album, an artist, a playlist): on the way back it is still held for a moment, and is not the background's any more.
@@ -961,7 +966,7 @@ fun MainLayout() {
         // 1 itself means "no card" to the player (it would draw the card in full for a frame as it arrives): a quarter of a pixel short.
         sheetCard.restEdge = if (miniPlayerGlass) 0.9998f else AuraMotion.SHEET_PILL_TOP_FRACTION
     }
-    val showsMiniPlayer = (showPill || (playerOpen && !playerBelow)) && backdrop.hasTrack && !(playerOpen && !playerFullyBack)
+    val showsMiniPlayer = (showPill || (playerOpen && !playerBelow)) && backdropHasTrack && !(playerOpen && !playerFullyBack)
     val hasMiniPlayerDock = showsMiniPlayer && !miniPlayerGlass
     val dockTotalHeight = if (hasMiniPlayerDock) com.ikko.aura.ui.components.DOCK_HEIGHT + navigationBarHeight else 0.dp
     // The glass pastille floats over the page: the page runs to the screen's foot, and its lists end above the pastille.
@@ -989,8 +994,8 @@ fun MainLayout() {
             LocalHeaderScrimAlpha provides headerScrimAlpha,
             LocalHeaderSlot provides headerSlot,
             LocalButtonsSlot provides buttonsSlot,
-            LocalNowPlayingMesh provides backdrop.meshColors,
-            com.ikko.aura.ui.theme.LocalNowPlayingTheme provides backdrop.theme,
+            LocalNowPlayingMesh provides nowPlayingMesh,
+            com.ikko.aura.ui.theme.LocalNowPlayingTheme provides nowPlayingTheme,
             com.ikko.aura.ui.theme.LocalAmoledBackgroundEnabled provides amoledBackgroundEnabled,
             LocalPlayerPillHeight provides reservedPillHeight,
             com.ikko.aura.ui.theme.LocalMiniPlayerTop provides miniPlayerTop,
@@ -1047,37 +1052,44 @@ fun MainLayout() {
         val pageThemeStale = com.ikko.aura.ui.components.MeshFade.isStale(onTabsRoute, pageTheme.value, lastPageTheme[0])
         val livePageTheme = if (pageThemeStale) null else pageTheme.value
         val meshFadeMs = com.ikko.aura.ui.components.MeshFade.of(returning = pageThemeStale)
-        val currentTheme = if (amoledBackgroundEnabled) {
-            pageTheme.value ?: albumAuroraTheme ?: backdrop.theme
-        } else {
-            if ((isAlbumRoute || scrimAtZero) && !pageThemeStale) {
-                livePageTheme ?: albumAuroraTheme ?: backdrop.theme
-            } else {
-                livePageTheme ?: backdrop.theme
+        // The theme of the background, worked out as before, but as a State: what decides it on this level (the page, the route) is read here,
+        // and the track's own colours are read by the State. A change of song then reaches only what is coloured by it (the background, the
+        // pages' providers below), not this level and everything under it.
+        val themeInputs = rememberUpdatedState(
+            BackgroundThemeInputs(
+                amoled = amoledBackgroundEnabled,
+                pageTheme = pageTheme.value,
+                albumAuroraTheme = albumAuroraTheme,
+                albumOrScrimGone = isAlbumRoute || scrimAtZero,
+                pageThemeStale = pageThemeStale,
+                livePageTheme = livePageTheme,
+            ),
+        )
+        val currentThemeState = remember(backdropState) {
+            derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
+                val b = backdropState.value
+                backgroundThemeOf(themeInputs.value, b.theme, b.hasTrack)
             }
-        }.let { found ->
-            // Nothing played (a fresh start, a profile that was reset) and no page with a cover of its own: the app's own colours, not grey.
-            if (!backdrop.hasTrack && found === AlbumTheme.Neutral) AlbumTheme.Default else found
         }
-        val ectoPalette = remember(currentTheme) {
-            val neutral = currentTheme === AlbumTheme.Neutral || currentTheme.hue == null
-            val (h, sat) = com.ikko.aura.ui.components.hueAndSaturation(currentTheme.accent)
-            val (ground, mesh) = com.ikko.aura.ui.components.meshColoursOf(currentTheme.accent, currentTheme.glows, colourful = !neutral)
-            com.ikko.aura.ui.components.ectoPaletteFromCover(if (neutral) null else h, sat).copy(ground = ground, mesh = mesh)
+        val ectoPaletteState = remember(currentThemeState) {
+            derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) { ectoPaletteOfTheme(currentThemeState.value) }
         }
         // While the player covers the pages the mesh under it keeps its colours: a change of cover would redraw it for
         // nothing, frame after frame, while the player is changing its own. It takes the new ones when the player goes.
-        val meshHeld = remember { arrayOf(ectoPalette) }
+        val meshHeld = remember { arrayOf(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { ectoPaletteState.value }) }
         // A page opened from the player is a page like any other: the player is only under it, so the background takes that page's colours and
         // moves as it does anywhere else. It was held at the colours it had before (and still), which is the grey top the pages opened from the player had.
         val behindPlayer = playerOpen && !playerLeavingSideways
-        if (!behindPlayer) meshHeld[0] = ectoPalette
-        val meshPalette = meshHeld[0]
+        // Read where the mesh is drawn (see TrackMesh): held while the player is over the pages, the current palette otherwise.
+        val meshPalette: () -> com.ikko.aura.ui.components.EctoPalette = {
+            if (!behindPlayer) meshHeld[0] = ectoPaletteState.value
+            meshHeld[0]
+        }
         // With the glass pastille the mesh is drawn inside the page's recorded layer instead (below): it is what the glass refracts.
         if (albumAuroraVisible && !miniPlayerGlass) {
             // One background for every page (the mesh of Home and Library): the colours of the cover it comes from,
             // and a change of page or cover fades them (see EctoMesh).
-            com.ikko.aura.ui.components.EctoMesh(meshPalette, drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes, fadeMs = meshFadeMs)
+            TrackMesh(meshPalette, drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes, fadeMs = meshFadeMs)
         }
         if (amoledBackgroundEnabled && scrimAboveZero) {
             Box(
@@ -1096,10 +1108,8 @@ fun MainLayout() {
             animationSpec = tween(LYRICS_WASH_FADE_MS, easing = LinearEasing),
             label = "lyrics-wash-fade",
         )
-        AlbumArtBackground(
-            artworkUri = backdrop.artworkUri,
-            artworkKey = backdrop.artworkKey,
-            fallbackColors = backdrop.meshColors,
+        TrackArtBackground(
+            backdrop = backdropState,
             forceArtwork = onPlayerScreen || playerOpen,
             settledModifier = Modifier.layerBackdrop(
                 glassBackdrop,
@@ -1173,7 +1183,7 @@ fun MainLayout() {
         // (meshSnapshot), and the layer the page is recorded in has nothing that moves thirty times a second in it, which made every pane of glass
         // over it render again at that rate.
         if (albumAuroraVisible && miniPlayerGlass) {
-            com.ikko.aura.ui.components.EctoMesh(
+            TrackMesh(
                 meshPalette,
                 fadeMs = meshFadeMs,
                 snapshot = meshSnapshot,
@@ -1383,69 +1393,69 @@ fun MainLayout() {
             ) {
                 composable(AuraDestination.Settings.route) {
                     // The settings take the cover's colours (their switches, their tiles), as Home and Library do.
-                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
                         UnderSheet { SettingsScreen(navController) }
                     }
                 }
                 composable(AuraDestination.SettingsPagePattern.route) { backStack ->
-                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
                         UnderSheet { com.ikko.aura.ui.screens.settings.SettingsPageScreen(navController, backStack.arguments?.getString("page")) }
                     }
                 }
                 composable(AuraDestination.Tabs.route) {
                     UnderSheet {
                         Box(Modifier.fillMaxSize()) {
-                            TabPager(navController = navController, playerViewModel = playerViewModel, motion = pageMotion, palette = ectoPalette)
+                            TabPager(navController = navController, playerViewModel = playerViewModel, motion = pageMotion, palette = ectoPaletteState.value)
                         }
                     }
                 }
                 composable(AuraDestination.Equalizer.route) {
-                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
                         UnderSheet { EqualizerScreen(navController) }
                     }
                 }
                 composable(AuraDestination.RankingPattern.route) {
-                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
                         UnderSheet { com.ikko.aura.ui.screens.settings.RankingScreen(navController, playerViewModel) }
                     }
                 }
                 composable(AuraDestination.HomeSectionPattern.route) {
-                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
                         UnderSheet { com.ikko.aura.ui.screens.settings.HomeSectionScreen(navController, playerViewModel) }
                     }
                 }
                 composable(AuraDestination.LibraryPagePattern.route) {
-                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
                         UnderSheet { com.ikko.aura.ui.screens.settings.LibraryPageScreen(navController, playerViewModel) }
                     }
                 }
                 composable(AuraDestination.ReleasesPattern.route) {
-                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
                         UnderSheet { com.ikko.aura.ui.screens.settings.ReleasesScreen(navController, playerViewModel) }
                     }
                 }
                 composable(AuraDestination.SimilarPattern.route) {
-                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
                         UnderSheet { com.ikko.aura.ui.screens.settings.SimilarArtistsScreen(navController) }
                     }
                 }
                 composable(AuraDestination.LikedArtists.route) {
-                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
                         UnderSheet { com.ikko.aura.ui.screens.settings.LikedArtistsScreen(navController) }
                     }
                 }
                 composable(AuraDestination.BlockedArtists.route) {
-                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
                         UnderSheet { com.ikko.aura.ui.screens.settings.BlockedArtistsScreen(navController) }
                     }
                 }
                 composable(AuraDestination.TastePicker.route) {
-                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
                         UnderSheet { com.ikko.aura.ui.screens.taste.TastePickerScreen(navController) }
                     }
                 }
                 composable(AuraDestination.TasteProfile.route) {
-                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
                         UnderSheet { com.ikko.aura.ui.screens.settings.TasteProfileScreen(navController) }
                     }
                 }
@@ -1539,12 +1549,12 @@ fun MainLayout() {
                     }
                 }
                 composable(AuraDestination.SourceOrder.route) {
-                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
                         UnderSheet { SourceOrderScreen() }
                     }
                 }
                 composable(AuraDestination.AlbumListPattern.route) { backStack ->
-                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
                         UnderSheet {
                             AlbumListScreen(
                                 mode = backStack.arguments?.getString("mode").orEmpty(),
@@ -1555,7 +1565,7 @@ fun MainLayout() {
                     }
                 }
                 composable(AuraDestination.Playlists.route) {
-                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPalette) {
+                    CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
                         UnderSheet {
                             com.ikko.aura.ui.screens.playlist.PlaylistsOverviewScreen(
                                 navController = navController,
@@ -1651,7 +1661,7 @@ fun MainLayout() {
             // Persistently hosted NowPlayingScreen: sits above the page's LayerBackdrop so its card motion never
             // invalidates pillBackdrop, and remains warm in composition when closed so opening and closing never
             // compose or measure the 1,670-line player or the underlying page from scratch.
-            if (backdrop.hasTrack || playerOpen) {
+            if (backdropHasTrack || playerOpen) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -1771,10 +1781,10 @@ fun MainLayout() {
                     }
                 }
             }
-            val hasPill = (showPill || (playerOpen && !playerBelow)) && backdrop.hasTrack
-            val arrival = remember { Animatable(if (backdrop.hasTrack) 1f else 0f) }
-            LaunchedEffect(backdrop.hasTrack) {
-                if (backdrop.hasTrack) arrival.capsuleTo(true) else arrival.capsuleTo(false, windUp = false)
+            val hasPill = (showPill || (playerOpen && !playerBelow)) && backdropHasTrack
+            val arrival = remember { Animatable(if (backdropHasTrack) 1f else 0f) }
+            LaunchedEffect(backdropHasTrack) {
+                if (backdropHasTrack) arrival.capsuleTo(true) else arrival.capsuleTo(false, windUp = false)
             }
             val capsuleBottomDp by androidx.compose.animation.core.animateDpAsState(
                 targetValue = capsuleBottom(reservedPillHeight, navigationBarHeight, hasPill),
@@ -1844,7 +1854,7 @@ fun MainLayout() {
                     }
                 }
 
-                if (backdrop.hasTrack) {
+                if (backdropHasTrack) {
                     // Also while the finger is pulling the player up from it: the player opens under the finger, and the bar keeps its gesture.
                     val pillInteractive = (showPill && (!playerOpen || playerClosingToPill) && !searchOpen) || sheetCard.holding
                     PlayerPillHost(
@@ -1930,8 +1940,8 @@ fun MainLayout() {
                     pull = { deckPull.value },
                     openness = { deckOpenness() },
                     drag = deckDrag,
-                    palette = meshPalette,
-                    theme = currentTheme,
+                    palette = meshPalette(),
+                    theme = currentThemeState.value,
                     playerViewModel = playerViewModel,
                     onClose = ::closeDeck,
                     onOpenPlaylist = { id ->
@@ -2421,3 +2431,70 @@ private fun libraryOwnTrip(hero: com.ikko.aura.ui.components.HeroState): Boolean
     // own header, and the common one stays hidden under it.
     (hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening || hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing) &&
         hero.key?.startsWith("settings:library/") == true
+
+/** What, on MainLayout's level, decides the background's theme besides the track: see [backgroundThemeOf]. */
+private data class BackgroundThemeInputs(
+    val amoled: Boolean,
+    val pageTheme: AlbumTheme?,
+    val albumAuroraTheme: AlbumTheme?,
+    val albumOrScrimGone: Boolean,
+    val pageThemeStale: Boolean,
+    val livePageTheme: AlbumTheme?,
+)
+
+/** The background's theme: a page's own, an album's aurora, or the track's ([trackTheme]); the app's own colours when nothing played. */
+private fun backgroundThemeOf(i: BackgroundThemeInputs, trackTheme: AlbumTheme, hasTrack: Boolean): AlbumTheme {
+    val found = if (i.amoled) {
+        i.pageTheme ?: i.albumAuroraTheme ?: trackTheme
+    } else {
+        if (i.albumOrScrimGone && !i.pageThemeStale) {
+            i.livePageTheme ?: i.albumAuroraTheme ?: trackTheme
+        } else {
+            i.livePageTheme ?: trackTheme
+        }
+    }
+    // Nothing played (a fresh start, a profile that was reset) and no page with a cover of its own: the app's own colours, not grey.
+    return if (!hasTrack && found === AlbumTheme.Neutral) AlbumTheme.Default else found
+}
+
+/** The mesh's palette for a theme (as it was worked out in MainLayout). */
+private fun ectoPaletteOfTheme(theme: AlbumTheme): com.ikko.aura.ui.components.EctoPalette {
+    val neutral = theme === AlbumTheme.Neutral || theme.hue == null
+    val (h, sat) = com.ikko.aura.ui.components.hueAndSaturation(theme.accent)
+    val (ground, mesh) = com.ikko.aura.ui.components.meshColoursOf(theme.accent, theme.glows, colourful = !neutral)
+    return com.ikko.aura.ui.components.ectoPaletteFromCover(if (neutral) null else h, sat).copy(ground = ground, mesh = mesh)
+}
+
+/** The background mesh, reading its palette in a scope of its own (see MainLayout's backdrop). */
+@Composable
+private fun TrackMesh(
+    palette: () -> com.ikko.aura.ui.components.EctoPalette,
+    drifting: Boolean,
+    fadeMs: Int,
+    snapshot: com.ikko.aura.ui.components.MeshSnapshot? = null,
+) {
+    if (snapshot != null) {
+        com.ikko.aura.ui.components.EctoMesh(palette(), fadeMs = fadeMs, snapshot = snapshot, drifting = drifting)
+    } else {
+        com.ikko.aura.ui.components.EctoMesh(palette(), drifting = drifting, fadeMs = fadeMs)
+    }
+}
+
+/** The cover's wash, reading the track's cover and colours in a scope of its own (see MainLayout's backdrop). */
+@Composable
+private fun TrackArtBackground(
+    backdrop: androidx.compose.runtime.State<BackdropState>,
+    forceArtwork: Boolean,
+    settledModifier: Modifier,
+    modifier: Modifier,
+) {
+    val b = backdrop.value
+    AlbumArtBackground(
+        artworkUri = b.artworkUri,
+        artworkKey = b.artworkKey,
+        fallbackColors = b.meshColors,
+        forceArtwork = forceArtwork,
+        settledModifier = settledModifier,
+        modifier = modifier,
+    )
+}

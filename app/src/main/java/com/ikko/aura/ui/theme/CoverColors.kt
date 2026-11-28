@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.core.graphics.ColorUtils
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -69,5 +70,18 @@ val LocalCoverColors = compositionLocalOf<CoverColors> { CoverColors(CoverColors
 fun rememberCoverColors(hue: Float?): CoverColors {
     val colors = remember { CoverColors(CoverColors.targetsFor(hue)) }
     LaunchedEffect(hue) { colors.animateTo(CoverColors.targetsFor(hue)) }
+    return colors
+}
+
+/**
+ * The same colours, following [hue] read from state: the composable that calls it does not read the hue itself, so a change of cover fades
+ * these colours (as above: the fade starts again from where it is at each change) without recomposing the caller.
+ */
+@Composable
+fun rememberCoverColors(hue: () -> Float?): CoverColors {
+    val colors = remember { CoverColors(CoverColors.targetsFor(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { hue() })) }
+    LaunchedEffect(colors) {
+        androidx.compose.runtime.snapshotFlow { hue() }.collectLatest { colors.animateTo(CoverColors.targetsFor(it)) }
+    }
     return colors
 }

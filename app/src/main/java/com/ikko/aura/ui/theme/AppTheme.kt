@@ -40,13 +40,13 @@ val LocalWispDeckOpener = staticCompositionLocalOf<() -> Unit> { {} }
  * nothing is). Every screen's background derives from this — the app-wide visual identity
  * follows the now-playing artwork everywhere, not just on the Now Playing screen.
  */
-val LocalNowPlayingMesh = compositionLocalOf { AuraColors.DefaultMesh }
+val LocalNowPlayingMesh = staticCompositionLocalOf<androidx.compose.runtime.State<List<androidx.compose.ui.graphics.Color>>> { androidx.compose.runtime.mutableStateOf(AuraColors.DefaultMesh) }
 
 /**
  * The theme of the cover of the track playing: what the accent of the mini player, of the tabs and of every page with no cover of its own is
  * made from, the same theme (and so the same colour) the player's own page is lit with.
  */
-val LocalNowPlayingTheme = compositionLocalOf<com.ikko.aura.ui.components.AlbumTheme> { com.ikko.aura.ui.components.AlbumTheme.Neutral }
+val LocalNowPlayingTheme = staticCompositionLocalOf<androidx.compose.runtime.State<com.ikko.aura.ui.components.AlbumTheme>> { androidx.compose.runtime.mutableStateOf(com.ikko.aura.ui.components.AlbumTheme.Neutral) }
 
 
 /**
