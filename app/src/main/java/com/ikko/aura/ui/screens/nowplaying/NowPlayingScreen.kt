@@ -519,11 +519,7 @@ fun NowPlayingScreen(
                         initialValue = sheetCard.edge.coerceAtMost(sheetCard.restEdge),
                         targetValue = sheetCard.restEdge,
                         initialVelocity = handedVelocity,
-                        animationSpec = spring(
-                            dampingRatio = 1f,
-                            stiffness = if (handedVelocity != 0f) 620f else 650f,
-                            visibilityThreshold = 0.0002f,
-                        ),
+                        animationSpec = cardTripSpring(),
                     ) { value, _ ->
                         if (!sheetCard.holding && sheetCard.owner === token) {
                             sheetCard.edge = value.coerceIn(0f, sheetCard.restEdge)
@@ -572,11 +568,7 @@ fun NowPlayingScreen(
                             initialValue = sheetCard.edge,
                             targetValue = 0f,
                             initialVelocity = handedVelocity,
-                            animationSpec = if (handedVelocity != 0f) {
-                                spring(dampingRatio = 0.90f, stiffness = 620f, visibilityThreshold = 0.0002f)
-                            } else {
-                                spring(dampingRatio = 1f, stiffness = 650f, visibilityThreshold = 0.0002f)
-                            },
+                            animationSpec = cardTripSpring(),
                         ) { value, _ ->
                             if (!sheetCard.holding && sheetCard.owner === token) {
                                 sheetCard.edge = value
@@ -795,7 +787,7 @@ fun NowPlayingScreen(
                                         initialValue = sheetCard.edge,
                                         targetValue = 0f,
                                         initialVelocity = handed,
-                                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 620f, visibilityThreshold = 0.0002f),
+                                        animationSpec = cardTripSpring(),
                                     ) { value, _ -> if (!closeRequested && !sheetCard.holding) sheetCard.edge = value }
                                 }
                             }
@@ -2078,3 +2070,16 @@ private fun AudioOutputType.label(): String = when (this) {
     AudioOutputType.BLUETOOTH -> "Bluetooth"
     AudioOutputType.USB_DAC -> "DAC USB-C"
 }
+
+/**
+ * EXPERIMENT (branch exp/no-page-recede): the one spring every trip of the player's card runs on, opening, closing, and back up after a
+ * drag let go too soon: critically damped (never bounces) and soft, as BitChord's player sheet moves (stiffness 195). It leaves briskly and
+ * spends most of its time settling, slower and slower, into place. Was 620-650, a third of the time and twice the distance per frame.
+ */
+private fun cardTripSpring() = spring<Float>(
+    dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+    stiffness = CARD_TRIP_STIFFNESS,
+    visibilityThreshold = 0.0002f,
+)
+
+private const val CARD_TRIP_STIFFNESS = 195f
