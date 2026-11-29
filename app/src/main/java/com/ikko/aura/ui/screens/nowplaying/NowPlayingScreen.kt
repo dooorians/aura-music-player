@@ -1592,7 +1592,12 @@ private fun HeroPanel(
                                 } else names.forEachIndexed { i, name ->
                                     DesignMenuRow(
                                         label = "Voir l'artiste", subtitle = name, icon = CupertinoIcons.PersonFilled,
-                                        onClick = go { if (i == 0) onOpenArtist(shown.artistId) else onOpenArtistNamed(name) },
+                                        // The song's own artist opens as it always did; any other name (a guest, or one of a duet's
+                                        // names that the library holds as one artist) opens by its own name.
+                                        onClick = go {
+                                            if (i == 0 && com.ikko.aura.reco.ArtistNames.key(name) == com.ikko.aura.reco.ArtistNames.key(shown.artist)) onOpenArtist(shown.artistId)
+                                            else onOpenArtistNamed(name)
+                                        },
                                     )
                                 }
                             }

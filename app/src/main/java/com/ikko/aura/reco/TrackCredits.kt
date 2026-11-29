@@ -15,6 +15,24 @@ object TrackCredits {
     /** Where an artist field names its guests: "A feat. B", "A ft. B", "A featuring B" (a band's own "&" or "," is left whole). */
     private val FIELD_FEATURING = Regex("\\s+(?:feat\\.?|ft\\.?|featuring)\\s+", RegexOption.IGNORE_CASE)
 
+    /** The artists the library knows, by [ArtistNames.key]: two short names joined by "&" are a duet when both are known. */
+    @Volatile var libraryArtists: Set<String> = emptySet()
+
+    /** Between the artists of a duet written without "feat.": "A & B", "A and B", "A, B", "A et B", "A x B", "A with B". */
+    private val DUET = Regex("""\s*(?:,|&|\band\b|\bet\b|\bx\b|\bwith\b)\s*""", RegexOption.IGNORE_CASE)
+
+    /**
+     * [main] cut into the artists of a duet when it is one: every part a full name of two words or more (not a band's "The …"), or every
+     * part an artist [known]. "Rina Sawayama and Pabllo Vittar" is two; "Simon & Garfunkel", "Earth, Wind & Fire", "Tyler, The Creator" are one.
+     */
+    private fun duet(main: String, known: (String) -> Boolean): List<String> {
+        val parts = main.split(DUET).map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.size < 2) return listOf(main)
+        val fullNames = parts.all { p -> p.split(' ').count { it.isNotBlank() } >= 2 && !p.startsWith("the ", ignoreCase = true) }
+        val allKnown = parts.all { known(ArtistNames.key(it)) }
+        return if (fullNames || allKnown) parts else listOf(main)
+    }
+
     /** Between two guests: "B, C", "B & C", "B and C", "B et C". */
     private val GUESTS = Regex("\\s*(?:,|&|\\band\\b|\\bet\\b)\\s*", RegexOption.IGNORE_CASE)
 
@@ -30,9 +48,9 @@ object TrackCredits {
      * Every artist of the song, as written, the main one first, each once. [read] (the page's list) is taken as it is when it holds every
      * artist of the field; otherwise the field comes first and [read] completes it.
      */
-    fun names(title: String, artist: String, read: List<String>?): List<String> {
+    fun names(title: String, artist: String, read: List<String>?, known: (String) -> Boolean = { it in libraryArtists }): List<String> {
         val field = artist.split(FIELD_FEATURING, limit = 2).let { parts ->
-            listOf(parts[0].trim()) + parts.getOrNull(1)?.let(::guests).orEmpty()
+            duet(parts[0].trim(), known) + parts.getOrNull(1)?.let(::guests).orEmpty()
         }.filter { it.isNotEmpty() }
         val readKeys = read.orEmpty().mapTo(HashSet()) { ArtistNames.key(it) }
         val covered = read != null && read.isNotEmpty() && ArtistNames.split(artist).all { it in readKeys }

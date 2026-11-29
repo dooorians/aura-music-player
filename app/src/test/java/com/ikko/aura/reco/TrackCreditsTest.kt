@@ -47,6 +47,18 @@ class TrackCreditsTest {
         assertEquals("Simon & Garfunkel", TrackCredits.libraryLine("The Boxer", "Simon & Garfunkel", null))
     }
 
+    @Test fun aDuetIsTwoArtistsWhereverItIsShown() {
+        assertEquals(listOf("Rina Sawayama", "Pabllo Vittar"), TrackCredits.names("Comme des Garçons", "Rina Sawayama and Pabllo Vittar", null))
+        assertEquals("Rina Sawayama feat. Pabllo Vittar", TrackCredits.libraryLine("Comme des Garçons", "Rina Sawayama & Pabllo Vittar", null))
+        // Short names are split only when each is an artist the library knows.
+        assertEquals(listOf("Angèle & Damso"), TrackCredits.names("Song", "Angèle & Damso", null))
+        assertEquals(listOf("Angèle", "Damso"), TrackCredits.names("Song", "Angèle & Damso", null, known = { it in setOf("angele", "damso") }))
+        // Bands stay whole.
+        assertEquals(listOf("Simon & Garfunkel"), TrackCredits.names("The Boxer", "Simon & Garfunkel", null))
+        assertEquals(listOf("Earth, Wind & Fire"), TrackCredits.names("September", "Earth, Wind & Fire", null))
+        assertEquals(listOf("Florence + the Machine"), TrackCredits.names("Dog Days", "Florence + the Machine", null))
+    }
+
     @Test fun namesakeKept() {
         assertEquals("Ariana Grande", TrackCredits.artistLead("7 rings", "Ariana Grande", null, pageArtist = "Ariana"))
     }

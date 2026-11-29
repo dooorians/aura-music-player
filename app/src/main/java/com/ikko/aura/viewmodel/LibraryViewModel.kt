@@ -251,6 +251,10 @@ class LibraryViewModel @Inject constructor(
             val tracks = repository.tracks.first { it.isNotEmpty() }
             trackCredits.backlog(tracks.asSequence().map { it.id }.filter { it.startsWith("ytm:") }.toList())
         }
+        // The library's artists: two short names joined by "&" are a duet when both are known (see TrackCredits.names).
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            repository.artists.collect { list -> com.ikko.aura.reco.TrackCredits.libraryArtists = list.mapTo(HashSet()) { com.ikko.aura.reco.ArtistNames.key(it.name) } }
+        }
         viewModelScope.launch { repository.refresh() }
     }
 
