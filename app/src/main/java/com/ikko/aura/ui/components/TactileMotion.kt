@@ -54,14 +54,14 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
 
-private const val PRESS_DELAY_MS = 45L
+private const val PRESS_DELAY_MS = 16L
 private const val QUICK_TAP_HOLD_MS = 120L
 
-private val PRESS_SPRING = spring<Float>(dampingRatio = 0.82f, stiffness = 540f, visibilityThreshold = 0.001f)
-private val RELEASE_SPRING = spring<Float>(dampingRatio = 0.58f, stiffness = 360f, visibilityThreshold = 0.001f)
-private val REDUCED_MOTION_TWEEN = tween<Float>(90)
-private val GLOW_IN_TWEEN = tween<Float>(60, easing = FastOutSlowInEasing)
-private val GLOW_OUT_TWEEN = tween<Float>(240, easing = FastOutSlowInEasing)
+private val PRESS_SPRING = spring<Float>(dampingRatio = 0.88f, stiffness = 1100f, visibilityThreshold = 0.001f)
+private val RELEASE_SPRING = spring<Float>(dampingRatio = 0.58f, stiffness = 420f, visibilityThreshold = 0.001f)
+private val REDUCED_MOTION_TWEEN = tween<Float>(70)
+private val GLOW_IN_TWEEN = tween<Float>(45, easing = FastOutSlowInEasing)
+private val GLOW_OUT_TWEEN = tween<Float>(220, easing = FastOutSlowInEasing)
 
 internal fun pressScaleTargetDown(pressedScale: Float, reduceMotion: Boolean): Float =
     if (reduceMotion) 0.985f else pressedScale
@@ -233,14 +233,14 @@ internal class PressScaleNode(
         val scale = if (down) ensureScaleAnim() else scaleAnim
         if (scale != null) {
             animJob?.cancel()
-            animJob = coroutineScope.launch {
+            animJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 scale.animateTo(if (down) targetDown else 1f, if (down) pressSpec else releaseSpec)
             }
         }
         val glow = if (down) ensureGlowAnim() else glowAnim
         if (glow != null) {
             glowJob?.cancel()
-            glowJob = coroutineScope.launch {
+            glowJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 glow.animateTo(
                     if (down) highlightAlpha else 0f,
                     if (down) GLOW_IN_TWEEN else GLOW_OUT_TWEEN,
@@ -257,7 +257,7 @@ internal class PressScaleNode(
         val releaseSpec = if (reduce) REDUCED_MOTION_TWEEN else RELEASE_SPRING
         val scale = ensureScaleAnim()
         animJob?.cancel()
-        animJob = coroutineScope.launch {
+        animJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             scale.animateTo(targetDown, pressSpec)
             scale.animateTo(1f, releaseSpec)
         }
@@ -265,7 +265,7 @@ internal class PressScaleNode(
         if (glow != null) {
             val targetGlow = highlightAlpha
             glowJob?.cancel()
-            glowJob = coroutineScope.launch {
+            glowJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 glow.animateTo(targetGlow, GLOW_IN_TWEEN)
                 glow.animateTo(0f, GLOW_OUT_TWEEN)
             }
