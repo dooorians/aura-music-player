@@ -109,6 +109,7 @@ fun MediaContextSheet(
     onAddToPlaylist: () -> Unit,
     onOpenAlbum: () -> Unit,
     onOpenArtist: () -> Unit,
+    onOpenArtistNamed: (String) -> Unit = { onOpenArtist() },
     onDelete: () -> Unit,
     /** A song streamed from an external source: no file to delete, and its album is looked up when asked. */
     streamed: Boolean = false,
@@ -186,7 +187,25 @@ fun MediaContextSheet(
             }
             DesignMenuDivider()
             if (!inAlbumPage && (!streamed || streamedHasAlbum)) DesignMenuRow("Ouvrir l'album", act(onOpenAlbum), CupertinoIcons.Album, subtitle = track.album.ifBlank { null })
-            DesignMenuRow("Ouvrir l'artiste", act(onOpenArtist), CupertinoIcons.Person, subtitle = track.artist.ifBlank { null })
+            val trackCredits = rememberCredits(track)
+            val trackArtists = remember(track.title, track.artist, trackCredits) {
+                com.ikko.aura.reco.TrackCredits.names(track.title, track.artist, trackCredits)
+            }
+            if (trackArtists.size <= 1) {
+                DesignMenuRow("Ouvrir l'artiste", act(onOpenArtist), CupertinoIcons.Person, subtitle = track.artist.ifBlank { null })
+            } else {
+                trackArtists.forEachIndexed { i, name ->
+                    DesignMenuRow(
+                        "Ouvrir l'artiste",
+                        act {
+                            if (i == 0 && com.ikko.aura.reco.ArtistNames.key(name) == com.ikko.aura.reco.ArtistNames.key(track.artist)) onOpenArtist()
+                            else onOpenArtistNamed(name)
+                        },
+                        CupertinoIcons.Person,
+                        subtitle = name,
+                    )
+                }
+            }
             DesignMenuRow("Informations sur le titre", act(onInfo), CupertinoIcons.Info)
             if (streamed) {
                 DesignMenuDivider()
@@ -213,7 +232,22 @@ fun MediaContextSheet(
             if (onDownloadAll != null) DesignMenuRow("Tout télécharger", act(onDownloadAll), CupertinoIcons.ArrowDownCircle)
             DesignMenuDivider()
             if (!inAlbumPage) DesignMenuRow("Ouvrir l'album", act(onOpenAlbum), CupertinoIcons.Album)
-            DesignMenuRow("Ouvrir l'artiste", act(onOpenArtist), CupertinoIcons.Person, subtitle = album.artist.ifBlank { null })
+            val albumArtists = remember(album.artist) { com.ikko.aura.reco.TrackCredits.names("", album.artist, null) }
+            if (albumArtists.size <= 1) {
+                DesignMenuRow("Ouvrir l'artiste", act(onOpenArtist), CupertinoIcons.Person, subtitle = album.artist.ifBlank { null })
+            } else {
+                albumArtists.forEachIndexed { i, name ->
+                    DesignMenuRow(
+                        "Ouvrir l'artiste",
+                        act {
+                            if (i == 0 && com.ikko.aura.reco.ArtistNames.key(name) == com.ikko.aura.reco.ArtistNames.key(album.artist)) onOpenArtist()
+                            else onOpenArtistNamed(name)
+                        },
+                        CupertinoIcons.Person,
+                        subtitle = name,
+                    )
+                }
+            }
             if (albumFavorite != null) {
                 DesignMenuRow(
                     if (albumFavorite) "Retirer des favoris" else "Ajouter aux favoris", act(onToggleAlbumFavorite),
@@ -242,7 +276,22 @@ fun MediaContextSheet(
             if (onDownloadAll != null) DesignMenuRow("Tout télécharger", act(onDownloadAll), CupertinoIcons.ArrowDownCircle)
             DesignMenuDivider()
             if (!inAlbumPage && remote.ref != null) DesignMenuRow("Ouvrir l'album", act(onOpenAlbum), CupertinoIcons.Album)
-            DesignMenuRow("Ouvrir l'artiste", act(onOpenArtist), CupertinoIcons.Person, subtitle = remote.artist.ifBlank { null })
+            val remoteArtists = remember(remote.artist) { com.ikko.aura.reco.TrackCredits.names("", remote.artist, null) }
+            if (remoteArtists.size <= 1) {
+                DesignMenuRow("Ouvrir l'artiste", act(onOpenArtist), CupertinoIcons.Person, subtitle = remote.artist.ifBlank { null })
+            } else {
+                remoteArtists.forEachIndexed { i, name ->
+                    DesignMenuRow(
+                        "Ouvrir l'artiste",
+                        act {
+                            if (i == 0 && com.ikko.aura.reco.ArtistNames.key(name) == com.ikko.aura.reco.ArtistNames.key(remote.artist)) onOpenArtist()
+                            else onOpenArtistNamed(name)
+                        },
+                        CupertinoIcons.Person,
+                        subtitle = name,
+                    )
+                }
+            }
         }
     }
 }

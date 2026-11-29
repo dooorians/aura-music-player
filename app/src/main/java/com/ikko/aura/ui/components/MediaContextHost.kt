@@ -253,6 +253,19 @@ fun MediaContextHost(
                 }
                 open(AuraDestination.ArtistPattern.route(artistId.toString()))
             },
+            onOpenArtistNamed = { name ->
+                val localId = playerViewModel.localArtistIdByName(name)
+                if (localId != null) {
+                    open(AuraDestination.ArtistPattern.route(localId.toString()))
+                } else {
+                    val streamedTrack = (shown as? LibraryContextTarget.TrackTarget)?.track?.takeIf(YtmLibrary::isStreamed)
+                    if (streamedTrack != null && !streamedTrack.id.startsWith("ytm:") && !streamedTrack.id.startsWith("jiosaavn:")) {
+                        open(AuraDestination.RemoteArtistPattern.route(streamedTrack.id.substringBefore(':'), name))
+                    } else if (playerViewModel.isYtmEnabled()) {
+                        open(AuraDestination.YtmArtistPattern.route(name))
+                    }
+                }
+            },
             streamedAlbum = (shown as? LibraryContextTarget.AlbumTarget)?.album?.remoteId != null,
             albumFavorite = (shown as? LibraryContextTarget.AlbumTarget)?.takeIf { it.album.remoteId == null }?.let { it.album.id in favoriteAlbums },
             onToggleAlbumFavorite = { (shown as? LibraryContextTarget.AlbumTarget)?.let { albumsVm.toggleFavorite(it.album.id) } },
