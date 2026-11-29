@@ -584,7 +584,7 @@ fun NowPlayingScreen(
                             initialValue = sheetCard.edge,
                             targetValue = 0f,
                             initialVelocity = handedVelocity,
-                            animationSpec = cardTripSpring(),
+                            animationSpec = cardTripSpring(CARD_OPEN_STIFFNESS),
                         ) { value, _ ->
                             if (!sheetCard.holding && sheetCard.owner === token) {
                                 sheetCard.edge = value
@@ -2067,13 +2067,16 @@ private fun AudioOutputType.label(): String = when (this) {
  * drag let go too soon: critically damped (never bounces) and soft, as BitChord's player sheet moves (stiffness 195). It leaves briskly and
  * spends most of its time settling, slower and slower, into place. Was 620-650, a third of the time and twice the distance per frame.
  */
-private fun cardTripSpring() = spring<Float>(
+private fun cardTripSpring(stiffness: Float = CARD_TRIP_STIFFNESS) = spring<Float>(
     dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-    stiffness = CARD_TRIP_STIFFNESS,
+    stiffness = stiffness,
     visibilityThreshold = 0.0002f,
 )
 
 private const val CARD_TRIP_STIFFNESS = 195f
+
+/** The opening's own spring, a little quicker than the close (the user asked for a faster opening): same shape, no bounce. */
+private const val CARD_OPEN_STIFFNESS = 300f
 
 /** Frames a tap-opened card waits under the mini player before it rises: see the opening. */
 private const val OPEN_SETTLE_FRAMES = 2
