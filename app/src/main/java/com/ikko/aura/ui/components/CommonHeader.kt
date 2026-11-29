@@ -82,13 +82,14 @@ fun CommonHeader(
     /** Where the orb is, for the trip that opens the settings from it (null: the orb opens them without one). */
     profileAnchor: HeroAnchor? = null,
     profileTripKey: String? = null,
+    /** Shared jelly physics for the search bar so its press rebound carries seamlessly into SearchScreen. */
+    jelly: WispJelly = rememberWispJelly(),
 ) {
     val u = designUnit()
     val context = androidx.compose.ui.platform.LocalContext.current
     val mascot = androidx.compose.runtime.produceState<MascotPicture?>(null, context) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { loadMascot(context) }
     }
-    val jelly = rememberWispJelly()
     Box(modifier.fillMaxWidth().height(u * 236f)) {
         Row(
             Modifier

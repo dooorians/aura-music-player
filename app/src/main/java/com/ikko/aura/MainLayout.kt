@@ -923,6 +923,7 @@ fun MainLayout() {
     // Search: how far the page has receded to make room for it, 0 shut, 1 open.
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     val searchPull = remember { Animatable(if (searchOpen) 1f else 0f) }
+    val searchBarJelly = com.ikko.aura.ui.components.rememberWispJelly()
     val scope = rememberCoroutineScope()
 
     fun openSearch() {
@@ -1009,6 +1010,7 @@ fun MainLayout() {
             com.ikko.aura.ui.components.LocalWispBackdrop provides meshSnapshot,
             com.ikko.aura.ui.components.LocalMeshBackdrop provides meshSnapshot,
             LocalSearchOpener provides openSearchProvider,
+            LocalSearchBarJelly provides searchBarJelly,
             com.ikko.aura.ui.theme.LocalWispDeckOpener provides openDeckProvider,
             com.ikko.aura.ui.components.LocalHero provides hero,
             LocalPageTheme provides pageTheme,
@@ -1754,6 +1756,7 @@ fun MainLayout() {
                     onDismiss = ::closeSearch,
                     navController = navController,
                     playerViewModel = playerViewModel,
+                    searchBarJelly = searchBarJelly,
                 )
             }
 
@@ -2148,6 +2151,9 @@ val LocalHeaderSlot = androidx.compose.runtime.staticCompositionLocalOf<androidx
 /** The same, for the buttons of the library's four pages (Morceaux, Albums, Artistes, Playlists): their glass looks through the page too. */
 val LocalButtonsSlot = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<(@Composable () -> Unit)?>?> { null }
 
+/** Shared jelly physics between CommonHeader's search bar and SearchScreen's SearchField so the tap bounce never cuts off on handoff. */
+val LocalSearchBarJelly = androidx.compose.runtime.staticCompositionLocalOf<com.ikko.aura.ui.components.WispJelly?> { null }
+
 @Composable
 private fun TabPager(
     navController: NavHostController,
@@ -2190,6 +2196,12 @@ private fun TabPager(
                 available: androidx.compose.ui.geometry.Offset,
                 source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
             ): androidx.compose.ui.geometry.Offset {
+                // While a library sub-page (Artists, Albums, Tracks, Playlists) is open, its own header handles scroll hiding.
+                // Ignoring its nested scroll here prevents the root CommonHeader behind it from hiding and then sliding back in alone on return.
+                if (libraryPageProgress.floatValue > 0.001f) {
+                    run = 0f
+                    return androidx.compose.ui.geometry.Offset.Zero
+                }
                 val dy = available.y
                 if (kotlin.math.abs(dy) < 1f || kotlin.math.abs(available.x) > kotlin.math.abs(dy)) return androidx.compose.ui.geometry.Offset.Zero
                 // A run in one direction: a change of direction starts it again.
@@ -2205,9 +2217,13 @@ private fun TabPager(
         }
     }
     // Another page, or a page of the library opening or closing: the header is shown again.
+    // While a library sub-page is up, snap back to 1f immediately (hidden behind the sub-page) so returning to Library reveals everything together.
     androidx.compose.runtime.LaunchedEffect(motion) {
         androidx.compose.runtime.snapshotFlow { (motion.p + 0.5f).toInt() to (libraryPageProgress.floatValue > 0.001f) }
-            .collect { headerShown.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 420f)) }
+            .collect { (_, subPageOpen) ->
+                if (subPageOpen) headerShown.snapTo(1f)
+                else headerShown.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 420f))
+            }
     }
     // With a page of the library up, the pages hold still: Home is not a swipe away from it.
     androidx.compose.runtime.LaunchedEffect(motion) {
@@ -2289,6 +2305,7 @@ private fun TabPager(
             val profileAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
             val profileTripKey = com.ikko.aura.navigation.settingsTripKey(AuraDestination.Settings.route)
             val headerSlot = LocalHeaderSlot.current
+            val sharedSearchBarJelly = LocalSearchBarJelly.current
             val headerContent: @Composable () -> Unit = {
                 com.ikko.aura.ui.components.CommonHeader(
                     enabled = !headerGone,
@@ -2306,6 +2323,7 @@ private fun TabPager(
                     },
                     profileAnchor = profileAnchor,
                     profileTripKey = profileTripKey,
+                    jelly = sharedSearchBarJelly ?: com.ikko.aura.ui.components.rememberWispJelly(),
                     modifier = Modifier.offset {
                         val libWeight = motion.p.coerceIn(0f, 1f)
                         IntOffset(0, (libraryCollapseOffsetPx.floatValue * libWeight - unitPx * 60f * (1f - headerShown.value)).roundToInt())
@@ -2354,6 +2372,7 @@ private fun SearchOverlay(
     onDismiss: () -> Unit,
     navController: NavHostController,
     playerViewModel: PlayerViewModel,
+    searchBarJelly: com.ikko.aura.ui.components.WispJelly,
 ) {
     Box(
         modifier = Modifier
@@ -2387,6 +2406,7 @@ private fun SearchOverlay(
             onNavigate = onDismiss,
             closing = !open,
             progressProvider = progressProvider,
+            searchBarJelly = searchBarJelly,
         )
     }
 }

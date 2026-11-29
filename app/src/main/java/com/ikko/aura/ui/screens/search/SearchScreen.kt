@@ -143,6 +143,8 @@ fun SearchPanel(
     closing: Boolean = false,
     /** How far the field has travelled, 0..1 (440 ms out, 380 back, on the board's curve). */
     progressProvider: () -> Float = { 1f },
+    /** Shared jelly state from CommonHeader so the bar's elastic rebound continues unbroken into SearchField. */
+    searchBarJelly: com.ikko.aura.ui.components.WispJelly? = null,
     searchViewModel: SearchViewModel = hiltViewModel(),
 ) {
     val uiState by searchViewModel.uiState.collectAsStateWithLifecycle()
@@ -520,6 +522,7 @@ fun SearchPanel(
                     focusRequester = focusRequester,
                     accent = accent,
                     backdrop = ground,
+                    jelly = searchBarJelly,
                 )
             }
         }
@@ -666,6 +669,8 @@ private fun SearchField(
     accent: androidx.compose.runtime.State<Color>,
     /** What the glass reads: the search's own ground and results, recorded under the bar. */
     backdrop: com.ikko.aura.ui.components.backdrop.Backdrop,
+    /** Shared jelly state from CommonHeader so the tap rebound never snaps when SearchField takes over. */
+    jelly: com.ikko.aura.ui.components.WispJelly? = null,
 ) {
     val u = designUnit()
     val closing = timeline.closing
@@ -673,7 +678,7 @@ private fun SearchField(
         modifier = Modifier
             .fillMaxWidth()
             .height(u * com.ikko.aura.ui.components.PageHeader.BAR_HEIGHT)
-            .wispGlass(RoundedCornerShape(16.dp), backdrop = backdrop)
+            .wispGlass(RoundedCornerShape(16.dp), jelly = jelly, backdrop = backdrop)
             .padding(start = u * com.ikko.aura.ui.components.PageHeader.BAR_CONTENT_START, end = u * 8f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
