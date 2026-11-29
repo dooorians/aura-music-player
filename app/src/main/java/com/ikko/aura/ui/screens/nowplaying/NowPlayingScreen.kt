@@ -891,6 +891,10 @@ fun NowPlayingScreen(
                     heroTitleAnchor = heroTitleAnchor,
                     heroSubAnchor = heroSubAnchor,
                     heroUiAlpha = { heroState.playerUiAlpha() },
+                    onOpenArtistNamed = { name ->
+                        if (queue.open || queue.progress > 0.001f) queue.close()
+                        else if (sheetCard.cardTop <= 10f) onNavigateFromPlayerState.value(AuraDestination.YtmArtistPattern.route(name))
+                    },
                     onOpenArtist = HeroPanelOpenArtist@{ artistId ->
                         val playing = uiState.currentTrack
                         if (queue.open || queue.progress > 0.001f) { queue.close(); return@HeroPanelOpenArtist }
@@ -1464,6 +1468,8 @@ private fun HeroPanel(
     queueIndex: Int,
     onOpenAlbum: (Long) -> Unit,
     onOpenArtist: (Long) -> Unit,
+    /** A guest of the song (a feat.), whose page is opened by name. */
+    onOpenArtistNamed: (String) -> Unit = {},
     heroTitleAnchor: com.ikko.aura.ui.components.HeroAnchor,
     heroSubAnchor: com.ikko.aura.ui.components.HeroAnchor,
     heroUiAlpha: () -> Float,
@@ -1518,8 +1524,10 @@ private fun HeroPanel(
                     ) {
                         // The title opens nothing. The artist opens a menu: the release (album, EP or single, with its name) or the artist (with theirs).
                         val artistMenu = rememberGlassMenuState()
+                        // Who is on the song: the line under the title names them, and the menu opens each one's page.
+                        val shownCredits = com.ikko.aura.ui.components.rememberCredits(shown)
                         Text(
-                            text = shown?.title ?: "Aucun titre",
+                            text = shown?.title?.let { com.ikko.aura.reco.TrackCredits.cleanTitle(it) } ?: "Aucun titre",
                             style = MaterialTheme.typography.titleLarge.copy(
                                 platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                             ),
@@ -1540,7 +1548,7 @@ private fun HeroPanel(
                         )
                         Spacer(Modifier.height(designUnit() * 2f))
                         Text(
-                            text = shown?.artist ?: "—",
+                            text = shown?.let { com.ikko.aura.reco.TrackCredits.libraryLine(it.title, it.artist, shownCredits) } ?: "—",
                             style = MaterialTheme.typography.bodyLarge.copy(
                                 platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                             ),
@@ -1575,7 +1583,18 @@ private fun HeroPanel(
                                     icon = CupertinoIcons.AlbumFilled, onClick = go { onOpenAlbum(shown.albumId) },
                                 )
                                 DesignMenuDivider()
-                                DesignMenuRow(label = "Voir l'artiste", subtitle = shown.artist, icon = CupertinoIcons.PersonFilled, onClick = go { onOpenArtist(shown.artistId) })
+                                // One row an artist, the main one first: it opens as it always did, a guest by its name.
+                                val names = remember(shown.title, shown.artist, shownCredits) {
+                                    com.ikko.aura.reco.TrackCredits.names(shown.title, shown.artist, shownCredits)
+                                }
+                                if (names.size <= 1) {
+                                    DesignMenuRow(label = "Voir l'artiste", subtitle = shown.artist, icon = CupertinoIcons.PersonFilled, onClick = go { onOpenArtist(shown.artistId) })
+                                } else names.forEachIndexed { i, name ->
+                                    DesignMenuRow(
+                                        label = "Voir l'artiste", subtitle = name, icon = CupertinoIcons.PersonFilled,
+                                        onClick = go { if (i == 0) onOpenArtist(shown.artistId) else onOpenArtistNamed(name) },
+                                    )
+                                }
                             }
                         }
                     }

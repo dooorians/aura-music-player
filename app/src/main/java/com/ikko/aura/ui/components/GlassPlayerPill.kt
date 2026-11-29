@@ -458,7 +458,7 @@ fun GlassPlayerPill(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Text(
-                        text = shown.title,
+                        text = com.ikko.aura.reco.TrackCredits.cleanTitle(shown.title),
                         style = LibraryTypography.PlayerTitle,
                         color = accent,
                         maxLines = 1,
@@ -467,7 +467,7 @@ fun GlassPlayerPill(
                         modifier = Modifier.basicMarquee(iterations = 1),
                     )
                     Text(
-                        text = shown.artist,
+                        text = com.ikko.aura.reco.TrackCredits.libraryLine(shown.title, shown.artist, rememberCredits(shown)),
                         style = LibraryTypography.PlayerArtist,
                         color = accent.copy(alpha = 0.72f),
                         maxLines = 1,

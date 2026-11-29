@@ -39,6 +39,14 @@ class TrackCreditsTest {
         assertNull(TrackCredits.artistLead("Balance ton quoi", "Angèle", listOf("Angèle"), pageArtist = "Angèle"))
     }
 
+    @Test fun aDuetFieldIsSplitWhenThePageArtistIsInIt() {
+        assertEquals("feat. Pabllo Vittar", TrackCredits.albumLine("Comme des Garçons", "Rina Sawayama and Pabllo Vittar", null, albumArtist = "Rina Sawayama"))
+        assertEquals("feat. Pabllo Vittar", TrackCredits.artistLead("Comme des Garçons", "Rina Sawayama & Pabllo Vittar", null, pageArtist = "Rina Sawayama"))
+        // A band's own name stays whole.
+        assertNull(TrackCredits.albumLine("September", "Earth, Wind & Fire", null, albumArtist = "Earth, Wind & Fire"))
+        assertEquals("Simon & Garfunkel", TrackCredits.libraryLine("The Boxer", "Simon & Garfunkel", null))
+    }
+
     @Test fun namesakeKept() {
         assertEquals("Ariana Grande", TrackCredits.artistLead("7 rings", "Ariana Grande", null, pageArtist = "Ariana"))
     }

@@ -42,6 +42,19 @@ object TrackCredits {
         return (base + fromTitle).filter { it.isNotBlank() && seen.add(ArtistNames.key(it)) }
     }
 
+    /**
+     * [names], for a page about [who]: a field that names [who] among others with no "feat." ("Rina Sawayama and Pabllo Vittar") is a
+     * duet, and is split at its "&", ",", "and" too. A field that is [who]'s whole name ("Earth, Wind & Fire") stays whole.
+     */
+    private fun namesFor(title: String, artist: String, read: List<String>?, who: String): List<String> {
+        val whoKey = ArtistNames.key(who)
+        val duet = ArtistNames.key(artist) != whoKey && whoKey in ArtistNames.split(artist)
+        if (!duet) return names(title, artist, read)
+        val parts = artist.split(FIELD_FEATURING).flatMap(::guests)
+        val seen = HashSet<String>()
+        return (names(title, parts.joinToString(" feat. "), read)).filter { seen.add(ArtistNames.key(it)) }
+    }
+
     private fun isOf(name: String, who: String): Boolean {
         val key = ArtistNames.key(name)
         return key == ArtistNames.key(who) || key in ArtistNames.split(who)
@@ -62,7 +75,7 @@ object TrackCredits {
      * the song's own line when it is somebody else's (a soundtrack's).
      */
     fun albumLine(title: String, artist: String, read: List<String>?, albumArtist: String): String? {
-        val all = names(title, artist, read)
+        val all = namesFor(title, artist, read, albumArtist)
         if (all.none { isOf(it, albumArtist) }) return libraryLine(title, artist, read)
         val others = all.filterNot { isOf(it, albumArtist) }
         return if (others.isEmpty()) null else feat(others)
@@ -74,7 +87,7 @@ object TrackCredits {
      * gets its whole line.
      */
     fun artistLead(title: String, artist: String, read: List<String>?, pageArtist: String): String? {
-        val all = names(title, artist, read)
+        val all = namesFor(title, artist, read, pageArtist)
         val main = all.firstOrNull() ?: return null
         if (all.none { isOf(it, pageArtist) }) return libraryLine(title, artist, read)
         if (isOf(main, pageArtist)) {
