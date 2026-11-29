@@ -22,6 +22,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.ikko.aura.ui.components.wispGlass
+import com.ikko.aura.ui.components.backdrop.backdrops.layerBackdrop
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -199,38 +200,27 @@ fun SearchPanel(
 
     val tracksOf = com.ikko.aura.viewmodel.rememberAlbumTracks()
     MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
+        // What the search draws (the app's ground and what scrolls on it) is recorded: the bar, fixed above it, reads it through its
+        // glass as the results pass under it.
+        val ground = com.ikko.aura.ui.components.backdrop.backdrops.rememberLayerBackdrop()
+        // Where what scrolls starts: under the bar, with the gap the bar keeps from what follows it.
+        val listTop = u * (com.ikko.aura.ui.components.PageHeader.BAR_TOP + com.ikko.aura.ui.components.PageHeader.BAR_HEIGHT + 24f)
+        // Where to look: the album page's switch, at the bar's height. It is the first thing of what scrolls, and goes up with it.
+        val scopeSwitch: @Composable () -> Unit = {
+            ScopeSwitch(
+                scope = scope,
+                onScope = { scope = it },
+                modifier = Modifier.fillMaxWidth().padding(bottom = u * 24f).settle(timeline, 0),
+            )
+        }
         Box(modifier = modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().layerBackdrop(ground)) {
+            com.ikko.aura.ui.components.EctoMesh(com.ikko.aura.ui.components.LocalEctoPalette.current, drifting = false)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = u * 40f, end = u * 40f, top = u * com.ikko.aura.ui.components.PageHeader.BAR_TOP),
+                    .padding(start = u * 40f, end = u * 40f),
             ) {
-                // What the bar says while empty depends on where it looks.
-                val onlineNames = sources.filter { it.enabled }.joinToString(", ") { it.name }
-                val placeholder = when (scope) {
-                    SearchScope.LOCAL -> "Dans ta bibliothèque"
-                    SearchScope.ONLINE -> if (onlineNames.isEmpty()) "Rechercher en ligne" else "Rechercher sur $onlineNames"
-                    SearchScope.ALL -> "Titres, albums, artistes"
-                }
-                SearchField(
-                    query = query,
-                    onQuery = { query = it; searchViewModel.setQuery(it) },
-                    onClose = onNavigate,
-                    progressProvider = progressProvider,
-                    timeline = timeline,
-                    placeholder = placeholder,
-                    focusRequester = focusRequester,
-                    accent = accent,
-                )
-
-                // Where to look: the album page's switch, at the bar's height. What is found files itself below, under its kind.
-                ScopeSwitch(
-                    scope = scope,
-                    onScope = { scope = it },
-                    modifier = Modifier.fillMaxWidth().padding(top = u * 24f).settle(timeline, 0),
-                )
-
-                Spacer(Modifier.height(u * 24f))
 
                 val localHas = showLocal && uiState.hasResults
                 val onlineHas = showOnline && (ytm.active || remote.any { it.hasContent } || unifiedRemote.hasContent)
@@ -248,6 +238,8 @@ fun SearchPanel(
                 ) { state ->
                     when (state) {
                         SearchContent.PROMPT -> if (recents.isEmpty()) {
+                            Column(Modifier.fillMaxSize().padding(top = listTop)) {
+                            scopeSwitch()
                             Column(
                                 modifier = Modifier.fillMaxSize().settle(timeline, 2),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -270,9 +262,11 @@ fun SearchPanel(
                                     modifier = Modifier.padding(top = 4.dp),
                                 )
                             }
+                            }
                         } else {
                             // Scrolls: with the keyboard up there is room for a line or two only.
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = listTop)) {
+                                scopeSwitch()
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(top = u * 8f, bottom = u * 12f).settle(timeline, 2),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -304,7 +298,9 @@ fun SearchPanel(
                                 }
                             }
                         }
-                        SearchContent.NO_RESULTS -> Column(
+                        SearchContent.NO_RESULTS -> Column(Modifier.fillMaxSize().padding(top = listTop)) {
+                            scopeSwitch()
+                            Column(
                             modifier = Modifier.fillMaxSize().resultRise(0, resultsEpoch, resultsEpochAt, resultsBaseDelay),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
@@ -325,6 +321,7 @@ fun SearchPanel(
                                 color = AuraColors.TextSecondary,
                                 modifier = Modifier.padding(top = 4.dp),
                             )
+                        }
                         }
                         SearchContent.RESULTS -> {
                             @Composable fun Modifier.rise(n: Int) = resultRise(n, resultsEpoch, resultsEpochAt, resultsBaseDelay)
@@ -380,8 +377,9 @@ fun SearchPanel(
                             LazyColumn(
                                 state = resultsState,
                                 modifier = Modifier.fillMaxWidth().listTopBlur(resultsState),
-                                contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + 12.dp),
+                                contentPadding = PaddingValues(top = listTop, bottom = LocalPlayerPillHeight.current + 12.dp),
                             ) {
+                                item(key = "scope", contentType = "scope") { scopeSwitch() }
                                 if (localArtists.isNotEmpty() || onlineArtists.isNotEmpty()) {
                                     item(key = "section_artists", contentType = "group_label") { GroupLabel("Artistes", Modifier.rise(0)) }
                                     itemsIndexed(localArtists, key = { _, a -> "artist_${a.id}" }, contentType = { _, _ -> "artist" }) { n, artist ->
@@ -491,6 +489,29 @@ fun SearchPanel(
                         }
                     }
                 }
+            }
+            }
+            // What the bar says while empty depends on where it looks.
+            val onlineNames = sources.filter { it.enabled }.joinToString(", ") { it.name }
+            val placeholder = when (scope) {
+                SearchScope.LOCAL -> "Dans ta bibliothèque"
+                SearchScope.ONLINE -> if (onlineNames.isEmpty()) "Rechercher en ligne" else "Rechercher sur $onlineNames"
+                SearchScope.ALL -> "Titres, albums, artistes"
+            }
+            Box(
+                Modifier.padding(start = u * 40f, end = u * 40f, top = u * com.ikko.aura.ui.components.PageHeader.BAR_TOP),
+            ) {
+                SearchField(
+                    query = query,
+                    onQuery = { query = it; searchViewModel.setQuery(it) },
+                    onClose = onNavigate,
+                    progressProvider = progressProvider,
+                    timeline = timeline,
+                    placeholder = placeholder,
+                    focusRequester = focusRequester,
+                    accent = accent,
+                    backdrop = ground,
+                )
             }
         }
     }
@@ -633,6 +654,8 @@ private fun SearchField(
     placeholder: String,
     focusRequester: FocusRequester,
     accent: androidx.compose.runtime.State<Color>,
+    /** What the glass reads: the search's own ground and results, recorded under the bar. */
+    backdrop: com.ikko.aura.ui.components.backdrop.Backdrop,
 ) {
     val u = designUnit()
     val closing = timeline.closing
@@ -640,7 +663,7 @@ private fun SearchField(
         modifier = Modifier
             .fillMaxWidth()
             .height(u * com.ikko.aura.ui.components.PageHeader.BAR_HEIGHT)
-            .wispGlass(RoundedCornerShape(16.dp), backdrop = com.ikko.aura.ui.components.LocalAuraBackdrop.current)
+            .wispGlass(RoundedCornerShape(16.dp), backdrop = backdrop)
             .padding(start = u * com.ikko.aura.ui.components.PageHeader.BAR_CONTENT_START, end = u * 8f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -720,7 +743,9 @@ private fun ScopeSwitch(scope: SearchScope, onScope: (SearchScope) -> Unit, modi
     Box(
         modifier
             .height(u * com.ikko.aura.ui.components.PageHeader.BAR_HEIGHT)
-            .wispGlass(CircleShape, backdrop = com.ikko.aura.ui.components.LocalAuraBackdrop.current)
+            // It scrolls inside what the bar's glass records, so it cannot read that recording itself: its glass is drawn flat (the rim, the
+            // light and a translucent fill the ground shows through).
+            .wispGlass(CircleShape, flat = true)
             .clip(CircleShape),
     ) {
         // The pill: a third of the inside, 7 px in from the rim (as the album's), slid as a layer (a frame of it measures nothing).
