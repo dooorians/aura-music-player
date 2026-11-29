@@ -114,6 +114,7 @@ private class TopBlurNode(var topInset: Dp, var strength: Density.() -> Float) :
         levels?.forEach(context::releaseGraphicsLayer)
         group = null; rawBand = null; sharp = null; base = null; levels = null
         radiusStep = Int.MIN_VALUE
+        lastGroupKey = Long.MIN_VALUE; lastGroupW = 0; lastGroupH = 0
     }
 
     /**
@@ -126,6 +127,9 @@ private class TopBlurNode(var topInset: Dp, var strength: Density.() -> Float) :
     // The brushes are made again only when the strength or the band changes by a visible step: during most of a scroll
     // neither does, and nothing is allocated.
     private var rampKey = Long.MIN_VALUE
+    private var lastGroupKey = Long.MIN_VALUE
+    private var lastGroupW = 0
+    private var lastGroupH = 0
     private val ramps = arrayOfNulls<Brush>(2 * (LEVELS + 1))
 
     /** Window [k]'s weight over a band of [height] pixels. The depth follows a smoothstep of the row, so the blur starts
@@ -160,6 +164,15 @@ private class TopBlurNode(var topInset: Dp, var strength: Density.() -> Float) :
 
         // The page below the band, as it always was.
         clipRect(top = bandHeight) { this@draw.drawContent() }
+
+        // During a stationary tap bounce (PillBackdropFreeze active, immediately unfrozen on any scroll),
+        // the scrolled top band is static: reuse the already-blurred group layer instead of re-recording
+        // 8 GraphicsLayers + 5 BlurEffects + a second full-list drawContent() on every 96Hz bounce frame.
+        val cachedGroup = group
+        if (cachedGroup != null && PillBackdropFreeze.isFrozen() && lastGroupKey == key && lastGroupW == width && lastGroupH == height) {
+            drawLayer(cachedGroup)
+            return
+        }
 
         val rawLayer = rawBand ?: context.createGraphicsLayer().also { rawBand = it }
         rawLayer.record(IntSize(width, height)) {
@@ -221,6 +234,7 @@ private class TopBlurNode(var topInset: Dp, var strength: Density.() -> Float) :
                 }
             }
         }
+        lastGroupKey = key; lastGroupW = width; lastGroupH = height
         drawLayer(groupLayer)
 
         // Off while SCRIM_ALPHA is 0 (a transparent ramp drew nothing, but was a new brush on every frame of every scroll);

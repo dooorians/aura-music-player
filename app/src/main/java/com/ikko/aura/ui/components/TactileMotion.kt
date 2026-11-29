@@ -59,10 +59,11 @@ private const val PRESS_DELAY_MS = 100L
 private const val QUICK_TAP_HOLD_MS = 120L
 
 private val PRESS_SPRING = spring<Float>(dampingRatio = 0.90f, stiffness = 1400f, visibilityThreshold = 0.001f)
-private val RELEASE_SPRING = spring<Float>(dampingRatio = 0.58f, stiffness = 420f, visibilityThreshold = 0.001f)
-private val REDUCED_MOTION_TWEEN = tween<Float>(65)
+private val TAP_DIP_TWEEN = tween<Float>(durationMillis = 55, easing = FastOutSlowInEasing)
+private val RELEASE_SPRING = spring<Float>(dampingRatio = 0.62f, stiffness = 680f, visibilityThreshold = 0.001f)
+private val REDUCED_MOTION_TWEEN = tween<Float>(55)
 private val GLOW_IN_TWEEN = tween<Float>(40, easing = FastOutSlowInEasing)
-private val GLOW_OUT_TWEEN = tween<Float>(200, easing = FastOutSlowInEasing)
+private val GLOW_OUT_TWEEN = tween<Float>(180, easing = FastOutSlowInEasing)
 
 internal fun pressScaleTargetDown(pressedScale: Float, reduceMotion: Boolean): Float =
     if (reduceMotion) 0.985f else pressedScale
@@ -258,12 +259,12 @@ internal class PressScaleNode(
         if (!isAttached) return
         val reduce = reduceMotion()
         val targetDown = pressScaleTargetDown(pressedScale, reduce)
-        val pressSpec = if (reduce) REDUCED_MOTION_TWEEN else PRESS_SPRING
+        val dipSpec = if (reduce) REDUCED_MOTION_TWEEN else TAP_DIP_TWEEN
         val releaseSpec = if (reduce) REDUCED_MOTION_TWEEN else RELEASE_SPRING
         val scale = ensureScaleAnim()
         animJob?.cancel()
         animJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            scale.animateTo(targetDown, pressSpec)
+            scale.animateTo(targetDown, dipSpec)
             scale.animateTo(1f, releaseSpec)
         }
         val glow = ensureGlowAnim()
