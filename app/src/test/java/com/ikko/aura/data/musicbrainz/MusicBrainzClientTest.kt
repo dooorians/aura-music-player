@@ -149,4 +149,18 @@ class MusicBrainzClientTest {
         assertEquals("Tyler Bates & Joel J. Richard", wick.artist)
         assertEquals("John Wick: Chapter 4", wick.title)
     }
+
+    @Test
+    fun appearancesAskAgainAfterABusyAnswer() = runBlocking {
+        var calls = 0
+        val client = MusicBrainzClient(httpGet = { _ ->
+            calls++
+            if (calls <= 2) throw java.io.IOException("HTTP 503") else sampleAppearancesJson
+        })
+
+        val found = client.getArtistAppearances("mbid-2")
+
+        assertEquals(2, found.size)
+        assertEquals(3, calls)
+    }
 }

@@ -156,11 +156,15 @@ class OnlineArtistPage(
             publish(sortAppearances(verified, null) { null })
             val mb = runCatching { discographies.appearances(name) }.getOrNull() ?: return@launch
             var searches = 0
+            fun sameTitle(ref: YtmAlbumRef, a: com.ikko.aura.data.musicbrainz.MusicBrainzAppearance) =
+                com.ikko.aura.reco.TrackIdentity.titleKey(ref.title) == com.ikko.aura.reco.TrackIdentity.titleKey(a.title)
             publish(sortAppearances(verified, mb) { a ->
-                // What MusicBrainz alone lists is looked for on the source, a bounded number of times.
-                if (searches++ >= MAX_APPEARANCE_SEARCHES) return@sortAppearances null
-                runCatching { client.searchAlbums("${a.title} ${a.artist}") }.getOrDefault(emptyList())
-                    .firstOrNull { com.ikko.aura.reco.TrackIdentity.titleKey(it.title) == com.ikko.aura.reco.TrackIdentity.titleKey(a.title) }
+                // An album's page on the source credits only its main artist, so a candidate rarely proves itself: MusicBrainz listing
+                // it is what does. What it lists that no candidate is, is looked for on the source, a bounded number of times.
+                candidates.firstOrNull { sameTitle(it, a) } ?: run {
+                    if (searches++ >= MAX_APPEARANCE_SEARCHES) return@run null
+                    runCatching { client.searchAlbums("${a.title} ${a.artist}") }.getOrDefault(emptyList()).firstOrNull { sameTitle(it, a) }
+                }
             })
         }
     }

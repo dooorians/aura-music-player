@@ -212,6 +212,7 @@ fun ArtistPageContent(
         // same on both pages); the sections after it keep the gap they had.
         val hasAlbumsSection = uiState.albums.isNotEmpty() || loading
         val hasSinglesSection = uiState.singles.isNotEmpty() && !loading
+        val hasAppearsSection = uiState.appearsOn.isNotEmpty() && !loading
         fun sectionTitlePadding(first: Boolean) = PaddingValues(start = 16.dp, end = 16.dp, top = if (first) 5.dp else 12.dp, bottom = 12.dp)
         // The five songs that lead the artist's page, in the order the page has them (a source's own is its ranking).
         // A local artist's: the songs played most. An artist of a source: the source's own order.
@@ -250,6 +251,8 @@ fun ArtistPageContent(
         val foundSimilar by (if (ownSimilar.isEmpty() && !loading) links.similar(uiState.name) else noSimilar).collectAsStateWithLifecycle()
         val similar = ownSimilar.ifEmpty { foundSimilar }
         val similarLate = remember { similar.isEmpty() }
+        // « Apparaît sur » comes after the page (its albums are checked one by one): when it was not there as the page opened, it fades in.
+        val appearsLate = remember(uiState.name) { uiState.appearsOn.isEmpty() }
         // What a side of the page brings in when the switch moves (its sections, not the header the switch is in) arrives softly: it
         // fades in and rises a little, instead of standing there all at once.
         val sideArrival = remember { androidx.compose.animation.core.Animatable(1f) }
@@ -642,6 +645,40 @@ fun ArtistPageContent(
                 item(key = "artist_singles_gap", contentType = "gap") { Spacer(Modifier.height(16.dp)) }
             }
 
+            // « Apparaît sur »: other artists' albums the artist is credited on, and soundtracks; under each, its own artist.
+            if (hasAppearsSection) {
+                item(key = "artist_appears_title", contentType = "section_title") {
+                    Box(if (appearsLate) Modifier.softArrival(0) else Modifier) {
+                        ReleasesTitle("Apparaît sur", "appears", uiState.appearsOn, 5, !(hasRanking || showRankingSkeleton) && !hasAlbumsSection && !hasSinglesSection)
+                    }
+                }
+                item(key = "artist_appears_row", contentType = "album_row") {
+                    LazyRow(
+                        modifier = Modifier.then(sideIn).then(if (appearsLate) Modifier.softArrival(1) else Modifier.arriving(0, loadedAt, beganLoading)),
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        itemsIndexed(uiState.appearsOn, key = { _, it -> "appears${it.id}" }, contentType = { _, _ -> "album_card" }) { index, album ->
+                            ArtistAlbumCard(
+                                album = album,
+                                index = index,
+                                artistHeroKey = heroKey,
+                                navController = navController,
+                                onLongClick = {
+                                    val ref = album.remoteId
+                                    menu.show(
+                                        if (ref != null) com.ikko.aura.ui.components.LibraryContextTarget.RemoteAlbumTarget(ref, album.title, album.artist, album.artworkUri?.toString())
+                                        else com.ikko.aura.ui.components.LibraryContextTarget.AlbumTarget(album, tracksOf(album.id)),
+                                    )
+                                },
+                                subtitle = album.artist,
+                            )
+                        }
+                    }
+                }
+                item(key = "artist_appears_gap", contentType = "gap") { Spacer(Modifier.height(16.dp)) }
+            }
+
             // Artists close to this one (an artist of a source only: a page of the library has nothing here).
             if (!loading && similar.isNotEmpty()) {
                 item(key = "artist_similar_title", contentType = "section_title") {
@@ -664,7 +701,7 @@ fun ArtistPageContent(
                                     )
                                 ) navController.navigate(AuraDestination.SimilarPattern.route(uiState.name)) { launchSingleTop = true }
                             }
-                            .padding(sectionTitlePadding(first = !(hasRanking || showRankingSkeleton) && !hasAlbumsSection && !hasSinglesSection)),
+                            .padding(sectionTitlePadding(first = !(hasRanking || showRankingSkeleton) && !hasAlbumsSection && !hasSinglesSection && !hasAppearsSection)),
                     ) {
                         Text(
                             text = "Artistes similaires",
@@ -780,6 +817,8 @@ private fun ArtistAlbumCard(
     /** False for the stand-in of an album the page has not received yet: it only receives the cover. */
     interactive: Boolean = true,
     arrival: Modifier = Modifier,
+    /** The line under the title in place of the year (« Apparaît sur »: the album's own artist). */
+    subtitle: String? = null,
 ) {
     val hero = com.ikko.aura.ui.components.LocalHero.current
     val heroKey = "album:${album.id}"
@@ -842,12 +881,15 @@ private fun ArtistAlbumCard(
                     } else Modifier,
                 ),
         )
-        // The year it came out: the albums are listed from the most recent to the oldest.
-        if (album.year > 0) {
+        // The year it came out (the albums are listed from the most recent to the oldest), or what the row says instead.
+        val line = subtitle ?: album.year.takeIf { it > 0 }?.toString()
+        if (line != null) {
             Text(
-                text = album.year.toString(),
+                text = line,
                 style = MaterialTheme.typography.labelMedium,
                 color = com.ikko.aura.ui.theme.vibrantMeta(AuraColors.TextSecondary),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp),
             )
         }

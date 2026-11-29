@@ -205,7 +205,8 @@ class MusicBrainzClient(
             val byGroup = LinkedHashMap<String, MusicBrainzAppearance>()
             var offset = 0
             for (page in 0 until MAX_APPEARANCE_PAGES) {
-                val json = JSONObject(fetch("$BASE_URL/release?track_artist=$cleanMbid&inc=release-groups+artist-credits&limit=100&offset=$offset&fmt=json"))
+                val url = "$BASE_URL/release?track_artist=$cleanMbid&inc=release-groups+artist-credits&limit=100&offset=$offset&fmt=json"
+                val json = JSONObject(fetchPatiently(url))
                 val releases = json.optJSONArray("releases") ?: JSONArray()
                 for (i in 0 until releases.length()) {
                     val release = releases.getJSONObject(i)
@@ -246,6 +247,19 @@ class MusicBrainzClient(
         }.getOrDefault(emptyList())
     }
 
+    /**
+     * [fetch], asked again after a growing pause when MusicBrainz answers "busy" (a 503 it gives about one request in three, at once,
+     * when one address asks often): for what is looked up in the background, where waiting costs nothing.
+     */
+    private suspend fun fetchPatiently(url: String): String {
+        var last: Throwable? = null
+        for (pause in BUSY_PAUSES_MS) {
+            if (pause > 0) delay(pause)
+            try { return fetch(url) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { last = e }
+        }
+        throw last ?: IllegalStateException("MusicBrainz did not answer")
+    }
+
     private companion object {
         const val BASE_URL = "https://musicbrainz.org/ws/2"
         const val USER_AGENT = "AuraMusicPlayer/1.0.0 ( dooorians15@gmail.com )"
@@ -254,5 +268,7 @@ class MusicBrainzClient(
         const val MAX_RELEASE_GROUPS = 500
         const val MAX_RECORDINGS = 500
         const val MAX_APPEARANCE_PAGES = 2
+        /** The pauses before each try of [fetchPatiently]: at once, then after 1.5, 3 and 5 seconds. */
+        val BUSY_PAUSES_MS = longArrayOf(0L, 1_500L, 3_000L, 5_000L)
     }
 }
