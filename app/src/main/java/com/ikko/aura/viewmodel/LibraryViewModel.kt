@@ -79,6 +79,7 @@ class LibraryViewModel @Inject constructor(
     private val smartDao: com.ikko.aura.reco.SmartDao,
     private val trackMetaDao: com.ikko.aura.reco.TrackMetaDao,
     private val playlistRepository: com.ikko.aura.data.playlist.PlaylistRepository,
+    private val trackCredits: com.ikko.aura.data.credits.TrackCreditsStore,
 ) : ViewModel() {
 
     /** All library tracks keyed by id, computed off the main thread by [PlaylistRepository]. */
@@ -245,6 +246,11 @@ class LibraryViewModel @Inject constructor(
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     init {
+        // Who is on each YouTube Music song of the library, read in the background once the library is there (see TrackCreditsStore).
+        viewModelScope.launch {
+            val tracks = repository.tracks.first { it.isNotEmpty() }
+            trackCredits.backlog(tracks.asSequence().map { it.id }.filter { it.startsWith("ytm:") }.toList())
+        }
         viewModelScope.launch { repository.refresh() }
     }
 

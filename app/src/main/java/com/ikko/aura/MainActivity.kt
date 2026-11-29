@@ -16,6 +16,9 @@ import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    /** Who is on each YouTube Music song: given to every screen (see LocalTrackCredits). */
+    @javax.inject.Inject lateinit var trackCredits: com.ikko.aura.data.credits.TrackCreditsStore
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Both bars fully transparent with light icons, whatever the system theme: the app is dark
@@ -63,7 +66,9 @@ class MainActivity : ComponentActivity() {
         // Opens the gate the deferred start-up work waits on (see FirstFrame) once this window has drawn.
         FirstFrame.watch(this)
         setContent {
-            AuraApp()
+            androidx.compose.runtime.CompositionLocalProvider(com.ikko.aura.ui.components.LocalTrackCredits provides trackCredits) {
+                AuraApp()
+            }
         }
     }
 }

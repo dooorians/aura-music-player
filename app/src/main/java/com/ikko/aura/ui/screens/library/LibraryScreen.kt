@@ -991,9 +991,13 @@ private fun LibraryTrackRow(
         if (track.durationMs > 0) "${m / 60}:${(m % 60).toString().padStart(2, '0')}" else null
     }
     val coverKey = remember(track.albumId) { track.albumId.toString() }
+    // The guests under the title ("Angèle feat. Dua Lipa"), from the song's tags, its title, and its page once read.
+    val credits = com.ikko.aura.ui.components.rememberCredits(track)
+    val title = remember(track.title) { com.ikko.aura.reco.TrackCredits.cleanTitle(track.title) }
+    val line = remember(track.title, track.artist, credits) { com.ikko.aura.reco.TrackCredits.libraryLine(track.title, track.artist, credits) }
     LibraryListRow(
         coverUri = track.artworkUri, coverKey = coverKey, coverDescription = track.album,
-        title = track.title, subtitle = track.artist,
+        title = title, subtitle = line,
         trailingText = length,
         playing = playing, accent = Color.Unspecified, compact = compact,
         onClick = onClick, onLongClick = onLongClick,

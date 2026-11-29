@@ -1,0 +1,29 @@
+package com.ikko.aura.ui.components
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.ikko.aura.data.credits.TrackCreditsStore
+import com.ikko.aura.data.model.Track
+
+/** Who is on each YouTube Music song (see [TrackCreditsStore]); null in previews and tests. */
+val LocalTrackCredits = staticCompositionLocalOf<TrackCreditsStore?> { null }
+
+/**
+ * The artists [track]'s page lists, once read; null until then (and for a song of the device, whose tags say it all). Shown, the song
+ * is asked for before the library's others.
+ */
+@Composable
+fun rememberCredits(track: Track?): List<String>? {
+    val store = LocalTrackCredits.current ?: return null
+    if (track == null) return null
+    LaunchedEffect(track.id) { store.want(track.id) }
+    val all by store.credits.collectAsState()
+    // Read for this song only: a row recomposes when its own credits come, not when another song's do.
+    val mine by remember(track.id) { derivedStateOf { all[track.id] } }
+    return mine
+}

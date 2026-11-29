@@ -1056,11 +1056,10 @@ internal fun AlbumTrackRow(
 ) {
     // "Wild And Alone (feat. PinkPantheress)" is the title and its credit run together; the page
     // sets them apart, the credit small beneath the title.
-    val (shownTitle, subtitle) = remember(track.id, albumArtist) {
-        val split = splitFeaturing(track.title)
-        val credit = split.second?.let { "feat. $it" }
-            ?: trackSubtitle(albumArtist, track.artist)?.takeUnless { featuringIsInTitle(track.title, it) }
-        split.first to credit
+    val credits = com.ikko.aura.ui.components.rememberCredits(track)
+    val (shownTitle, subtitle) = remember(track.id, albumArtist, credits) {
+        com.ikko.aura.reco.TrackCredits.cleanTitle(track.title) to
+            com.ikko.aura.reco.TrackCredits.albumLine(track.title, track.artist, credits, albumArtist)
     }
     val currentTint by remember { derivedStateOf { lerp(accent.value, Color.White, 0.30f) } }
     val rowTitleInk = com.ikko.aura.ui.theme.vibrantTitle(Color.White)
@@ -1351,36 +1350,6 @@ private fun albumMeta(tracks: List<Track>, tags: FileTags): String {
     // A record with no tags to speak of still gets a line, rather than a gap under the artist.
     val count = if (genre == null && year == null) "${tracks.size} titre${if (tracks.size > 1) "s" else ""}" else null
     return listOfNotNull(genre, year?.toString(), count, quality).joinToString(" · ")
-}
-
-private val FEATURING_SEPARATORS = Regex("\\s*(?:;|/|,|&|\\bfeat\\.?|\\bft\\.?|\\bx\\b)\\s*", RegexOption.IGNORE_CASE)
-
-/**
- * What to print under a track's title: nothing when it is by the album's artist, "feat. …" when the
- * album artist is credited alongside others, and the artist as tagged when it is somebody else's.
- */
-private fun trackSubtitle(albumArtist: String, trackArtist: String): String? {
-    if (trackArtist.isBlank() || trackArtist.equals(albumArtist, ignoreCase = true)) return null
-    val parts = trackArtist.split(FEATURING_SEPARATORS).map { it.trim() }.filter { it.isNotEmpty() }
-    val others = parts.filterNot { it.equals(albumArtist, ignoreCase = true) }
-    return if (others.size < parts.size && others.isNotEmpty()) "feat. ${others.joinToString(", ")}" else trackArtist
-}
-
-private val TITLE_FEATURING = Regex(
-    "\\s*[(\\[]\\s*(?:feat\\.?|ft\\.?|featuring|with)\\s+([^)\\]]+?)\\s*[)\\]]\\s*$",
-    RegexOption.IGNORE_CASE,
-)
-
-/** The title without a trailing "(feat. X)", and X if there was one. */
-private fun splitFeaturing(title: String): Pair<String, String?> {
-    val match = TITLE_FEATURING.find(title) ?: return title to null
-    return title.removeRange(match.range).trim().ifEmpty { title } to match.groupValues[1]
-}
-
-/** "Switchblade (feat. Ty Dolla Sign)" already says so; saying it again underneath is noise. */
-private fun featuringIsInTitle(title: String, subtitle: String): Boolean {
-    val names = subtitle.removePrefix("feat. ").split(", ").filter { it.isNotBlank() }
-    return names.isNotEmpty() && names.all { title.contains(it, ignoreCase = true) }
 }
 
 internal fun formatTrackDuration(ms: Long): String {

@@ -544,9 +544,23 @@ fun ArtistPageContent(
                     Box(Modifier.then(sideIn).heroRipple(pageKey = rippleKey).heroRise(index, rows = true).arriving(index, loadedAt, beganLoading).then(if (rankingLate) Modifier.softArrival(index) else Modifier).padding(horizontal = 16.dp)) {
                     val isPlayingTrack by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingIdProvider() == track.id } }
                     // The very row of the library's songs; under the title, the album as the sources name it (a single says so) and its year.
+                    // Before it, who else is on the song: its guests on the artist's own, its main artist on someone else's.
+                    val credits = com.ikko.aura.ui.components.rememberCredits(track)
+                    val base = rankingSubtitle(track)
+                    val subtitle = remember(base, credits, uiState.name) {
+                        val lead = com.ikko.aura.reco.TrackCredits.artistLead(track.title, track.artist, credits, uiState.name)
+                        when {
+                            // Still waiting for its album: the row waits whole.
+                            base.isEmpty() -> base
+                            // No album found: the artist line, guests included.
+                            base == track.artist -> com.ikko.aura.reco.TrackCredits.libraryLine(track.title, track.artist, credits)
+                            lead == null -> base
+                            else -> "$lead · $base"
+                        }
+                    }
                     com.ikko.aura.ui.screens.library.LibraryListRow(
                         coverUri = track.artworkUri, coverKey = track.albumId.toString(), coverDescription = track.album,
-                        title = track.title, subtitle = rankingSubtitle(track), trailingText = null,
+                        title = remember(track.title) { com.ikko.aura.reco.TrackCredits.cleanTitle(track.title) }, subtitle = subtitle, trailingText = null,
                         playing = isPlayingTrack, accent = rankAccent, compact = false,
                         onClick = { playerViewModel.playQueue(ranking, index) },
                         onLongClick = { menu.show(track) },
