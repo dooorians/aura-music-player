@@ -727,22 +727,14 @@ fun NowPlayingScreen(
                         // Where the queue stood when the finger came down: a swipe down closes it when it is up, the player when it is not.
                         val queueWasOpen = queue.open || queue.progress > 0.001f
                         val lyricsWasOpen = lyrics.open || lyrics.progress > 0.001f
-                        // Set while the card follows the finger down: the player closes under it (as it opened under it),
-                        // and what happens on release depends on how far and how fast it went.
+                        // Set once a swipe down has started the close (see below): the rest of the gesture is ignored.
                         var followClose = false
-                        var closeStartEdge = 0f
-                        // When and where the card began to follow the finger down, and when the finger last moved: the speed across the whole
-                        // pull, for a short swipe whose last event lifts with no speed of its own (as BitChord does).
-                        var closeStartMs = 0L
-                        var closeStartDy = 0f
-                        var lastMoveMs = 0L
                         val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                         val slop = viewConfiguration.touchSlop
                         val lifted = drag(down.id) { change ->
                             val delta = change.positionChange()
                             dx += delta.x
                             dy += delta.y
-                            lastMoveMs = change.uptimeMillis
                             tracker.addPointerInputChange(change)
                             if (!started && hypot(dx, dy) > slop) started = true
                             if (started) {
@@ -757,22 +749,13 @@ fun NowPlayingScreen(
                                     val pulled = -(dy - Math.signum(dy) * slop)
                                     queue.dragTo(queueProgressAfterDrag(queueStart, pulled, queue.travelPx))
                                 }
+                                // A swipe down closes the player, at once and on its own: the card does not follow the finger (followed, a short
+                                // swipe let go too soon sent it back up). It leaves with the finger's speed, downwards only.
                                 if (!queueDrag && !followClose && dy > 0f && dy > abs(dx) && activeState.value && !closeRequested) {
                                     followClose = true
-                                    closeStartEdge = sheetCard.edge
-                                    closeStartMs = change.uptimeMillis
-                                    closeStartDy = dy
-                                    sheetCard.holding = true
-                                }
-                                if (followClose) {
-                                    val effectiveDy = dy - slop
-                                    val rawEdge = closeStartEdge + (effectiveDy / composeView.height.coerceAtLeast(1))
-                                    val clamped = if (rawEdge < 0f) {
-                                        (rawEdge * 0.18f).coerceAtLeast(-0.035f)
-                                    } else {
-                                        rawEdge.coerceAtMost(sheetCard.restEdge)
-                                    }
-                                    sheetCard.dragTo(clamped)
+                                    val downward = tracker.calculateVelocity().y.coerceAtLeast(0f)
+                                    sheetCard.releaseVelocity = downward / composeView.height.coerceAtLeast(1)
+                                    close()
                                 }
                             }
                         }
@@ -785,36 +768,8 @@ fun NowPlayingScreen(
                             )
                             return@awaitEachGesture
                         }
-                        if (followClose) {
-                            val lastVy = tracker.calculateVelocity().y
-                            // The finger's speed as it lifted, or across the whole pull if that was faster: a short swipe down can lift with
-                            // next to no speed on its last event, and was then sent back up to the top (half a second on the card's spring).
-                            val pullSeconds = (lastMoveMs - closeStartMs) / 1000f
-                            val averageVy = if (pullSeconds > 0f) (dy - closeStartDy) / pullSeconds else 0f
-                            val vy = if (abs(averageVy) > abs(lastVy)) averageVy else lastVy
-                            // A swipe down closes: fast enough on its own, or far enough unless thrown back up. What decides is where it was going.
-                            val commit = lifted && dy >= 10.dp.toPx() && (vy > 350f || (dy >= 120.dp.toPx() && vy > -350f))
-                            // Closing, only a speed downwards is handed on: a pull that ended drifting up must not start the close by going up.
-                            sheetCard.releaseVelocity = (if (commit) vy.coerceAtLeast(0f) else vy) / composeView.height.coerceAtLeast(1)
-                            sheetCard.holding = false
-                            if (commit) {
-                                // Closes from where the finger left it.
-                                close()
-                            } else {
-                                // Not far enough: back up to the top, cancellable if the user catches it again.
-                                sheetCard.launchAnimation(closeScope) {
-                                    val handed = sheetCard.releaseVelocity
-                                    sheetCard.releaseVelocity = 0f
-                                    animate(
-                                        initialValue = sheetCard.edge,
-                                        targetValue = 0f,
-                                        initialVelocity = handed,
-                                        animationSpec = spring(dampingRatio = 0.90f, stiffness = 620f, visibilityThreshold = 0.0002f),
-                                    ) { value, _ -> if (!closeRequested && !sheetCard.holding) sheetCard.edge = value }
-                                }
-                            }
-                            return@awaitEachGesture
-                        }
+                        // The close has already been started by the swipe itself (see above): the rest of the gesture is the player's to ignore.
+                        if (followClose) return@awaitEachGesture
                         if (!started) return@awaitEachGesture
                         val vx = tracker.calculateVelocity().x
                         when {
