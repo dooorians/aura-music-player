@@ -313,6 +313,9 @@ fun LibraryScreen(
     // `clip` how far open it is: 0 at the pastille, 1 as a whole page.
     var shown by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val page = shown?.let { name -> LibraryFilter.values().firstOrNull { it.name == name } }
+    // What is typed in the page's own search bar: the page's list keeps only what answers it. Kept with the page (back from an album, the
+    // search is still there), emptied when a page is opened or closed.
+    var pageQuery by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val clip = remember { androidx.compose.animation.core.Animatable(if (page != null) 1f else 0f) }
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     var closing by remember { mutableStateOf(false) }
@@ -356,6 +359,7 @@ fun LibraryScreen(
             )
         ) return
         resetScrolls()
+        pageQuery = ""
         libraryViewModel.setFilter(filter)
         origin = bounds.translate(-containerOrigin[0])
         headerOffsetPx = 0f
@@ -403,6 +407,7 @@ fun LibraryScreen(
             resetScrolls()
             closing = false
             creatingPlaylist = false
+            pageQuery = ""
         }
     }
     /**
@@ -619,12 +624,44 @@ fun LibraryScreen(
                     androidx.compose.runtime.CompositionLocalProvider(LocalLibraryPageKey provides libraryTripKey(page)) {
                     Box(Modifier.fillMaxSize().heroPageOut()) {
                     LibraryPageArrival {
+                        // Only the page that is up is filtered, and only while something is typed: otherwise its list is handed as it is.
+                        val q = pageQuery
+                        val shownTracks = remember(uiState.tracks, q, page) {
+                            if (page != LibraryFilter.TRACKS || q.isBlank()) uiState.tracks
+                            else uiState.tracks.filter { matchesLibraryQuery(q, it.title, it.artist) }
+                        }
+                        val shownAlbums = remember(uiState.albums, q, page) {
+                            if (page != LibraryFilter.ALBUMS || q.isBlank()) uiState.albums
+                            else uiState.albums.filter { matchesLibraryQuery(q, it.title, it.artist) }
+                        }
+                        val shownArtists = remember(uiState.artists, q, page) {
+                            if (page != LibraryFilter.ARTISTS || q.isBlank()) uiState.artists
+                            else uiState.artists.filter { matchesLibraryQuery(q, it.name) }
+                        }
+                        val shownPlaylists = remember(playlists, q, page) {
+                            if (page != LibraryFilter.PLAYLISTS || q.isBlank()) playlists
+                            else playlists.filter { matchesLibraryQuery(q, it.name) }
+                        }
                         val pageCount = when (page) {
-                            LibraryFilter.PLAYLISTS -> playlists.size
-                            LibraryFilter.ALBUMS -> uiState.albums.size
-                            LibraryFilter.ARTISTS -> uiState.artists.size
-                            LibraryFilter.TRACKS -> uiState.tracks.size
+                            LibraryFilter.PLAYLISTS -> shownPlaylists.size
+                            LibraryFilter.ALBUMS -> shownAlbums.size
+                            LibraryFilter.ARTISTS -> shownArtists.size
+                            LibraryFilter.TRACKS -> shownTracks.size
                             LibraryFilter.RECENT, LibraryFilter.GENRES -> 0
+                        }
+                        // A new search starts the list from its top (a new sort, below, leaves it where it is).
+                        val lastSearched = remember { arrayOf(q) }
+                        if (q != lastSearched[0]) {
+                            lastSearched[0] = q
+                            androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+                                when (page) {
+                                    LibraryFilter.TRACKS -> tracksGridState.requestScrollToItem(0)
+                                    LibraryFilter.ALBUMS -> albumsGridState.requestScrollToItem(0)
+                                    LibraryFilter.ARTISTS -> artistsListState.requestScrollToItem(0)
+                                    LibraryFilter.PLAYLISTS -> playlistsListState.requestScrollToItem(0)
+                                    LibraryFilter.RECENT, LibraryFilter.GENRES -> Unit
+                                }
+                            }
                         }
                         Box(
                             modifier = Modifier
@@ -640,7 +677,8 @@ fun LibraryScreen(
                                     LibraryFilter.RECENT, LibraryFilter.GENRES -> false
                                 }
                             }
-                            val currentTracksState = androidx.compose.runtime.rememberUpdatedState(uiState.tracks)
+                            // The queue is the list as it is shown: a song touched in a search plays from the search's songs.
+                            val currentTracksState = androidx.compose.runtime.rememberUpdatedState(shownTracks)
                             val onTrackClick: (Int) -> Unit = remember(playerViewModel) {
                                 { index -> playerViewModel.playQueue(currentTracksState.value, index) }
                             }
@@ -648,7 +686,7 @@ fun LibraryScreen(
                             val nowPlayingIdProvider: () -> String? = remember(nowPlayingIdState) { { nowPlayingIdState.value } }
                             when (page) {
                                 LibraryFilter.TRACKS -> TrackList(
-                                    tracks = uiState.tracks,
+                                    tracks = shownTracks,
                                     sort = uiState.sort,
                                     layoutMode = uiState.trackLayoutMode,
                                     gridState = tracksGridState,
@@ -658,7 +696,7 @@ fun LibraryScreen(
                                     onJumped = ::settleHeaderAfterJump,
                                 )
                                 LibraryFilter.ALBUMS -> AlbumGrid(
-                                    albums = uiState.albums,
+                                    albums = shownAlbums,
                                     sort = uiState.sort,
                                     layoutMode = uiState.albumLayoutMode,
                                     gridState = albumsGridState,
@@ -674,14 +712,14 @@ fun LibraryScreen(
                                     onJumped = ::settleHeaderAfterJump,
                                 )
                                 LibraryFilter.ARTISTS -> ArtistList(
-                                    artists = uiState.artists,
+                                    artists = shownArtists,
                                     sort = uiState.sort,
                                     listState = artistsListState,
                                     navController = navController,
                                     onJumped = ::settleHeaderAfterJump,
                                 )
                                 LibraryFilter.PLAYLISTS -> PlaylistsList(
-                                    playlists = playlists,
+                                    playlists = shownPlaylists,
                                     sort = uiState.sort,
                                     customArtworks = customArtworks,
                                     tracksById = tracksById,
@@ -694,9 +732,22 @@ fun LibraryScreen(
                                 )
                                 LibraryFilter.RECENT, LibraryFilter.GENRES -> Unit
                             }
+                            if (q.isNotBlank() && pageCount == 0) {
+                                val u = com.ikko.aura.ui.components.designUnit()
+                                androidx.compose.material3.Text(
+                                    "Aucun résultat",
+                                    color = com.ikko.aura.ui.theme.rememberListInk().title.copy(alpha = 0.6f),
+                                    style = androidx.compose.ui.text.TextStyle(
+                                        fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                        fontSize = com.ikko.aura.ui.components.designSp(40f),
+                                    ),
+                                    modifier = Modifier.padding(start = u * 40f, top = u * 260f),
+                                )
+                            }
                         }
 
-                        // The title goes up with the list's scroll and leaves, as the first line of the page does (the buttons do not move).
+                        // The search bar goes up with the list's scroll and leaves, as the first line of the page does (the buttons do not move).
                         val pageScroll = com.ikko.aura.LocalLibraryScrollPx.current
                         LibraryPageHeader(
                             filter = page,
@@ -704,7 +755,8 @@ fun LibraryScreen(
                             sort = uiState.sort,
                             sortMenu = sortMenu,
                             onBack = ::closePage,
-                            onSearch = LocalSearchOpener.current,
+                            query = pageQuery,
+                            onQueryChange = { pageQuery = it },
                             onShuffle = {
                                 scope.launch {
                                     val queue = libraryViewModel.smartShuffle()

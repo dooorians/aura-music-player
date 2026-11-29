@@ -1,6 +1,11 @@
 package com.ikko.aura.ui.screens.library
 
 import com.ikko.aura.ui.components.wispGlassButton
+import com.ikko.aura.ui.components.wispGlass
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import com.ikko.aura.ui.screens.home.underHeaderBlur
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -391,7 +397,9 @@ internal fun LibraryPageHeader(
     sortMenu: GlassMenuState,
     profile: (@Composable () -> Unit)? = null,
     onBack: (() -> Unit)? = null,
-    onSearch: () -> Unit,
+    /** What is typed in the page's search bar, and its changes: the page filters its own list by it. */
+    query: String,
+    onQueryChange: (String) -> Unit,
     onProfile: (() -> Unit)? = null,
     onShuffle: () -> Unit,
     onCreate: () -> Unit,
@@ -426,27 +434,7 @@ internal fun LibraryPageHeader(
                 }
             },
     ) {
-        // Page Title: matches Home section titles ("Pour toi") and Library folder titles (ListInk.title).
-        val titleInk = com.ikko.aura.ui.theme.rememberListInk().title
-        Text(
-            text = filterLabel(filter),
-            color = titleInk,
-            style = TextStyle(
-                fontFamily = AuraFontFamily,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = designSp(84f),
-                lineHeight = designSp(96f),
-                letterSpacing = designSp(84f * -0.03f),
-            ),
-            maxLines = 1,
-            modifier = Modifier
-                .offset(x = u * 40f, y = u * 112f)
-                .graphicsLayer { translationY = -titleScroll() }
-                // After the menu's own title has cleared (110 ms): the two are never on screen together.
-                .heroRise(4),
-        )
-
-        // The buttons are in the capsule below, drawn by the root (see LocalButtonsSlot).
+        // Where the title was, the page's own search bar now is; it and the buttons are drawn by the root (see LocalButtonsSlot).
     }
     // The page's buttons, gathered in one capsule at the right of the page's margin. They are composed here (they need the page's state and its menu) but
     // drawn by the app's root, above the page's recorded layer, so that their glass looks through the page as the mini player's does. They keep the
@@ -472,11 +460,30 @@ internal fun LibraryPageHeader(
                     }
                 },
         ) {
-        com.ikko.aura.ui.components.GlassButtonGroup(
+        // The search bar at the left, on the buttons' line (their glass is 96 high in a 120 touch row: the bar's 96 sits on it), and the
+        // capsule at the right of the margin, where it always was.
+        Row(
             Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = -(u * 40f), y = u * 100f)
-                .heroRise(5),
+                .fillMaxWidth()
+                .padding(horizontal = u * 40f)
+                .offset(y = u * 100f)
+                .height(u * 120f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+        LibraryPageSearchBar(
+            query = query,
+            onQueryChange = onQueryChange,
+            placeholder = searchPlaceholder(filter),
+            modifier = Modifier
+                .weight(1f)
+                .height(u * PageHeader.BAR_HEIGHT)
+                // It goes up with the list as the title did, and leaves; the buttons stay.
+                .graphicsLayer { translationY = -titleScroll() }
+                .heroRise(4),
+        )
+        Spacer(Modifier.width(u * 20f))
+        com.ikko.aura.ui.components.GlassButtonGroup(
+            Modifier.heroRise(5),
         ) {
             if (filter == LibraryFilter.PLAYLISTS && onAi != null) {
                 // The playlist assistant: a playlist composed from a sentence, on the device.
@@ -485,12 +492,6 @@ internal fun LibraryPageHeader(
                 }
                 com.ikko.aura.ui.components.GroupDivider()
             }
-
-            // Search button (same icon as Accueil / Bibliothèque)
-            com.ikko.aura.ui.components.GroupButton(onClick = onSearch) {
-                Icon(CupertinoIcons.Search, contentDescription = "Rechercher", tint = Color.White, modifier = Modifier.size(u * 48f))
-            }
-            com.ikko.aura.ui.components.GroupDivider()
 
             if (filter == LibraryFilter.PLAYLISTS) {
                 // New playlist button (+)
@@ -516,6 +517,7 @@ internal fun LibraryPageHeader(
             }
         }
         }
+        }
     }
     androidx.compose.runtime.SideEffect { slot?.value = buttons }
     androidx.compose.runtime.DisposableEffect(slot) { onDispose { slot?.value = null } }
@@ -525,4 +527,79 @@ internal fun LibraryPageHeader(
 @Composable
 internal fun LibraryPageArrival(content: @Composable () -> Unit) {
     content()
+}
+
+/** What the page's search bar says before anything is typed: it searches that page's own items only. */
+internal fun searchPlaceholder(filter: LibraryFilter): String = when (filter) {
+    LibraryFilter.TRACKS -> "Rechercher dans tes morceaux"
+    LibraryFilter.ALBUMS -> "Rechercher dans tes albums"
+    LibraryFilter.ARTISTS -> "Rechercher dans tes artistes"
+    LibraryFilter.PLAYLISTS -> "Rechercher dans tes playlists"
+    LibraryFilter.RECENT, LibraryFilter.GENRES -> "Rechercher"
+}
+
+/**
+ * A library page's search bar, where its title was: the glass of Home's bar (its 16 dp corners, its height), a magnifier where Home has the
+ * mascot, and a field. What is typed filters the page's own list as it is typed; a cross empties it. Back, while the keyboard is up, only
+ * puts it away.
+ */
+@Composable
+internal fun LibraryPageSearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val u = designUnit()
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    var focused by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.activity.compose.BackHandler(enabled = focused) { focusManager.clearFocus() }
+    val textStyle = TextStyle(
+        fontFamily = AuraFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = designSp(40f),
+        lineHeight = designSp(48f),
+        letterSpacing = designSp(40f * -0.02f),
+        color = Color.White.copy(alpha = 0.88f),
+    )
+    Row(
+        modifier
+            .wispGlass(RoundedCornerShape(16.dp), backdrop = com.ikko.aura.ui.components.LocalAuraBackdrop.current)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focusRequester.requestFocus() }
+            .padding(start = u * PageHeader.BAR_CONTENT_START, end = u * 8f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(CupertinoIcons.Search, contentDescription = null, tint = Color.White, modifier = Modifier.size(u * 48f))
+        Spacer(Modifier.width(u * 22f))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) {
+                Text(placeholder, style = textStyle.copy(color = Color.White.copy(alpha = 0.5f)), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            androidx.compose.foundation.text.BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = textStyle,
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(com.ikko.aura.ui.components.rememberPlayerAccent()),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { focused = it.isFocused }
+                    .semantics { contentDescription = placeholder },
+            )
+        }
+        if (query.isNotEmpty()) {
+            Box(
+                Modifier
+                    .size(u * 80f)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onQueryChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(CupertinoIcons.Close, contentDescription = "Effacer", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(u * 36f))
+            }
+        }
+    }
 }
