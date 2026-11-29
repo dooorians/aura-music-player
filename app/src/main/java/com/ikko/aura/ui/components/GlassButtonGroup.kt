@@ -24,8 +24,8 @@ import androidx.compose.ui.semantics.semantics
 private val LocalGroupJelly = compositionLocalOf<WispJelly?> { null }
 
 /**
- * Buttons gathered in one capsule of glass (the glass of the buttons, in one piece): a hairline between them, and the swell and the light of a touch for
- * the capsule as a whole. Its members are [GroupButton]s and [GroupDivider]s.
+ * Buttons gathered in one capsule of glass (the glass of the buttons, in one piece), with the search bar's 16 dp corners and nothing between them: the swell and the light of a touch for
+ * the capsule as a whole. Its members are [GroupButton]s.
  */
 @Composable
 fun GlassButtonGroup(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
@@ -37,7 +37,7 @@ fun GlassButtonGroup(modifier: Modifier = Modifier, content: @Composable RowScop
             Modifier
                 .matchParentSize()
                 .padding(vertical = u * 12f)
-                .wispGlass(CircleShape, jelly, backdrop = LocalAuraBackdrop.current),
+                .wispGlass(androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)), jelly, backdrop = LocalAuraBackdrop.current),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             CompositionLocalProvider(LocalGroupJelly provides jelly) { content() }
