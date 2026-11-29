@@ -30,6 +30,19 @@ data class MusicBrainzReleaseGroup(
     val firstReleaseDate: String? = null,
 )
 
+/**
+ * A release group an artist appears on (credited on one of its tracks): its main [artist] as credited, its types, and the year it
+ * first came out (0 when unknown).
+ */
+data class MusicBrainzAppearance(
+    val releaseGroupId: String,
+    val title: String,
+    val artist: String,
+    val primaryType: String?,
+    val secondaryTypes: List<String>,
+    val year: Int,
+)
+
 @Singleton
 class MusicBrainzClient(
     private val httpGet: (suspend (String) -> String)? = null,
@@ -43,6 +56,7 @@ class MusicBrainzClient(
     private val searchCache = ConcurrentHashMap<String, List<MusicBrainzArtist>>()
     private val releaseGroupsCache = ConcurrentHashMap<String, List<MusicBrainzReleaseGroup>>()
     private val recordingsCache = ConcurrentHashMap<String, List<String>>()
+    private val appearancesCache = ConcurrentHashMap<String, List<MusicBrainzAppearance>>()
 
     private suspend fun fetch(urlString: String): String {
         httpGet?.let { return it(urlString) }
@@ -178,6 +192,60 @@ class MusicBrainzClient(
         }.getOrDefault(emptyList())
     }
 
+    /**
+     * The release groups [mbid] appears on as a track artist (the releases browsed by track artist, at most [MAX_APPEARANCE_PAGES] pages
+     * of 100), one each: their own and others'. Empty when MusicBrainz does not answer.
+     */
+    suspend fun getArtistAppearances(mbid: String): List<MusicBrainzAppearance> {
+        val cleanMbid = mbid.trim()
+        if (cleanMbid.isEmpty()) return emptyList()
+        appearancesCache[cleanMbid]?.let { return it }
+
+        return runCatching {
+            val byGroup = LinkedHashMap<String, MusicBrainzAppearance>()
+            var offset = 0
+            for (page in 0 until MAX_APPEARANCE_PAGES) {
+                val json = JSONObject(fetch("$BASE_URL/release?track_artist=$cleanMbid&inc=release-groups+artist-credits&limit=100&offset=$offset&fmt=json"))
+                val releases = json.optJSONArray("releases") ?: JSONArray()
+                for (i in 0 until releases.length()) {
+                    val release = releases.getJSONObject(i)
+                    val group = release.optJSONObject("release-group") ?: continue
+                    val id = group.optString("id")
+                    val title = group.optString("title").ifBlank { release.optString("title") }
+                    if (id.isEmpty() || title.isEmpty()) continue
+                    val credits = release.optJSONArray("artist-credit") ?: JSONArray()
+                    val artist = buildString {
+                        for (c in 0 until credits.length()) {
+                            val credit = credits.getJSONObject(c)
+                            append(credit.optString("name"))
+                            append(credit.optString("joinphrase"))
+                        }
+                    }.trim()
+                    val secondary = group.optJSONArray("secondary-types")?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }.orEmpty()
+                    val year = (group.optString("first-release-date").ifBlank { release.optString("date") }).take(4).toIntOrNull() ?: 0
+                    // One entry a release group, with the earliest year any of its releases gives.
+                    val known = byGroup[id]
+                    if (known == null) {
+                        byGroup[id] = MusicBrainzAppearance(
+                            releaseGroupId = id,
+                            title = title,
+                            artist = artist,
+                            primaryType = group.optString("primary-type").takeIf { it.isNotBlank() },
+                            secondaryTypes = secondary,
+                            year = year,
+                        )
+                    } else if (year > 0 && (known.year == 0 || year < known.year)) {
+                        byGroup[id] = known.copy(year = year)
+                    }
+                }
+                val total = json.optInt("release-count", 0)
+                offset += 100
+                if (releases.length() < 100 || offset >= total) break
+            }
+            byGroup.values.toList().also { appearancesCache[cleanMbid] = it }
+        }.getOrDefault(emptyList())
+    }
+
     private companion object {
         const val BASE_URL = "https://musicbrainz.org/ws/2"
         const val USER_AGENT = "AuraMusicPlayer/1.0.0 ( dooorians15@gmail.com )"
@@ -185,5 +253,6 @@ class MusicBrainzClient(
         const val CACHE_MAX_AGE_MS = 7L * 24 * 3600 * 1000
         const val MAX_RELEASE_GROUPS = 500
         const val MAX_RECORDINGS = 500
+        const val MAX_APPEARANCE_PAGES = 2
     }
 }

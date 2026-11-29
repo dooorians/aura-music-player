@@ -107,4 +107,46 @@ class MusicBrainzClientTest {
         assertEquals("EP", releaseGroups[0].primaryType)
         assertEquals("2022-08-03", releaseGroups[0].firstReleaseDate)
     }
+
+    private val sampleAppearancesJson = """
+    {
+      "release-count": 3,
+      "releases": [
+        {
+          "id": "r1", "title": "Hold The Girl", "date": "2023-01-01",
+          "artist-credit": [ { "name": "Rina Sawayama", "joinphrase": "" } ],
+          "release-group": { "id": "rg1", "title": "Hold The Girl", "primary-type": "Album", "secondary-types": [], "first-release-date": "2022-09-16" }
+        },
+        {
+          "id": "r2", "title": "Hold The Girl", "date": "2022-09-16",
+          "artist-credit": [ { "name": "Rina Sawayama", "joinphrase": "" } ],
+          "release-group": { "id": "rg1", "title": "Hold The Girl", "primary-type": "Album", "secondary-types": [], "first-release-date": "2022-09-16" }
+        },
+        {
+          "id": "r3", "title": "John Wick: Chapter 4", "date": "2023-03-24",
+          "artist-credit": [ { "name": "Tyler Bates", "joinphrase": " & " }, { "name": "Joel J. Richard", "joinphrase": "" } ],
+          "release-group": { "id": "rg2", "title": "John Wick: Chapter 4", "primary-type": "Album", "secondary-types": ["Soundtrack"], "first-release-date": "2023-03-24" }
+        }
+      ]
+    }
+    """.trimIndent()
+
+    @Test
+    fun parsesAppearancesOnePerReleaseGroup() = runBlocking {
+        val urls = ArrayList<String>()
+        val client = MusicBrainzClient(httpGet = { url -> urls += url; sampleAppearancesJson })
+
+        val found = client.getArtistAppearances("mbid-1")
+
+        assertTrue(urls.first().contains("track_artist=mbid-1"))
+        assertTrue(urls.first().contains("inc=release-groups+artist-credits"))
+        assertEquals(2, found.size)
+        val hold = found.first { it.releaseGroupId == "rg1" }
+        assertEquals(2022, hold.year)
+        assertEquals("Album", hold.primaryType)
+        val wick = found.first { it.releaseGroupId == "rg2" }
+        assertEquals(listOf("Soundtrack"), wick.secondaryTypes)
+        assertEquals("Tyler Bates & Joel J. Richard", wick.artist)
+        assertEquals("John Wick: Chapter 4", wick.title)
+    }
 }

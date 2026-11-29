@@ -86,6 +86,17 @@ class ArtistDiscographies @Inject constructor(
         }
     }
 
+    /**
+     * The release groups of other artists [name] appears on, as « Apparaît sur » keeps them (albums, EPs, singles, soundtracks; no
+     * commercial compilation, no DJ mix). Null when the artist is not known to MusicBrainz: the page then sorts by titles alone.
+     */
+    suspend fun appearances(name: String): List<com.ikko.aura.data.musicbrainz.MusicBrainzAppearance>? {
+        val mbid = of(name)?.artist?.mbid?.takeIf { it.isNotBlank() } ?: return null
+        return mb.getArtistAppearances(mbid).filter {
+            AppearsOn.keepsByTypes(it.primaryType, it.secondaryTypes) && AppearsOn.isOtherArtist(name, it.artist)
+        }
+    }
+
     /** Starts the lookup of an artist's discography at once, in the background: what a page checks its findings against is ready when it needs it. */
     fun prefetch(scope: CoroutineScope, name: String) {
         scope.launch(Dispatchers.IO) { runCatching { of(name) } }
