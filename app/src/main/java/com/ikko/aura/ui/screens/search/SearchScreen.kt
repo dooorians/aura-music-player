@@ -420,7 +420,7 @@ fun SearchPanel(
                                         SearchRow(
                                             modifier = Modifier.animateItem().rise(n),
                                             title = album.title, subtitle = album.artist, query = query, accent = accent,
-                                            cover = { RowCover(album.artworkUri, album.id.toString(), 30f) },
+                                            cover = { RowCover(album.artworkUri, album.id.toString()) },
                                             onClick = {
                                                 leave()
                                                 navController.navigate(AuraDestination.AlbumPattern.route(album.id.toString()))
@@ -432,7 +432,7 @@ fun SearchPanel(
                                         SearchRow(
                                             modifier = Modifier.rise(localAlbums.size + n),
                                             title = album.title, subtitle = "${album.artist} · En ligne", query = query, accent = accent,
-                                            cover = { RowCover(album.thumbnailUrl?.let(android.net.Uri::parse), "ytmalbum:${album.id}", 30f) },
+                                            cover = { RowCover(album.thumbnailUrl?.let(android.net.Uri::parse), "ytmalbum:${album.id}") },
                                             onClick = {
                                                 leave()
                                                 navController.navigate(streamedAlbumRoute(album.id, online = true))
@@ -449,7 +449,7 @@ fun SearchPanel(
                                         SearchRow(
                                             modifier = Modifier.animateItem().rise(index),
                                             title = track.title, subtitle = track.artist, query = query, accent = accent,
-                                            cover = { RowCover(track.artworkUri, track.albumId.toString(), 22f) },
+                                            cover = { RowCover(track.artworkUri, track.albumId.toString()) },
                                             onClick = {
                                                 leave()
                                                 playerViewModel.playQueue(localTracks, index)
@@ -468,7 +468,7 @@ fun SearchPanel(
                                             title = track.title,
                                             subtitle = "${track.artist} · ${sourceLabelOf(track, sources)}",
                                             query = query, accent = accent,
-                                            cover = { RowCover(track.artworkUri, track.albumId.toString(), 22f) },
+                                            cover = { RowCover(track.artworkUri, track.albumId.toString()) },
                                             onClick = {
                                                 leave()
                                                 playerViewModel.playQueue(onlineSongs, index)
@@ -616,13 +616,14 @@ private fun highlight(text: String, query: String, accent: Color) = buildAnnotat
     }
 }
 
+/** A result's cover, in the shape of every cover of the app's lists (the library's rows): the same corners, albums and songs alike. */
 @Composable
-private fun RowCover(uri: android.net.Uri?, cacheKey: String, radiusDesignPx: Float) {
+private fun RowCover(uri: android.net.Uri?, cacheKey: String) {
     val u = designUnit()
     AlbumArt(
         uri = uri,
         contentDescription = null,
-        shape = RoundedCornerShape(u * radiusDesignPx),
+        shape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover,
         modifier = Modifier.fillMaxSize(),
         targetSizeDp = u * 108f,
         cacheKey = cacheKey,
