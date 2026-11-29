@@ -534,7 +534,7 @@ internal fun searchPlaceholder(filter: LibraryFilter): String = when (filter) {
     LibraryFilter.TRACKS -> "Rechercher dans tes morceaux"
     LibraryFilter.ALBUMS -> "Rechercher dans tes albums"
     LibraryFilter.ARTISTS -> "Rechercher dans tes artistes"
-    LibraryFilter.PLAYLISTS -> "Rechercher dans tes playlists"
+    LibraryFilter.PLAYLISTS -> "Rechercher une playlist"
     LibraryFilter.RECENT, LibraryFilter.GENRES -> "Rechercher"
 }
 
