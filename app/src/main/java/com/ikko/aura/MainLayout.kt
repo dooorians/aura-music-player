@@ -232,6 +232,12 @@ class SheetCard {
         this.edge = edge
     }
 
+    /**
+     * The finger is resting on the part of the mini player that opens the player: the player lays itself out and records its picture now,
+     * invisibly, so that the frame the tap opens it on does not have to (see NowPlayingScreen). Cleared by the tap, a swipe or a cancel.
+     */
+    var prewarming by mutableStateOf(false)
+
     /** The player composition in charge of the card, or null when there is no player on screen. */
     var owner: Any? by mutableStateOf(null)
         internal set
@@ -1871,8 +1877,8 @@ fun MainLayout() {
                                 navController.popBackStack(AuraDestination.Tabs.route, inclusive = false)
                             }
                         },
-                        onPrewarm = {},
-                        onPrewarmCancel = {},
+                        onPrewarm = { sheetCard.prewarming = true },
+                        onPrewarmCancel = { sheetCard.prewarming = false },
                         onOpenNowPlaying = ::openPlayerFromPill,
                         // The player follows the finger up from the mini player, as the other players do: the card is put
                         // where the finger is; let go, it goes on to the top (past a third of the way, or flung) or back.

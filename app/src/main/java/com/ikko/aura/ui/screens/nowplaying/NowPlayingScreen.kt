@@ -240,6 +240,12 @@ private enum class SheetPhase { Settled, Closing, Away }
 /** How visible the card is while it renders unseen before showing: enough to be rendered, not to be seen. */
 private const val WARMING_ALPHA = 0.01f
 
+/** The player while prewarmed under the finger: one level of 255, drawn but not seen. */
+private const val PREWARM_ALPHA = 1f / 255f
+
+/** How long a prewarm with no tap and no cancel keeps the player drawn. */
+private const val PREWARM_TIMEOUT_MS = 1500L
+
 /** The longest a closing card waits for the page under it to be composed again before it goes down anyway. */
 private const val PAGE_WAIT_MS = 250L
 
@@ -409,6 +415,11 @@ fun NowPlayingScreen(
     // afterwards — which is the blink one sees on opening. Not snapshot state: it is written from the draw.
     val drawnOnce = remember { MutableStateFlow(false) }
     var warmedUp by remember { mutableStateOf(false) }
+    // A prewarm that was neither confirmed by the tap nor cancelled (the finger left the pill another way) does not keep the player drawn.
+    LaunchedEffect(sheetCard.prewarming, active) {
+        if (active) sheetCard.prewarming = false
+        else if (sheetCard.prewarming) { kotlinx.coroutines.delay(PREWARM_TIMEOUT_MS); sheetCard.prewarming = false }
+    }
     LaunchedEffect(Unit) {
         drawnOnce.first { it }
         withFrameNanos { }
@@ -613,7 +624,7 @@ fun NowPlayingScreen(
             .fillMaxSize()
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
-                if (activeState.value || !warmedUp) {
+                if (activeState.value || !warmedUp || sheetCard.prewarming) {
                     layout(placeable.width, placeable.height) {
                         placeable.place(0, 0)
                     }
@@ -631,7 +642,12 @@ fun NowPlayingScreen(
                 val isReady = sheetCard.ready
                 val cAlpha = sheetCard.cardAlpha
                 if (!isActive || sheetCard.owner !== token) {
-                    alpha = if (!isActive && !isWarmed) WARMING_ALPHA else 0f
+                    alpha = when {
+                        !isActive && !isWarmed -> WARMING_ALPHA
+                        // Prewarmed under the finger: drawn, so that its picture is recorded, but not to be seen.
+                        !isActive && sheetCard.prewarming -> PREWARM_ALPHA
+                        else -> 0f
+                    }
                     return@graphicsLayer
                 }
                 val o = when {
@@ -653,7 +669,7 @@ fun NowPlayingScreen(
             .onGloballyPositioned { settle.anchor = it }
             .drawWithContent {
                 if (!activeState.value) {
-                    if (!drawnOnce.value) {
+                    if (!drawnOnce.value || sheetCard.prewarming) {
                         drawContent()
                         drawnOnce.value = true
                     }
