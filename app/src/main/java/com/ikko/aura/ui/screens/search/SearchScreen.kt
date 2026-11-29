@@ -203,6 +203,9 @@ fun SearchPanel(
         // What the search draws (the app's ground and what scrolls on it) is recorded: the bar, fixed above it, reads it through its
         // glass as the results pass under it.
         val ground = com.ikko.aura.ui.components.backdrop.backdrops.rememberLayerBackdrop()
+        // The app's ground alone, recorded apart: the switch, which scrolls inside the recording above, reads its glass from this one (what
+        // is under it is only the ground: the results start below it).
+        val meshGround = com.ikko.aura.ui.components.backdrop.backdrops.rememberLayerBackdrop()
         // Where what scrolls starts: under the bar, with the gap the bar keeps from what follows it.
         val listTop = u * (com.ikko.aura.ui.components.PageHeader.BAR_TOP + com.ikko.aura.ui.components.PageHeader.BAR_HEIGHT + 24f)
         // Where to look: the album page's switch, at the bar's height. It is the first thing of what scrolls, and goes up with it.
@@ -210,12 +213,15 @@ fun SearchPanel(
             ScopeSwitch(
                 scope = scope,
                 onScope = { scope = it },
+                backdrop = meshGround,
                 modifier = Modifier.fillMaxWidth().padding(bottom = u * 24f).settle(timeline, 0),
             )
         }
         Box(modifier = modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().layerBackdrop(ground)) {
-            com.ikko.aura.ui.components.EctoMesh(com.ikko.aura.ui.components.LocalEctoPalette.current, drifting = false)
+            Box(Modifier.fillMaxSize().layerBackdrop(meshGround)) {
+                com.ikko.aura.ui.components.EctoMesh(com.ikko.aura.ui.components.LocalEctoPalette.current, drifting = false)
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -731,7 +737,13 @@ private fun SearchField(
  * slides to it (170 ms), in the album buttons' colours; at the search bar's height, its three sides sharing the width.
  */
 @Composable
-private fun ScopeSwitch(scope: SearchScope, onScope: (SearchScope) -> Unit, modifier: Modifier = Modifier) {
+private fun ScopeSwitch(
+    scope: SearchScope,
+    onScope: (SearchScope) -> Unit,
+    /** What its glass reads: the app's ground under the search, recorded on its own. */
+    backdrop: com.ikko.aura.ui.components.backdrop.Backdrop,
+    modifier: Modifier = Modifier,
+) {
     val u = designUnit()
     val colors = com.ikko.aura.ui.screens.album.rememberAlbumButtonColors()
     val options = SCOPE_OPTIONS
@@ -743,9 +755,8 @@ private fun ScopeSwitch(scope: SearchScope, onScope: (SearchScope) -> Unit, modi
     Box(
         modifier
             .height(u * com.ikko.aura.ui.components.PageHeader.BAR_HEIGHT)
-            // It scrolls inside what the bar's glass records, so it cannot read that recording itself: its glass is drawn flat (the rim, the
-            // light and a translucent fill the ground shows through).
-            .wispGlass(CircleShape, flat = true)
+            // The bar's glass, read from the ground alone (it scrolls inside what the bar reads, and cannot read that itself).
+            .wispGlass(CircleShape, backdrop = backdrop)
             .clip(CircleShape),
     ) {
         // The pill: a third of the inside, 7 px in from the rim (as the album's), slid as a layer (a frame of it measures nothing).
