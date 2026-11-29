@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -172,7 +173,10 @@ class LibraryViewModel @Inject constructor(
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val filter = selection.filter
-    private val sort = MutableStateFlow(LibrarySort.NAME)
+    // Kept in the settings, so the library opens sorted as it was left.
+    private val sort = settingsStore.librarySortName.map { name ->
+        name?.let { runCatching { LibrarySort.valueOf(it) }.getOrNull() } ?: LibrarySort.NAME
+    }.distinctUntilChanged()
 
     private val repositorySnapshot = combine(
         repository.tracks,
@@ -202,24 +206,30 @@ class LibraryViewModel @Inject constructor(
 
     private val sortedSnapshot = combine(repositorySnapshot, sort) { snapshot, s ->
         val albumDates = albumDatesOf(snapshot.tracks, snapshot.downloadedDates)
-        Triple(
+        SortedSnapshot(
+            s,
             sortTracks(snapshot.tracks, s),
             sortAlbums(snapshot.albums, s, albumDates),
             sortArtists(snapshot.artists, s, snapshot.tracks),
-        ) to snapshot
+            snapshot,
+        )
     }.flowOn(Dispatchers.Default)
 
+    // The sort is the one the lists were sorted by, handed over with them: read apart, the new sort arrived a step before the lists in its
+    // order, and the page took the sort's change for the lists' (see the library's sort menu).
     val uiState: StateFlow<LibraryUiState> = combine(
         filter,
-        sort,
         sortedSnapshot,
         settingsStore.albumLayoutMode,
         settingsStore.trackLayoutMode,
-    ) { f, s, (sorted, snapshot), albumLayout, trackLayout ->
-        val (sortedTracks, sortedAlbums, sortedArtists) = sorted
+    ) { f, sorted, albumLayout, trackLayout ->
+        val snapshot = sorted.snapshot
+        val sortedTracks = sorted.tracks
+        val sortedAlbums = sorted.albums
+        val sortedArtists = sorted.artists
         LibraryUiState(
             filter = f,
-            sort = s,
+            sort = sorted.sort,
             tracks = sortedTracks,
             albums = sortedAlbums,
             recentlyAdded = recentlyAddedOf(snapshot.tracks, snapshot.albums, snapshot.downloadedDates),
@@ -243,7 +253,7 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun setSort(newSort: LibrarySort) {
-        sort.value = newSort
+        viewModelScope.launch { settingsStore.setLibrarySortName(newSort.name) }
     }
 
     /**
@@ -341,3 +351,11 @@ internal fun sortKey(raw: String): String {
 }
 
 private val DIACRITICS_REGEX = Regex("\\p{Mn}+")
+
+private class SortedSnapshot(
+    val sort: LibrarySort,
+    val tracks: List<Track>,
+    val albums: List<Album>,
+    val artists: List<Artist>,
+    val snapshot: RepositorySnapshot,
+)

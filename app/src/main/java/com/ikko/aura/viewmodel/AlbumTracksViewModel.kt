@@ -27,7 +27,8 @@ class AlbumTracksViewModel @Inject constructor(
     fun toggleFavorite(albumId: Long) = favoritesStore.toggle(albumId)
 
     val byAlbum: StateFlow<Map<Long, List<Track>>> = repository.tracks
-        .map { it.groupBy { track -> track.albumId } }
+        // In the album's own order (disc, then track), whatever the library is sorted by.
+        .map { it.groupBy { track -> track.albumId }.mapValues { (_, songs) -> songs.sortedWith(compareBy({ s -> s.discNumber }, { s -> s.trackNumber })) } }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 }

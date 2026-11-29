@@ -160,6 +160,13 @@ class SettingsStore @Inject constructor(
         } ?: TrackLayoutMode.GRID_2
     }
 
+    /** The library's sort (by name, artist or date added), kept across launches. Read as a name: the enum lives with the library's view model. */
+    val librarySortName = setting { prefs -> prefs[stringPreferencesKey("library_sort")] }
+
+    suspend fun setLibrarySortName(name: String) {
+        context.settingsDataStore.edit { it[stringPreferencesKey("library_sort")] = name }
+    }
+
     suspend fun setAlbumLayoutMode(mode: AlbumLayoutMode) {
         context.settingsDataStore.edit { it[albumLayoutKey] = mode.name }
     }

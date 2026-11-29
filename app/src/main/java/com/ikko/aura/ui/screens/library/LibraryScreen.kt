@@ -578,7 +578,7 @@ fun LibraryScreen(
                                 recent = uiState.recentlyAdded,
                                 navController = navController,
                                 onAlbumLongPress = { album ->
-                                    context.show(LibraryContextTarget.AlbumTarget(album, uiState.tracks.filter { it.albumId == album.id }))
+                                    context.show(LibraryContextTarget.AlbumTarget(album, albumTracksInOrder(uiState.tracks, album.id)))
                                 },
                                 onOpen = ::openPage,
                                 rowBounds = rowBounds,
@@ -667,7 +667,7 @@ fun LibraryScreen(
                                         context.show(
                                             LibraryContextTarget.AlbumTarget(
                                                 album = album,
-                                                tracks = uiState.tracks.filter { it.albumId == album.id },
+                                                tracks = albumTracksInOrder(uiState.tracks, album.id),
                                             ),
                                         )
                                     },
@@ -735,13 +735,17 @@ fun LibraryScreen(
     }
     // Over the whole page and outside the header's clip: the glass has to be able to leave the header's bounds.
     // The design's sort menu: a check button above it, three rows, the chosen one on a lit bed in the accent.
-    var lastSortedBy by remember { mutableStateOf(uiState.sort) }
-    androidx.compose.runtime.LaunchedEffect(uiState.sort) {
-        if (uiState.sort != lastSortedBy) {
-            lastSortedBy = uiState.sort
-            resetScrolls()
-            settleHeaderAfterJump(true)
-            subMenuHeaderVisible.snapTo(1f)
+    // A new sort leaves each list where it stood: the same place on the page, its contents in the new order. Asked for in the composition that
+    // brings the new order, before it is laid out: the lists are keyed, and left to themselves they followed the row that was at their top to
+    // wherever the new order put it (a jump into the middle of the albums), and an effect a frame later sent them all back to the top.
+    val lastSortedBy = remember { arrayOf(uiState.sort) }
+    if (uiState.sort != lastSortedBy[0]) {
+        lastSortedBy[0] = uiState.sort
+        androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {
+            tracksGridState.requestScrollToItem(tracksGridState.firstVisibleItemIndex, tracksGridState.firstVisibleItemScrollOffset)
+            albumsGridState.requestScrollToItem(albumsGridState.firstVisibleItemIndex, albumsGridState.firstVisibleItemScrollOffset)
+            artistsListState.requestScrollToItem(artistsListState.firstVisibleItemIndex, artistsListState.firstVisibleItemScrollOffset)
+            playlistsListState.requestScrollToItem(playlistsListState.firstVisibleItemIndex, playlistsListState.firstVisibleItemScrollOffset)
         }
     }
     fun pickSort(target: LibrarySort) {
@@ -1699,3 +1703,7 @@ private val LEVEL_BARS = floatArrayOf(3.5f, 9f, 11f, 10.2f, 4f, 16f, 16.9f, 12f,
 
 /** A song's length in the rows, in figures of one width; one style, not one per row. */
 private val TABULAR_STYLE = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")
+
+/** An album's songs in its own order (disc, then track), not in the library's sort. */
+private fun albumTracksInOrder(tracks: List<Track>, albumId: Long): List<Track> =
+    tracks.filter { it.albumId == albumId }.sortedWith(compareBy({ it.discNumber }, { it.trackNumber }))
