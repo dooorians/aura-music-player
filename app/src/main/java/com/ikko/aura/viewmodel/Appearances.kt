@@ -44,3 +44,34 @@ internal fun sortAppearances(
     }
     return kept.values.toList() to years
 }
+
+/**
+ * « Apparaît sur » from the library: the albums of others ([albums] whose artist is not [artistName], [artistId] apart) holding a song
+ * that credits the artist, sorted as [sortAppearances] does (MusicBrainz's list when there is one, the titles otherwise), the most recent
+ * first. A year the files do not give is MusicBrainz's.
+ */
+internal fun localAppearances(
+    artistName: String,
+    artistId: Long,
+    tracks: List<com.ikko.aura.data.model.Track>,
+    albums: List<com.ikko.aura.data.model.Album>,
+    mb: List<MusicBrainzAppearance>?,
+): List<com.ikko.aura.data.model.Album> {
+    if (artistName.isBlank()) return emptyList()
+    val credited = tracks.asSequence()
+        .filter { AppearsOn.creditsSong(artistName, it.artist, it.title) }
+        .mapTo(HashSet()) { it.albumId }
+    val byTitle = mb?.associateBy { TrackIdentity.titleKey(it.title) }
+    return albums.asSequence()
+        .filter { it.artistId != artistId && it.id in credited && AppearsOn.isOtherArtist(artistName, it.artist) }
+        .mapNotNull { a ->
+            val listed = byTitle?.get(TrackIdentity.titleKey(a.title))
+            when {
+                listed != null -> if (a.year == 0 && listed.year > 0) a.copy(year = listed.year) else a
+                AppearsOn.keepsByTitle(a.title, a.artist) -> a
+                else -> null
+            }
+        }
+        .sortedByDescending { it.year }
+        .toList()
+}

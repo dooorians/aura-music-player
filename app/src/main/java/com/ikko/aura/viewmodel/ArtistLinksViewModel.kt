@@ -108,6 +108,8 @@ class ArtistLinksViewModel @Inject constructor(
     }
 
     private val discography = MutableStateFlow<Discography?>(null)
+    /** What MusicBrainz lists of the artist's appearances, once it has answered: sorts « Apparaît sur ». */
+    private val appearances = MutableStateFlow<List<com.ikko.aura.data.musicbrainz.MusicBrainzAppearance>?>(null)
     private var localFlow: StateFlow<ArtistUiState?>? = null
     private var localName: String? = null
 
@@ -115,14 +117,17 @@ class ArtistLinksViewModel @Inject constructor(
     fun local(name: String): StateFlow<ArtistUiState?> {
         localFlow?.takeIf { localName == name }?.let { return it }
         localName = name
-        viewModelScope.launch(Dispatchers.IO) { discography.value = runCatching { discographies.of(name) }.getOrNull() }
+        viewModelScope.launch(Dispatchers.IO) {
+            discography.value = runCatching { discographies.of(name) }.getOrNull()
+            appearances.value = runCatching { discographies.appearances(name) }.getOrNull()
+        }
         // Its first value is worked out at once, not null: a null would read as "no such artist here", and the page that asked
         // would show the other side's songs in the place of the library's for a frame.
         val first = localIdOf(name)?.let { id ->
-            localArtistUiState(id, repository.tracks.value, repository.albums.value, discography.value, emptyList())
+            localArtistUiState(id, repository.tracks.value, repository.albums.value, discography.value, emptyList(), appearances.value)
         }
-        return combine(repository.tracks, repository.albums, repository.artists, discography) { tracks, albums, _, d ->
-            localIdOf(name)?.let { id -> localArtistUiState(id, tracks, albums, d, emptyList()) }
+        return combine(repository.tracks, repository.albums, repository.artists, discography, appearances) { tracks, albums, _, d, mb ->
+            localIdOf(name)?.let { id -> localArtistUiState(id, tracks, albums, d, emptyList(), mb) }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, first).also { localFlow = it }
     }
 }
