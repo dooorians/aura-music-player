@@ -217,6 +217,16 @@ class PlayerViewModel @Inject constructor(
     /** The album page of a streamed song, looked up when the song does not carry its album (see [com.ikko.aura.source.StreamedAlbumResolver]). */
     suspend fun streamedAlbumRouteOf(track: Track): String? = albumResolver.get().routeOf(track)
 
+    /** Resolves an artist name from the player's menu against the local library first (works offline). */
+    fun localArtistIdByName(name: String): Long? {
+        val target = com.ikko.aura.reco.ArtistNames.key(name)
+        if (target.isEmpty()) return null
+        return musicRepository.artists.value.firstOrNull { com.ikko.aura.reco.ArtistNames.key(it.name) == target }?.id
+    }
+
+    /** Whether YouTube Music is currently enabled for falling back to an online artist page. */
+    fun isYtmEnabled(): Boolean = ytmClient.get().isEnabled()
+
     /** Whether the song playing is one the listener liked (the player's heart, which feeds the recommendations). */
     val isLiked: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(
         _uiState.map { it.currentTrack?.id }.distinctUntilChanged(),

@@ -16,7 +16,18 @@ object TrackCredits {
     private val FIELD_FEATURING = Regex("\\s+(?:feat\\.?|ft\\.?|featuring)\\s+", RegexOption.IGNORE_CASE)
 
     /** The artists the library knows, by [ArtistNames.key]: two short names joined by "&" are a duet when both are known. */
-    @Volatile var libraryArtists: Set<String> = emptySet()
+    @Volatile
+    var libraryArtists: Set<String> = emptySet()
+        set(value) {
+            field = value
+            libraryArtistsVersion.incrementAndGet()
+        }
+
+    private val libraryArtistsVersion = java.util.concurrent.atomic.AtomicInteger(0)
+    private val CLEAN_TITLE_CACHE = com.ikko.aura.util.BoundedCache<String, String>(4096)
+    private data class CreditsCacheKey(val version: Int, val title: String, val artist: String, val read: List<String>?)
+    private val NAMES_CACHE = com.ikko.aura.util.BoundedCache<CreditsCacheKey, List<String>>(4096)
+    private val LIBRARY_LINE_CACHE = com.ikko.aura.util.BoundedCache<CreditsCacheKey, String>(4096)
 
     /** Between the artists of a duet written without "feat.": "A & B", "A and B", "A, B", "A et B", "A x B", "A with B". */
     private val DUET = Regex("""\s*(?:,|&|\band\b|\bet\b|\bx\b|\bwith\b)\s*""", RegexOption.IGNORE_CASE)
@@ -33,13 +44,16 @@ object TrackCredits {
         return if (fullNames || allKnown) parts else listOf(main)
     }
 
-    /** Between two guests: "B, C", "B & C", "B and C", "B et C". */
-    private val GUESTS = Regex("\\s*(?:,|&|\\band\\b|\\bet\\b)\\s*", RegexOption.IGNORE_CASE)
+    /** Between two guests (same separator set as [ArtistNames]): "B, C", "B; C", "B & C", "B x C", "B / C", "B and C", "B et C". */
+    private val GUESTS = Regex(
+        "\\s*(?:,|;|&|\\+|×|\\s/\\s|\\bx\\b|\\bwith\\b|\\bvs\\.?|\\band\\b|\\bet\\b)\\s*",
+        RegexOption.IGNORE_CASE,
+    )
 
     /** The title without a trailing "(feat. …)": the guests are said under it. */
-    fun cleanTitle(title: String): String {
-        val match = TITLE_FEATURING.find(title) ?: return title
-        return title.removeRange(match.range).trim().ifEmpty { title }
+    fun cleanTitle(title: String): String = CLEAN_TITLE_CACHE.getOrPut(title) {
+        val match = TITLE_FEATURING.find(title) ?: return@getOrPut title
+        title.removeRange(match.range).trim().ifEmpty { title }
     }
 
     private fun guests(text: String): List<String> = text.split(GUESTS).map { it.trim() }.filter { it.isNotEmpty() }
@@ -48,12 +62,25 @@ object TrackCredits {
      * Every artist of the song, as written, the main one first, each once. [read] (the page's list) is taken as it is when it holds every
      * artist of the field; otherwise the field comes first and [read] completes it.
      */
-    fun names(title: String, artist: String, read: List<String>?, known: (String) -> Boolean = { it in libraryArtists }): List<String> {
-        val field = artist.split(FIELD_FEATURING, limit = 2).let { parts ->
-            duet(parts[0].trim(), known) + parts.getOrNull(1)?.let(::guests).orEmpty()
-        }.filter { it.isNotEmpty() }
+    fun names(title: String, artist: String, read: List<String>?): List<String> {
+        val key = CreditsCacheKey(libraryArtistsVersion.get(), title, artist, read)
+        return NAMES_CACHE.getOrPut(key) { computeNames(title, artist, read) { it in libraryArtists } }
+    }
+
+    fun names(title: String, artist: String, read: List<String>?, known: (String) -> Boolean): List<String> =
+        computeNames(title, artist, read, known)
+
+    private fun computeNames(title: String, artist: String, read: List<String>?, known: (String) -> Boolean): List<String> {
         val readKeys = read.orEmpty().mapTo(HashSet()) { ArtistNames.key(it) }
-        val covered = read != null && read.isNotEmpty() && ArtistNames.split(artist).all { it in readKeys }
+        val field = artist.split(FIELD_FEATURING, limit = 2).let { parts ->
+            val main = parts[0].trim()
+            // When the page's own credit names the whole main artist (e.g. "Black Country, New Road",
+            // "Daryl Hall & John Oates"), keep it whole and veto the duet heuristic.
+            val mainNames = if (main.isNotEmpty() && ArtistNames.key(main) in readKeys) listOf(main) else duet(main, known)
+            mainNames + parts.getOrNull(1)?.let(::guests).orEmpty()
+        }.filter { it.isNotEmpty() }
+        val covered = read != null && read.isNotEmpty() &&
+            (ArtistNames.key(artist) in readKeys || ArtistNames.split(artist).all { it in readKeys })
         val base = if (covered) read.orEmpty() else field + read.orEmpty()
         val fromTitle = TITLE_FEATURING.find(title)?.groupValues?.get(1)?.let(::guests).orEmpty()
         val seen = HashSet<String>()
@@ -82,10 +109,13 @@ object TrackCredits {
 
     /** The line of a list of songs: the main artist, then its guests ("Angèle feat. Dua Lipa"). */
     fun libraryLine(title: String, artist: String, read: List<String>?): String {
-        val all = names(title, artist, read)
-        val main = all.firstOrNull() ?: return artist
-        val others = all.drop(1)
-        return if (others.isEmpty()) main else "$main ${feat(others)}"
+        val key = CreditsCacheKey(libraryArtistsVersion.get(), title, artist, read)
+        return LIBRARY_LINE_CACHE.getOrPut(key) {
+            val all = names(title, artist, read)
+            val main = all.firstOrNull() ?: return@getOrPut artist
+            val others = all.drop(1)
+            if (others.isEmpty()) main else "$main ${feat(others)}"
+        }
     }
 
     /**

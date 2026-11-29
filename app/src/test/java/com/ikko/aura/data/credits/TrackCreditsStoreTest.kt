@@ -88,4 +88,48 @@ class TrackCreditsStoreTest {
         advanceUntilIdle()
         assertEquals(emptyList<String>(), reads)
     }
+
+    @Test fun backlogFailureRetriesWithBackoffInsteadOfBurningQueue() = runTest {
+        var attempts = 0
+        val s = TrackCreditsStore(
+            dao = FakeDao(),
+            read = { id ->
+                attempts++
+                if (attempts == 1) throw java.io.IOException("429")
+                listOf("Artist-$id")
+            },
+            scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()),
+            backlogPauseMs = 2_000L,
+            enabled = { true },
+            failureBackoffBaseMs = 30_000L,
+            clockMs = { testScheduler.currentTime },
+        )
+        s.backlog(listOf("ytm:a", "ytm:b"))
+        // After 10s (less than 30s backoff), it must NOT have burned through ytm:b!
+        testScheduler.advanceTimeBy(10_000L)
+        testScheduler.runCurrent()
+        assertEquals(1, attempts)
+        // After backoff expires, ytm:a is retried and succeeds, then ytm:b succeeds too.
+        advanceUntilIdle()
+        assertEquals(listOf("Artist-a"), s.credits.value["ytm:a"])
+        assertEquals(listOf("Artist-b"), s.credits.value["ytm:b"])
+        assertEquals(3, attempts)
+    }
+
+    @Test fun skipsBacklogWhileYtmDisabled() = runTest {
+        val reads = ArrayList<String>()
+        val s = TrackCreditsStore(
+            dao = FakeDao(),
+            read = { reads += it; listOf("A") },
+            scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()),
+            backlogPauseMs = 2_000L,
+            enabled = { false },
+            failureBackoffBaseMs = 30_000L,
+            clockMs = { testScheduler.currentTime },
+        )
+        s.backlog(listOf("ytm:a", "ytm:b"))
+        testScheduler.advanceTimeBy(10_000L)
+        testScheduler.runCurrent()
+        assertEquals(emptyList<String>(), reads)
+    }
 }

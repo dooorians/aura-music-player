@@ -62,4 +62,42 @@ class TrackCreditsTest {
     @Test fun namesakeKept() {
         assertEquals("Ariana Grande", TrackCredits.artistLead("7 rings", "Ariana Grande", null, pageArtist = "Ariana"))
     }
+
+    @Test fun pageCreditVetoesDuetSplitForTwoWordBands() {
+        // "Black Country, New Road" read as one band must stay whole, not split into 3 names.
+        assertEquals(
+            listOf("Black Country, New Road"),
+            TrackCredits.names("Concorde", "Black Country, New Road", listOf("Black Country, New Road")),
+        )
+        assertEquals(
+            "Black Country, New Road",
+            TrackCredits.libraryLine("Concorde", "Black Country, New Road", listOf("Black Country, New Road")),
+        )
+        assertEquals(
+            listOf("Daryl Hall & John Oates"),
+            TrackCredits.names("Maneater", "Daryl Hall & John Oates", listOf("Daryl Hall & John Oates")),
+        )
+        // With a guest on the page too, the band still stays whole.
+        assertEquals(
+            listOf("Black Country, New Road", "Guest Artist"),
+            TrackCredits.names("Song", "Black Country, New Road", listOf("Black Country, New Road", "Guest Artist")),
+        )
+    }
+
+    @Test fun albumAndArtistPagesSplitSemicolonSlashAndXSeparators() {
+        assertEquals("feat. Dua Lipa", TrackCredits.albumLine("Fever", "Angèle; Dua Lipa", null, albumArtist = "Angèle"))
+        assertEquals("feat. Dua Lipa", TrackCredits.albumLine("Fever", "Angèle x Dua Lipa", null, albumArtist = "Angèle"))
+        assertEquals("feat. Dua Lipa", TrackCredits.albumLine("Fever", "Angèle / Dua Lipa", null, albumArtist = "Angèle"))
+        assertEquals("feat. Dua Lipa", TrackCredits.artistLead("Fever", "Angèle; Dua Lipa", null, pageArtist = "Angèle"))
+        // "AC/DC" without spaces stays one artist.
+        assertNull(TrackCredits.albumLine("Back in Black", "AC/DC", null, albumArtist = "AC/DC"))
+    }
+
+    @Test fun libraryArtistsUpdateInvalidatesMemoizedLines() {
+        TrackCredits.libraryArtists = emptySet()
+        assertEquals("Angèle & Damso", TrackCredits.libraryLine("Song", "Angèle & Damso", null))
+        TrackCredits.libraryArtists = setOf("angele", "damso")
+        assertEquals("Angèle feat. Damso", TrackCredits.libraryLine("Song", "Angèle & Damso", null))
+        TrackCredits.libraryArtists = emptySet()
+    }
 }

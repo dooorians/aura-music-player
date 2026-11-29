@@ -457,8 +457,13 @@ fun GlassPlayerPill(
                     horizontalAlignment = Alignment.Start,
                     verticalArrangement = Arrangement.Center,
                 ) {
+                    val shownCredits = rememberCredits(shown)
+                    val shownTitle = remember(shown.title) { com.ikko.aura.reco.TrackCredits.cleanTitle(shown.title) }
+                    val shownArtistLine = remember(shown.title, shown.artist, shownCredits) {
+                        com.ikko.aura.reco.TrackCredits.libraryLine(shown.title, shown.artist, shownCredits)
+                    }
                     Text(
-                        text = com.ikko.aura.reco.TrackCredits.cleanTitle(shown.title),
+                        text = shownTitle,
                         style = LibraryTypography.PlayerTitle,
                         color = accent,
                         maxLines = 1,
@@ -467,7 +472,7 @@ fun GlassPlayerPill(
                         modifier = Modifier.basicMarquee(iterations = 1),
                     )
                     Text(
-                        text = com.ikko.aura.reco.TrackCredits.libraryLine(shown.title, shown.artist, rememberCredits(shown)),
+                        text = shownArtistLine,
                         style = LibraryTypography.PlayerArtist,
                         color = accent.copy(alpha = 0.72f),
                         maxLines = 1,

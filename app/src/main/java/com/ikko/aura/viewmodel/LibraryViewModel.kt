@@ -247,7 +247,7 @@ class LibraryViewModel @Inject constructor(
 
     init {
         // Who is on each YouTube Music song of the library, read in the background once the library is there (see TrackCreditsStore).
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
             val tracks = repository.tracks.first { it.isNotEmpty() }
             trackCredits.backlog(tracks.asSequence().map { it.id }.filter { it.startsWith("ytm:") }.toList())
         }

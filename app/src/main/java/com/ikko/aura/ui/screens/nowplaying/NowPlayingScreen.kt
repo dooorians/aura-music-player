@@ -891,9 +891,18 @@ fun NowPlayingScreen(
                     heroTitleAnchor = heroTitleAnchor,
                     heroSubAnchor = heroSubAnchor,
                     heroUiAlpha = { heroState.playerUiAlpha() },
-                    onOpenArtistNamed = { name ->
-                        if (queue.open || queue.progress > 0.001f) queue.close()
-                        else if (sheetCard.cardTop <= 10f) onNavigateFromPlayerState.value(AuraDestination.YtmArtistPattern.route(name))
+                    onOpenArtistNamed = HeroPanelOpenArtistNamed@{ name ->
+                        val playing = uiState.currentTrack
+                        if (queue.open || queue.progress > 0.001f) { queue.close(); return@HeroPanelOpenArtistNamed }
+                        if (sheetCard.cardTop <= 10f) {
+                            val localId = viewModel.localArtistIdByName(name)
+                            if (localId != null) {
+                                if (playing != null && !startArtistTrip(playing, localId)) return@HeroPanelOpenArtistNamed
+                                onNavigateFromPlayerState.value(AuraDestination.ArtistPattern.route(localId.toString()))
+                            } else if (viewModel.isYtmEnabled()) {
+                                onNavigateFromPlayerState.value(AuraDestination.YtmArtistPattern.route(name))
+                            }
+                        }
                     },
                     onOpenArtist = HeroPanelOpenArtist@{ artistId ->
                         val playing = uiState.currentTrack
@@ -1526,8 +1535,14 @@ private fun HeroPanel(
                         val artistMenu = rememberGlassMenuState()
                         // Who is on the song: the line under the title names them, and the menu opens each one's page.
                         val shownCredits = com.ikko.aura.ui.components.rememberCredits(shown)
+                        val shownTitle = remember(shown?.title) {
+                            shown?.title?.let { com.ikko.aura.reco.TrackCredits.cleanTitle(it) } ?: "Aucun titre"
+                        }
+                        val shownArtistLine = remember(shown?.title, shown?.artist, shownCredits) {
+                            shown?.let { com.ikko.aura.reco.TrackCredits.libraryLine(it.title, it.artist, shownCredits) } ?: "—"
+                        }
                         Text(
-                            text = shown?.title?.let { com.ikko.aura.reco.TrackCredits.cleanTitle(it) } ?: "Aucun titre",
+                            text = shownTitle,
                             style = MaterialTheme.typography.titleLarge.copy(
                                 platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                             ),
@@ -1548,7 +1563,7 @@ private fun HeroPanel(
                         )
                         Spacer(Modifier.height(designUnit() * 2f))
                         Text(
-                            text = shown?.let { com.ikko.aura.reco.TrackCredits.libraryLine(it.title, it.artist, shownCredits) } ?: "—",
+                            text = shownArtistLine,
                             style = MaterialTheme.typography.bodyLarge.copy(
                                 platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                             ),
