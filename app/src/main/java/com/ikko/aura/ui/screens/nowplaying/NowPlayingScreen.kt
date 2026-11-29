@@ -240,8 +240,8 @@ private enum class SheetPhase { Settled, Closing, Away }
 /** How visible the card is while it renders unseen before showing: enough to be rendered, not to be seen. */
 private const val WARMING_ALPHA = 0.01f
 
-/** The player while prewarmed under the finger: one level of 255, drawn but not seen. */
-private const val PREWARM_ALPHA = 1f / 255f
+/** The player while prewarmed under the finger: recorded but not rendered (any alpha above 0 rendered the whole player offscreen, 3-5 ms of the GPU on the frames right after the tap). */
+private const val PREWARM_ALPHA = 0f
 
 /** How long a prewarm with no tap and no cancel keeps the player drawn. */
 private const val PREWARM_TIMEOUT_MS = 1500L
