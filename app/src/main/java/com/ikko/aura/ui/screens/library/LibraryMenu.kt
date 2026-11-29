@@ -407,8 +407,9 @@ internal fun LibraryPageHeader(
     onAi: (() -> Unit)? = null,
     /** How much of the header shows, read while drawing (its spring then moves the layer and recomposes nothing). */
     visibleProgress: () -> Float = { 1f },
-    /** How far the list has scrolled, in pixels (0 at rest): the title goes up with it, as the first line of the page does, and leaves; the buttons stay. */
-    titleScroll: () -> Float = { 0f },
+    /** Whether the page's list is away from its top: a touch on the search bar then brings it back there instead of opening the keyboard. */
+    listScrolled: () -> Boolean = { false },
+    onScrollToTop: () -> Unit = {},
     /** How much of the page shows (its own fade as it opens or closes without a trip): the buttons, drawn apart from it, follow. */
     pageAlpha: () -> Float = { 1f },
 ) {
@@ -438,7 +439,8 @@ internal fun LibraryPageHeader(
     }
     // The page's buttons, gathered in one capsule at the right of the page's margin. They are composed here (they need the page's state and its menu) but
     // drawn by the app's root, above the page's recorded layer, so that their glass looks through the page as the mini player's does. They keep the
-    // header's own movements: it goes with the scroll, the trips, and the page's own fade.
+    // header's own movements: it goes with the scroll, the trips, and the page's own fade. The search bar is with them: it leaves as the list goes
+    // down and comes back as soon as it goes up, as the buttons do.
     val slot = com.ikko.aura.LocalButtonsSlot.current
     val pageKey = LocalLibraryPageKey.current
     val buttons: @Composable () -> Unit = {
@@ -474,11 +476,12 @@ internal fun LibraryPageHeader(
             query = query,
             onQueryChange = onQueryChange,
             placeholder = searchPlaceholder(filter),
+            listScrolled = listScrolled,
+            onScrollToTop = onScrollToTop,
+            // It stays where it is as the list scrolls, as the buttons beside it do.
             modifier = Modifier
                 .weight(1f)
                 .height(u * PageHeader.BAR_HEIGHT)
-                // It goes up with the list as the title did, and leaves; the buttons stay.
-                .graphicsLayer { translationY = -titleScroll() }
                 .heroRise(4),
         )
         Spacer(Modifier.width(u * 20f))
@@ -548,6 +551,9 @@ internal fun LibraryPageSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     placeholder: String,
+    /** Whether the page's list is away from its top: a search is started from the top of the list. */
+    listScrolled: () -> Boolean = { false },
+    onScrollToTop: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val u = designUnit()
@@ -587,7 +593,11 @@ internal fun LibraryPageSearchBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester)
-                    .onFocusChanged { focused = it.isFocused }
+                    .onFocusChanged {
+                        // Touched while the list is further down: the list goes back to its top as the keyboard comes, so the search is read from it.
+                        if (it.isFocused && !focused && listScrolled()) onScrollToTop()
+                        focused = it.isFocused
+                    }
                     .semantics { contentDescription = placeholder },
             )
         }

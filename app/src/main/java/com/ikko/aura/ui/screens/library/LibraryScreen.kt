@@ -261,7 +261,7 @@ fun LibraryScreen(
     val tracksGridState = rememberLazyGridState()
     val albumsGridState = rememberLazyGridState()
     val artistsListState = rememberLazyListState()
-    val playlistsListState = rememberLazyListState()
+    val playlistsListState = rememberLazyGridState()
 
     // The 4 sub-menus' header goes (up and out) on a scroll down and comes back on a slight scroll up, and is always there at the very top of the list.
     // Built again after an album (the library is not kept while one is on screen), with its lists where they were left.
@@ -766,7 +766,28 @@ fun LibraryScreen(
                             onCreate = { creatingPlaylist = true },
                             onAi = if (deckReady) openDeck else null,
                             visibleProgress = { subMenuHeaderVisible.value },
-                            titleScroll = { (pageScroll?.floatValue ?: 0f).coerceAtLeast(0f) },
+                            listScrolled = {
+                                when (page) {
+                                    LibraryFilter.TRACKS -> tracksGridState.firstVisibleItemIndex > 0 || tracksGridState.firstVisibleItemScrollOffset > 0
+                                    LibraryFilter.ALBUMS -> albumsGridState.firstVisibleItemIndex > 0 || albumsGridState.firstVisibleItemScrollOffset > 0
+                                    LibraryFilter.ARTISTS -> artistsListState.firstVisibleItemIndex > 0 || artistsListState.firstVisibleItemScrollOffset > 0
+                                    LibraryFilter.PLAYLISTS -> playlistsListState.firstVisibleItemIndex > 0 || playlistsListState.firstVisibleItemScrollOffset > 0
+                                    LibraryFilter.RECENT, LibraryFilter.GENRES -> false
+                                }
+                            },
+                            onScrollToTop = {
+                                scope.launch {
+                                    when (page) {
+                                        LibraryFilter.TRACKS -> tracksGridState.animateScrollToItem(0)
+                                        LibraryFilter.ALBUMS -> albumsGridState.animateScrollToItem(0)
+                                        LibraryFilter.ARTISTS -> artistsListState.animateScrollToItem(0)
+                                        LibraryFilter.PLAYLISTS -> playlistsListState.animateScrollToItem(0)
+                                        LibraryFilter.RECENT, LibraryFilter.GENRES -> Unit
+                                    }
+                                    settleHeaderAfterJump(true)
+                                    subMenuHeaderVisible.snapTo(1f)
+                                }
+                            },
                             pageAlpha = { if (libraryTripRunning(hero)) 1f else clip.value },
                         )
                     }
@@ -1476,7 +1497,7 @@ internal fun PlaylistsList(
     sort: LibrarySort = LibrarySort.DATE_ADDED,
     customArtworks: Map<Long, String> = emptyMap(),
     tracksById: Map<String, com.ikko.aura.data.model.Track> = emptyMap(),
-    listState: androidx.compose.foundation.lazy.LazyListState,
+    listState: androidx.compose.foundation.lazy.grid.LazyGridState,
     creating: Boolean,
     onCreate: (String) -> Unit,
     onCancelCreate: () -> Unit,
@@ -1496,7 +1517,6 @@ internal fun PlaylistsList(
         }
         favs + orderedOthers
     }
-    val rows = remember(sortedPlaylists) { sortedPlaylists.chunked(3) }
     val activePageKey = pageKey ?: LocalLibraryPageKey.current
     val titleFontSize = com.ikko.aura.ui.components.designSp(34f)
     val titleLineHeight = com.ikko.aura.ui.components.designSp(42f)
@@ -1515,13 +1535,17 @@ internal fun PlaylistsList(
         )
     }
 
-    LazyColumn(
+    // A grid of three, each playlist its own item (as the albums are): a new sort moves each cover to its new place. Kept as rows of three, keyed
+    // by the three of them, every row was new after a sort, and the page was swapped instead of moved.
+    LazyVerticalGrid(
         state = listState,
+        columns = GridCells.Fixed(3),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = u * 40f, end = u * 40f, top = u * 236f, bottom = listBottomPadding() + 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(u * 26f),
         verticalArrangement = Arrangement.spacedBy(u * 32f),
     ) {
-        if (creating) item(key = "create_playlist", contentType = "create_playlist") {
+        if (creating) item(key = "create_playlist", contentType = "create_playlist", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
             val accent = com.ikko.aura.ui.components.rememberPlayerAccent()
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
@@ -1548,7 +1572,7 @@ internal fun PlaylistsList(
         }
 
         if (isLoaded && playlists.isEmpty() && !creating) {
-            item(key = "no_playlists", contentType = "empty") {
+            item(key = "no_playlists", contentType = "empty", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                 Text(
                     text = "Aucune playlist pour le moment",
                     style = MaterialTheme.typography.bodyLarge,
@@ -1557,20 +1581,7 @@ internal fun PlaylistsList(
             }
         }
 
-        itemsIndexed(rows, key = { _, r -> r.joinToString("_") { it.id.toString() } }, contentType = { _, _ -> "playlist_trio" }) { rowIndex, trio ->
-            Row(
-                modifier = Modifier
-                    .animateItem(
-                        fadeInSpec = ITEM_FADE_IN_SPEC,
-                        fadeOutSpec = ITEM_FADE_OUT_SPEC,
-                        placementSpec = ITEM_PLACEMENT_SPEC,
-                    )
-                    .heroRise(rowIndex, rows = true)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(u * 26f),
-            ) {
-                trio.forEach { playlist ->
-                    androidx.compose.runtime.key(playlist.id) {
+        gridItemsIndexed(sortedPlaylists, key = { _, p -> p.id }, contentType = { _, _ -> "playlist_cell" }) { index, playlist ->
                     val hero = com.ikko.aura.ui.components.LocalHero.current
                     val heroKey = "playlist:${playlist.id}"
                     val coverAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
@@ -1582,7 +1593,12 @@ internal fun PlaylistsList(
                     val countText = "${playlist.trackCount} titre${if (playlist.trackCount > 1) "s" else ""}"
                     Column(
                         Modifier
-                            .weight(1f)
+                            .animateItem(
+                                fadeInSpec = ITEM_FADE_IN_SPEC,
+                                fadeOutSpec = ITEM_FADE_OUT_SPEC,
+                                placementSpec = ITEM_PLACEMENT_SPEC,
+                            )
+                            .heroRise(index / 3, rows = true)
                             .heroRipple(heroKey, pageKey = activePageKey)
                             .pressScale()
                             .clickable {
@@ -1630,10 +1646,6 @@ internal fun PlaylistsList(
                             modifier = Modifier.heroAnchor(heroKey, subAnchor, com.ikko.aura.ui.components.HeroState.ROLE_SUB),
                         )
                     }
-                    }
-                }
-                repeat(3 - trio.size) { Spacer(Modifier.weight(1f)) }
-            }
         }
     }
 }

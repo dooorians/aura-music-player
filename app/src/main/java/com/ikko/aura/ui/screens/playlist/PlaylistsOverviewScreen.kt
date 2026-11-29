@@ -75,7 +75,7 @@ fun PlaylistsOverviewScreen(
     val isLoaded by playlistsViewModel.isLoaded.collectAsStateWithLifecycle()
     val customArtworks by playlistsViewModel.customArtworks.collectAsStateWithLifecycle()
     val tracksById by playlistsViewModel.tracksById.collectAsStateWithLifecycle()
-    val listState = rememberLazyListState()
+    val listState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
     var creatingPlaylist by remember { mutableStateOf(false) }
     val deckReady by playlistsViewModel.wispDeckReady.collectAsStateWithLifecycle()
     val openDeck = com.ikko.aura.ui.theme.LocalWispDeckOpener.current
