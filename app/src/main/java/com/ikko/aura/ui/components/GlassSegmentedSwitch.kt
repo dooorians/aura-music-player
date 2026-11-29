@@ -275,7 +275,7 @@ fun GlassSegmentedSwitch(
                         scaleY = { 1f + 0.44f * lift.value - 0.3f * stretch() },
                         alpha = lensAlpha,
                     )
-                    .wispGlass(CircleShape, backdrop = underLens, clear = true, tint = Color.White, tintAlpha = 0.10f),
+                    .wispGlass(CircleShape, backdrop = underLens, clear = true, tint = Color.White, tintAlpha = 0.10f, dispersion = LENS_DISPERSION),
             )
         }
     }
@@ -284,6 +284,10 @@ fun GlassSegmentedSwitch(
 // The springs, from the recording: the capsule's swell (full in 3 to 4 frames) and its bouncy return; the lens's rise, overshooting a
 // little; its travel (some 320 ms over the whole way, a touch of bounce); under the finger, a quick follow; and its landing, which bulges
 // the pill past its size and back.
+// How far the lens parts the colours at its rim, as iOS's does (glisse measured 2 to 3 px between them, red furthest out): red is bent
+// 6 % further than green, blue 6 % less, some 3 px apart each way at the very rim of the lifted lens.
+private const val LENS_DISPERSION = 0.06f
+
 private val SEGMENT_SWELL = spring<Float>(dampingRatio = 0.9f, stiffness = 2500f)
 private val SEGMENT_UNSWELL = spring<Float>(dampingRatio = 0.4f, stiffness = 350f)
 private val SEGMENT_LIFT = spring<Float>(dampingRatio = 0.55f, stiffness = 600f)

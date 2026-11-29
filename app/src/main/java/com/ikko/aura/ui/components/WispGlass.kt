@@ -248,6 +248,11 @@ fun Modifier.wispGlass(
     flatFill: Color = Color.Black.copy(alpha = 0.26f),
     /** Clear glass: what is behind it comes through as it is, a touch lifted (the lifted lens of a segmented switch). */
     clear: Boolean = false,
+    /**
+     * How far the colours part where the glass bends (as a prism): red is bent this share further than green, blue as much less. 0 (the
+     * default) parts nothing and reads the backdrop once; above it, the bending rim reads it once a colour.
+     */
+    dispersion: Float = 0f,
 ): Modifier {
     if (LocalAuraBatterySaver.current || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return this.glassSurface(shape)
     val density = LocalDensity.current
@@ -295,6 +300,7 @@ fun Modifier.wispGlass(
                     setFloatUniform("highlightAlpha", 1f)
                     setFloatUniform("rimAlpha", if (dark) 1f else .55f)
                     setFloatUniform("surfaceOpacity", 1f)
+                    setFloatUniform("dispersion", dispersion)
                     setFloatUniform("press", lx, ly, LIGHT_RADIUS_DP * d, LIGHT_POOL * glow)
                     setFloatUniform("pressLift", LIGHT_LIFT * glow)
                     setFloatUniform("rimLift", LIGHT_RIM_LIFT * glow)
@@ -472,6 +478,8 @@ uniform float rimLift;
 uniform float4 ground;
 uniform float flatMode;
 uniform float4 flatFill;
+// How far the colours part where the glass bends: red bent this share further, blue as much less. 0: one read.
+uniform float dispersion;
 """ + SdfFunctions + EdgeFunctions + """
 float glassDisplacement(float signedDistance, float inverseHeight, float signedAmount) {
     float u = clamp(-signedDistance * inverseHeight, 0.0, 1.0);
@@ -482,6 +490,14 @@ half3 glassSample(float2 coord) {
     // Un-premultiplied in full precision (a tiny alpha would flush to nought in half), then kept in half.
     float a = clamp(float(color.a), 0.0, 1.0);
     return half3(mix(ground.rgb, float3(color.rgb) / max(a, 0.000001), a));
+}
+// What the bend shows at coord, moved by offset: as a prism parts it, each colour bent its own way (red furthest), when it does.
+half3 bentSample(float2 coord, float2 offset) {
+    if (dispersion <= 0.0) return glassSample(coord + offset);
+    return half3(
+        glassSample(coord + offset * (1.0 + dispersion)).r,
+        glassSample(coord + offset).g,
+        glassSample(coord + offset * (1.0 - dispersion)).b);
 }
 // The colour of the glass is worked out in half precision (twice the rate on a Mali GPU, and half the registers): colours in 0..1.5 lose
 // nothing at the 8 bits a pixel keeps. Positions and distances stay in full precision.
@@ -522,11 +538,11 @@ half4 main(float2 coord) {
     if (coverage > 0.0) {
         float2 grad = field.yz;
         if (lensHeight > 0.0 && depth < lensHeight) {
-            filtered = glassSample(coord + glassDisplacement(field.x, 1.0 / lensHeight, lensAmount) * grad);
+            filtered = bentSample(coord, glassDisplacement(field.x, 1.0 / lensHeight, lensAmount) * grad);
         }
         float weight = clamp((field.x + density) / density, 0.0, 1.0) * .6;
         if (outerHeight > 0.0 && weight > 0.0) {
-            half3 outer = glassSample(coord + glassDisplacement(field.x, 1.0 / outerHeight, outerAmount) * grad);
+            half3 outer = bentSample(coord, glassDisplacement(field.x, 1.0 / outerHeight, outerAmount) * grad);
             filtered = mix(filtered, outer, weight);
         }
     }
