@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Every song row of the Morceaux list, the artist pages and the album pages says who else is on the song, under the title.
+**Goal:** Every song row of the Morceaux list, the artist pages and the album pages, and the full-screen and mini players, say who else is on the song, under the title; the player's artist menu opens each artist's page.
 
 **Architecture:**
 - A pure object, `TrackCredits`, decides the title and the grey line of a row from three things: the song's title, its artist field, and the credits read from its YouTube page.
@@ -23,7 +23,7 @@
 - **Nothing on the main thread:** neither the page reads nor the work over the whole library.
 - **Names compared name for name,** never by alias: reuse `AppearsOn.credits` / `ArtistNames.split`.
 - **Rows keep their height** when a feat arrives: the grey line exists before and after.
-- **Not changed:** the player, the queue, the search, the notification, the widget, and the stored artist of a song.
+- **Not changed:** the queue, the search, the notification, the widget, and the stored artist of a song.
 - **Commits** end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Review Focus
@@ -124,3 +124,23 @@
   - On Dua Lipa's page, if the song is there, it shows "Angèle · …".
   - A song with no guest shows as before.
 - [ ] **Step 4: Commit** — `feat(ui): the featured artists under each title, in Morceaux, on artist and album pages`.
+
+### Task 4: The players and the player's artist menu
+
+**Files:**
+- Modify: `app/src/main/java/com/ikko/aura/ui/components/GlassPlayerPill.kt` (~line 470) and `FloatingPlayerPill.kt` (~line 343): the title is `TrackCredits.cleanTitle`, the subtitle is `TrackCredits.libraryLine` with `rememberCredits(shown)`
+- Modify: `app/src/main/java/com/ikko/aura/ui/screens/nowplaying/NowPlayingScreen.kt` (~1520-1580):
+  - the same title and subtitle;
+  - the artist menu gets one `DesignMenuRow("Voir l'artiste", subtitle = name)` per name of `TrackCredits.names(...)`, the main one first;
+  - the main one keeps `onOpenArtist(shown.artistId)`, and a guest calls a new `onOpenArtistNamed(name: String)`, wired at ~line 894 to navigate to `AuraDestination.YtmArtistPattern.route(name)` (closing the player as `onOpenArtist` does).
+
+**Interfaces:**
+- Consumes: Task 1 (`names`, `cleanTitle`, `libraryLine`), Task 3 (`rememberCredits`).
+
+- [ ] **Step 1: Wire it**, then build. Expect success.
+- [ ] **Step 2: Run all unit tests.** Expect PASS.
+- [ ] **Step 3: Device check.**
+  - Play a song with a guest: the mini and full players say "Angèle feat. Dua Lipa".
+  - The artist menu lists Angèle and Dua Lipa. Each opens its page.
+  - A song with no guest keeps one « Voir l'artiste » row.
+- [ ] **Step 4: Commit** — `feat(player): the featured artists under the title, and a page for each in the artist menu`.

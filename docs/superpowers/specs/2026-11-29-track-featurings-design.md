@@ -45,11 +45,13 @@ Une seule règle, pour les trois écrans. Les « autres » sont les crédits du 
 - **Page album** : `feat. Dua Lipa`, comme aujourd'hui, mais alimenté par les crédits lus. Rien quand le morceau est du seul artiste de l'album.
 - **Page artiste**, les morceaux du classement : la ligne actuelle (album, année) reste, précédée des autres. Sur la page d'Angèle : « feat. Dua Lipa · Nonante-Cinq ». Sur la page de Dua Lipa, pour un morceau d'Angèle : « Angèle · Nonante-Cinq ».
 - **Titres avec « (feat. X) » :** le « (feat. X) » est retiré du titre et dit dans la ligne, sur les trois écrans (la page album le fait déjà).
+- **Lecteur plein écran et mini lecteur** (ajouté par Dorian) : le sous-titre est celui de la liste Morceaux, « Angèle feat. Dua Lipa », et le titre perd son « (feat. X) ».
+- **Menu de l'artiste dans le lecteur** (ajouté par Dorian) : quand le morceau a plusieurs artistes, le menu propose une ligne « Voir l'artiste » par artiste, l'artiste principal d'abord. L'artiste principal s'ouvre comme aujourd'hui ; un artiste invité s'ouvre par son nom (`YtmArtistPattern.route(name)`, la page qui a le sélecteur En ligne / Local).
 - **Noms :** les crédits sont comparés nom pour nom (la même règle que « Apparaît sur »), pour que « Ariana » ne retire pas « Ariana Grande ».
 
 ## Non-objectifs
 
-- Le lecteur, la file d'attente, la recherche, les notifications et le widget ne changent pas pour l'instant.
+- La file d'attente, la recherche, la notification et le widget ne changent pas pour l'instant.
 - On ne réécrit pas l'artiste stocké d'un morceau : les crédits ne servent qu'à l'affichage.
 
 ## Contraintes
@@ -68,4 +70,4 @@ Une seule règle, pour les trois écrans. Les « autres » sont les crédits du 
 - Le « (feat. X) » est retiré du titre partout, et pas seulement sur la page album.
 - La forme sur la page artiste : « feat. X · Album » quand c'est son morceau, « Artiste principal · Album » quand il y est invité.
 - La bibliothèque est complétée en arrière-plan, petit à petit, pendant que l'app est ouverte.
-- Le lecteur, la file et la recherche sont laissés pour plus tard.
+- La file, la recherche et la notification sont laissées pour plus tard.
