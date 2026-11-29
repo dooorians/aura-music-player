@@ -2359,12 +2359,12 @@ private fun SearchOverlay(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = progressProvider() }
-            // Hardly a scrim: the blur and the depth do the work, and a dark plate over the page was what made the
-            // search read as a spotlight.
-            .background(SEARCH_SCRIM)
             // Tapping what is left of the page puts it back — the same way the gesture came.
             .pointerInput(Unit) { detectTapGestures { onDismiss() } },
-    )
+    ) {
+        // The app's own ground under the search, as every page has it (the search's glass reads over it), and not a black plate.
+        com.ikko.aura.ui.components.EctoMesh(com.ikko.aura.ui.components.LocalEctoPalette.current, drifting = false)
+    }
 
     Box(
         modifier = Modifier
@@ -2403,8 +2403,6 @@ private const val SEARCH_BLUR_DP = 0f
  * a dark plate across the aurora. A light scrim keeps the aurora and dims the page enough to read
  * the field over it.
  */
-private val SEARCH_SCRIM = Color.Black
-
 /** How big the panel is when it starts to arrive, against full size. */
 private const val PANEL_ENTRY_SCALE = 0.96f
 

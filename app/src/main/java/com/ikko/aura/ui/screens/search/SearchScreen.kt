@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.ikko.aura.ui.components.wispGlass
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -149,7 +151,8 @@ fun SearchPanel(
     val recents by searchViewModel.recents.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var scope by rememberSaveable { mutableStateOf(SearchScope.ALL) }
-    var sheetOpen by rememberSaveable { mutableStateOf(false) }
+    // The results are no longer filtered by kind (they file themselves under it): a filter left from before is let go.
+    LaunchedEffect(Unit) { searchViewModel.setFilter(SearchFilter.ALL) }
     val focusRequester = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(closing) {
@@ -200,7 +203,7 @@ fun SearchPanel(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = u * 40f, end = u * 40f, top = u * 96f),
+                    .padding(start = u * 40f, end = u * 40f, top = u * com.ikko.aura.ui.components.PageHeader.BAR_TOP),
             ) {
                 // What the bar says while empty depends on where it looks.
                 val onlineNames = sources.filter { it.enabled }.joinToString(", ") { it.name }
@@ -220,55 +223,12 @@ fun SearchPanel(
                     accent = accent,
                 )
 
-                // Where to look, and the sources.
-                Row(
+                // Where to look: the album page's switch, at the bar's height. What is found files itself below, under its kind.
+                ScopeSwitch(
+                    scope = scope,
+                    onScope = { scope = it },
                     modifier = Modifier.fillMaxWidth().padding(top = u * 24f).settle(timeline, 0),
-                    horizontalArrangement = Arrangement.spacedBy(u * 16f),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    ScopeSelector(scope = scope, onScope = { scope = it }, modifier = Modifier.weight(1f))
-                    Box(
-                        Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(u * 84f)
-                            .pressScale(0.95f)
-                            .clip(CircleShape)
-                            .background(Color(0xFF15151B))
-                            .clickable { sheetOpen = true },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(CupertinoIcons.Gear, "Sources de recherche", tint = Color.White, modifier = Modifier.size(u * 42f))
-                    }
-                }
-
-                // Filters by kind when the library is searched; the sources in use when the search goes online.
-                Box(Modifier.fillMaxWidth().padding(top = u * 24f).height(u * 76f).settle(timeline, 1)) {
-                    AnimatedContent(
-                        targetState = scope == SearchScope.ONLINE,
-                        transitionSpec = {
-                            (fadeIn(tween(160, delayMillis = 30, easing = EaseOut)) +
-                                slideInVertically(tween(160, delayMillis = 30, easing = EaseOut)) { with(androidx.compose.ui.unit.Density(1f)) { 10 } }) togetherWith
-                                fadeOut(tween(90, easing = EaseOut))
-                        },
-                        label = "search-chips",
-                    ) { online ->
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(u * 16f),
-                        ) {
-                            if (online) {
-                                sources.forEach { src ->
-                                    SourceChip(src.name, src.enabled, accent) { searchViewModel.toggleSource(src.id, !src.enabled) }
-                                }
-                            } else {
-                                SearchFilterChip("Tout", uiState.filter == SearchFilter.ALL, accent) { searchViewModel.setFilter(SearchFilter.ALL) }
-                                SearchFilterChip("Titres", uiState.filter == SearchFilter.TRACKS, accent) { searchViewModel.setFilter(SearchFilter.TRACKS) }
-                                SearchFilterChip("Albums", uiState.filter == SearchFilter.ALBUMS, accent) { searchViewModel.setFilter(SearchFilter.ALBUMS) }
-                                SearchFilterChip("Artistes", uiState.filter == SearchFilter.ARTISTS, accent) { searchViewModel.setFilter(SearchFilter.ARTISTS) }
-                            }
-                        }
-                    }
-                }
+                )
 
                 Spacer(Modifier.height(u * 24f))
 
@@ -405,16 +365,29 @@ fun SearchPanel(
                                     }
                                 }
                             }
-                            // One block per source, drawn in the order of the priority the user set (Réglages).
-                            val localBlock: LazyListScope.() -> Unit = {
-                                if (showLocal && showOnline && uiState.hasResults) {
-                                    item(key = "group_local", contentType = "group_label") { GroupLabel("Dans ta bibliothèque", Modifier.rise(0)) }
-                                }
-                                if (uiState.artists.isNotEmpty() && (uiState.filter == SearchFilter.ALL || uiState.filter == SearchFilter.ARTISTS)) {
-                                    itemsIndexed(uiState.artists, key = { _, a -> "artist_${a.id}" }, contentType = { _, _ -> "artist" }) { n, artist ->
+                            // The results file themselves under what they are: the artists, then the albums, then the songs, each under its title. In
+                            // each, what is in the library first, then what was found online (the switch above says which of the two are searched).
+                            val localArtists = if (showLocal) uiState.artists else emptyList()
+                            val localAlbums = if (showLocal) uiState.albums else emptyList()
+                            val localTracks = if (showLocal) uiState.tracks else emptyList()
+                            val online = unifiedRemote
+                            val onlineArtists = if (showOnline) online.artists.take(5) else emptyList()
+                            val onlineAlbums = if (showOnline) online.albums else emptyList()
+                            val onlineSongs = if (showOnline) online.songs else emptyList()
+                            val onlineLoading = showOnline && online.loading
+                            val onlineError = showOnline && online.error
+                            val resultsState = rememberLazyListState()
+                            LazyColumn(
+                                state = resultsState,
+                                modifier = Modifier.fillMaxWidth().listTopBlur(resultsState),
+                                contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + 12.dp),
+                            ) {
+                                if (localArtists.isNotEmpty() || onlineArtists.isNotEmpty()) {
+                                    item(key = "section_artists", contentType = "group_label") { GroupLabel("Artistes", Modifier.rise(0)) }
+                                    itemsIndexed(localArtists, key = { _, a -> "artist_${a.id}" }, contentType = { _, _ -> "artist" }) { n, artist ->
                                         SearchRow(
                                             modifier = Modifier.animateItem().rise(n),
-                                            title = artist.name, subtitle = "Artiste", query = query, accent = accent,
+                                            title = artist.name, subtitle = "Dans ta bibliothèque", query = query, accent = accent,
                                             cover = { InitialCover(artist.name) },
                                             onClick = {
                                                 leave()
@@ -422,12 +395,24 @@ fun SearchPanel(
                                             },
                                         )
                                     }
-                                }
-                                if (uiState.albums.isNotEmpty() && (uiState.filter == SearchFilter.ALL || uiState.filter == SearchFilter.ALBUMS)) {
-                                    itemsIndexed(uiState.albums, key = { _, a -> "album_${a.id}" }, contentType = { _, _ -> "album" }) { n, album ->
+                                    itemsIndexed(onlineArtists, key = { _, n -> "rs_artist_${online.sourceId}_$n" }, contentType = { _, _ -> "remote_artist" }) { n, name ->
                                         SearchRow(
-                                            modifier = Modifier.animateItem().rise(n + uiState.artists.size.coerceAtMost(3)),
-                                            title = album.title, subtitle = "Album · ${album.artist}", query = query, accent = accent,
+                                            modifier = Modifier.rise(localArtists.size + n),
+                                            title = name, subtitle = "En ligne", query = query, accent = accent,
+                                            cover = { InitialCover(name) },
+                                            onClick = {
+                                                leave()
+                                                navController.navigate(AuraDestination.RemoteArtistPattern.route(online.sourceId, name))
+                                            },
+                                        )
+                                    }
+                                }
+                                if (localAlbums.isNotEmpty() || onlineAlbums.isNotEmpty()) {
+                                    item(key = "section_albums", contentType = "group_label") { GroupLabel("Albums", Modifier.rise(0)) }
+                                    itemsIndexed(localAlbums, key = { _, a -> "album_${a.id}" }, contentType = { _, _ -> "album" }) { n, album ->
+                                        SearchRow(
+                                            modifier = Modifier.animateItem().rise(n),
+                                            title = album.title, subtitle = album.artist, query = query, accent = accent,
                                             cover = { RowCover(album.artworkUri, album.id.toString(), 30f) },
                                             onClick = {
                                                 leave()
@@ -436,42 +421,10 @@ fun SearchPanel(
                                             onLongClick = { menu.show(LibraryContextTarget.AlbumTarget(album, tracksOf(album.id))) },
                                         )
                                     }
-                                }
-                                if (uiState.tracks.isNotEmpty() && (uiState.filter == SearchFilter.ALL || uiState.filter == SearchFilter.TRACKS)) {
-                                    itemsIndexed(uiState.tracks, key = { _, t -> "track_${t.id}" }, contentType = { _, _ -> "track" }) { index, track ->
+                                    itemsIndexed(onlineAlbums, key = { _, a -> "rs_album_${a.id}" }, contentType = { _, _ -> "remote_album" }) { n, album: YtmAlbumRef ->
                                         SearchRow(
-                                            modifier = Modifier.animateItem().rise(index),
-                                            title = track.title, subtitle = "Titre · ${track.artist}", query = query, accent = accent,
-                                            cover = { RowCover(track.artworkUri, track.albumId.toString(), 22f) },
-                                            onClick = {
-                                                leave()
-                                                playerViewModel.playQueue(uiState.tracks, index)
-                                                navController.navigate(AuraDestination.NowPlaying.route)
-                                            },
-                                            onLongClick = { menu.show(track) },
-                                        )
-                                    }
-                                }
-                            }
-                            val remoteBlock: LazyListScope.(RemoteSection) -> Unit = { section ->
-                                if (section.artists.isNotEmpty() && (uiState.filter == SearchFilter.ALL || uiState.filter == SearchFilter.ARTISTS)) {
-                                    itemsIndexed(section.artists.take(5), key = { _, n -> "rs_artist_${section.sourceId}_$n" }, contentType = { _, _ -> "remote_artist" }) { n, name ->
-                                        SearchRow(
-                                            modifier = Modifier.rise(n),
-                                            title = name, subtitle = "Artiste", query = query, accent = accent,
-                                            cover = { InitialCover(name) },
-                                            onClick = {
-                                                leave()
-                                                navController.navigate(AuraDestination.RemoteArtistPattern.route(section.sourceId, name))
-                                            },
-                                        )
-                                    }
-                                }
-                                if (section.albums.isNotEmpty() && (uiState.filter == SearchFilter.ALL || uiState.filter == SearchFilter.ALBUMS)) {
-                                    itemsIndexed(section.albums, key = { _, a -> "rs_album_${a.id}" }, contentType = { _, _ -> "remote_album" }) { n, album: YtmAlbumRef ->
-                                        SearchRow(
-                                            modifier = Modifier.rise(n),
-                                            title = album.title, subtitle = "Album · ${album.artist}", query = query, accent = accent,
+                                            modifier = Modifier.rise(localAlbums.size + n),
+                                            title = album.title, subtitle = "${album.artist} · En ligne", query = query, accent = accent,
                                             cover = { RowCover(album.thumbnailUrl?.let(android.net.Uri::parse), "ytmalbum:${album.id}", 30f) },
                                             onClick = {
                                                 leave()
@@ -483,21 +436,35 @@ fun SearchPanel(
                                         )
                                     }
                                 }
-                                if (uiState.filter == SearchFilter.ALL || uiState.filter == SearchFilter.TRACKS) {
-                                    if (section.loading) item(key = "rs_loading_${section.sourceId}", contentType = "note") { YtmNote("Recherche…") }
-                                    if (section.error) item(key = "rs_error_${section.sourceId}", contentType = "note") {
-                                        YtmNote(if (section.sourceId == "unified") "Aucune source ne répond. Es-tu hors ligne ?" else "${section.name} ne répond pas")
-                                    }
-                                    itemsIndexed(section.songs, key = { _, track -> "rs_song_${track.id}" }, contentType = { _, _ -> "remote_song" }) { index, track ->
+                                if (localTracks.isNotEmpty() || onlineSongs.isNotEmpty() || onlineLoading || onlineError) {
+                                    item(key = "section_tracks", contentType = "group_label") { GroupLabel("Titres", Modifier.rise(0)) }
+                                    itemsIndexed(localTracks, key = { _, t -> "track_${t.id}" }, contentType = { _, _ -> "track" }) { index, track ->
                                         SearchRow(
                                             modifier = Modifier.animateItem().rise(index),
+                                            title = track.title, subtitle = track.artist, query = query, accent = accent,
+                                            cover = { RowCover(track.artworkUri, track.albumId.toString(), 22f) },
+                                            onClick = {
+                                                leave()
+                                                playerViewModel.playQueue(localTracks, index)
+                                                navController.navigate(AuraDestination.NowPlaying.route)
+                                            },
+                                            onLongClick = { menu.show(track) },
+                                        )
+                                    }
+                                    if (onlineLoading) item(key = "rs_loading_${online.sourceId}", contentType = "note") { YtmNote("Recherche en ligne…") }
+                                    if (onlineError) item(key = "rs_error_${online.sourceId}", contentType = "note") {
+                                        YtmNote(if (online.sourceId == "unified") "Aucune source ne répond. Es-tu hors ligne ?" else "${online.name} ne répond pas")
+                                    }
+                                    itemsIndexed(onlineSongs, key = { _, track -> "rs_song_${track.id}" }, contentType = { _, _ -> "remote_song" }) { index, track ->
+                                        SearchRow(
+                                            modifier = Modifier.animateItem().rise(localTracks.size + index),
                                             title = track.title,
-                                            subtitle = "Titre · ${track.artist} · ${sourceLabelOf(track, sources)}",
+                                            subtitle = "${track.artist} · ${sourceLabelOf(track, sources)}",
                                             query = query, accent = accent,
                                             cover = { RowCover(track.artworkUri, track.albumId.toString(), 22f) },
                                             onClick = {
                                                 leave()
-                                                playerViewModel.playQueue(section.songs, index)
+                                                playerViewModel.playQueue(onlineSongs, index)
                                                 navController.navigate(AuraDestination.NowPlaying.route)
                                             },
                                             onLongClick = { menu.show(track) },
@@ -505,21 +472,7 @@ fun SearchPanel(
                                         )
                                     }
                                 }
-                            }
-                            val resultsState = rememberLazyListState()
-                            LazyColumn(
-                                state = resultsState,
-                                modifier = Modifier.fillMaxWidth().listTopBlur(resultsState),
-                                contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + 12.dp),
-                            ) {
-                                if (showLocal) localBlock()
-                                if (showOnline) {
-                                    if (showLocal && (unifiedRemote.hasContent || ytm.active)) {
-                                        item(key = "group_online", contentType = "group_label") { GroupLabel("En ligne", Modifier.rise(0)) }
-                                    }
-                                    remoteBlock(unifiedRemote)
-                                }
-                                if (showOnline && unifiedHasMore && (uiState.filter == SearchFilter.ALL || uiState.filter == SearchFilter.TRACKS)) {
+                                if (showOnline && unifiedHasMore) {
                                     item(key = "more", contentType = "more") {
                                         Text(
                                             text = if (unifiedLoadingMore) "Chargement…" else "Afficher plus de résultats",
@@ -539,13 +492,6 @@ fun SearchPanel(
                     }
                 }
             }
-            SourcesSheet(
-                open = sheetOpen,
-                sources = sources,
-                accent = accent,
-                onToggle = searchViewModel::toggleSource,
-                onDismiss = { sheetOpen = false },
-            )
         }
     }
 }
@@ -670,102 +616,12 @@ private fun InitialCover(name: String) {
     }
 }
 
-/** A chip of the design: 76 px tall, a pale pill; lit in the accent when it is the one in use. */
-@Composable
-private fun SearchFilterChip(text: String, selected: Boolean, accent: androidx.compose.runtime.State<Color>, onClick: () -> Unit) {
-    val u = designUnit()
-    // The fill is read while drawing: its 200 ms fade redraws the chip, it does not recompose it.
-    val bg = animateColorAsState(if (selected) accent.value.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f), tween(200), label = "chip-bg")
-    val fg by animateColorAsState(if (selected) accent.value else Color(0xFFE6E6EC), tween(200), label = "chip-fg")
-    Box(
-        modifier = Modifier
-            .height(u * 76f)
-            .pressScale(0.95f)
-            .clip(CircleShape)
-            .drawBehind { drawRect(bg.value) }
-            .clickable(onClick = onClick)
-            .padding(horizontal = u * 34f),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text, color = fg, fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = designSp(32f), lineHeight = designSp(40f), maxLines = 1)
-    }
-}
 
-/** A source in the online filter row: a coloured dot says whether it is searched (200 ms). */
-@Composable
-private fun SourceChip(name: String, on: Boolean, accent: androidx.compose.runtime.State<Color>, onClick: () -> Unit) {
-    val u = designUnit()
-    val bg = animateColorAsState(if (on) accent.value.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.10f), tween(200), label = "src-bg")
-    val fg by animateColorAsState(if (on) accent.value else Color(0xFF8E93A1), tween(200), label = "src-fg")
-    Row(
-        modifier = Modifier
-            .height(u * 76f)
-            .pressScale(0.95f)
-            .clip(CircleShape)
-            .drawBehind { drawRect(bg.value) }
-            .clickable(onClick = onClick)
-            .padding(horizontal = u * 30f),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(u * 14f),
-    ) {
-        Box(Modifier.size(u * 14f).clip(CircleShape).background(fg))
-        Text(name, color = fg, fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = designSp(32f), lineHeight = designSp(40f), maxLines = 1)
-    }
-}
 
-/** Local / En ligne / Tout, with a thumb that slides under the chosen one (300 ms). */
-@Composable
-private fun ScopeSelector(scope: SearchScope, onScope: (SearchScope) -> Unit, modifier: Modifier = Modifier) {
-    val u = designUnit()
-    val options = SCOPE_OPTIONS
-    // Which third the thumb is over, animated: the same 300 ms as the thumb's offset it stands for (u * 8 + cell * slot).
-    val slot = animateFloatAsState(options.indexOfFirst { it.first == scope }.toFloat(), tween(300, easing = Morph), label = "scope-thumb")
-    // A plain Box: the cell's width is worked out while measuring the thumb, not by subcomposing the whole selector.
-    Box(
-        modifier = modifier.height(u * 84f).clip(CircleShape).background(Color(0xFF15151B)),
-    ) {
-        Box(
-            Modifier
-                .layout { measurable, constraints ->
-                    val cell = (constraints.maxWidth.toDp() - u * 16f) / 3
-                    // Modifier.size(cell, u * 68f), held inside what the selector allows.
-                    val w = cell.roundToPx().coerceIn(constraints.minWidth, constraints.maxWidth)
-                    val h = (u * 68f).roundToPx().coerceIn(constraints.minHeight, constraints.maxHeight)
-                    val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(w, h))
-                    layout(placeable.width, placeable.height) {
-                        // The slide is a layer property: a frame of it moves the thumb without measuring anything again.
-                        placeable.placeWithLayer(0, 0) {
-                            translationX = (u * 8f).toPx() + cell.toPx() * slot.value
-                            translationY = (u * 8f).toPx()
-                        }
-                    }
-                }
-                .clip(CircleShape)
-                .background(Color(0xFF30303C)),
-        )
-        Row(Modifier.fillMaxSize().padding(horizontal = u * 8f)) {
-            options.forEach { (value, label) ->
-                val fg by animateColorAsState(if (value == scope) Color.White else Color(0xFF8E93A1), tween(200), label = "scope-fg")
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onScope(value) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(label, color = fg, fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = designSp(32f), lineHeight = designSp(40f), maxLines = 1)
-                }
-            }
-        }
-    }
-}
 
 /**
- * The search field. It starts where the header's field is (18 px lower, narrower by the avatar and its gap) and grows
- * into the full width in 440 ms; its colour goes up a tone. The magnifier turns away (-80°, half size, 240 ms from 60)
- * as the back arrow turns in (300 ms from 140); "Rechercher" gives way to what the bar says once open. On the way out:
- * the arrow leaves in 200 ms, the magnifier comes back from 120 ms, and the field is back in 380.
+ * The search field: Home's bar carried over, the same glass (the buttons' lens, rim and light), its 16 dp corners, its height and its
+ * place. A magnifier where Home has the mascot; "Rechercher" gives way to what the bar says once open, and a cross empties it.
  */
 @Composable
 private fun SearchField(
@@ -779,58 +635,28 @@ private fun SearchField(
     accent: androidx.compose.runtime.State<Color>,
 ) {
     val u = designUnit()
-    val unitPx = with(LocalDensity.current) { u.toPx() }
     val closing = timeline.closing
-    val pillClipPath = remember { Path() }
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(u * 112f)
-            .graphicsLayer {
-                val p = progressProvider().coerceIn(0f, 1f)
-                translationY = (1f - p) * 18f * unitPx
-            }
-            .drawWithContent {
-                val p = progressProvider().coerceIn(0f, 1f)
-                val w = (size.width - (1f - p) * 136f * unitPx).coerceAtLeast(size.height)
-                val r = size.height * 0.5f
-                pillClipPath.reset()
-                pillClipPath.addRoundRect(
-                    RoundRect(
-                        left = 0f,
-                        top = 0f,
-                        right = w,
-                        bottom = size.height,
-                        cornerRadius = CornerRadius(r, r),
-                    ),
-                )
-                clipPath(pillClipPath) {
-                    drawRect(
-                        color = lerp(Color(0xFF1A1A21), Color(0xFF272731), p),
-                        size = Size(w, size.height),
-                    )
-                    this@drawWithContent.drawContent()
-                }
-            },
+            .height(u * com.ikko.aura.ui.components.PageHeader.BAR_HEIGHT)
+            .wispGlass(RoundedCornerShape(16.dp), backdrop = com.ikko.aura.ui.components.LocalAuraBackdrop.current)
+            .padding(start = u * com.ikko.aura.ui.components.PageHeader.BAR_CONTENT_START, end = u * 8f),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .padding(start = u * 24f)
-                .size(u * 80f),
-            contentAlignment = Alignment.Center,
-        ) {
-            // The loupe stays as it is (no arrow takes its place): the system's back closes the search.
-            Icon(CupertinoIcons.Search, null, tint = Color(0xFF7F7F89), modifier = Modifier.size(u * 58f))
+        // Where Home's mascot is, the same size.
+        Box(Modifier.size(u * 60f), contentAlignment = Alignment.Center) {
+            Icon(CupertinoIcons.Search, null, tint = Color.White, modifier = Modifier.size(u * 48f))
         }
-        Box(Modifier.align(Alignment.CenterStart).padding(start = u * 124f, end = u * 100f)) {
+        Spacer(Modifier.width(u * 22f))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            // Home's phrase: its face, its size.
             val style = TextStyle(
-                fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
-                fontSize = designSp(44f), lineHeight = designSp(52f), color = Color.White,
+                fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold,
+                fontSize = designSp(40f), lineHeight = designSp(48f), letterSpacing = designSp(40f * -0.02f), color = Color.White,
             )
-            val hint = style.copy(fontWeight = FontWeight.SemiBold, color = Color(0xFF7F7F89))
+            val hint = style.copy(color = Color.White.copy(alpha = 0.5f))
             if (query.isEmpty()) {
-                // "Rechercher" (the header's word) while the field is still the header's; then what the bar says.
                 Text(
                     "Rechercher", style = hint, maxLines = 1,
                     modifier = Modifier.graphicsLayer {
@@ -854,7 +680,7 @@ private fun SearchField(
                 accent = accent,
             )
         }
-        // The clear cross comes in 200 ms (after 60) with the first letter.
+        // The clear cross comes in 200 ms (after 60) with the first letter, where Home has the profile's orb.
         val clearAlpha = remember { Animatable(0f) }
         LaunchedEffect(query.isNotEmpty()) {
             if (query.isNotEmpty()) {
@@ -864,23 +690,77 @@ private fun SearchField(
                 clearAlpha.animateTo(0f, tween(120))
             }
         }
-        val clearShows by remember { androidx.compose.runtime.derivedStateOf { clearAlpha.value > 0f } }
-        if (query.isNotEmpty() || clearShows) {
-            Box(
-                Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = u * 24f)
-                    .size(u * 80f)
-                    .graphicsLayer {
-                        val p = progressProvider().coerceIn(0f, 1f)
-                        translationX = -(1f - p) * 136f * unitPx
-                        alpha = clearAlpha.value
+        Box(
+            Modifier
+                .size(u * 80f)
+                .graphicsLayer { alpha = clearAlpha.value }
+                .clip(CircleShape)
+                .clickable(enabled = query.isNotEmpty()) { onQuery("") },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(CupertinoIcons.Close, "Effacer", tint = Color.White, modifier = Modifier.size(u * 46f))
+        }
+    }
+}
+
+/**
+ * Local / En ligne / Tout, as the album's page switches its source: a capsule of the buttons' glass, the chosen side lit by a pill that
+ * slides to it (170 ms), in the album buttons' colours; at the search bar's height, its three sides sharing the width.
+ */
+@Composable
+private fun ScopeSwitch(scope: SearchScope, onScope: (SearchScope) -> Unit, modifier: Modifier = Modifier) {
+    val u = designUnit()
+    val colors = com.ikko.aura.ui.screens.album.rememberAlbumButtonColors()
+    val options = SCOPE_OPTIONS
+    val slot = animateFloatAsState(
+        options.indexOfFirst { it.first == scope }.toFloat(),
+        tween(170, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        label = "scope-pill",
+    )
+    Box(
+        modifier
+            .height(u * com.ikko.aura.ui.components.PageHeader.BAR_HEIGHT)
+            .wispGlass(CircleShape, backdrop = com.ikko.aura.ui.components.LocalAuraBackdrop.current)
+            .clip(CircleShape),
+    ) {
+        // The pill: a third of the inside, 7 px in from the rim (as the album's), slid as a layer (a frame of it measures nothing).
+        Box(
+            Modifier
+                .layout { measurable, constraints ->
+                    val inset = (u * 7f).roundToPx()
+                    val cell = (constraints.maxWidth - 2 * inset) / options.size.toFloat()
+                    val placeable = measurable.measure(
+                        androidx.compose.ui.unit.Constraints.fixed(cell.toInt().coerceAtLeast(0), (constraints.maxHeight - 2 * inset).coerceAtLeast(0)),
+                    )
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        placeable.placeWithLayer(0, 0) {
+                            translationX = inset + cell * slot.value
+                            translationY = inset.toFloat()
+                        }
                     }
-                    .clip(CircleShape)
-                    .clickable { onQuery("") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(CupertinoIcons.Close, "Effacer", tint = Color.White, modifier = Modifier.size(u * 46f))
+                }
+                .clip(CircleShape)
+                .background(colors.primaryFill),
+        )
+        Row(Modifier.fillMaxSize().padding(u * 7f)) {
+            val unselected = com.ikko.aura.ui.theme.vibrantSubtitle(Color.White.copy(alpha = 0.78f))
+            options.forEach { (value, label) ->
+                val selected = value == scope
+                val ink by animateColorAsState(
+                    if (selected) colors.primaryInk else unselected,
+                    tween(170, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
+                    label = "scope-ink",
+                )
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, enabled = !selected) { onScope(value) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(label, color = ink, fontSize = designSp(34f), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
             }
         }
     }
@@ -905,97 +785,6 @@ private fun SearchCursorTextField(
     )
 }
 
-/**
- * The sheet of sources, rising from the bottom: the scrim comes in 300 ms, the panel in 440 (decelerating), and its
- * lines rise 16 px, 45 ms apart from 180 ms; going out the scrim goes in 260 (from 60) and the panel in 320. One switch
- * per source. Wi-Fi only is not here: the app has no such setting, and a switch that did nothing would be worse than none.
- */
-@Composable
-private fun SourcesSheet(
-    open: Boolean,
-    sources: List<SearchSource>,
-    accent: androidx.compose.runtime.State<Color>,
-    onToggle: (String, Boolean) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val u = designUnit()
-    val panelP = remember { Animatable(0f) }
-    val scrimP = remember { Animatable(0f) }
-    var shown by remember { mutableStateOf(false) }
-    val drawerEase = remember { CubicBezierEasing(0.32f, 0.72f, 0f, 1f) }
-    LaunchedEffect(open) {
-        if (open) {
-            shown = true
-            coroutineScope {
-                launch { scrimP.animateTo(1f, tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
-                launch { panelP.animateTo(1f, tween(300, easing = drawerEase)) }
-            }
-        } else if (shown) {
-            coroutineScope {
-                launch {
-                    scrimP.animateTo(0f, tween(200, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                }
-                launch {
-                    panelP.animateTo(0f, tween(240, easing = drawerEase))
-                }
-            }
-            if (!open) shown = false
-        }
-    }
-    if (!shown) return
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                alpha = scrimP.value
-            }
-            .background(Color.Black.copy(alpha = 0.62f))
-            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
-    )
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    translationY = size.height * (1f - panelP.value)
-                }
-                .clip(RoundedCornerShape(topStart = u * 52f, topEnd = u * 52f))
-                .background(Color(0xFF17171E))
-                .pointerInput(Unit) { detectTapGestures { } }
-                .padding(start = u * 40f, end = u * 40f, top = u * 40f, bottom = u * 64f),
-        ) {
-            Column {
-                Text(
-                    "Sources de recherche", color = Color.White, fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold,
-                    fontSize = designSp(44f), lineHeight = designSp(52f),
-                )
-                Text(
-                    "Choisis où chercher", color = Color(0xFF8B8B95), fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold,
-                    fontSize = designSp(30f), lineHeight = designSp(38f),
-                )
-            }
-            Spacer(Modifier.height(u * 24f))
-            sources.forEach { src ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(u * 112f)
-                        .clickable { onToggle(src.id, !src.enabled) },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(u * 26f),
-                ) {
-                    Text(
-                        src.name, color = Color.White, fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold,
-                        fontSize = designSp(38f), lineHeight = designSp(46f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    SourceSwitch(src.enabled, accent)
-                }
-            }
-        }
-    }
-}
 
 private fun androidx.compose.ui.graphics.GraphicsLayerScope.rise(
     t: (Float, Float, androidx.compose.animation.core.Easing) -> Float,
@@ -1007,27 +796,6 @@ private fun androidx.compose.ui.graphics.GraphicsLayerScope.rise(
     translationY = 16f * unitPx * (1f - p)
 }
 
-/** The design's switch: a 112 x 64 pill, a 48 px knob that slides over in 220 ms. */
-@Composable
-private fun SourceSwitch(on: Boolean, accent: androidx.compose.runtime.State<Color>) {
-    val u = designUnit()
-    // Both colours read while drawing, like the knob's slide: the switch's 220 ms turn recomposes nothing.
-    val bg = animateColorAsState(if (on) accent.value else Color(0xFF3A3A46), tween(220), label = "sw-bg")
-    val knob = animateColorAsState(if (on) Color(0xFF241810) else Color(0xFF9A9AA6), tween(220), label = "sw-knob")
-    val x by animateDpAsState(if (on) u * 56f else u * 8f, tween(220, easing = Morph), label = "sw-x")
-    Box(Modifier.size(u * 112f, u * 64f).clip(CircleShape).drawBehind { drawRect(bg.value) }) {
-        Box(
-            Modifier
-                .graphicsLayer {
-                    translationX = x.toPx()
-                    translationY = (u * 8f).toPx()
-                }
-                .size(u * 48f)
-                .clip(CircleShape)
-                .drawBehind { drawRect(knob.value) },
-        )
-    }
-}
 
 /**
  * An item that comes in once the search is open: it rises 20 px and appears in 360 ms (decelerating), [index] steps of
