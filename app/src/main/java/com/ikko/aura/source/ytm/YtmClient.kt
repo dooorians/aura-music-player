@@ -319,6 +319,48 @@ class YtmClient @Inject constructor(
     }
 
     /**
+     * The performing artists YouTube Music itself credits on [videoId], read from `music.youtube.com/youtubei/v1/next`.
+     * Unlike the video description (where distributors like The Orchard list composers, lyricists and producers on the
+     * "Title · ..." line), the YTM player panel byline lists only the actual artists (each linked to its `UC…` artist
+     * channel) and answers in ~100 ms instead of a full NewPipe watch-page extraction.
+     */
+    fun trackArtists(videoId: String): List<String> {
+        check(isEnabled()) { "YouTube Music is disabled" }
+        val payload = org.json.JSONObject()
+            .put("videoId", videoId)
+            .put(
+                "context",
+                org.json.JSONObject().put(
+                    "client",
+                    org.json.JSONObject()
+                        .put("clientName", "WEB_REMIX")
+                        .put("clientVersion", "1.20240501.01.00")
+                        .put("hl", LANGUAGE)
+                        .put("gl", REGION),
+                ),
+            )
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+        val connection = URL("https://music.youtube.com/youtubei/v1/next?prettyPrint=false").openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 6_000
+            connection.readTimeout = 10_000
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0")
+            connection.doOutput = true
+            connection.outputStream.use { it.write(payload) }
+            val code = connection.responseCode
+            if (code == 429) throw ReCaptchaException("rate limited", "https://music.youtube.com/youtubei/v1/next")
+            if (code >= 400) throw java.io.IOException("YTM next HTTP $code")
+            val body = connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+            return parseNextArtists(body, videoId)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
      * What the page of [videoId] says. A song that is gone, private or blocked reads as not playable; a network failure
      * throws, so a caller does not take "could not ask" for "cannot be played".
      */
@@ -405,6 +447,64 @@ class YtmClient @Inject constructor(
     }
 
     internal companion object {
+        private val BYLINE_SEP = Regex("^(?:[,&/]|et|and|feat\\.?|ft\\.?|featuring|x|with)$", RegexOption.IGNORE_CASE)
+
+        /**
+         * Extracts the performing artist names for [videoId] from a `music.youtube.com/youtubei/v1/next` response.
+         * Reads `playlistPanelVideoRenderer.longBylineText.runs` (up to the first `•` / `·` before album & year),
+         * preferring runs linked to a `UC…` artist channel.
+         */
+        fun parseNextArtists(json: String, videoId: String): List<String> {
+            val root = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return emptyList()
+            var firstRenderer: org.json.JSONObject? = null
+            var matchedRenderer: org.json.JSONObject? = null
+            fun walk(node: Any?) {
+                if (matchedRenderer != null) return
+                when (node) {
+                    is org.json.JSONObject -> {
+                        val panel = node.optJSONObject("playlistPanelVideoRenderer")
+                        if (panel != null) {
+                            if (firstRenderer == null) firstRenderer = panel
+                            if (panel.optString("videoId") == videoId) {
+                                matchedRenderer = panel
+                                return
+                            }
+                        }
+                        val keys = node.keys()
+                        while (keys.hasNext() && matchedRenderer == null) {
+                            walk(node.opt(keys.next()))
+                        }
+                    }
+                    is org.json.JSONArray -> {
+                        for (i in 0 until node.length()) {
+                            if (matchedRenderer != null) return
+                            walk(node.opt(i))
+                        }
+                    }
+                }
+            }
+            walk(root)
+            val renderer = matchedRenderer ?: firstRenderer ?: return emptyList()
+            val runs = renderer.optJSONObject("longBylineText")?.optJSONArray("runs")
+                ?: renderer.optJSONObject("shortBylineText")?.optJSONArray("runs")
+                ?: return emptyList()
+            val linked = ArrayList<String>()
+            val plain = ArrayList<String>()
+            for (i in 0 until runs.length()) {
+                val run = runs.optJSONObject(i) ?: continue
+                val text = run.optString("text").trim()
+                if (text.contains('•') || text.contains('·')) break
+                if (text.isEmpty() || BYLINE_SEP.matches(text)) continue
+                val browseId = run.optJSONObject("navigationEndpoint")
+                    ?.optJSONObject("browseEndpoint")
+                    ?.optString("browseId")
+                    .orEmpty()
+                if (browseId.startsWith("UC")) linked += text
+                else plain += text
+            }
+            return (if (linked.isNotEmpty()) linked else plain).distinct()
+        }
+
         /** What the description YouTube generates for an official release says. */
         data class Generated(val autoGenerated: Boolean, val album: String?, val artists: List<String>)
 

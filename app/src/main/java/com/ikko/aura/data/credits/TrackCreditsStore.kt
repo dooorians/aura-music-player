@@ -31,20 +31,23 @@ class TrackCreditsStore internal constructor(
     private val dao: RemoteCacheDao,
     private val read: (String) -> List<String>,
     private val scope: CoroutineScope,
-    private val backlogPauseMs: Long = 2_000L,
+    private val backlogPauseMs: Long = 800L,
     private val enabled: () -> Boolean = { true },
     private val failureBackoffBaseMs: Long = 30_000L,
     private val failureBackoffMaxMs: Long = 600_000L,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val awaitStart: suspend () -> Unit = {},
+    private val onScreenWorkers: Int = 1,
 ) {
     @Inject
     constructor(dao: RemoteCacheDao, ytm: com.ikko.aura.source.ytm.YtmClient) : this(
         dao = dao,
-        read = { videoId -> ytm.details(videoId).artists },
+        read = { videoId -> ytm.trackArtists(videoId) },
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        backlogPauseMs = 800L,
         enabled = { ytm.isEnabled() },
         awaitStart = { com.ikko.aura.startup.FirstFrame.await() },
+        onScreenWorkers = 3,
     )
 
     private val _credits = MutableStateFlow<Map<String, List<String>>>(emptyMap())
@@ -53,6 +56,7 @@ class TrackCreditsStore internal constructor(
 
     private val lock = Any()
     private val onScreen = ArrayDeque<String>()
+    private val inFlight = HashSet<String>()
     private val waiting = ArrayDeque<String>()
     private val inBacklog = HashSet<String>()
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -65,6 +69,11 @@ class TrackCreditsStore internal constructor(
                 val known = kept.associate { row -> YTM + row.key.removePrefix(PREFIX) to namesOf(row.value) }
                 _credits.update { known + it }
             }
+            // Extra lightweight workers handle on-screen want() requests in parallel (~100ms each)
+            // so visible featurings populate near-instantly, while the main worker also drains the backlog politely.
+            repeat((onScreenWorkers - 1).coerceAtLeast(0)) {
+                launch { workOnScreenOnly() }
+            }
             work()
         }
     }
@@ -75,6 +84,7 @@ class TrackCreditsStore internal constructor(
     fun want(trackId: String) {
         if (!trackId.startsWith(YTM) || known(trackId)) return
         synchronized(lock) {
+            if (trackId in inFlight) return
             onScreen.remove(trackId)
             onScreen.addFirst(trackId)
             while (onScreen.size > ON_SCREEN_MAX) onScreen.removeLast()
@@ -90,6 +100,40 @@ class TrackCreditsStore internal constructor(
         wake.trySend(Unit)
     }
 
+    private suspend fun workOnScreenOnly() {
+        while (true) {
+            val id = synchronized(lock) {
+                if (!enabled()) null
+                else onScreen.removeFirstOrNull()?.takeIf { !known(it) && inFlight.add(it) }
+            }
+            if (id == null) {
+                wake.receive()
+                continue
+            }
+            try {
+                fetchAndStore(id)
+            } finally {
+                synchronized(lock) { inFlight.remove(id) }
+            }
+            if (synchronized(lock) { onScreen.isNotEmpty() }) wake.trySend(Unit)
+        }
+    }
+
+    private suspend fun fetchAndStore(id: String): Boolean {
+        val videoId = id.removePrefix(YTM)
+        val names = try {
+            read(videoId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } ?: return false
+        val distinct = names.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        runCatching { dao.put(RemoteCacheEntity(PREFIX + videoId, distinct.joinToString("\n"), System.currentTimeMillis())) }
+        _credits.update { it + (id to distinct) }
+        return true
+    }
+
     private suspend fun work() {
         var consecutiveBacklogFailures = 0
         var backlogRetryAtMs = 0L
@@ -100,8 +144,19 @@ class TrackCreditsStore internal constructor(
                 if (!isEnabled) {
                     null
                 } else {
-                    onScreen.removeFirstOrNull()?.let { it to false }
-                        ?: if (now >= backlogRetryAtMs) waiting.removeFirstOrNull()?.let { it to true } else null
+                    val screenId = onScreen.removeFirstOrNull()?.takeIf { !known(it) && inFlight.add(it) }
+                    if (screenId != null) {
+                        screenId to false
+                    } else if (now >= backlogRetryAtMs) {
+                        var picked: String? = null
+                        while (picked == null && waiting.isNotEmpty()) {
+                            val candidate = waiting.removeFirst()
+                            if (!known(candidate) && inFlight.add(candidate)) picked = candidate
+                        }
+                        picked?.let { it to true }
+                    } else {
+                        null
+                    }
                 }
             }
             if (next == null) {
@@ -114,21 +169,14 @@ class TrackCreditsStore internal constructor(
                 continue
             }
             val (id, fromBacklog) = next
-            if (known(id)) continue
-            val videoId = id.removePrefix(YTM)
-            val names = try {
-                read(videoId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                null
+            val ok = try {
+                fetchAndStore(id)
+            } finally {
+                synchronized(lock) { inFlight.remove(id) }
             }
-            if (names != null) {
+            if (ok) {
                 consecutiveBacklogFailures = 0
                 backlogRetryAtMs = 0L
-                val distinct = names.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-                runCatching { dao.put(RemoteCacheEntity(PREFIX + videoId, distinct.joinToString("\n"), System.currentTimeMillis())) }
-                _credits.update { it + (id to distinct) }
                 if (fromBacklog) delay(backlogPauseMs)
             } else if (fromBacklog) {
                 // Keep the item at the head of the backlog and back off exponentially instead of burning through the library.
@@ -138,6 +186,7 @@ class TrackCreditsStore internal constructor(
                 consecutiveBacklogFailures++
                 backlogRetryAtMs = clockMs() + waitMs
             }
+            if (synchronized(lock) { onScreen.isNotEmpty() }) wake.trySend(Unit)
         }
     }
 
@@ -145,10 +194,10 @@ class TrackCreditsStore internal constructor(
 
     private companion object {
         const val YTM = "ytm:"
-        // Bumped to credits3: so previously cached entries containing studio/vocal/multi-name credits are re-read cleanly.
-        const val PREFIX = "credits3:"
-        /** Just past every `credits3:` key, for a range query. */
-        const val PREFIX_END = "credits3;"
+        // Bumped to credits4: now populated directly from YTM's /youtubei/v1/next artist byline (zero producers/composers).
+        const val PREFIX = "credits4:"
+        /** Just past every `credits4:` key, for a range query. */
+        const val PREFIX_END = "credits4;"
         const val ON_SCREEN_MAX = 40
     }
 }

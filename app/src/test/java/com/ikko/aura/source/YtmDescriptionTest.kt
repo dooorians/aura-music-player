@@ -81,4 +81,30 @@ class YtmDescriptionTest {
         val g = YtmClient.parseGenerated(d)
         assertEquals(listOf("Rina Sawayama"), g.artists)
     }
+
+    @Test fun `parseNextArtists extracts only linked artists before album separator`() {
+        val iveJson = """
+            {"contents":{"playlistPanelVideoRenderer":{"videoId":"a0LmdjshiAQ","longBylineText":{"runs":[
+              {"text":"IVE","navigationEndpoint":{"browseEndpoint":{"browseId":"UC_4Y1QqJr60C5Z7-eQWy-mw"}}},
+              {"text":" • "},
+              {"text":"I've IVE","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_nWqaTeggmK8"}}},
+              {"text":" • "},
+              {"text":"2023"}
+            ]}}}}
+        """.trimIndent()
+        assertEquals(listOf("IVE"), YtmClient.parseNextArtists(iveJson, "a0LmdjshiAQ"))
+
+        val feverJson = """
+            {"contents":{"playlistPanelVideoRenderer":{"videoId":"k47GpDvnyBo","longBylineText":{"runs":[
+              {"text":"Dua Lipa","navigationEndpoint":{"browseEndpoint":{"browseId":"UCzVb0SIXp9q9PeKCcFjsBtA"}}},
+              {"text":" et "},
+              {"text":"Angèle","navigationEndpoint":{"browseEndpoint":{"browseId":"UCHI8NNGr19cVtjYmmSk3atA"}}},
+              {"text":" • "},
+              {"text":"Future Nostalgia","navigationEndpoint":{"browseEndpoint":{"browseId":"MPREb_iWdtzQKst5b"}}},
+              {"text":" • "},
+              {"text":"2020"}
+            ]}}}}
+        """.trimIndent()
+        assertEquals(listOf("Dua Lipa", "Angèle"), YtmClient.parseNextArtists(feverJson, "k47GpDvnyBo"))
+    }
 }
