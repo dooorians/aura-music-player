@@ -7,6 +7,7 @@ import com.ikko.aura.data.AlbumLayoutMode
 import com.ikko.aura.data.MusicRepository
 import com.ikko.aura.data.SettingsStore
 import com.ikko.aura.data.TrackLayoutMode
+import com.ikko.aura.data.ArtistLayoutMode
 import com.ikko.aura.data.model.Album
 import com.ikko.aura.data.model.Artist
 import com.ikko.aura.data.model.Track
@@ -54,6 +55,7 @@ data class LibraryUiState(
     val isScanning: Boolean = true,
     val albumLayoutMode: AlbumLayoutMode = AlbumLayoutMode.GRID_3,
     val trackLayoutMode: TrackLayoutMode = TrackLayoutMode.GRID_2,
+    val artistLayoutMode: ArtistLayoutMode = ArtistLayoutMode.GRID_2,
 )
 
 private data class RepositorySnapshot(
@@ -222,7 +224,8 @@ class LibraryViewModel @Inject constructor(
         sortedSnapshot,
         settingsStore.albumLayoutMode,
         settingsStore.trackLayoutMode,
-    ) { f, sorted, albumLayout, trackLayout ->
+        settingsStore.artistLayoutMode,
+    ) { f, sorted, albumLayout, trackLayout, artistLayout ->
         val snapshot = sorted.snapshot
         val sortedTracks = sorted.tracks
         val sortedAlbums = sorted.albums
@@ -237,6 +240,7 @@ class LibraryViewModel @Inject constructor(
             isScanning = snapshot.isScanning,
             albumLayoutMode = albumLayout,
             trackLayoutMode = trackLayout,
+            artistLayoutMode = artistLayout,
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 

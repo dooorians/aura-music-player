@@ -8,6 +8,7 @@ import com.ikko.aura.player.SleepTimer
 import com.ikko.aura.source.ytm.StreamCache
 import com.ikko.aura.data.AlbumLayoutMode
 import com.ikko.aura.data.TrackLayoutMode
+import com.ikko.aura.data.ArtistLayoutMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,6 +29,7 @@ data class SettingsUiState(
     val sleepMinutesLeft: Int? = null,
     val albumLayoutMode: AlbumLayoutMode = AlbumLayoutMode.GRID_3,
     val trackLayoutMode: TrackLayoutMode = TrackLayoutMode.GRID_2,
+    val artistLayoutMode: ArtistLayoutMode = ArtistLayoutMode.GRID_2,
     /** Silence at the edges of local tracks is skipped. */
     val trimSilenceEnabled: Boolean = true,
     /** A manual change of track fades out and in (see SmoothSkip), over [smoothSkipSeconds]. */
@@ -70,6 +72,7 @@ class SettingsViewModel @Inject constructor(
         settingsStore.trimSilenceEnabled,
         settingsStore.smoothSkipEnabled,
         settingsStore.smoothSkipSeconds,
+        settingsStore.artistLayoutMode,
     ) { values ->
         SettingsUiState(
             isScanning = values[0] as Boolean,
@@ -82,6 +85,7 @@ class SettingsViewModel @Inject constructor(
             trimSilenceEnabled = values[7] as Boolean,
             smoothSkipEnabled = values[8] as Boolean,
             smoothSkipSeconds = values[9] as Int,
+            artistLayoutMode = values[10] as ArtistLayoutMode,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
@@ -130,6 +134,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setTrackLayoutMode(mode: TrackLayoutMode) {
         viewModelScope.launch { settingsStore.setTrackLayoutMode(mode) }
+    }
+
+    fun setArtistLayoutMode(mode: ArtistLayoutMode) {
+        viewModelScope.launch { settingsStore.setArtistLayoutMode(mode) }
     }
 
     fun setProfileImageUri(uri: String?) {

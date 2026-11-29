@@ -43,12 +43,19 @@ enum class TrackLayoutMode(val label: String) {
     GRID_2("Grille 2 colonnes"),
 }
 
+/** The artists' page: one artist a row, or two side by side (as it always was). */
+enum class ArtistLayoutMode(val label: String) {
+    LIST("Liste"),
+    GRID_2("Grille 2 colonnes"),
+}
+
 @Singleton
 class SettingsStore @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) {
     private val albumLayoutKey = stringPreferencesKey("library_album_layout")
     private val trackLayoutKey = stringPreferencesKey("library_track_layout")
+    private val artistLayoutKey = stringPreferencesKey("library_artist_layout")
     private val onlineLyricsKey = booleanPreferencesKey("online_lyrics")
     private val automixKey = booleanPreferencesKey("automix")
     private val smoothSkipKey = booleanPreferencesKey("smooth_skip")
@@ -158,6 +165,16 @@ class SettingsStore @Inject constructor(
         prefs[trackLayoutKey]?.let { name ->
             runCatching { TrackLayoutMode.valueOf(name) }.getOrNull()
         } ?: TrackLayoutMode.GRID_2
+    }
+
+    val artistLayoutMode = setting { prefs ->
+        prefs[artistLayoutKey]?.let { name ->
+            runCatching { ArtistLayoutMode.valueOf(name) }.getOrNull()
+        } ?: ArtistLayoutMode.GRID_2
+    }
+
+    suspend fun setArtistLayoutMode(mode: ArtistLayoutMode) {
+        context.settingsDataStore.edit { it[artistLayoutKey] = mode.name }
     }
 
     /** The library's sort (by name, artist or date added), kept across launches. Read as a name: the enum lives with the library's view model. */

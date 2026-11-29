@@ -397,6 +397,7 @@ private fun LibraryPage(vm: SettingsViewModel) {
     val ui by vm.uiState.collectAsStateWithLifecycle()
     SettingsGroup(title = "Albums") { AlbumLayoutChooser(ui.albumLayoutMode, vm::setAlbumLayoutMode) }
     SettingsGroup(title = "Titres") { TrackLayoutChooser(ui.trackLayoutMode, vm::setTrackLayoutMode) }
+    SettingsGroup(title = "Artistes") { ArtistLayoutChooser(ui.artistLayoutMode, vm::setArtistLayoutMode) }
     SettingsGroup(title = "Fichiers") {
         SettingsRow(
             title = "Rescanner la bibliothèque",

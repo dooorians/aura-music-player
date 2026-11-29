@@ -714,6 +714,7 @@ fun LibraryScreen(
                                 LibraryFilter.ARTISTS -> ArtistList(
                                     artists = shownArtists,
                                     sort = uiState.sort,
+                                    layoutMode = uiState.artistLayoutMode,
                                     listState = artistsListState,
                                     navController = navController,
                                     onJumped = ::settleHeaderAfterJump,
@@ -1359,12 +1360,15 @@ private fun AlbumListItem(
 private fun ArtistList(
     artists: List<Artist>,
     sort: LibrarySort,
+    layoutMode: com.ikko.aura.data.ArtistLayoutMode,
     listState: androidx.compose.foundation.lazy.LazyListState,
     navController: NavHostController,
     onJumped: (Boolean) -> Unit,
 ) {
     val u = com.ikko.aura.ui.components.designUnit()
-    val rows = remember(artists) { artists.chunked(2) }
+    // One artist a row in the list, two side by side otherwise; a row of one keys on that artist alone, so a new sort moves it to its place.
+    val columns = if (layoutMode == com.ikko.aura.data.ArtistLayoutMode.LIST) 1 else 2
+    val rows = remember(artists, columns) { artists.chunked(columns) }
     // The artists' photos are decoded (at the size this list draws them) as the page opens, from the top, off the main thread: scrolling then draws
     // them from memory, instead of decoding and uploading each as its row arrives (the first pass over the list stuttered at every new row).
     val photoContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -1484,7 +1488,7 @@ private fun ArtistList(
                     }
                     }
                 }
-                if (pair.size == 1) Spacer(Modifier.weight(1f))
+                if (pair.size < columns) Spacer(Modifier.weight(1f))
             }
         }
     }

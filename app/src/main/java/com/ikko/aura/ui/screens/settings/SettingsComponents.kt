@@ -385,6 +385,16 @@ internal fun TrackLayoutChooser(selected: TrackLayoutMode, onSelect: (TrackLayou
     }
 }
 
+/** The artists' layouts: one a row, or two side by side. */
+@Composable
+internal fun ArtistLayoutChooser(selected: com.ikko.aura.data.ArtistLayoutMode, onSelect: (com.ikko.aura.data.ArtistLayoutMode) -> Unit) {
+    PreviewRow {
+        PreviewOption(selected == com.ikko.aura.data.ArtistLayoutMode.LIST, "Liste", { onSelect(com.ikko.aura.data.ArtistLayoutMode.LIST) }, Modifier.weight(1f)) { inScreen { drawRows(columns = 1, rows = 4) } }
+        PreviewOption(selected == com.ikko.aura.data.ArtistLayoutMode.GRID_2, "2 colonnes", { onSelect(com.ikko.aura.data.ArtistLayoutMode.GRID_2) }, Modifier.weight(1f)) { inScreen { drawRows(columns = 2, rows = 4) } }
+        Spacer(Modifier.weight(1f))
+    }
+}
+
 /** The mini player: the bar glued to the foot of the screen, or a pastille of glass floating above it. */
 @Composable
 internal fun MiniPlayerChooser(glass: Boolean, onSelect: (Boolean) -> Unit) {
