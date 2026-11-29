@@ -45,8 +45,14 @@ class AlbumTheme(
     val sourceSwatches: List<Color> = emptyList(),
     /** True when the cover as a whole is pure grey, black or white without even a subtle tint. */
     val isAchromatic: Boolean = false,
+    /**
+     * How saturated the cover's own colour is (HSL, 0..1), held back when the colour is only a detail of the sleeve; null when not read off a
+     * coloured cover. The [accent] is that colour brought to a mid-tone for the buttons, and a deep one (a navy, a burgundy) comes out of it
+     * a pastel: the background took its saturation from the accent, and such a cover had a grey one.
+     */
+    val coverSaturation: Float? = null,
 ) {
-    fun withArt(seed: Int, art: Bitmap) = AlbumTheme(accent, accentSoft, onAccent, solid, glows, seed, art, hue, sourceSwatches, isAchromatic)
+    fun withArt(seed: Int, art: Bitmap) = AlbumTheme(accent, accentSoft, onAccent, solid, glows, seed, art, hue, sourceSwatches, isAchromatic, coverSaturation)
 
     /**
      * Whether this theme lights the background exactly as [other] does. Every track change builds a new theme object,
@@ -190,6 +196,7 @@ fun albumThemeFromBitmap(bitmap: Bitmap, seed: Int): AlbumTheme {
         hue = primaryHue.toFloat(),
         sourceSwatches = rawSwatches,
         isAchromatic = false,
+        coverSaturation = FloatArray(3).also { ColorUtils.colorToHSL(primaryColor.toArgb(), it) }[1] * groundChromaScale.toFloat(),
     ).withArt(seed, bitmap)
 }
 

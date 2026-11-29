@@ -48,7 +48,7 @@ private val NeutralMesh = listOf(Color(0xFF191B21), Color(0xFF24272F), Color(0xF
  * reference's narrow band of light (0.09 to 0.18) and its measured saturations — the deep ones rich, the pale one greyed.
  * A cover with little colour gives a slate. Measured on 24 covers of the reference recording.
  */
-fun meshColoursOf(accent: Color, glows: List<Color>, colourful: Boolean): Pair<Color, List<Color>> {
+fun meshColoursOf(accent: Color, glows: List<Color>, colourful: Boolean, coverSaturation: Float? = null): Pair<Color, List<Color>> {
     if (!colourful) return NeutralGround to NeutralMesh
     fun hsl(c: Color) = FloatArray(3).also { ColorUtils.colorToHSL(c.toArgb(), it) }
     val a = hsl(accent)
@@ -56,7 +56,8 @@ fun meshColoursOf(accent: Color, glows: List<Color>, colourful: Boolean): Pair<C
     val h0 = hues[0]
     val h1 = hues.getOrNull(1) ?: (h0 + 18f)
     val h2 = hues.getOrNull(2) ?: (h0 - 14f)
-    val k = a[1].coerceIn(0.3f, 1f)
+    // As saturated as the cover is, never less than its accent: a deep cover's accent is a pastel (see AlbumTheme.coverSaturation).
+    val k = maxOf(a[1], coverSaturation ?: 0f).coerceIn(0.3f, 1f)
     fun col(h: Float, sat: Float, l: Float) =
         Color(ColorUtils.HSLToColor(floatArrayOf((h % 360f + 360f) % 360f, (sat * k).coerceIn(0f, 0.8f), l)))
     return col(h0, 0.55f, 0.080f) to listOf(

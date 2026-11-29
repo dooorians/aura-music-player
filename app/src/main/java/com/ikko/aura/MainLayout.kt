@@ -2470,7 +2470,7 @@ private fun backgroundThemeOf(i: BackgroundThemeInputs, trackTheme: AlbumTheme, 
 private fun ectoPaletteOfTheme(theme: AlbumTheme): com.ikko.aura.ui.components.EctoPalette {
     val neutral = theme === AlbumTheme.Neutral || theme.hue == null
     val (h, sat) = com.ikko.aura.ui.components.hueAndSaturation(theme.accent)
-    val (ground, mesh) = com.ikko.aura.ui.components.meshColoursOf(theme.accent, theme.glows, colourful = !neutral)
+    val (ground, mesh) = com.ikko.aura.ui.components.meshColoursOf(theme.accent, theme.glows, colourful = !neutral, coverSaturation = theme.coverSaturation)
     return com.ikko.aura.ui.components.ectoPaletteFromCover(if (neutral) null else h, sat).copy(ground = ground, mesh = mesh)
 }
 
