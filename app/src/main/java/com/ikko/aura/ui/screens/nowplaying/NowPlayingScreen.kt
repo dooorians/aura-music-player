@@ -564,6 +564,11 @@ fun NowPlayingScreen(
                         sheetCard.markReady()
                         val handedVelocity = sheetCard.releaseVelocity
                         sheetCard.releaseVelocity = 0f
+                        // Opened by a tap: the first two frames after it carry the player's coming to life (its recomposition, its
+                        // layout, its picture recorded), 14-16 and 8-10 ms of the main thread, and were the first two frames of the rise:
+                        // a stumble at the very start. The card waits them out where it is, under the mini player, and then leaves (as
+                        // BitChord's sheet waits to be laid out before it slides). Pulled up by a finger, it goes on at once.
+                        if (handedVelocity == 0f) repeat(OPEN_SETTLE_FRAMES) { withFrameNanos { } }
                         animate(
                             initialValue = sheetCard.edge,
                             targetValue = 0f,
@@ -1404,7 +1409,8 @@ private val groundCache = object {
 private const val GROUND_PREFETCH_DELAY_MS = 300L
 
 /** How long the player has been open before the pictures ahead are made: longer than its opening animation. */
-private const val GROUND_OPEN_SETTLE_MS = 900L
+// On the soft spring the card settles about a second after a tap: at 900 ms the pictures were made while it was still landing.
+private const val GROUND_OPEN_SETTLE_MS = 1300L
 
 /** How long after the player closes the pictures made ahead are given up, and how many are kept then. */
 private const val GROUND_TRIM_DELAY_MS = 3_000L
@@ -2052,3 +2058,6 @@ private fun cardTripSpring() = spring<Float>(
 )
 
 private const val CARD_TRIP_STIFFNESS = 195f
+
+/** Frames a tap-opened card waits under the mini player before it rises: see the opening. */
+private const val OPEN_SETTLE_FRAMES = 2
