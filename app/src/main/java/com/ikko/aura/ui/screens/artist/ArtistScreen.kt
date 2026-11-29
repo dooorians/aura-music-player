@@ -215,7 +215,9 @@ fun ArtistPageContent(
         fun sectionTitlePadding(first: Boolean) = PaddingValues(start = 16.dp, end = 16.dp, top = if (first) 5.dp else 12.dp, bottom = 12.dp)
         // The five songs that lead the artist's page, in the order the page has them (a source's own is its ranking).
         // A local artist's: the songs played most. An artist of a source: the source's own order.
-        val fullRanking = remember(uiState.tracks, uiState.ranked) { uiState.ranked.ifEmpty { uiState.tracks } }
+        // Once each: an online ranking can list the same song twice (the same video under two of its entries), and the lists keyed on the
+        // song's id crashed on the second (the ranking page, as soon as it was scrolled to it).
+        val fullRanking = remember(uiState.tracks, uiState.ranked) { uiState.ranked.ifEmpty { uiState.tracks }.distinctBy { it.id } }
         // What was shown the last time this page was up (see ArtistLinksViewModel.rankingShown): put back as it was, if all its songs are still there.
         val rankingKey = "${uiState.name}|$showOnline"
         val remembered = remember(rankingKey) {

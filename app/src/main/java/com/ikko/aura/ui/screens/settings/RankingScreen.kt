@@ -39,7 +39,8 @@ object ArtistRanking {
 /** "Classement des morceaux": every song of the artist the page ranks, as the library's songs are drawn. */
 @Composable
 fun RankingScreen(navController: NavHostController, playerViewModel: PlayerViewModel) {
-    val tracks = remember { ArtistRanking.tracks }
+    // Once each: the rows are keyed on the song's id, and a song listed twice crashed the page as it was scrolled to.
+    val tracks = remember { ArtistRanking.tracks.distinctBy { it.id } }
     val subtitles = remember { ArtistRanking.subtitles }
     if (tracks.isEmpty()) {
         LaunchedEffect(Unit) { navController.popBackStack() }
