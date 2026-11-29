@@ -198,6 +198,7 @@ private class Recipe(val saturation: Float, val black: Float, val white: Float, 
 
 private val ControlDark = Recipe(1.3f, .125f, 1.125f, .4f, 0f)
 private val ControlLight = Recipe(1.2f, .4f, 1.03f, 0f, .2f)
+private val ClearLens = Recipe(1f, .05f, 1f, 0f, .05f)
 
 /**
  * The dark glass of the app: what is behind it comes through as 0.125 + [glassDim] times itself (black lifted to 32, white brought down to 121),
@@ -245,6 +246,8 @@ fun Modifier.wispGlass(
     /** No backdrop: a translucent fill ([flatFill]) the page shows through, and the rim and the light over it. For where nothing is recorded. */
     flat: Boolean = false,
     flatFill: Color = Color.Black.copy(alpha = 0.26f),
+    /** Clear glass: what is behind it comes through as it is, a touch lifted (the lifted lens of a segmented switch). */
+    clear: Boolean = false,
 ): Modifier {
     if (LocalAuraBatterySaver.current || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return this.glassSurface(shape)
     val density = LocalDensity.current
@@ -265,7 +268,7 @@ fun Modifier.wispGlass(
                 val w = size.width
                 val h = size.height
                 val radius = min(shape.topStart.toPx(size, density), min(w, h) / 2f)
-                val recipe = if (dark) AppDarkGlass else ControlLight
+                val recipe = if (clear) ClearLens else if (dark) AppDarkGlass else ControlLight
                 val extent = min(w, h) / d
                 val innerHeight = min(extent * .25f, 20f) * d
                 val innerAmount = min(extent * .5f, 60f) * d

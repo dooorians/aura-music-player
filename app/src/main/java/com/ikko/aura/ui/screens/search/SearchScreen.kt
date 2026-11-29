@@ -18,6 +18,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -74,6 +76,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -733,8 +736,9 @@ private fun SearchField(
 }
 
 /**
- * Local / En ligne / Tout, as the album's page switches its source: a capsule of the buttons' glass, the chosen side lit by a pill that
- * slides to it (170 ms), in the album buttons' colours; at the search bar's height, its three sides sharing the width.
+ * Local / En ligne / Tout, as iOS 26's segmented control (after glisse's, measured on iOS 26.1): a capsule of the buttons' glass, the chosen
+ * side lit by a pill in the album buttons' colours. The pill springs from side to side; held, it lifts into a lens of clear glass, 24 dp wider
+ * and 16 dp taller, that bends what is under it, and follows the finger along the capsule; let go, it drops onto the side nearest to it.
  */
 @Composable
 private fun ScopeSwitch(
@@ -745,62 +749,153 @@ private fun ScopeSwitch(
     modifier: Modifier = Modifier,
 ) {
     val u = designUnit()
+    val density = androidx.compose.ui.platform.LocalDensity.current
     val colors = com.ikko.aura.ui.screens.album.rememberAlbumButtonColors()
     val options = SCOPE_OPTIONS
-    val slot = animateFloatAsState(
-        options.indexOfFirst { it.first == scope }.toFloat(),
-        tween(170, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-        label = "scope-pill",
-    )
+    val selected = options.indexOfFirst { it.first == scope }.coerceAtLeast(0)
+    val coroutines = androidx.compose.runtime.rememberCoroutineScope()
+    // Where the pill is, in sides (0 to 2), and how lifted it is (0 at rest, 1 held).
+    val x = remember { Animatable(selected.toFloat()) }
+    val lift = remember { Animatable(0f) }
+    var holding by remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(selected) { if (!holding) x.animateTo(selected.toFloat(), SEGMENT_SLIDE) }
+    // What the capsule draws, recorded while the lens is up so that it can bend it; with the ground under it, for where it hangs past the capsule.
+    val capsule = com.ikko.aura.ui.components.backdrop.backdrops.rememberLayerBackdrop()
+    val underLens = com.ikko.aura.ui.components.backdrop.backdrops.rememberCombinedBackdrop(backdrop, capsule)
+    val lifted by remember { androidx.compose.runtime.derivedStateOf { lift.value > 0.001f } }
+    val insetPx = with(density) { (u * 7f).toPx() }
+    val unselected = com.ikko.aura.ui.theme.vibrantSubtitle(Color.White.copy(alpha = 0.78f))
+    val ink = colors.primaryInk
+    // The pill fades as the lens lifts, gone half way up: the lens stands in its place.
+    val pillAlpha = { (1f - lift.value / 0.5f).coerceIn(0f, 1f) }
+
     Box(
         modifier
             .height(u * com.ikko.aura.ui.components.PageHeader.BAR_HEIGHT)
-            // The bar's glass, read from the ground alone (it scrolls inside what the bar reads, and cannot read that itself).
-            .wispGlass(CircleShape, backdrop = backdrop)
-            .clip(CircleShape),
-    ) {
-        // The pill: a third of the inside, 7 px in from the rim (as the album's), slid as a layer (a frame of it measures nothing).
-        Box(
-            Modifier
-                .layout { measurable, constraints ->
-                    val inset = (u * 7f).roundToPx()
-                    val cell = (constraints.maxWidth - 2 * inset) / options.size.toFloat()
-                    val placeable = measurable.measure(
-                        androidx.compose.ui.unit.Constraints.fixed(cell.toInt().coerceAtLeast(0), (constraints.maxHeight - 2 * inset).coerceAtLeast(0)),
-                    )
-                    layout(constraints.maxWidth, constraints.maxHeight) {
-                        placeable.placeWithLayer(0, 0) {
-                            translationX = inset + cell * slot.value
-                            translationY = inset.toFloat()
+            .pointerInput(options.size) {
+                val count = options.size
+                val slop = viewConfiguration.touchSlop
+                val dragStart = 6.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val side = (size.width - 2 * insetPx) / count
+                    val pressed = ((down.position.x - insetPx) / side).toInt().coerceIn(0, count - 1)
+                    holding = true
+                    coroutines.launch { lift.animateTo(1f, SEGMENT_LIFT) }
+                    coroutines.launch { x.animateTo(pressed.toFloat(), SEGMENT_SLIDE) }
+                    var dragging = false
+                    var chosen: Int? = null
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.changedToUpIgnoreConsumed()) {
+                            chosen = if (dragging) kotlin.math.round(x.targetValue).toInt().coerceIn(0, count - 1) else pressed
+                            break
+                        }
+                        if (change.isConsumed) break
+                        val dx = change.position.x - down.position.x
+                        val dy = change.position.y - down.position.y
+                        if (!dragging) {
+                            if (kotlin.math.abs(dx) > dragStart && kotlin.math.abs(dx) > kotlin.math.abs(dy)) dragging = true
+                            // Up or down first: the list scrolls, and the pill goes back.
+                            else if (kotlin.math.abs(dy) > slop) break
+                        }
+                        if (dragging) {
+                            change.consume()
+                            val to = (pressed + dx / side).coerceIn(0f, (count - 1).toFloat())
+                            coroutines.launch { x.animateTo(to, SEGMENT_DRAG) }
                         }
                     }
+                    holding = false
+                    val to = chosen ?: selected
+                    coroutines.launch { lift.animateTo(0f, SEGMENT_LIFT) }
+                    coroutines.launch { x.animateTo(to.toFloat(), SEGMENT_SLIDE) }
+                    if (chosen != null && chosen != selected) onScope(options[chosen].first)
                 }
-                .clip(CircleShape)
-                .background(colors.primaryFill),
-        )
-        Row(Modifier.fillMaxSize().padding(u * 7f)) {
-            val unselected = com.ikko.aura.ui.theme.vibrantSubtitle(Color.White.copy(alpha = 0.78f))
-            options.forEach { (value, label) ->
-                val selected = value == scope
-                val ink by animateColorAsState(
-                    if (selected) colors.primaryInk else unselected,
-                    tween(170, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
-                    label = "scope-ink",
+            },
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .layerBackdrop(capsule, enabledProvider = { lift.value > 0.001f })
+                // The bar's glass, read from the ground alone (it scrolls inside what the bar reads, and cannot read that itself).
+                .wispGlass(CircleShape, backdrop = backdrop)
+                .clip(CircleShape),
+        ) {
+            // The pill: a side of the inside, 7 px in from the rim (as the album's), moved as a layer (a frame of it measures nothing).
+            Box(
+                Modifier
+                    .segmentPlace(insetPx, options.size, x, grow = null)
+                    .graphicsLayer { alpha = pillAlpha() }
+                    .clip(CircleShape)
+                    .background(colors.primaryFill),
+            )
+            Row(Modifier.fillMaxSize().padding(u * 7f)) {
+                val style = androidx.compose.material3.LocalTextStyle.current.merge(
+                    TextStyle(fontSize = designSp(34f), fontWeight = FontWeight.SemiBold),
                 )
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(CircleShape)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, enabled = !selected) { onScope(value) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(label, color = ink, fontSize = designSp(34f), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                options.forEachIndexed { index, (_, label) ->
+                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                        // Dark where the pill covers it, as much as it covers it: the ink follows the pill under the finger.
+                        androidx.compose.foundation.text.BasicText(
+                            label,
+                            style = style,
+                            maxLines = 1,
+                            color = {
+                                val cover = (1f - kotlin.math.abs(x.value - index)).coerceIn(0f, 1f) * pillAlpha()
+                                lerp(unselected, ink, cover)
+                            },
+                        )
+                    }
                 }
             }
         }
+        if (lifted) {
+            // The lens: clear glass over the capsule, bending its labels at its rim, grown as it lifts.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .segmentPlace(insetPx, options.size, x, grow = { lift.value }, growX = with(density) { 24.dp.toPx() }, growY = with(density) { 16.dp.toPx() })
+                    .wispGlass(CircleShape, backdrop = underLens, clear = true),
+            )
+        }
     }
 }
+
+/**
+ * Places a side-wide piece (the pill, the lens) at [x] sides along the capsule, [inset] in from its rim; [grow] (0 to 1) grows it by [growX]
+ * and [growY] about its centre, and fades it in as it does. Moved as a layer: a frame of the slide measures nothing (the lift does).
+ */
+private fun Modifier.segmentPlace(
+    inset: Float,
+    count: Int,
+    x: Animatable<Float, *>,
+    grow: (() -> Float)?,
+    growX: Float = 0f,
+    growY: Float = 0f,
+): Modifier = this.layout { measurable, constraints ->
+    val side = (constraints.maxWidth - 2 * inset) / count
+    val height = (constraints.maxHeight - 2 * inset).coerceAtLeast(0f)
+    // Grown by its size, not by a scale: a scaled layer would enlarge what a lens reads behind it along with it.
+    val g = grow?.invoke() ?: 0f
+    val dx = growX * g
+    val dy = growY * g
+    val placeable = measurable.measure(
+        androidx.compose.ui.unit.Constraints.fixed((side + dx).toInt().coerceAtLeast(0), (height + dy).toInt().coerceAtLeast(0)),
+    )
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        placeable.placeWithLayer(0, 0) {
+            translationX = inset + side * x.value - dx / 2f
+            translationY = inset - dy / 2f
+            if (grow != null) alpha = g.coerceIn(0f, 1f)
+        }
+    }
+}
+
+// The springs of glisse's segmented control (stiffness, and its damping as a ratio): the pill's slide at rest and under the finger, and its lift.
+private val SEGMENT_SLIDE = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.92f, stiffness = 1024f)
+private val SEGMENT_DRAG = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.94f, stiffness = 2500f)
+private val SEGMENT_LIFT = androidx.compose.animation.core.spring<Float>(dampingRatio = 0.92f, stiffness = 676f)
 
 @Composable
 private fun SearchCursorTextField(
