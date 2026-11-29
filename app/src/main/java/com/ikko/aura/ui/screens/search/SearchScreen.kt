@@ -687,7 +687,16 @@ private fun SearchField(
             Icon(CupertinoIcons.Search, null, tint = Color.White, modifier = Modifier.size(u * 48f))
         }
         Spacer(Modifier.width(u * 22f))
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+        Box(
+            Modifier
+                .weight(1f)
+                .graphicsLayer {
+                    // Fade all field text (placeholder or typed query) out completely before SearchOverlay turns translucent,
+                    // so it never overlaps CommonHeader's phrase underneath during close.
+                    alpha = if (closing) 1f - timeline.t(0f, 110f) else 1f
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
             // Home's phrase: its face, its size.
             val style = TextStyle(
                 fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold,
@@ -695,18 +704,13 @@ private fun SearchField(
             )
             val hint = style.copy(color = Color.White.copy(alpha = 0.5f))
             if (query.isEmpty()) {
-                Text(
-                    "Rechercher", style = hint, maxLines = 1,
-                    modifier = Modifier.graphicsLayer {
-                        alpha = if (closing) timeline.t(140f, 240f) else 1f - timeline.t(0f, 160f)
-                    },
-                )
                 AnimatedContent(
                     targetState = placeholder,
                     transitionSpec = { fadeIn(tween(180, delayMillis = 100)) togetherWith fadeOut(tween(90)) },
                     label = "search-placeholder",
                     modifier = Modifier.graphicsLayer {
-                        alpha = if (closing) 1f - timeline.t(0f, 120f) else timeline.t(200f, 240f)
+                        // Enter only after SearchOverlay covers CommonHeader so the two texts never overlap on open either.
+                        alpha = if (closing) 1f else timeline.t(110f, 180f)
                     },
                 ) { text -> Text(text, style = hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
@@ -731,7 +735,7 @@ private fun SearchField(
         Box(
             Modifier
                 .size(u * 80f)
-                .graphicsLayer { alpha = clearAlpha.value }
+                .graphicsLayer { alpha = clearAlpha.value * (if (closing) 1f - timeline.t(0f, 110f) else 1f) }
                 .clip(CircleShape)
                 .clickable(enabled = query.isNotEmpty()) { onQuery("") },
             contentAlignment = Alignment.Center,
