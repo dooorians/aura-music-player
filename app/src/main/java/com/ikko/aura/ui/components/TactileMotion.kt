@@ -54,14 +54,14 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
 
-private const val PRESS_DELAY_MS = 16L
+private const val PRESS_DELAY_MS = 100L
 private const val QUICK_TAP_HOLD_MS = 120L
 
-private val PRESS_SPRING = spring<Float>(dampingRatio = 0.88f, stiffness = 1100f, visibilityThreshold = 0.001f)
+private val PRESS_SPRING = spring<Float>(dampingRatio = 0.90f, stiffness = 1400f, visibilityThreshold = 0.001f)
 private val RELEASE_SPRING = spring<Float>(dampingRatio = 0.58f, stiffness = 420f, visibilityThreshold = 0.001f)
-private val REDUCED_MOTION_TWEEN = tween<Float>(70)
-private val GLOW_IN_TWEEN = tween<Float>(45, easing = FastOutSlowInEasing)
-private val GLOW_OUT_TWEEN = tween<Float>(220, easing = FastOutSlowInEasing)
+private val REDUCED_MOTION_TWEEN = tween<Float>(65)
+private val GLOW_IN_TWEEN = tween<Float>(40, easing = FastOutSlowInEasing)
+private val GLOW_OUT_TWEEN = tween<Float>(200, easing = FastOutSlowInEasing)
 
 internal fun pressScaleTargetDown(pressedScale: Float, reduceMotion: Boolean): Float =
     if (reduceMotion) 0.985f else pressedScale
@@ -69,6 +69,10 @@ internal fun pressScaleTargetDown(pressedScale: Float, reduceMotion: Boolean): F
 /** Matches Android/Compose clickable touchSlop so thumb roll during a clean tap never cancels the depth pulse. */
 internal fun isPressTapCanceledByDrag(distancePx: Float, touchSlopPx: Float): Boolean =
     distancePx > touchSlopPx
+
+/** Tight movement threshold while waiting for a stationary hold; suppresses premature dip as a scroll begins. */
+internal fun isHoldDrifted(distancePx: Float, touchSlopPx: Float): Boolean =
+    distancePx > touchSlopPx * 0.35f
 
 /**
  * When a finger lifts cleanly after the initial press delay but before the scale has visibly dipped
@@ -278,33 +282,46 @@ internal class PressScaleNode(
             val slop = viewConfiguration.touchSlop
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                if (!enabled) return@awaitEachGesture
+                if (!enabled || down.isConsumed) return@awaitEachGesture
                 var dx = 0f
                 var dy = 0f
-                var movedOrMulti = false
+                var canceled = false
                 var liftedCleanly = false
+                var drifted = false
+                // Wait for a stationary hold (100ms, matching iOS delaysContentTouches / Android tapTimeout)
+                // on Final pass so any scroll/swipe consumed by a parent LazyColumn/Pager/SwipeToQueue
+                // cancels immediately with zero depth dip. Clean taps fire an instant bounce on release.
                 withTimeoutOrNull(PRESS_DELAY_MS) {
                     while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val event = awaitPointerEvent(PointerEventPass.Final)
                         val change = event.changes.firstOrNull { it.id == down.id }
                         if (change == null || event.changes.size > 1) {
-                            movedOrMulti = true
+                            canceled = true
                             break
                         }
                         if (!change.pressed) {
-                            liftedCleanly = true
+                            if (!isPressTapCanceledByDrag(hypot(dx, dy), slop)) liftedCleanly = true
+                            else canceled = true
+                            break
+                        }
+                        if (change.isConsumed) {
+                            canceled = true
                             break
                         }
                         val d = change.positionChange()
                         dx += d.x
                         dy += d.y
-                        if (isPressTapCanceledByDrag(hypot(dx, dy), slop)) {
-                            movedOrMulti = true
+                        val dist = hypot(dx, dy)
+                        if (isPressTapCanceledByDrag(dist, slop)) {
+                            canceled = true
                             break
+                        }
+                        if (isHoldDrifted(dist, slop)) {
+                            drifted = true
                         }
                     }
                 }
-                if (movedOrMulti) {
+                if (canceled) {
                     PillBackdropFreeze.unfreeze()
                     return@awaitEachGesture
                 }
@@ -313,17 +330,50 @@ internal class PressScaleNode(
                     runQuickTapBounce()
                     return@awaitEachGesture
                 }
+                if (drifted) {
+                    // Finger moved slightly (between 35% and 100% of touchSlop): do NOT dip while moving,
+                    // wait to see if it becomes a scroll (zero dip) or lifts cleanly inside touchSlop (tap bounce).
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (event.changes.size > 1) break
+                        if (!change.pressed) {
+                            if (!isPressTapCanceledByDrag(hypot(dx, dy), slop)) {
+                                PillBackdropFreeze.freezeFor(260L)
+                                runQuickTapBounce()
+                            }
+                            break
+                        }
+                        if (change.isConsumed) {
+                            PillBackdropFreeze.unfreeze()
+                            break
+                        }
+                        val d = change.positionChange()
+                        dx += d.x
+                        dy += d.y
+                        if (isPressTapCanceledByDrag(hypot(dx, dy), slop)) {
+                            PillBackdropFreeze.unfreeze()
+                            break
+                        }
+                    }
+                    return@awaitEachGesture
+                }
 
+                // Stationary hold (>100ms, <35% touchSlop): genuine press-and-hold, dip smoothly.
                 PillBackdropFreeze.freezeFor(260L)
                 animatePressed(true)
                 var liftedCleanlyAfterHold = false
                 try {
                     while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val event = awaitPointerEvent(PointerEventPass.Final)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (event.changes.size > 1) break
                         if (!change.pressed) {
                             liftedCleanlyAfterHold = true
+                            break
+                        }
+                        if (change.isConsumed) {
+                            PillBackdropFreeze.unfreeze()
                             break
                         }
                         val d = change.positionChange()

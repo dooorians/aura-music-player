@@ -90,6 +90,9 @@ class TactileMotionTest {
         assertFalse(isPressTapCanceledByDrag(20f, slop))
         // Actual scroll/drag past touchSlop cancels depth pulse.
         assertEquals(true, isPressTapCanceledByDrag(20.5f, slop))
+        // Stationary hold drift threshold suppresses premature dip as a scroll begins (>35% touchSlop).
+        assertFalse(isHoldDrifted(5f, slop))
+        assertEquals(true, isHoldDrifted(8f, slop))
 
         // Clean lift at 55ms when scale has barely moved (0.994 vs 0.965) must finish the dip bounce.
         assertEquals(true, shouldFinishTapBounceOnRelease(liftedCleanly = true, currentScale = 0.994f, targetDown = 0.965f))
