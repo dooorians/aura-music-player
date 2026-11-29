@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -294,6 +295,9 @@ internal class PressScaleNode(
                 withTimeoutOrNull(PRESS_DELAY_MS) {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Final)
+                        // Ignore the same Press event we just received on Initial: clickable consumes
+                        // Press on Main, which would otherwise cancel every tap on Final at t=0ms.
+                        if (event.type == PointerEventType.Press && event.changes.size == 1) continue
                         val change = event.changes.firstOrNull { it.id == down.id }
                         if (change == null || event.changes.size > 1) {
                             canceled = true
@@ -304,7 +308,7 @@ internal class PressScaleNode(
                             else canceled = true
                             break
                         }
-                        if (change.isConsumed) {
+                        if (event.type == PointerEventType.Move && change.isConsumed) {
                             canceled = true
                             break
                         }
@@ -335,6 +339,7 @@ internal class PressScaleNode(
                     // wait to see if it becomes a scroll (zero dip) or lifts cleanly inside touchSlop (tap bounce).
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Final)
+                        if (event.type == PointerEventType.Press && event.changes.size == 1) continue
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (event.changes.size > 1) break
                         if (!change.pressed) {
@@ -344,7 +349,7 @@ internal class PressScaleNode(
                             }
                             break
                         }
-                        if (change.isConsumed) {
+                        if (event.type == PointerEventType.Move && change.isConsumed) {
                             PillBackdropFreeze.unfreeze()
                             break
                         }
@@ -366,13 +371,14 @@ internal class PressScaleNode(
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Final)
+                        if (event.type == PointerEventType.Press && event.changes.size == 1) continue
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (event.changes.size > 1) break
                         if (!change.pressed) {
                             liftedCleanlyAfterHold = true
                             break
                         }
-                        if (change.isConsumed) {
+                        if (event.type == PointerEventType.Move && change.isConsumed) {
                             PillBackdropFreeze.unfreeze()
                             break
                         }
