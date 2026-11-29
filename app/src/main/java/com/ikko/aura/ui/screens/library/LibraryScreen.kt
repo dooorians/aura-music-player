@@ -260,7 +260,7 @@ fun LibraryScreen(
     val reduceMotion = LocalPageMotion.current?.reduceMotion == true
     val tracksGridState = rememberLazyGridState()
     val albumsGridState = rememberLazyGridState()
-    val artistsListState = rememberLazyListState()
+    val artistsListState = rememberLazyGridState()
     val playlistsListState = rememberLazyGridState()
 
     // The 4 sub-menus' header goes (up and out) on a scroll down and comes back on a slight scroll up, and is always there at the very top of the list.
@@ -1361,14 +1361,14 @@ private fun ArtistList(
     artists: List<Artist>,
     sort: LibrarySort,
     layoutMode: com.ikko.aura.data.ArtistLayoutMode,
-    listState: androidx.compose.foundation.lazy.LazyListState,
+    listState: androidx.compose.foundation.lazy.grid.LazyGridState,
     navController: NavHostController,
     onJumped: (Boolean) -> Unit,
 ) {
     val u = com.ikko.aura.ui.components.designUnit()
-    // One artist a row in the list, two side by side otherwise; a row of one keys on that artist alone, so a new sort moves it to its place.
+    // One artist a row in the list, two side by side otherwise: a grid of single artists (as the albums are), each keyed on itself, so a new sort
+    // moves each to its new place. Kept as rows of two keyed by the pair, every row was new after a sort, and the page was swapped instead of moved.
     val columns = if (layoutMode == com.ikko.aura.data.ArtistLayoutMode.LIST) 1 else 2
-    val rows = remember(artists, columns) { artists.chunked(columns) }
     // The artists' photos are decoded (at the size this list draws them) as the page opens, from the top, off the main thread: scrolling then draws
     // them from memory, instead of decoding and uploading each as its row arrives (the first pass over the list stuttered at every new row).
     val photoContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
@@ -1391,31 +1391,19 @@ private fun ArtistList(
     }
     IndexedList(
         target = rememberScrollTarget(listState),
-        indexKeys = remember(rows, sort) {
-            if (sort == LibrarySort.DATE_ADDED) null else rows.map { it.first().name }
+        indexKeys = remember(artists, sort) {
+            if (sort == LibrarySort.DATE_ADDED) null else artists.map { it.name }
         },
         onJumped = onJumped,
     ) {
-    LazyColumn(
+    LazyVerticalGrid(
         state = listState,
+        columns = GridCells.Fixed(columns),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = u * 40f, end = u * 40f, top = u * 236f, bottom = listBottomPadding() + 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(u * 40f),
     ) {
-        itemsIndexed(rows, key = { _, r -> r.joinToString("_") { it.id.toString() } }, contentType = { _, _ -> "track_pair" }) { rowIndex, pair ->
-            Row(
-                modifier = Modifier
-                    .animateItem(
-                        fadeInSpec = ITEM_FADE_IN_SPEC,
-                        fadeOutSpec = ITEM_FADE_OUT_SPEC,
-                        placementSpec = ITEM_PLACEMENT_SPEC,
-                    )
-                    .heroRise(rowIndex, rows = true)
-                    .fillMaxWidth()
-                    .height(u * 132f),
-                horizontalArrangement = Arrangement.spacedBy(u * 40f),
-            ) {
-                pair.forEach { artist ->
-                    androidx.compose.runtime.key(artist.id) {
+        gridItemsIndexed(artists, key = { _, a -> a.id }, contentType = { _, _ -> "artist" }) { index, artist ->
                     val hero = com.ikko.aura.ui.components.LocalHero.current
                     val heroKey = "artist:${artist.id}"
                     val coverAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
@@ -1428,8 +1416,13 @@ private fun ArtistList(
                     )
                     Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
+                            .animateItem(
+                                fadeInSpec = ITEM_FADE_IN_SPEC,
+                                fadeOutSpec = ITEM_FADE_OUT_SPEC,
+                                placementSpec = ITEM_PLACEMENT_SPEC,
+                            )
+                            .heroRise(index / columns, rows = true)
+                            .height(u * 132f)
                             .heroRipple(heroKey, pageKey = LocalLibraryPageKey.current)
                             .pressScale(0.97f)
                             .clickable {
@@ -1486,10 +1479,6 @@ private fun ArtistList(
                             )
                         }
                     }
-                    }
-                }
-                if (pair.size < columns) Spacer(Modifier.weight(1f))
-            }
         }
     }
     }
