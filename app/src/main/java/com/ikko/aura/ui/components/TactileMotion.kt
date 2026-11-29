@@ -66,6 +66,20 @@ private val GLOW_OUT_TWEEN = tween<Float>(240, easing = FastOutSlowInEasing)
 internal fun pressScaleTargetDown(pressedScale: Float, reduceMotion: Boolean): Float =
     if (reduceMotion) 0.985f else pressedScale
 
+/** Matches Android/Compose clickable touchSlop so thumb roll during a clean tap never cancels the depth pulse. */
+internal fun isPressTapCanceledByDrag(distancePx: Float, touchSlopPx: Float): Boolean =
+    distancePx > touchSlopPx
+
+/**
+ * When a finger lifts cleanly after the initial press delay but before the scale has visibly dipped
+ * (the common 45-100ms tap window), finish the dip down to [targetDown] before springing back to 1f.
+ */
+internal fun shouldFinishTapBounceOnRelease(
+    liftedCleanly: Boolean,
+    currentScale: Float,
+    targetDown: Float,
+): Boolean = liftedCleanly && currentScale > targetDown + (1f - targetDown) * 0.25f
+
 /**
  * Briefly freezes [pillBackdrop] offscreen re-recording during non-scrolling press/tap bounce
  * animations so rapid track tapping does not force full-screen FBO capture + glass blur at 90Hz.
@@ -284,7 +298,7 @@ internal class PressScaleNode(
                         val d = change.positionChange()
                         dx += d.x
                         dy += d.y
-                        if (hypot(dx, dy) > slop * 0.45f) {
+                        if (isPressTapCanceledByDrag(hypot(dx, dy), slop)) {
                             movedOrMulti = true
                             break
                         }
@@ -302,21 +316,32 @@ internal class PressScaleNode(
 
                 PillBackdropFreeze.freezeFor(260L)
                 animatePressed(true)
+                var liftedCleanlyAfterHold = false
                 try {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed || event.changes.size > 1) break
+                        if (event.changes.size > 1) break
+                        if (!change.pressed) {
+                            liftedCleanlyAfterHold = true
+                            break
+                        }
                         val d = change.positionChange()
                         dx += d.x
                         dy += d.y
-                        if (hypot(dx, dy) > slop) {
+                        if (isPressTapCanceledByDrag(hypot(dx, dy), slop)) {
                             PillBackdropFreeze.unfreeze()
                             break
                         }
                     }
                 } finally {
-                    animatePressed(false)
+                    val targetDown = pressScaleTargetDown(pressedScale, reduceMotion())
+                    if (shouldFinishTapBounceOnRelease(liftedCleanlyAfterHold, currentScale, targetDown)) {
+                        PillBackdropFreeze.freezeFor(260L)
+                        runQuickTapBounce()
+                    } else {
+                        animatePressed(false)
+                    }
                 }
             }
         },

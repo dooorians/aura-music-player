@@ -83,6 +83,23 @@ class TactileMotionTest {
     }
 
     @Test
+    fun `PressScale allows normal thumb roll within touchSlop and finishes dip on 45-100ms clean taps`() {
+        val slop = 20f
+        // Thumb roll of 12px is inside touchSlop (clickable fires) so depth pulse must NOT be cancelled.
+        assertFalse(isPressTapCanceledByDrag(12f, slop))
+        assertFalse(isPressTapCanceledByDrag(20f, slop))
+        // Actual scroll/drag past touchSlop cancels depth pulse.
+        assertEquals(true, isPressTapCanceledByDrag(20.5f, slop))
+
+        // Clean lift at 55ms when scale has barely moved (0.994 vs 0.965) must finish the dip bounce.
+        assertEquals(true, shouldFinishTapBounceOnRelease(liftedCleanly = true, currentScale = 0.994f, targetDown = 0.965f))
+        // Once already deeply dipped (0.968), normal release springs back directly without re-dipping.
+        assertFalse(shouldFinishTapBounceOnRelease(liftedCleanly = true, currentScale = 0.968f, targetDown = 0.965f))
+        // Drag/scroll cancellation never triggers a bounce.
+        assertFalse(shouldFinishTapBounceOnRelease(liftedCleanly = false, currentScale = 0.994f, targetDown = 0.965f))
+    }
+
+    @Test
     fun `LibraryFolderLayerKey stays equal when unchanged and detects size, cover identity, dirty version or out progress changes`() {
         val coverA = Any()
         val coverB = Any()
