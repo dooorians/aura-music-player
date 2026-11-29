@@ -29,7 +29,7 @@ class TrackCreditsStoreTest {
         TrackCreditsStore(dao, read, CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob()), backlogPauseMs = 2_000L)
 
     @Test fun loadsWhatWasKept() = runTest {
-        val dao = FakeDao(mutableMapOf("credits2:abc" to RemoteCacheEntity("credits2:abc", "Angèle\nDua Lipa", 1L)))
+        val dao = FakeDao(mutableMapOf("credits3:abc" to RemoteCacheEntity("credits3:abc", "Angèle\nDua Lipa", 1L)))
         val reads = ArrayList<String>()
         val s = store(dao) { reads += it; emptyList() }
         advanceUntilIdle()
@@ -48,7 +48,7 @@ class TrackCreditsStoreTest {
         s.want("ytm:x")
         advanceUntilIdle()
         assertEquals(1, reads)
-        assertEquals("Angèle\nDua Lipa", dao.rows["credits2:x"]?.value)
+        assertEquals("Angèle\nDua Lipa", dao.rows["credits3:x"]?.value)
         assertEquals(listOf("Angèle", "Dua Lipa"), s.credits.value["ytm:x"])
     }
 

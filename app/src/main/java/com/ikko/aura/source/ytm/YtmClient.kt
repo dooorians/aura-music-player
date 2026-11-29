@@ -412,23 +412,15 @@ class YtmClient @Inject constructor(
         private val SPACES_RE = Regex("\\s+")
         private val ARTIST_ROLE = Regex(
             "(?i)^(?:main artist|primary artist|featured artist|guest artist|artist|featuring|remixer|" +
-                "artiste principal|artiste invit[ée]|artiste|remixeur|" +
-                "lead vocals?|lead vocalist|featured vocalist|vocals?|vocalist|rap|rapper|singer|chant|voix)$",
+                "artiste principal|artiste invit[ée]|artiste|remixeur)$",
         )
-        private val NON_ARTIST_ROLE = Regex(
-            "(?i)(?:producer|producteur|composer|compositeur|lyricist|parolier|author|auteur|writer|songwriter|" +
-                "arranger|arrangeur|orchestrator|conductor|engineer|ing[ée]nieur|mixer|mixage|mastering|" +
-                "studio personnel|programmer|programming|background vocal|backing vocal|ch[oœ]eurs|choeurs|" +
-                "a&r|coordinator|associated performer|recording|enregistrement|" +
-                "guitar|guitare|bass|basse|drums|batterie|piano|keyboard|clavier|synth|violin|cello|" +
-                "strings|cordes|saxophone|trumpet|percussion|flute|harp|organ|horns|music|musique|lyrics|paroles)",
-        )
+        private val META_ROLE = Regex("(?i)^(?:released on|date de sortie|provided to youtube by)$")
 
         /**
          * Reads that description: "Provided to YouTube by X / Title · Artist · Artist / Album / ℗ 2022 Label / Released
          * on: …". The album is the paragraph after the "Title · Artist" one; the artists are what follows the title,
-         * excluding behind-the-scenes credits (producers, composers, engineers, session players) unless they also hold
-         * an explicit performing-artist role.
+         * excluding any person credited only under non-artist DDEX roles (Producer, Composer, Engineer, Vocals,
+         * Associated Performer, instruments, etc.).
          */
         fun parseGenerated(description: String): Generated {
             val text = description.replace(Regex("(?i)<br\\s*/?>"), "\n")
@@ -446,12 +438,16 @@ class YtmClient @Inject constructor(
                     for (line in p.lineSequence()) {
                         val m = CREDIT_LINE.matchEntire(line.trim()) ?: continue
                         val rolePart = m.groupValues[1]
-                        val nameKey = com.ikko.aura.reco.ArtistNames.key(m.groupValues[2])
-                        if (nameKey.isEmpty()) continue
+                        val rawNames = m.groupValues[2].trim()
+                        val wholeKey = com.ikko.aura.reco.ArtistNames.key(rawNames)
+                        if (wholeKey.isEmpty()) continue
+                        val splitKeys = com.ikko.aura.reco.ArtistNames.split(rawNames)
                         for (rawRole in rolePart.split(',')) {
                             val role = rawRole.trim().replace(SPACES_RE, " ")
-                            if (ARTIST_ROLE.matches(role)) explicitArtists += nameKey
-                            else if (NON_ARTIST_ROLE.containsMatchIn(role)) nonArtistCredits += nameKey
+                            if (role.isEmpty() || META_ROLE.matches(role)) continue
+                            val target = if (ARTIST_ROLE.matches(role)) explicitArtists else nonArtistCredits
+                            target += wholeKey
+                            target += splitKeys
                         }
                     }
                 }

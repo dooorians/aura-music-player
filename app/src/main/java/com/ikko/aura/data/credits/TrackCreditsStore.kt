@@ -145,10 +145,10 @@ class TrackCreditsStore internal constructor(
 
     private companion object {
         const val YTM = "ytm:"
-        // Bumped to credits2: so previously cached entries containing producers/engineers are re-read cleanly.
-        const val PREFIX = "credits2:"
-        /** Just past every `credits2:` key, for a range query. */
-        const val PREFIX_END = "credits2;"
+        // Bumped to credits3: so previously cached entries containing studio/vocal/multi-name credits are re-read cleanly.
+        const val PREFIX = "credits3:"
+        /** Just past every `credits3:` key, for a range query. */
+        const val PREFIX_END = "credits3;"
         const val ON_SCREEN_MAX = 40
     }
 }
