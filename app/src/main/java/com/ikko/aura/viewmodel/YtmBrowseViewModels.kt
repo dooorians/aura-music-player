@@ -64,6 +64,8 @@ data class YtmArtistState(
     val appearsOn: List<YtmAlbumRef> = emptyList(),
     /** The year each album of [appearsOn] came out, by its id, when MusicBrainz says. */
     val appearsYears: Map<String, Int> = emptyMap(),
+    /** Whether « Apparaît sur » was looked for to the end: a page left before is looked for again when it is opened again. */
+    val appearsDone: Boolean = false,
 )
 
 /** What an album's page opens on, decided from the one read of what the device has of the album. */

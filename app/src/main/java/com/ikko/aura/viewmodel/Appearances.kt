@@ -20,14 +20,17 @@ import com.ikko.aura.source.ytm.YtmAlbumRef
 internal fun sortAppearances(
     verified: List<YtmAlbumRef>,
     mb: List<MusicBrainzAppearance>?,
+    /** The titles (as [TrackIdentity.titleKey]) MusicBrainz files as what the section leaves out: a commercial compilation, a DJ mix. */
+    rejected: Set<String> = emptySet(),
     matchOf: (MusicBrainzAppearance) -> YtmAlbumRef?,
 ): Pair<List<YtmAlbumRef>, Map<String, Int>> {
-    if (mb == null) return verified.filter { AppearsOn.keepsByTitle(it.title, it.artist) }.distinctBy { it.id } to emptyMap()
+    val candidates = verified.filter { TrackIdentity.titleKey(it.title) !in rejected }
+    if (mb == null) return candidates.filter { AppearsOn.keepsByTitle(it.title, it.artist) }.distinctBy { it.id } to emptyMap()
     val byTitle = mb.associateBy { TrackIdentity.titleKey(it.title) }
     val kept = LinkedHashMap<String, YtmAlbumRef>()
     val years = HashMap<String, Int>()
     val matched = HashSet<String>()
-    for (ref in verified) {
+    for (ref in candidates) {
         val listed = byTitle[TrackIdentity.titleKey(ref.title)]
         if (listed != null) {
             matched += listed.releaseGroupId
@@ -46,6 +49,17 @@ internal fun sortAppearances(
 }
 
 /**
+ * The album a search on the source answered for [a], what MusicBrainz alone listed: the same title, someone else's (never [artistName]'s
+ * own album of that name), and none of the page's own albums ([ownIds]).
+ */
+internal fun pickSearchHit(hits: List<YtmAlbumRef>, a: MusicBrainzAppearance, artistName: String, ownIds: Set<String>): YtmAlbumRef? =
+    hits.firstOrNull {
+        it.id !in ownIds &&
+            TrackIdentity.titleKey(it.title) == TrackIdentity.titleKey(a.title) &&
+            AppearsOn.isOtherArtist(artistName, it.artist.removeSuffix(" - Topic"))
+    }
+
+/**
  * « Apparaît sur » from the library: the albums of others ([albums] whose artist is not [artistName], [artistId] apart) holding a song
  * that credits the artist, sorted as [sortAppearances] does (MusicBrainz's list when there is one, the titles otherwise), the most recent
  * first. A year the files do not give is MusicBrainz's.
@@ -56,6 +70,8 @@ internal fun localAppearances(
     tracks: List<com.ikko.aura.data.model.Track>,
     albums: List<com.ikko.aura.data.model.Album>,
     mb: List<MusicBrainzAppearance>?,
+    /** The titles MusicBrainz files as a commercial compilation or a DJ mix (see [sortAppearances]). */
+    rejected: Set<String> = emptySet(),
 ): List<com.ikko.aura.data.model.Album> {
     if (artistName.isBlank()) return emptyList()
     val credited = tracks.asSequence()
@@ -64,6 +80,7 @@ internal fun localAppearances(
     val byTitle = mb?.associateBy { TrackIdentity.titleKey(it.title) }
     return albums.asSequence()
         .filter { it.artistId != artistId && it.id in credited && AppearsOn.isOtherArtist(artistName, it.artist) }
+        .filter { TrackIdentity.titleKey(it.title) !in rejected }
         .mapNotNull { a ->
             val listed = byTitle?.get(TrackIdentity.titleKey(a.title))
             when {

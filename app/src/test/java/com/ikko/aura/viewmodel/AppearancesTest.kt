@@ -44,6 +44,25 @@ class AppearancesTest {
         assertEquals(listOf("b"), kept.map { it.id })
     }
 
+    @Test fun whatMusicBrainzCallsACompilationGoes() {
+        val (kept, _) = sortAppearances(
+            verified = listOf(ref("a", "Now 100", "Charli xcx"), ref("b", "Crash", "Charli xcx")),
+            mb = emptyList(),
+            rejected = setOf(com.ikko.aura.reco.TrackIdentity.titleKey("Now 100")),
+            matchOf = { null },
+        )
+        assertEquals(listOf("b"), kept.map { it.id })
+    }
+
+    @Test fun aSearchHitMustBeSomeoneElsesAndNotThePagesOwn() {
+        val a = mb("Home", "Someone", 2020)
+        val own = ref("own", "Home", "Rina Sawayama")
+        val theirs = ref("theirs", "Home", "Someone")
+        assertEquals("theirs", pickSearchHit(listOf(own, theirs), a, "Rina Sawayama", ownIds = emptySet())?.id)
+        assertEquals(null, pickSearchHit(listOf(own), a, "Rina Sawayama", ownIds = emptySet()))
+        assertEquals(null, pickSearchHit(listOf(theirs), a, "Rina Sawayama", ownIds = setOf("theirs")))
+    }
+
     @Test fun noDuplicates() {
         val (kept, _) = sortAppearances(
             verified = listOf(ref("a", "BRAT", "Charli xcx")),

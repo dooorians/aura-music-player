@@ -15,6 +15,13 @@ class AppearsOnTest {
 
     @Test fun notANamesake() = assertFalse(AppearsOn.credits("Ariana", "Someone feat. Ariana Grande"))
 
+    @Test fun aNameHoldingASeparatorIsNotOneOfItsWords() {
+        assertFalse(AppearsOn.credits("Tyler, The Creator", "Tyler Joseph & Tyler"))
+        assertFalse(AppearsOn.credits("Earth, Wind & Fire", "Arcade Fire feat. Fire"))
+        assertTrue(AppearsOn.credits("Tyler, The Creator", "Kali Uchis feat. Tyler, The Creator"))
+        assertTrue(AppearsOn.credits("Earth, Wind & Fire", "The Emotions & Earth, Wind & Fire"))
+    }
+
     @Test fun anotherArtistsAlbum() = assertTrue(AppearsOn.isOtherArtist("Rina Sawayama", "Charli xcx"))
 
     @Test fun ownDuoIsNotOther() = assertFalse(AppearsOn.isOtherArtist("Rina Sawayama", "Rina Sawayama & Elton John"))

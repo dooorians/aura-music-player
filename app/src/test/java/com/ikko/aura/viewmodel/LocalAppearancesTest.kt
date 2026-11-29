@@ -40,6 +40,13 @@ class LocalAppearancesTest {
         assertEquals(listOf(10L), localAppearances("Rina Sawayama", me, tracks, albums, null).map { it.id })
     }
 
+    @Test fun whatMusicBrainzCallsACompilationGoes() {
+        val albums = listOf(album(10, "Now 100", "Someone", 9))
+        val tracks = listOf(track(10, "XS", "Rina Sawayama", me))
+        val found = localAppearances("Rina Sawayama", me, tracks, albums, emptyList(), rejected = setOf(com.ikko.aura.reco.TrackIdentity.titleKey("Now 100")))
+        assertEquals(emptyList<Long>(), found.map { it.id })
+    }
+
     @Test fun musicBrainzKeepsWhatTheTitlesWouldNotAndDates() {
         val albums = listOf(album(10, "Grand Theft Auto VI: The Album", "Various Artists", 9))
         val tracks = listOf(track(10, "TRDWFE", "Rina Sawayama", me))

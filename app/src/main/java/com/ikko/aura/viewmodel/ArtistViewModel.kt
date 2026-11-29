@@ -60,10 +60,12 @@ class ArtistViewModel @Inject constructor(
 
     // The library's side of the page holds the library: the albums it lacks are on the other side of the switch (En ligne), not here.
     /** What MusicBrainz lists of the artist's appearances, once it has answered: sorts « Apparaît sur ». */
-    private val appearances = MutableStateFlow<List<com.ikko.aura.data.musicbrainz.MusicBrainzAppearance>?>(null)
+    private val appearances = MutableStateFlow<com.ikko.aura.reco.authority.AppearanceList?>(null)
 
-    private fun stateFor(tracks: List<Track>, albums: List<Album>, d: com.ikko.aura.reco.authority.Discography?, extra: List<Album>): ArtistUiState =
-        localArtistUiState(artistId, tracks, albums, d, extra, appearances.value)
+    private fun stateFor(
+        tracks: List<Track>, albums: List<Album>, d: com.ikko.aura.reco.authority.Discography?, extra: List<Album>,
+        mb: com.ikko.aura.reco.authority.AppearanceList? = null, withAppearances: Boolean = true,
+    ): ArtistUiState = localArtistUiState(artistId, tracks, albums, d, extra, mb, withAppearances)
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -83,14 +85,14 @@ class ArtistViewModel @Inject constructor(
 
     // Seeded from what the repository already holds, so the page's first frame has its content
     // instead of filling in a beat later.
-    val uiState: StateFlow<ArtistUiState> = combine(repository.tracks, repository.albums, discography, plays, appearances) { t, a, d, p, _ ->
-        val state = stateFor(t, a, d, emptyList())
+    val uiState: StateFlow<ArtistUiState> = combine(repository.tracks, repository.albums, discography, plays, appearances) { t, a, d, p, mb ->
+        val state = stateFor(t, a, d, emptyList(), mb)
         // Only the songs that were played at all are ranked; the page's order stands where nothing was.
         val ranked = state.tracks.filter { (p[it.id] ?: 0) > 0 }.sortedByDescending { p[it.id] ?: 0 }
         state.copy(ranked = ranked)
     }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), stateFor(repository.tracks.value, repository.albums.value, null, emptyList()))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), stateFor(repository.tracks.value, repository.albums.value, null, emptyList(), withAppearances = false))
 }
 
 /** "… - Single", "(EP)": a title that says what it is. */
@@ -111,7 +113,9 @@ internal fun localArtistUiState(
     d: com.ikko.aura.reco.authority.Discography?,
     extra: List<Album>,
     /** What MusicBrainz lists of the artist's appearances (null: not known yet, or not known to it): sorts « Apparaît sur ». */
-    appearances: List<com.ikko.aura.data.musicbrainz.MusicBrainzAppearance>? = null,
+    appearances: com.ikko.aura.reco.authority.AppearanceList? = null,
+    /** False for a first frame worked out at once, on the main thread: « Apparaît sur » reads every song of the library. */
+    withAppearances: Boolean = true,
 ): ArtistUiState {
     val artistTracks = tracks.filter { it.artistId == artistId }
     // A year the files do not give is the discography's.
@@ -124,6 +128,6 @@ internal fun localArtistUiState(
         albums = full,
         singles = small,
         tracks = artistTracks,
-        appearsOn = localAppearances(name, artistId, tracks, albums, appearances),
+        appearsOn = if (withAppearances) localAppearances(name, artistId, tracks, albums, appearances?.kept, appearances?.rejected.orEmpty()) else emptyList(),
     )
 }

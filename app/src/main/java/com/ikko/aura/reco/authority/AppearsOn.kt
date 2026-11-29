@@ -11,17 +11,30 @@ object AppearsOn {
      * Whether [artist] is one of the artists [credit] names. Exactly, name for name: an alias match ("ariana" for "ariana grande", as
      * [ArtistNames.compatible] allows) would put a namesake's features on the page.
      */
-    fun credits(artist: String, credit: String): Boolean {
-        val mine = ArtistNames.split(artist).toSet()
-        return mine.isNotEmpty() && ArtistNames.split(credit).any { it in mine }
+    fun credits(artist: String, credit: String): Boolean = names(artist, ArtistNames.split(credit))
+
+    /**
+     * Whether [credited] (keys, in order) names [artist]. A name that holds a separator itself ("Tyler, The Creator", "Earth, Wind & Fire")
+     * splits into several keys: all of them must follow one another in the credits, or "Fire" alone would be taken for the band.
+     */
+    private fun names(artist: String, credited: List<String>): Boolean {
+        val mine = ArtistNames.split(artist)
+        if (mine.isEmpty()) return false
+        if (mine.size == 1) return mine[0] in credited
+        return java.util.Collections.indexOfSubList(credited, mine) >= 0 || ArtistNames.key(artist) in credited
     }
 
     /** Whether a song credits [artist]: by its artist field, or by the "feat." of its title (where an album's page often writes it). */
     fun creditsSong(artist: String, songArtist: String, songTitle: String): Boolean {
         if (credits(artist, songArtist)) return true
-        val mine = ArtistNames.split(artist).toSet()
-        return mine.isNotEmpty() && ArtistNames.featuredIn(songTitle).any { it in mine }
+        // Most titles credit nobody: the regular expression of the "feat." is only run on those that could (a library is read whole).
+        val low = songTitle.lowercase()
+        if (TITLE_CREDIT_HINTS.none { low.contains(it) }) return false
+        return names(artist, ArtistNames.featuredIn(songTitle))
     }
+
+    /** What a title that credits someone holds ("feat.", "ft.", "featuring", "with", "avec"). */
+    private val TITLE_CREDIT_HINTS = listOf("feat", "ft", "with", "avec")
 
     /** Whether an album credited to [albumArtist] is someone else's: [artist] is not one of its credits (an album "A & B" is B's too). */
     fun isOtherArtist(artist: String, albumArtist: String): Boolean = !credits(artist, albumArtist)

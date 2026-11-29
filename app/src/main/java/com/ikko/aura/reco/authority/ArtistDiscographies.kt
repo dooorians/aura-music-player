@@ -27,6 +27,13 @@ enum class ReleaseType { ALBUM, SINGLE, EP }
 class Release(val title: String, val type: ReleaseType, val year: Int, val cover: String?)
 
 /** What an artist really released, by title: Deezer's and MusicBrainz's lists for the artist that Last.fm, Deezer and MusicBrainz agree on. */
+/**
+ * What MusicBrainz says of the releases of others an artist appears on: those « Apparaît sur » keeps ([kept]), and the titles (as
+ * [TrackIdentity.titleKey]) of those it files as what the section leaves out ([rejected]: commercial compilations, DJ mixes), so that the
+ * same album found elsewhere goes too.
+ */
+class AppearanceList(val kept: List<com.ikko.aura.data.musicbrainz.MusicBrainzAppearance>, val rejected: Set<String>)
+
 class Discography(val artist: DisambiguatedArtist, val releases: List<Release>) {
     private val byKey: Map<String, Release> = LinkedHashMap<String, Release>().also { m ->
         releases.forEach { r ->
@@ -90,11 +97,13 @@ class ArtistDiscographies @Inject constructor(
      * The release groups of other artists [name] appears on, as « Apparaît sur » keeps them (albums, EPs, singles, soundtracks; no
      * commercial compilation, no DJ mix). Null when the artist is not known to MusicBrainz: the page then sorts by titles alone.
      */
-    suspend fun appearances(name: String): List<com.ikko.aura.data.musicbrainz.MusicBrainzAppearance>? {
+    suspend fun appearances(name: String): AppearanceList? {
         val mbid = of(name)?.artist?.mbid?.takeIf { it.isNotBlank() } ?: return null
-        return mb.getArtistAppearances(mbid).filter {
-            AppearsOn.keepsByTypes(it.primaryType, it.secondaryTypes) && AppearsOn.isOtherArtist(name, it.artist)
-        }
+        val (kept, out) = mb.getArtistAppearances(mbid)
+            .filter { AppearsOn.isOtherArtist(name, it.artist) }
+            .partition { AppearsOn.keepsByTypes(it.primaryType, it.secondaryTypes) }
+        val keptTitles = kept.mapTo(HashSet()) { TrackIdentity.titleKey(it.title) }
+        return AppearanceList(kept, out.mapTo(HashSet()) { TrackIdentity.titleKey(it.title) } - keptTitles)
     }
 
     /** Starts the lookup of an artist's discography at once, in the background: what a page checks its findings against is ready when it needs it. */

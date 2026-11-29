@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -150,22 +151,39 @@ class OnlineArtistPage(
                     }.awaitAll().filterNotNull()
                 }
             }
-            fun publish(sorted: Pair<List<YtmAlbumRef>, Map<String, Int>>) {
-                _state.update { it.copy(appearsOn = sorted.first, appearsYears = sorted.second) }
+            // None of the page's own albums, whichever way it came (the artist's own album of the same name).
+            fun publish(sorted: Pair<List<YtmAlbumRef>, Map<String, Int>>, done: Boolean) {
+                _state.update { s ->
+                    val own = s.albums.mapTo(HashSet()) { it.id }
+                    s.copy(appearsOn = sorted.first.filter { it.id !in own }, appearsYears = sorted.second, appearsDone = done)
+                }
             }
-            publish(sortAppearances(verified, null) { null })
-            val mb = runCatching { discographies.appearances(name) }.getOrNull() ?: return@launch
-            var searches = 0
+            publish(sortAppearances(verified, null) { null }, done = false)
+            val mb = runCatching { discographies.appearances(name) }.getOrNull()
+            ensureActive()
+            if (mb == null) {
+                _state.update { it.copy(appearsDone = true) }
+                return@launch
+            }
+            // What MusicBrainz lists that no checked album is: among the candidates, or else looked for on the source, one search at a
+            // time and a bounded number of them (each blocks: leaving the page stops them between two).
             fun sameTitle(ref: YtmAlbumRef, a: com.ikko.aura.data.musicbrainz.MusicBrainzAppearance) =
                 com.ikko.aura.reco.TrackIdentity.titleKey(ref.title) == com.ikko.aura.reco.TrackIdentity.titleKey(a.title)
-            publish(sortAppearances(verified, mb) { a ->
-                // An album's page on the source credits only its main artist, so a candidate rarely proves itself: MusicBrainz listing
-                // it is what does. What it lists that no candidate is, is looked for on the source, a bounded number of times.
-                candidates.firstOrNull { sameTitle(it, a) } ?: run {
-                    if (searches++ >= MAX_APPEARANCE_SEARCHES) return@run null
-                    runCatching { client.searchAlbums("${a.title} ${a.artist}") }.getOrDefault(emptyList()).firstOrNull { sameTitle(it, a) }
-                }
-            })
+            val found = HashMap<String, YtmAlbumRef>()
+            var searches = 0
+            for (a in mb.kept) {
+                if (verified.any { sameTitle(it, a) }) continue
+                ensureActive()
+                val hit = candidates.firstOrNull { sameTitle(it, a) } ?: if (searches++ < MAX_APPEARANCE_SEARCHES) {
+                    val own = _state.value.albums.mapTo(HashSet()) { it.id }
+                    pickSearchHit(runCatching { client.searchAlbums("${a.title} ${a.artist}") }.getOrDefault(emptyList()), a, name, own)
+                } else null
+                if (hit != null) found[a.releaseGroupId] = hit
+            }
+            ensureActive()
+            // An album's page on the source credits only its main artist, so a candidate rarely proves itself: MusicBrainz listing it
+            // is what does; what it files as a commercial compilation goes, wherever it was found.
+            publish(sortAppearances(verified, mb.kept, mb.rejected) { found[it.releaseGroupId] }, done = true)
         }
     }
 
@@ -216,8 +234,12 @@ class OnlineArtistPage(
     fun start() {
         if (started) return
         started = true
-        // Already loaded in this run: it is shown as it was, nothing is fetched again.
-        if (cached != null) return
+        // Already loaded in this run: it is shown as it was, nothing is fetched again; but for « Apparaît sur » when the page was left
+        // before it was found.
+        if (cached != null) {
+            if (!cached.appearsDone) findAppearances()
+            return
+        }
         load()
     }
 
