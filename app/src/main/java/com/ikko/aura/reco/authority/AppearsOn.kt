@@ -16,6 +16,13 @@ object AppearsOn {
         return mine.isNotEmpty() && ArtistNames.split(credit).any { it in mine }
     }
 
+    /** Whether a song credits [artist]: by its artist field, or by the "feat." of its title (where an album's page often writes it). */
+    fun creditsSong(artist: String, songArtist: String, songTitle: String): Boolean {
+        if (credits(artist, songArtist)) return true
+        val mine = ArtistNames.split(artist).toSet()
+        return mine.isNotEmpty() && ArtistNames.featuredIn(songTitle).any { it in mine }
+    }
+
     /** Whether an album credited to [albumArtist] is someone else's: [artist] is not one of its credits (an album "A & B" is B's too). */
     fun isOtherArtist(artist: String, albumArtist: String): Boolean = !credits(artist, albumArtist)
 

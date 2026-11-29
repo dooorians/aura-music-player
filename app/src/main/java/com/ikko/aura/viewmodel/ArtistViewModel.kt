@@ -34,6 +34,8 @@ data class ArtistUiState(
     val subtitleOf: Map<String, String> = emptyMap(),
     /** The artists close to this one (an artist of a source only): their names and pictures. */
     val similar: List<SimilarArtist> = emptyList(),
+    /** « Apparaît sur »: other artists' albums the artist is credited on, and soundtracks, the most recent first. */
+    val appearsOn: List<Album> = emptyList(),
 )
 
 /** An artist close to the one a page is about: [pictureUrl] is theirs, when the catalogue has one. */

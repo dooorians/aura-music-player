@@ -116,6 +116,7 @@ class OnlineArtistPage(
             // Close artists may already have come in (they are asked for as the page begins): the page does not drop them.
             similar = _state.value.similar,
         )
+        findAppearances()
         scope.launch(Dispatchers.IO) {
             val page = runCatching { discographies.verify(name, mine, theirAlbums) }.getOrNull()
             if (page == null) {
@@ -125,6 +126,42 @@ class OnlineArtistPage(
             _state.update { it.copy(tracks = page.tracks, albums = page.albums, types = page.types, years = page.years) }
             completeLater(page.albums)
             findAlbums(page.tracks, page.albums)
+        }
+    }
+
+    /**
+     * « Apparaît sur »: the albums of others the album search answered with (the page keeps only the artist's own), opened to check that
+     * a song credits the artist, shown at once; then sorted and completed by MusicBrainz when it knows the artist (see [sortAppearances]).
+     */
+    private fun findAppearances() {
+        scope.launch(Dispatchers.IO) {
+            val candidates = runCatching { client.searchAlbums(name) }.getOrDefault(emptyList())
+                .filter { com.ikko.aura.reco.authority.AppearsOn.isOtherArtist(name, it.artist.removeSuffix(" - Topic")) }
+                .distinctBy { it.id }
+                .take(MAX_APPEARANCE_CANDIDATES)
+            // A few at a time: twenty albums asked of the source at once would hold the rest of the page's requests up.
+            val verified = candidates.chunked(5).flatMap { group ->
+                coroutineScope {
+                    group.map { ref ->
+                        async {
+                            val songs = runCatching { client.album(ref.id).songs }.getOrDefault(emptyList())
+                            ref.takeIf { songs.any { s -> com.ikko.aura.reco.authority.AppearsOn.creditsSong(name, s.artist, s.title) } }
+                        }
+                    }.awaitAll().filterNotNull()
+                }
+            }
+            fun publish(sorted: Pair<List<YtmAlbumRef>, Map<String, Int>>) {
+                _state.update { it.copy(appearsOn = sorted.first, appearsYears = sorted.second) }
+            }
+            publish(sortAppearances(verified, null) { null })
+            val mb = runCatching { discographies.appearances(name) }.getOrNull() ?: return@launch
+            var searches = 0
+            publish(sortAppearances(verified, mb) { a ->
+                // What MusicBrainz alone lists is looked for on the source, a bounded number of times.
+                if (searches++ >= MAX_APPEARANCE_SEARCHES) return@sortAppearances null
+                runCatching { client.searchAlbums("${a.title} ${a.artist}") }.getOrDefault(emptyList())
+                    .firstOrNull { com.ikko.aura.reco.TrackIdentity.titleKey(it.title) == com.ikko.aura.reco.TrackIdentity.titleKey(a.title) }
+            })
         }
     }
 
@@ -210,6 +247,10 @@ class OnlineArtistPage(
     }
 
     private companion object {
+        /** At most this many albums of others are opened to check they credit the artist. */
+        const val MAX_APPEARANCE_CANDIDATES = 20
+        /** At most this many searches for what MusicBrainz alone lists. */
+        const val MAX_APPEARANCE_SEARCHES = 15
         val ASIDE = Regex("\\s*[(\\[].*?[)\\]]")
         val AFTER_DASH = Regex("\\s+-\\s+.*$")
     }

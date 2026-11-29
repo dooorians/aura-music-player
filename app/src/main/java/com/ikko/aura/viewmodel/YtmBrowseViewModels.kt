@@ -60,6 +60,10 @@ data class YtmArtistState(
     val subtitleOf: Map<String, String> = emptyMap(),
     /** Artists close to this one, the closest first. */
     val similar: List<SimilarArtist> = emptyList(),
+    /** « Apparaît sur »: other artists' albums the artist is credited on, and soundtracks (see [sortAppearances]). */
+    val appearsOn: List<YtmAlbumRef> = emptyList(),
+    /** The year each album of [appearsOn] came out, by its id, when MusicBrainz says. */
+    val appearsYears: Map<String, Int> = emptyMap(),
 )
 
 /** What an album's page opens on, decided from the one read of what the device has of the album. */
@@ -252,5 +256,6 @@ internal fun artistUiStateOf(s: YtmArtistState): ArtistUiState {
     val (small, full) = s.albums.partition { s.types[it.id].let { t -> t == com.ikko.aura.reco.authority.ReleaseType.SINGLE || t == com.ikko.aura.reco.authority.ReleaseType.EP } }
     // The most recent first; the ones with no year known after those that have one.
     fun newestFirst(list: List<YtmAlbumRef>) = list.map(::albumOf).sortedByDescending { it.year }
-    return ArtistUiState(name = s.name, albums = newestFirst(full), singles = newestFirst(small), tracks = s.tracks, albumOf = s.albumOf, subtitleOf = s.subtitleOf, similar = s.similar)
+    val appears = s.appearsOn.map { ref -> albumOf(ref).copy(year = s.appearsYears[ref.id] ?: 0) }.sortedByDescending { it.year }
+    return ArtistUiState(name = s.name, albums = newestFirst(full), singles = newestFirst(small), tracks = s.tracks, albumOf = s.albumOf, subtitleOf = s.subtitleOf, similar = s.similar, appearsOn = appears)
 }

@@ -7,6 +7,12 @@ import org.junit.Test
 class AppearsOnTest {
     @Test fun creditedOnAFeature() = assertTrue(AppearsOn.credits("Rina Sawayama", "Charli xcx feat. Rina Sawayama"))
 
+    @Test fun creditedInTheSongTitle() {
+        assertTrue(AppearsOn.creditsSong("Rina Sawayama", "Charli xcx", "Beg For You (feat. Rina Sawayama)"))
+        assertTrue(AppearsOn.creditsSong("Rina Sawayama", "Rina Sawayama", "Eye For An Eye"))
+        assertFalse(AppearsOn.creditsSong("Rina Sawayama", "Charli xcx", "Club classics"))
+    }
+
     @Test fun notANamesake() = assertFalse(AppearsOn.credits("Ariana", "Someone feat. Ariana Grande"))
 
     @Test fun anotherArtistsAlbum() = assertTrue(AppearsOn.isOtherArtist("Rina Sawayama", "Charli xcx"))
