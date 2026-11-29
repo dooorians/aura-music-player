@@ -122,7 +122,7 @@ fun ActionBar(
                 label = "source-or-check",
             ) { isCheck ->
                 if (isCheck && check != null) check()
-                else SourceSwitch(online, onSource, onlineAvailable, localAvailable, colors.primaryFill, colors.primaryInk)
+                else SourceSwitch(online, onSource, onlineAvailable, localAvailable)
             }
             if (favorite != null) GlassCircle(onFavorite) {
                 FillableIcon(
@@ -244,99 +244,23 @@ fun GlassCircle(onClick: () -> Unit, content: @Composable () -> Unit) {
     ) { content() }
 }
 
+/** En ligne / Local: the app's segmented switch (see [GlassSegmentedSwitch]), at the buttons' height; a side with nothing to show is dimmed. */
 @Composable
 private fun SourceSwitch(
     online: Boolean,
     onSource: (Boolean) -> Unit,
     onlineAvailable: Boolean,
     localAvailable: Boolean,
-    activeFill: Color,
-    activeInk: Color,
 ) {
     val u = designUnit()
-    // One pill for the active side, that slides from a segment to the other (and not a fill that fades out of one and into the
-    // other). Where each segment is, relative to the switch, is measured as they are laid out.
-    var origin by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    var onlineX by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    var onlineW by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    var localX by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    var localW by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    val pillX = remember { androidx.compose.animation.core.Animatable(0f) }
-    val pillW = remember { androidx.compose.animation.core.Animatable(0f) }
-    val placed = remember { BooleanArray(1) }
-    androidx.compose.runtime.LaunchedEffect(online, onlineX, onlineW, localX, localW) {
-        if (onlineW <= 0f || localW <= 0f) return@LaunchedEffect
-        val x = if (online) onlineX else localX
-        val w = if (online) onlineW else localW
-        if (!placed[0]) {
-            // First time: it is already where it belongs.
-            pillX.snapTo(x); pillW.snapTo(w); placed[0] = true
-        } else {
-            val spec = androidx.compose.animation.core.tween<Float>(170, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-            kotlinx.coroutines.coroutineScope {
-                launch { pillX.animateTo(x, spec) }
-                launch { pillW.animateTo(w, spec) }
-            }
-        }
-    }
-    Box(
-        modifier = Modifier
-            .height(u * BUTTON_U * LocalButtonScale.current)
-            .wispGlass(CircleShape)
-            .clip(CircleShape)
-            .onGloballyPositioned { origin = it.positionInRoot().x },
-    ) {
-        val pillHeight = u * (BUTTON_U * LocalButtonScale.current - 14f)
-        // Always there, sized and placed while laying out from the slide's values (read there, the slide lays it out again and recomposes
-        // nothing); not placed while it has no width yet.
-        Box(
-            Modifier
-                .layout { measurable, _ ->
-                    val w = pillW.value
-                    val width = (w / density).dp.roundToPx().coerceAtLeast(0)
-                    val height = pillHeight.roundToPx()
-                    val placeable = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(width, height))
-                    layout(width, height) {
-                        if (w > 0f) placeable.place(pillX.value.roundToInt(), (u * 7f).roundToPx())
-                    }
-                }
-                .clip(CircleShape)
-                .background(activeFill),
-        )
-        Row(
-            modifier = Modifier.height(u * BUTTON_U * LocalButtonScale.current).padding(u * 7f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Segment(
-                "En ligne", selected = online, enabled = onlineAvailable, ink = activeInk,
-                modifier = Modifier.onGloballyPositioned { onlineX = it.positionInRoot().x - origin; onlineW = it.size.width.toFloat() },
-            ) { onSource(true) }
-            Segment(
-                "Local", selected = !online, enabled = localAvailable, ink = activeInk,
-                modifier = Modifier.onGloballyPositioned { localX = it.positionInRoot().x - origin; localW = it.size.width.toFloat() },
-            ) { onSource(false) }
-        }
-    }
+    GlassSegmentedSwitch(
+        labels = SOURCE_LABELS,
+        selected = if (online) 0 else 1,
+        onSelect = { onSource(it == 0) },
+        height = u * BUTTON_U * LocalButtonScale.current,
+        enabled = { if (it == 0) onlineAvailable else localAvailable },
+        equalWidths = false,
+    )
 }
 
-@Composable
-private fun Segment(label: String, selected: Boolean, enabled: Boolean, ink: Color, modifier: Modifier, onClick: () -> Unit) {
-    val u = designUnit()
-    val unselected = com.ikko.aura.ui.theme.vibrantSubtitle(Color.White.copy(alpha = 0.78f))
-    val text by animateColorAsState(
-        targetValue = if (selected) ink else unselected,
-        animationSpec = androidx.compose.animation.core.tween(170, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
-        label = "segment-ink",
-    )
-    Box(
-        modifier = modifier
-            .height(u * (BUTTON_U * LocalButtonScale.current - 14f))
-            .clip(CircleShape)
-            .alpha(if (enabled) 1f else 0.3f)
-            .clickable(enabled = enabled && !selected, onClick = onClick)
-            .padding(horizontal = u * 30f),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(text = label, color = text, fontSize = designSp(34f), fontWeight = FontWeight.SemiBold, maxLines = 1)
-    }
-}
+private val SOURCE_LABELS = listOf("En ligne", "Local")
