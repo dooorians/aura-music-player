@@ -168,6 +168,10 @@ fun GlassPlayerPill(
 
     var haloCenter by remember { mutableStateOf(Offset.Unspecified) }
     val halo = remember { Animatable(1f) }
+    // The press of every glass control of the app (the buttons, the search bar): it swells and lights up under the finger, leans and
+    // stretches towards a finger that drags it, and springs back when let go.
+    val jelly = rememberWispJelly()
+    var dragging by remember { mutableStateOf(false) }
     val scale = remember { Animatable(1f) }
     var touchPivot by remember { mutableStateOf(TransformOrigin.Center) }
     var pressAnimJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -186,18 +190,8 @@ fun GlassPlayerPill(
     )
     // White, whatever the cover: the pill's glyphs and text do not take the playing track's colour.
     val accent = Color.White
-    LiquidGlassPanel(
-        shape = PillShape,
-        tint = PillGlassTint,
-        tintAlpha = PILL_GLASS_ALPHA,
-        blurRadiusDp = PILL_BLUR_DP,
-        dropShadow = false,
-        edge = false,
-        // No lens: it bent the pill's whole body into a grey oval on its right, as it did on the small button.
-        lensScale = 0f,
-        vibrant = false,
-        // The glass of the buttons and of the rest of the app's glass elements, over the page behind it.
-        buttonGlass = true,
+    // The app's glass (wispGlass), with its press (the jelly): the same as the buttons and the search bar.
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(PILL_HEIGHT)
@@ -209,6 +203,7 @@ fun GlassPlayerPill(
                 scaleY = s * (1f - PageMotionSpec.PLAYER_STRETCH_Y * w)
                 transformOrigin = touchPivot
             }
+            .wispGlass(PillShape, jelly = jelly)
             .clip(PillShape)
             .sheen(
                 // The light slides across as the pages travel between two neighbours: 0 at one, 1 at the other.
@@ -305,21 +300,13 @@ fun GlassPlayerPill(
                                             }
                                         }
                                     } else null
-                                    val spread = scope.launch {
-                                        halo.snapTo(0f)
-                                        halo.animateTo(1f, tween(HALO_MS, easing = LinearOutSlowInEasing))
-                                    }
-                                    pressAnimJob?.cancel()
-                                    pressAnimJob = scope.launch {
-                                        scale.animateTo(
-                                            targetValue = PRESSED_SCALE,
-                                            animationSpec = spring(
-                                                dampingRatio = 0.82f, // Apple interactive soft cushion
-                                                stiffness = 160f,
-                                            ),
-                                        )
-                                    }
+                                    // The glass's own press (the jelly) in place of the pill's former shrink and halo: one press, as on
+                                    // every glass control.
+                                    jelly.down(offset)
+                                    val spread = scope.launch { }
                                     val released = tryAwaitRelease()
+                                    // Let go here, or (the finger went on into a swipe) by the swipe when it ends.
+                                    if (released || !dragging) jelly.release()
                                     prewarm?.cancel()
                                     scope.launch { playHalo.animateTo(0f, tween(HALO_FADE_MS)) }
                                     scope.launch { nextHalo.animateTo(0f, tween(HALO_FADE_MS)) }
@@ -381,8 +368,10 @@ fun GlassPlayerPill(
                             var pulling = false
                             val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                             detectDragGestures(
-                                onDragStart = { dx = 0f; dy = 0f; vertical = null; pulling = false; tracker.resetTracking() },
+                                onDragStart = { dx = 0f; dy = 0f; vertical = null; pulling = false; tracker.resetTracking(); dragging = true },
                                 onDragEnd = {
+                                    dragging = false
+                                    jelly.release()
                                     val wasPrewarmed = prewarmed
                                     prewarmed = false
                                     if (pulling) {
@@ -402,6 +391,8 @@ fun GlassPlayerPill(
                                     }
                                 },
                                 onDragCancel = {
+                                    dragging = false
+                                    jelly.release()
                                     if (pulling) { pulling = false; onOpenDragEnd(false, 0f) }
                                     if (prewarmed) { prewarmed = false; onPrewarmCancel() }
                                 },
@@ -409,6 +400,8 @@ fun GlassPlayerPill(
                                 dx += drag.x
                                 dy += drag.y
                                 tracker.addPointerInputChange(change)
+                                // The glass leans and stretches towards the finger, whichever way it goes.
+                                jelly.move(change.position)
                                 if (vertical == null && hypot(dx, dy) > slop) vertical = abs(dy) > abs(dx)
                                 if (vertical == true && dy < 0f) {
                                     if (!pulling) {
