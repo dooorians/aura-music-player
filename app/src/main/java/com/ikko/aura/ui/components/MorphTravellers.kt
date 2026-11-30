@@ -79,6 +79,13 @@ fun MorphTravellers(track: Track, isPlaying: Boolean, credits: List<String>?) {
     val density = LocalDensity.current
     val title = TrackCredits.cleanTitle(track.title)
     val line = TrackCredits.libraryLine(track.title, track.artist, credits)
+    // Match GlassPlayerPill and NowPlayingScreen vibrant ink pixel-for-pixel so handover has zero color shift.
+    val pillInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(
+        com.ikko.aura.ui.theme.LocalNowPlayingTheme.current,
+        waiting = false,
+    )
+    val inkTitle = pillInk.title
+    val inkSubtitle = pillInk.subtitle
     // Exact typographic ratios between GlassPlayerPill (17sp / 14sp) and NowPlayingScreen HeroPanel (designSp 60 / 42).
     val playerTitleSp = designSp(60f)
     val playerArtistSp = designSp(42f)
@@ -132,16 +139,16 @@ fun MorphTravellers(track: Track, isPlaying: Boolean, credits: List<String>?) {
     ) {
         ArtTraveller(card, track)
         Traveller(card, MorphAnchor.TITLE, isText = true, textEndScale = titleEndScale) {
-            Text(title, style = LibraryTypography.PlayerTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Clip)
+            Text(title, style = LibraryTypography.PlayerTitle, color = inkTitle, maxLines = 1, overflow = TextOverflow.Clip)
         }
         Traveller(card, MorphAnchor.ARTIST, isText = true, textEndScale = artistEndScale) {
-            Text(line, style = LibraryTypography.PlayerArtist, color = Color.White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Clip)
+            Text(line, style = LibraryTypography.PlayerArtist, color = inkSubtitle, maxLines = 1, overflow = TextOverflow.Clip)
         }
         Traveller(card, MorphAnchor.PLAY) {
-            Icon(if (isPlaying) CupertinoIcons.Pause else CupertinoIcons.Play, contentDescription = null, tint = Color.White, modifier = Modifier.fillMaxSize())
+            Icon(if (isPlaying) CupertinoIcons.Pause else CupertinoIcons.Play, contentDescription = null, tint = inkTitle, modifier = Modifier.fillMaxSize())
         }
         Traveller(card, MorphAnchor.NEXT) {
-            SkipGlyph(forward = true, color = Color.White, progress = { 1f }, modifier = Modifier.fillMaxSize())
+            SkipGlyph(forward = true, color = inkTitle, progress = { 1f }, modifier = Modifier.fillMaxSize())
         }
     }
 }

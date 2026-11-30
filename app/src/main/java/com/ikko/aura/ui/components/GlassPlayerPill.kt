@@ -190,8 +190,21 @@ fun GlassPlayerPill(
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 540f),
         label = "pill-play-morph",
     )
-    // White, whatever the cover: the pill's glyphs and text do not take the playing track's colour.
-    val accent = Color.White
+    // Match the full-screen player's vibrant ink (title & buttons = ink.title, artist = ink.subtitle) from the playing track.
+    val pillInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(
+        com.ikko.aura.ui.theme.LocalNowPlayingTheme.current,
+        waiting = false,
+    )
+    val accent by androidx.compose.animation.animateColorAsState(
+        targetValue = pillInk.title,
+        animationSpec = tween(220),
+        label = "pill-ink-title",
+    )
+    val subtitleColor by androidx.compose.animation.animateColorAsState(
+        targetValue = pillInk.subtitle,
+        animationSpec = tween(220),
+        label = "pill-ink-subtitle",
+    )
     // The app's glass (wispGlass), with its press (the jelly): the same as the buttons and the search bar.
     Box(
         modifier = modifier
@@ -468,7 +481,7 @@ fun GlassPlayerPill(
                     Text(
                         text = shownArtistLine,
                         style = LibraryTypography.PlayerArtist,
-                        color = accent.copy(alpha = 0.72f),
+                        color = subtitleColor,
                         maxLines = 1,
                         overflow = TextOverflow.Clip,
                         textAlign = TextAlign.Start,
