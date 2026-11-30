@@ -74,16 +74,19 @@ private val PillArtShape = RoundedCornerShape(12.dp)
  * inside the landing bounce instead of popping abruptly.
  */
 @Composable
-fun MorphTravellers(track: Track, isPlaying: Boolean, credits: List<String>?) {
+fun MorphTravellers(
+    track: Track,
+    isPlaying: Boolean,
+    credits: List<String>?,
+    albumTheme: AlbumTheme = com.ikko.aura.ui.theme.LocalNowPlayingTheme.current.value,
+) {
     val card = LocalSheetCard.current
     val density = LocalDensity.current
     val title = TrackCredits.cleanTitle(track.title)
     val line = TrackCredits.libraryLine(track.title, track.artist, credits)
-    // Match GlassPlayerPill and NowPlayingScreen vibrant ink pixel-for-pixel so handover has zero color shift.
-    val pillInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(
-        com.ikko.aura.ui.theme.LocalNowPlayingTheme.current,
-        waiting = false,
-    )
+    // Match GlassPlayerPill and NowPlayingScreen vibrant ink immediately (undebounced) so handover has zero color shift.
+    val liveThemeState = androidx.compose.runtime.remember(albumTheme) { androidx.compose.runtime.mutableStateOf<AlbumTheme?>(albumTheme) }
+    val pillInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(liveThemeState, waiting = false)
     val inkTitle = pillInk.title
     val inkSubtitle = pillInk.subtitle
     // Exact typographic ratios between GlassPlayerPill (17sp / 14sp) and NowPlayingScreen HeroPanel (designSp 60 / 42).

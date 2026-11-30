@@ -140,6 +140,7 @@ fun GlassPlayerPill(
     track: Track,
     queueIndex: Int,
     isPlaying: Boolean,
+    albumTheme: AlbumTheme = com.ikko.aura.ui.theme.LocalNowPlayingTheme.current.value,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
@@ -190,21 +191,11 @@ fun GlassPlayerPill(
         animationSpec = spring(dampingRatio = 0.82f, stiffness = 540f),
         label = "pill-play-morph",
     )
-    // Match the full-screen player's vibrant ink (title & buttons = ink.title, artist = ink.subtitle) from the playing track.
-    val pillInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(
-        com.ikko.aura.ui.theme.LocalNowPlayingTheme.current,
-        waiting = false,
-    )
-    val accent by androidx.compose.animation.animateColorAsState(
-        targetValue = pillInk.title,
-        animationSpec = tween(220),
-        label = "pill-ink-title",
-    )
-    val subtitleColor by androidx.compose.animation.animateColorAsState(
-        targetValue = pillInk.subtitle,
-        animationSpec = tween(220),
-        label = "pill-ink-subtitle",
-    )
+    // Match the full-screen player's vibrant ink immediately (0 ms delay, zero color-fade lag) from the playing track's theme.
+    val liveThemeState = remember(albumTheme) { mutableStateOf<AlbumTheme?>(albumTheme) }
+    val pillInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(liveThemeState, waiting = false)
+    val accent = pillInk.title
+    val subtitleColor = pillInk.subtitle
     // The app's glass (wispGlass), with its press (the jelly): the same as the buttons and the search bar.
     Box(
         modifier = modifier

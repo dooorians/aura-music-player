@@ -1937,11 +1937,13 @@ fun MainLayout() {
                     // stays idle at alpha = 0f in graphicsLayer when the player is closed or settled.
                     val travelTrack by playerViewModel.currentTrack.collectAsStateWithLifecycle()
                     val travelPlayback by playerViewModel.playback.collectAsStateWithLifecycle()
+                    val travelLook by playerViewModel.look.collectAsStateWithLifecycle()
                     travelTrack?.let { t ->
                         com.ikko.aura.ui.components.MorphTravellers(
                             track = t,
                             isPlaying = travelPlayback.isPlaying,
                             credits = com.ikko.aura.ui.components.rememberCredits(t),
+                            albumTheme = travelLook.albumTheme,
                         )
                     }
                 }
@@ -2101,6 +2103,8 @@ private fun PlayerPillHost(
     val track = currentTrack ?: return
     val queueState by playerViewModel.queueState.collectAsStateWithLifecycle()
     val playback by playerViewModel.playback.collectAsStateWithLifecycle()
+    // Direct undebounced theme from PlayerViewModel.look so track-change ink updates on frame 0 (matching NowPlayingScreen).
+    val playerLook by playerViewModel.look.collectAsStateWithLifecycle()
 
     if (glass) {
         // The same slot as the docked bar (so the card's top edge and the pastille rise together as before), with the
@@ -2121,6 +2125,7 @@ private fun PlayerPillHost(
                     track = track,
                     queueIndex = queueState.index,
                     isPlaying = playback.isPlaying,
+                    albumTheme = playerLook.albumTheme,
                     onTogglePlay = playerViewModel::togglePlayPause,
                     onNext = playerViewModel::skipNext,
                     onPrevious = playerViewModel::skipPrevious,
