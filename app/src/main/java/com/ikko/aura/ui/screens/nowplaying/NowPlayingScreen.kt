@@ -1420,14 +1420,20 @@ private fun bakeGround(art: android.graphics.Bitmap?, cover: android.graphics.Bi
             qCanvas.restore()
         }
 
-        // Three progressive pop-up-menu frost stages (gentle -> medium -> full ~28 dp FrostStill).
-        val frost1 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 4.5f * u, saturation = 1.35f)
-        val frost2 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 11.0f * u, saturation = 1.65f)
-        val frost3 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 18.5f * u, saturation = 1.80f)
+        // Four progressive pop-up-menu frost stages (whisper -> light -> medium -> full ~28 dp FrostStill)
+        // with wide overlapping ramps starting lower on the cover (around ~56%, right above the title)
+        // so the artwork stays crisp across the top/middle and melts ultra-progressively into frosted glass.
+        val frost1 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 2.0f * u, saturation = 1.12f)
+        val frost2 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 5.2f * u, saturation = 1.32f)
+        val frost3 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 10.8f * u, saturation = 1.56f)
+        val frost4 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 18.5f * u, saturation = 1.80f)
         qSource.recycle()
 
         fun drawMaskedLayer(bitmap: android.graphics.Bitmap, srcRect: android.graphics.Rect?, dstRect: android.graphics.RectF, fadeStartY: Float, fadeEndY: Float) {
-            val layer = canvas.saveLayer(0f, 0f, w.toFloat(), fadeEndY.coerceAtMost(h.toFloat()), null)
+            // Cover the full bitmap height with TileMode.CLAMP so every pixel past fadeEndY is cleanly
+            // cleared to 0 alpha (never leaving a 1 px horizontal seam at any layer boundary).
+            val fullH = h.toFloat()
+            val layer = canvas.saveLayer(0f, 0f, w.toFloat(), fullH, null)
             canvas.drawBitmap(bitmap, srcRect, dstRect, smooth)
             val mask = android.graphics.Paint().apply {
                 xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
@@ -1435,50 +1441,54 @@ private fun bakeGround(art: android.graphics.Bitmap?, cover: android.graphics.Bi
                     0f, fadeStartY, 0f, fadeEndY,
                     intArrayOf(
                         -1,
-                        0xE6FFFFFF.toInt(),
-                        0xB8FFFFFF.toInt(),
-                        0x7AFFFFFF,
-                        0x3CFFFFFF,
-                        0x12FFFFFF,
+                        0xEEFFFFFF.toInt(),
+                        0xCCFFFFFF.toInt(),
+                        0x99FFFFFF.toInt(),
+                        0x60FFFFFF,
+                        0x2EFFFFFF,
+                        0x0DFFFFFF,
                         0x00FFFFFF,
                     ),
-                    floatArrayOf(0f, 0.16f, 0.34f, 0.54f, 0.74f, 0.90f, 1f),
+                    floatArrayOf(0f, 0.14f, 0.30f, 0.48f, 0.66f, 0.82f, 0.93f, 1f),
                     android.graphics.Shader.TileMode.CLAMP,
                 )
             }
-            canvas.drawRect(0f, 0f, w.toFloat(), fadeEndY.coerceAtMost(h.toFloat()), mask)
+            canvas.drawRect(0f, 0f, w.toFloat(), fullH, mask)
             canvas.restoreToCount(layer)
         }
 
         val fullDstF = android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat())
-        // Deepest pop-up frost fills the base (visible from ~70% downward to the very bottom).
-        canvas.drawBitmap(frost3, null, fullDst, smooth)
-        // Medium frost bridges mid-lower cover seamlessly into the deepest frost.
-        drawMaskedLayer(frost2, null, fullDstF, top + 0.54f * w, top + 0.88f * w)
-        // Gentle frost bridges the sharp cover into the medium frost with zero double-vision halo.
-        drawMaskedLayer(frost1, null, fullDstF, top + 0.42f * w, top + 0.68f * w)
-        // Crisp original cover across the top, easing smoothly into the gentle frost from ~36% down.
-        drawMaskedLayer(cover, src, square, top + 0.36f * w, top + 0.58f * w)
+        // Deepest pop-up frost fills the base (reaching full strength behind the progress bar & bottom controls).
+        canvas.drawBitmap(frost4, null, fullDst, smooth)
+        // Medium frost eases smoothly into the deepest frost across the title/bar zone.
+        drawMaskedLayer(frost3, null, fullDstF, top + 0.78f * w, (top + 1.06f * w).coerceAtMost(h.toFloat()))
+        // Light frost bridges whisper-soft defocus into medium frost.
+        drawMaskedLayer(frost2, null, fullDstF, top + 0.68f * w, top + 0.95f * w)
+        // Whisper-soft frost begins gently just above the title with zero visible edge.
+        drawMaskedLayer(frost1, null, fullDstF, top + 0.60f * w, top + 0.85f * w)
+        // Crisp original cover stays 100% sharp down to ~54%, then eases gradually into the whisper frost.
+        drawMaskedLayer(cover, src, square, top + 0.54f * w, top + 0.77f * w)
 
-        // Pop-up menu charcoal veil (#1C1C1E) deepening progressively across the frosted lower half.
-        // Adapts gently to the lower cover's brightness so dark/rich covers stay luminous like the pop-up
-        // menu while very bright/white covers keep crisp contrast behind the title, lyrics and controls.
-        val lowerLuma = lowerHalfLuminance(frost3)
+        // Pop-up menu charcoal veil (#1C1C1E) starting cleanly where the frost begins (~54%) and deepening
+        // toward the bottom controls. Adapts gently to bright/white covers so legibility stays crisp.
+        val lowerLuma = lowerHalfLuminance(frost4)
         val brightBoost = ((lowerLuma - 0.38f) / 0.52f).coerceIn(0f, 1f) * 0.24f
         fun charcoal(alpha: Float): Int = (((alpha + brightBoost).coerceIn(0f, 0.82f) * 255f).toInt() shl 24) or 0x001C1C1E
+        val veilStartY = top + 0.54f * w
         val veil = android.graphics.Paint().apply {
             shader = android.graphics.LinearGradient(
-                0f, top + 0.34f * w, 0f, h.toFloat(),
-                intArrayOf(0x001C1C1E, charcoal(0.14f), charcoal(0.30f), charcoal(0.46f)),
-                floatArrayOf(0f, 0.30f, 0.66f, 1f),
+                0f, veilStartY, 0f, h.toFloat(),
+                intArrayOf(0x001C1C1E, charcoal(0.10f), charcoal(0.28f), charcoal(0.46f)),
+                floatArrayOf(0f, 0.28f, 0.66f, 1f),
                 android.graphics.Shader.TileMode.CLAMP,
             )
         }
-        canvas.drawRect(0f, top + 0.34f * w, w.toFloat(), h.toFloat(), veil)
+        canvas.drawRect(0f, veilStartY, w.toFloat(), h.toFloat(), veil)
 
         frost1.recycle()
         frost2.recycle()
         frost3.recycle()
+        frost4.recycle()
     } else {
         // Fallback when a track has no artwork at all: neutral aurora + gentle dark veil.
         val aurora = stillAurora(art)
