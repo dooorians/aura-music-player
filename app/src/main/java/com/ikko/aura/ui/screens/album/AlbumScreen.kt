@@ -1093,7 +1093,13 @@ internal fun AlbumTrackRow(
             Spacer(Modifier.width(com.ikko.aura.ui.components.designUnit() * 30f))
         } else Box(modifier = Modifier.width(com.ikko.aura.ui.components.designUnit() * 56f), contentAlignment = Alignment.CenterStart) {
             if (isCurrent) {
-                PlayingBars(color = currentTint, animate = isPlaying)
+                com.ikko.aura.ui.components.LiveAudioWaveform(
+                    color = currentTint,
+                    isPlaying = isPlaying,
+                    width = 20.dp,
+                    height = 16.dp,
+                    barWidth = 2.3.dp,
+                )
             } else {
                 Text(
                     text = number.toString(),
@@ -1283,59 +1289,6 @@ internal fun AlbumDownloadChip(tracks: List<Track>, controls: StreamedAlbumContr
         )
     }
 }
-
-/**
- * Three bars, the way a "now playing" marker is drawn everywhere: moving while the music is, frozen at
- * a resting shape when it is paused.
- *
- * Driven by a coarse clock that only runs while it is moving — twenty steps a second is plenty for a
- * 16dp marker. An infinite animation here redrew the page on every frame at 90Hz for as long as a
- * track was playing, which meant the whole screen (and the mini player's blur of it) was being
- * re-rendered continuously for the sake of three small bars.
- */
-@Composable
-private fun PlayingBars(color: Color, animate: Boolean) {
-    val clock = remember { mutableFloatStateOf(0f) }
-    if (animate) {
-        LaunchedEffect(Unit) {
-            // On a timer of its own, BARS_STEP_MS apart, not on the display's frame clock: a loop on every frame
-            // redrew the page at the screen's rate (90 a second here) for three bars that look the same at 25.
-            var last = android.os.SystemClock.uptimeMillis()
-            while (true) {
-                kotlinx.coroutines.delay(BARS_STEP_MS)
-                val now = android.os.SystemClock.uptimeMillis()
-                clock.floatValue += (now - last) / 1000f
-                last = now
-            }
-        }
-    }
-    // Its own layer, so each step of the bars re-records these three bars and not the page around them:
-    // without one the redraw lands on the nearest enclosing layer, the album page's list.
-    Canvas(modifier = Modifier.size(width = 16.dp, height = 15.dp).graphicsLayer()) {
-        val barWidth = 3.dp.toPx()
-        val gap = (size.width - barWidth * 3) / 2
-        val t = clock.floatValue
-        val heights = if (animate) {
-            floatArrayOf(wave(t, 6.4f, 0f), wave(t, 4.6f, 1.7f), wave(t, 5.5f, 3.1f))
-        } else {
-            floatArrayOf(0.5f, 1f, 0.7f)
-        }
-        heights.forEachIndexed { i, fraction ->
-            val barHeight = size.height * fraction
-            drawRoundRect(
-                color = color,
-                topLeft = Offset(i * (barWidth + gap), size.height - barHeight),
-                size = Size(barWidth, barHeight),
-                cornerRadius = CornerRadius(barWidth / 2),
-            )
-        }
-    }
-}
-
-private const val BARS_STEP_MS = 40L
-
-/** A bar's height between 0.3 and 1, on its own rate and phase. */
-private fun wave(t: Float, rate: Float, phase: Float): Float = 0.65f + 0.35f * sin(t * rate + phase)
 
 /** "Électro · 2025 · Lossless": whatever of genre, year and quality the files actually carry. */
 private fun albumMeta(tracks: List<Track>, tags: FileTags): String {

@@ -519,14 +519,31 @@ fun PlaylistScreen(
                         onLongClick = { menu.show(track) },
                         onQueueNext = { playerViewModel.playNext(listOf(track)) },
                         leading = {
-                            AlbumArt(
-                                uri = track.artworkUri,
-                                contentDescription = null,
-                                shape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover,
-                                modifier = Modifier.size(com.ikko.aura.ui.components.designUnit() * 130f),
-                                targetSizeDp = com.ikko.aura.ui.components.designUnit() * 130f,
-                                cacheKey = track.albumId.toString(),
-                            )
+                            val artSize = com.ikko.aura.ui.components.designUnit() * 130f
+                            Box(Modifier.size(artSize).clip(com.ikko.aura.ui.theme.AuraShapes.AlbumCover)) {
+                                AlbumArt(
+                                    uri = track.artworkUri,
+                                    contentDescription = null,
+                                    shape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover,
+                                    modifier = Modifier.fillMaxSize(),
+                                    targetSizeDp = artSize,
+                                    cacheKey = track.albumId.toString(),
+                                )
+                                if (isCurrent) {
+                                    Box(
+                                        Modifier.fillMaxSize().background(Color(0x8C080E45)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        com.ikko.aura.ui.components.LiveAudioWaveform(
+                                            color = accent.value,
+                                            isPlaying = isPlaying,
+                                            width = 22.dp,
+                                            height = 18.dp,
+                                            barWidth = 2.5.dp,
+                                        )
+                                    }
+                                }
+                            }
                         },
                         extraLine = reco?.reasons?.get(track.id),
                         trailing = {

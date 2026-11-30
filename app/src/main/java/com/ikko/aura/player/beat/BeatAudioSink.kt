@@ -31,6 +31,7 @@ class BeatAudioSink(private val sink: AudioSink, private val detector: BeatDetec
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        LiveSpectrumBridge.markAudioActive(true)
         val wantBeat = BeatGrids.wanted
         val wantSpectrum = LiveSpectrumBridge.wanted
         if (!wantBeat && !wantSpectrum) {
@@ -70,6 +71,7 @@ class BeatAudioSink(private val sink: AudioSink, private val detector: BeatDetec
     }
 
     override fun pause() {
+        LiveSpectrumBridge.markAudioActive(false)
         detector.spectrum.onPaused()
         sink.pause()
     }

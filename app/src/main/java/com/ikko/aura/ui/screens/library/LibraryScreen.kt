@@ -1091,17 +1091,12 @@ internal fun LibraryListRow(
 private fun PlayingLevelVeil(accent: Color, size: androidx.compose.ui.unit.Dp) {
     val barColor = if (accent != Color.Unspecified) accent else com.ikko.aura.ui.components.rememberPlayerAccent()
     Box(Modifier.fillMaxSize().background(Color(0x8C080E45)), contentAlignment = Alignment.Center) {
-        androidx.compose.foundation.Canvas(Modifier.size(size)) {
-            val k = this.size.width / 24f
-            // The level's three bars, as the design draws them (a 24 grid, bottoms on 20).
-            for (b in 0 until 3) {
-                val x = LEVEL_BARS[b * 3]; val y = LEVEL_BARS[b * 3 + 1]; val h = LEVEL_BARS[b * 3 + 2]
-                drawRoundRect(
-                    barColor, topLeft = Offset(x * k, y * k), size = androidx.compose.ui.geometry.Size(3.6f * k, h * k),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.8f * k),
-                )
-            }
-        }
+        com.ikko.aura.ui.components.LiveAudioWaveform(
+            color = barColor,
+            width = size * 1.15f,
+            height = size * 0.95f,
+            barWidth = (size * 0.135f).coerceAtLeast(2.2.dp),
+        )
     }
 }
 
@@ -1758,9 +1753,6 @@ internal fun libraryTripRunning(hero: com.ikko.aura.ui.components.HeroState): Bo
 private const val AXIS_MENU_REST = 0.3f
 private const val PUSH_MS = 300
 private val PushEasing = androidx.compose.animation.core.FastOutSlowInEasing
-
-/** The playing row's level: x, top and height of its three bars on the design's 24 grid (no list of triples per frame). */
-private val LEVEL_BARS = floatArrayOf(3.5f, 9f, 11f, 10.2f, 4f, 16f, 16.9f, 12f, 8f)
 
 /** A song's length in the rows, in figures of one width; one style, not one per row. */
 private val TABULAR_STYLE = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum")

@@ -334,17 +334,21 @@ internal fun QueuePanel(
         val listState = rememberLazyListState(
             initialFirstVisibleItemIndex = initialTarget,
         )
-        // Follows the playing track when the list was resting on "EN LECTURE" — never interrupts browsing history or down the list.
-        // Snap immediately on far jumps (> 6 rows) instead of animating through hundreds of intermediate rows.
+        // Follows the playing track when resting on "EN LECTURE" OR whenever the user taps a track in the list
+        // after scrolling through history or upcoming tracks — bringing the new "EN LECTURE" card right back to the top.
         var lastIndex by remember { mutableIntStateOf(uiState.queueIndex) }
-        LaunchedEffect(uiState.queueIndex, uiState.queue.size) {
+        var pendingScrollToIndex by remember { mutableStateOf<Int?>(null) }
+        var scrollToTopNonce by remember { mutableIntStateOf(0) }
+        LaunchedEffect(uiState.queueIndex, uiState.queue.size, scrollToTopNonce) {
             val prevTarget = scrollTargetForNowPlaying(lastIndex, uiState.queue.size)
             val atNowPlaying = listState.firstVisibleItemIndex == prevTarget && listState.firstVisibleItemScrollOffset == 0
+            val selectedByUser = pendingScrollToIndex == uiState.queueIndex
+            if (selectedByUser) pendingScrollToIndex = null
             lastIndex = uiState.queueIndex
             val target = scrollTargetForNowPlaying(uiState.queueIndex, uiState.queue.size)
-            if (atNowPlaying) {
+            if (atNowPlaying || selectedByUser) {
                 val jumpDistance = abs(target - listState.firstVisibleItemIndex)
-                if (shown && jumpDistance <= 6) {
+                if (shown && jumpDistance <= 10) {
                     listState.animateScrollToItem(target)
                 } else {
                     listState.scrollToItem(target)
@@ -354,8 +358,11 @@ internal fun QueuePanel(
         // Each time the queue opens, anchor cleanly on "EN LECTURE" so the user sees the active card + maximum upcoming tracks.
         LaunchedEffect(shown) {
             if (shown) {
+                pendingScrollToIndex = null
                 lastIndex = uiState.queueIndex
                 listState.scrollToItem(scrollTargetForNowPlaying(uiState.queueIndex, uiState.queue.size))
+            } else {
+                pendingScrollToIndex = null
             }
         }
         // Taking touches only once it has arrived: the finger that pulled the queue in is still on it, and the list, built under that finger,
@@ -420,6 +427,14 @@ internal fun QueuePanel(
                 ),
             dimPlayed = true,
             waveformActive = shown,
+            onSelectTrack = { index ->
+                pendingScrollToIndex = index
+                if (index == uiState.queueIndex) {
+                    scrollToTopNonce++
+                } else {
+                    viewModel.jumpToQueueIndex(index)
+                }
+            },
         )
     }
     // The ground at the head: the rows melt into it behind the heading and the status bar.

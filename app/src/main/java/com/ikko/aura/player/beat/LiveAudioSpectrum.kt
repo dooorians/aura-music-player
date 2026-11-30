@@ -1,6 +1,9 @@
 package com.ikko.aura.player.beat
 
 import androidx.media3.common.C
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
@@ -190,8 +193,8 @@ class LiveAudioSpectrum {
     }
 
     private fun shapeLevel(normalized: Float): Float {
-        val clamped = normalized.coerceIn(0f, 1.35f) / 1.35f
-        val compressed = clamped.pow(0.62f)
+        val clamped = normalized.coerceIn(0f, 1.08f) / 1.08f
+        val compressed = clamped.pow(0.55f)
         if (compressed <= BAND_NOISE_FLOOR) return 0f
         return ((compressed - BAND_NOISE_FLOOR) / (1f - BAND_NOISE_FLOOR)).coerceIn(0f, 1f)
     }
@@ -250,7 +253,7 @@ class LiveAudioSpectrum {
         private const val SILENCE_RMS = 0.0022f
 
         // Per-band noise floor so quiet individual bands drop cleanly to 0f (individual dots).
-        private const val BAND_NOISE_FLOOR = 0.08f
+        private const val BAND_NOISE_FLOOR = 0.09f
 
         // Minimum adaptive peak reference so soft background noise is never boosted into fake bars.
         private const val MIN_PEAK_REF = 0.06f
@@ -268,6 +271,10 @@ class LiveAudioSpectrum {
  */
 object LiveSpectrumBridge {
     private val holders = AtomicInteger(0)
+    private val _audioActive = MutableStateFlow(false)
+
+    /** True while the audio sink is actively pushing audible PCM frames (false when paused). */
+    val audioActive: StateFlow<Boolean> = _audioActive.asStateFlow()
 
     val wanted: Boolean get() = holders.get() > 0
 
@@ -277,6 +284,10 @@ object LiveSpectrumBridge {
 
     fun release() {
         holders.updateAndGet { (it - 1).coerceAtLeast(0) }
+    }
+
+    fun markAudioActive(active: Boolean) {
+        if (_audioActive.value != active) _audioActive.value = active
     }
 
     fun readBands(out: FloatArray): Boolean {

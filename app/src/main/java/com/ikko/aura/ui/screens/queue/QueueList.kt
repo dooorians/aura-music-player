@@ -1,6 +1,5 @@
 package com.ikko.aura.ui.screens.queue
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,11 +25,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -40,10 +37,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -57,10 +52,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.zIndex
 import com.ikko.aura.data.model.Track
-import com.ikko.aura.player.beat.LiveAudioSpectrum
-import com.ikko.aura.player.beat.LiveSpectrumBridge
 import com.ikko.aura.reco.TrackCredits
 import com.ikko.aura.ui.components.AlbumArt
+import com.ikko.aura.ui.components.LiveAudioWaveform
 import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.components.pressScale
@@ -76,7 +70,6 @@ import com.ikko.aura.viewmodel.PlayerUiState
 import com.ikko.aura.viewmodel.PlayerViewModel
 import com.ikko.aura.viewmodel.keyAt
 import kotlinx.coroutines.launch
-import kotlin.math.exp
 import kotlin.math.roundToInt
 
 private val NOW_PLAYING_CARD_SHAPE = RoundedCornerShape(20.dp)
@@ -105,6 +98,8 @@ fun QueueList(
     userScrollEnabled: Boolean = true,
     /** True only while the queue panel is visibly on screen (gates live audio spectrum capture and frame ticking). */
     waveformActive: Boolean = true,
+    /** Called when the user selects any entry in the queue (defaults to jumping playback directly). */
+    onSelectTrack: (Int) -> Unit = playerViewModel::jumpToQueueIndex,
 ) {
     val haptics = LocalHapticFeedback.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -195,7 +190,7 @@ fun QueueList(
                     subtitleStyle = subtitleStyle,
                     titleColor = titleColorProducer,
                     subtitleColor = subtitleColorProducer,
-                    onClick = { playerViewModel.jumpToQueueIndex(index) },
+                    onClick = { onSelectTrack(index) },
                     onLongClick = { onRowLongClick(track) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -225,6 +220,7 @@ fun QueueList(
                 titleColor = titleColorProducer,
                 subtitleColor = subtitleColorProducer,
                 waveformColor = accent,
+                onClick = { onSelectTrack(currentIndex) },
                 onLongClick = { onRowLongClick(track) },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -256,7 +252,7 @@ fun QueueList(
                     subtitleStyle = subtitleStyle,
                     titleColor = titleColorProducer,
                     subtitleColor = subtitleColorProducer,
-                    onClick = { playerViewModel.jumpToQueueIndex(index) },
+                    onClick = { onSelectTrack(index) },
                     onLongClick = { onRowLongClick(track) },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -422,6 +418,7 @@ private fun NowPlayingQueueCard(
     titleColor: ColorProducer,
     subtitleColor: ColorProducer,
     waveformColor: Color,
+    onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -432,7 +429,7 @@ private fun NowPlayingQueueCard(
             .clip(NOW_PLAYING_CARD_SHAPE)
             .background(Color.White.copy(alpha = 0.085f))
             .border(width = 0.75.dp, color = Color.White.copy(alpha = 0.10f), shape = NOW_PLAYING_CARD_SHAPE)
-            .combinedClickable(onClick = {}, onLongClick = onLongClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = QUEUE_ROW_INSET, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -462,10 +459,13 @@ private fun NowPlayingQueueCard(
             )
         }
         Spacer(Modifier.width(12.dp))
-        AudioWaveformIndicator(
+        LiveAudioWaveform(
+            color = waveformColor,
             isPlaying = isPlaying,
             active = waveformActive,
-            color = waveformColor,
+            width = 26.dp,
+            height = 22.dp,
+            barWidth = 3.0.dp,
             modifier = Modifier.padding(end = 6.dp),
         )
     }
@@ -526,112 +526,6 @@ private fun QueueTrackRow(
         }
     }
 }
-
-/**
- * Real-time 5-band music-reactive waveform indicator inside the "EN LECTURE" card.
- *
- * Driven directly by decoded PCM audio via [LiveSpectrumBridge] (bass on the left -> treble on the right)
- * synchronized to the audio sink's audible clock. Whenever a frequency band is quiet, or playback pauses /
- * hits silence, each bar fluidly shrinks down into a crisp round dot (`• • • • •`) and sleeps at 0% CPU.
- */
-@Composable
-private fun AudioWaveformIndicator(
-    isPlaying: Boolean,
-    active: Boolean,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    DisposableEffect(active) {
-        if (!active) return@DisposableEffect onDispose {}
-        LiveSpectrumBridge.retain()
-        onDispose { LiveSpectrumBridge.release() }
-    }
-
-    val smoothed = remember { FloatArray(LiveAudioSpectrum.BAND_COUNT) }
-    val targets = remember { FloatArray(LiveAudioSpectrum.BAND_COUNT) }
-    // Read inside the Canvas draw lambda only so every frame redraws this 26x22 dp glyph with zero recomposition.
-    var frameTick by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(active, isPlaying) {
-        if (!active) {
-            for (i in smoothed.indices) smoothed[i] = 0f
-            frameTick++
-            return@LaunchedEffect
-        }
-        var lastNanos = 0L
-        while (true) {
-            withFrameNanos { now ->
-                val dt = if (lastNanos == 0L) {
-                    1f / 60f
-                } else {
-                    ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-                }
-                lastNanos = now
-
-                val hasAudio = isPlaying && LiveSpectrumBridge.readBands(targets)
-                if (!hasAudio) {
-                    for (i in targets.indices) targets[i] = 0f
-                }
-
-                // Frame-rate-independent smoothing: snappy attack on kicks/transients, fluid organic decay to dots.
-                val attackAlpha = 1f - exp(-WAVEFORM_ATTACK_RATE * dt)
-                val releaseAlpha = 1f - exp(-WAVEFORM_RELEASE_RATE * dt)
-                var anyMoving = false
-                for (i in smoothed.indices) {
-                    val target = targets[i]
-                    val curr = smoothed[i]
-                    val alpha = if (target > curr) attackAlpha else releaseAlpha
-                    var next = curr + (target - curr) * alpha
-                    if (target == 0f && next < 0.004f) next = 0f
-                    smoothed[i] = next
-                    if (next > 0f) anyMoving = true
-                }
-                frameTick++
-
-                // Once paused and all 5 bars have smoothly settled into dots, stop ticking until playback resumes.
-                if (!isPlaying && !anyMoving) {
-                    lastNanos = -1L
-                }
-            }
-            if (lastNanos == -1L) break
-        }
-    }
-
-    Canvas(modifier = modifier.size(width = 26.dp, height = 22.dp)) {
-        // Subscribe to draw-phase invalidation without recomposing.
-        @Suppress("UNUSED_VARIABLE")
-        val tick = frameTick
-        val barCount = LiveAudioSpectrum.BAND_COUNT
-        val strokeW = 3.0.dp.toPx()
-        val radius = strokeW * 0.5f
-        val usableW = (size.width - strokeW).coerceAtLeast(1f)
-        val step = usableW / (barCount - 1)
-        val centerY = size.height * 0.5f
-        val maxHalf = (size.height - strokeW) * 0.5f
-        for (i in 0 until barCount) {
-            val x = radius + i * step
-            val halfH = maxHalf * smoothed[i].coerceIn(0f, 1f)
-            if (halfH < 0.25f) {
-                drawCircle(
-                    color = color,
-                    radius = radius,
-                    center = Offset(x, centerY),
-                )
-            } else {
-                drawLine(
-                    color = color,
-                    start = Offset(x, centerY - halfH),
-                    end = Offset(x, centerY + halfH),
-                    strokeWidth = strokeW,
-                    cap = StrokeCap.Round,
-                )
-            }
-        }
-    }
-}
-
-private const val WAVEFORM_ATTACK_RATE = 30f
-private const val WAVEFORM_RELEASE_RATE = 9.5f
 
 /**
  * The line that sets the recommended songs apart in the queue — "Lecture automatique": what comes under it was not chosen,
