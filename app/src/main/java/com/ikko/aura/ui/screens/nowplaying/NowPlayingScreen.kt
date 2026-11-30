@@ -1,5 +1,6 @@
 package com.ikko.aura.ui.screens.nowplaying
 
+import com.ikko.aura.ui.components.morphAnchor
 import com.ikko.aura.ui.components.wispGlassButton
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.AuroraRenderer
@@ -447,6 +448,8 @@ fun NowPlayingScreen(
             if (sheetOpening) sheetCard.restEdge else 0f,
             ready = !sheetOpening || alreadyWarm,
         )
+        // Out of the mini player: the card starts without its colour, which comes over the mini player's place before it grows (see the opening).
+        if (sheetOpening) sheetCard.fade = 0f
         if (sheetOpening && alreadyWarm) {
             settle.frozen = true
             sheetCard.frozen = true
@@ -1612,6 +1615,7 @@ private fun HeroPanel(
                             maxLines = 1,
                             overflow = TextOverflow.Clip,
                             modifier = Modifier
+                                .then(Modifier.morphAnchor(com.ikko.aura.ui.components.MorphAnchor.TITLE, inPill = false))
                                 // The line is tall enough for Latin descenders (y, g, p, q, j) while still bounding taller fallback scripts.
                                 .height(designUnit() * 82f)
                                 .clip(RoundedCornerShape(6.dp))
@@ -1630,6 +1634,7 @@ private fun HeroPanel(
                             maxLines = 1,
                             overflow = TextOverflow.Clip,
                             modifier = Modifier
+                                .then(Modifier.morphAnchor(com.ikko.aura.ui.components.MorphAnchor.ARTIST, inPill = false))
                                 .height(designUnit() * 60f)
                                 .glassMenuAnchor(artistMenu)
                                 .clip(RoundedCornerShape(6.dp))
@@ -1748,6 +1753,7 @@ private fun TransportRow(
             glyphSize = 34.dp,
             icon = if (isPlaying) CupertinoIcons.Pause else CupertinoIcons.Play,
             playing = isPlaying,
+            anchor = Modifier.morphAnchor(com.ikko.aura.ui.components.MorphAnchor.PLAY, inPill = false),
             contentDescription = if (isPlaying) "Pause" else "Lecture",
             onClick = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1759,6 +1765,7 @@ private fun TransportRow(
             glyphCenter = glyphCenter,
             glyphSize = 34.dp,
             icon = CupertinoIcons.SkipNext,
+            anchor = Modifier.morphAnchor(com.ikko.aura.ui.components.MorphAnchor.NEXT, inPill = false),
             contentDescription = "Suivant",
             skipDirection = 1,
             onClick = onNext,
@@ -1803,6 +1810,8 @@ private fun RowScope.TransportTile(
     playing: Boolean? = null,
     /** The frosted round button behind the glyph (the play button). */
     framed: Boolean = false,
+    /** Where the glyph is, for what travels between the mini player and the player (see MorphTravellers). */
+    anchor: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
@@ -1849,7 +1858,7 @@ private fun RowScope.TransportTile(
             },
             label = "transport-sink",
         )
-        val glyphModifier = Modifier.padding(bottom = glyphCenter - glyphSize / 2).size(glyphSize)
+        val glyphModifier = Modifier.padding(bottom = glyphCenter - glyphSize / 2).size(glyphSize).then(anchor)
         // The halo is drawn behind the glyph, centred on it, about twice its size.
         Box(
             modifier = glyphModifier.drawBehind {

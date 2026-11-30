@@ -468,7 +468,7 @@ fun GlassPlayerPill(
                         maxLines = 1,
                         overflow = TextOverflow.Clip,
                         textAlign = TextAlign.Start,
-                        modifier = Modifier.basicMarquee(iterations = 1),
+                        modifier = Modifier.morphAnchor(MorphAnchor.TITLE, inPill = true).basicMarquee(iterations = 1),
                     )
                     Text(
                         text = shownArtistLine,
@@ -477,7 +477,7 @@ fun GlassPlayerPill(
                         maxLines = 1,
                         overflow = TextOverflow.Clip,
                         textAlign = TextAlign.Start,
-                        modifier = Modifier.basicMarquee(iterations = 1),
+                        modifier = Modifier.morphAnchor(MorphAnchor.ARTIST, inPill = true).basicMarquee(iterations = 1),
                     )
                 }
             }
@@ -487,7 +487,7 @@ fun GlassPlayerPill(
         // for gestures that start here and turn into a swipe. Their tap zones are handled above;
         // these only draw the glyphs.
         Box(
-            modifier = Modifier.size(GLYPH_SIZE).drawBehind {
+            modifier = Modifier.size(GLYPH_SIZE).morphAnchor(MorphAnchor.PLAY, inPill = true).drawBehind {
                 val a = playHalo.value
                 if (a > 0.002f) drawCircle(Color.White.copy(alpha = a), radius = size.minDimension * 0.95f)
             },
@@ -516,7 +516,7 @@ fun GlassPlayerPill(
         }
         Spacer(Modifier.width(GLYPH_GAP))
         Box(
-            modifier = Modifier.size(GLYPH_SIZE).drawBehind {
+            modifier = Modifier.size(GLYPH_SIZE).morphAnchor(MorphAnchor.NEXT, inPill = true).drawBehind {
                 val a = nextHalo.value
                 if (a > 0.002f) drawCircle(Color.White.copy(alpha = a), radius = size.minDimension * 0.95f)
             },

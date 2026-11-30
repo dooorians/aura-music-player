@@ -324,7 +324,7 @@ class SheetCard {
      */
     val cardAlpha: Float
         // Whole, but where it grows out of the mini player and lands back into it: the cover's colour comes over the pill there, and leaves it.
-        get() = fade
+        get() = if (holding) 1f else fade
 
     /** The card's own fade at the mini player's place: 0 to 1 as it opens (the colour), 1 to 0 once it has landed (see PlayerMorph). */
     var fade by mutableFloatStateOf(1f)
@@ -378,11 +378,19 @@ class SheetCard {
     /** The corners of the phone's screen, in px: where the card's corners end when it is full screen. */
     var screenRadiusPx = 0f
 
+    /** The screen's height in px, as the card was last drawn: the landing's drop, for what travels with it (see MorphTravellers). */
+    var screenHeightPx = 0f
+
+    /** Where the title, the artist, play and next are in the mini player and in the player at rest, in px of the window (see MorphTravellers). */
+    val pillAnchors = HashMap<String, androidx.compose.ui.geometry.Rect>()
+    val playerAnchors = HashMap<String, androidx.compose.ui.geometry.Rect>()
+
     /**
      * The card's frame now, in a full-screen box of [width] x [height]: the mini player's rectangle grown to the screen by how far the card
      * is (its top edge, or the finger's while it pulls), and the landing. Before the mini player is measured, the full width at the edge.
      */
     fun frame(width: Float, height: Float): com.ikko.aura.ui.components.PlayerMorph.Frame {
+        screenHeightPx = height
         val e = if (holding) dragEdge else edge
         val pill = pillFrame ?: com.ikko.aura.ui.components.PlayerMorph.Frame(0f, restEdge * height, width, height, screenRadiusPx)
         val p = com.ikko.aura.ui.components.PlayerMorph.progress(e.coerceAtMost(restEdge), restEdge)
@@ -1899,14 +1907,30 @@ fun MainLayout() {
                             // The card grows out of the mini player and lands back into it (see PlayerMorph): the mini player is there
                             // while the card is at its place (taking the cover's colour over it, or landing and clearing), and nowhere
                             // while the card travels: the card is what it became.
+                            // Not while it lands: the landing card drops below the mini player's place, and the mini player's names
+                            // would show above it, beside the ones travelling down with it. It comes back as the card's colour leaves.
+                            // It is drawn over the card: it fades out as the cover's colour comes over its place (opening), and fades
+                            // back in as the landed card's colour leaves (closing) - the card's own fade, the other way round.
                             val atRest = !sheetCard.holding && sheetCard.edge >= sheetCard.restEdge - 0.001f
-                            if (atRest || sheetCard.landing != 0f) 1f else 0f
+                            if (atRest && sheetCard.landing == 0f) (1f - sheetCard.fade).coerceIn(0f, 1f) else 0f
                         }
                         playerOpen -> 0f
                         else -> pillAlpha.value
                     }
                 }
 
+                if (backdropHasTrack && sheetCard.owner != null) {
+                    // What travels between the mini player and the player as the card grows out of it and lands back (see MorphTravellers).
+                    val travelTrack by playerViewModel.currentTrack.collectAsStateWithLifecycle()
+                    val travelPlayback by playerViewModel.playback.collectAsStateWithLifecycle()
+                    travelTrack?.let { t ->
+                        com.ikko.aura.ui.components.MorphTravellers(
+                            track = t,
+                            isPlaying = travelPlayback.isPlaying,
+                            credits = com.ikko.aura.ui.components.rememberCredits(t),
+                        )
+                    }
+                }
                 if (backdropHasTrack) {
                     // Also while the finger is pulling the player up from it: the player opens under the finger, and the bar keeps its gesture.
                     val pillInteractive = (showPill && (!playerOpen || playerClosingToPill) && !searchOpen) || sheetCard.holding
