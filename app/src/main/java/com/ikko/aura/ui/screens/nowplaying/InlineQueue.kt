@@ -335,6 +335,7 @@ internal fun QueuePanel(
             initialFirstVisibleItemIndex = initialTarget,
         )
         // Follows the playing track when the list was resting on "EN LECTURE" — never interrupts browsing history or down the list.
+        // Snap immediately on far jumps (> 6 rows) instead of animating through hundreds of intermediate rows.
         var lastIndex by remember { mutableIntStateOf(uiState.queueIndex) }
         LaunchedEffect(uiState.queueIndex, uiState.queue.size) {
             val prevTarget = scrollTargetForNowPlaying(lastIndex, uiState.queue.size)
@@ -342,7 +343,12 @@ internal fun QueuePanel(
             lastIndex = uiState.queueIndex
             val target = scrollTargetForNowPlaying(uiState.queueIndex, uiState.queue.size)
             if (atNowPlaying) {
-                if (shown) listState.animateScrollToItem(target) else listState.scrollToItem(target)
+                val jumpDistance = abs(target - listState.firstVisibleItemIndex)
+                if (shown && jumpDistance <= 6) {
+                    listState.animateScrollToItem(target)
+                } else {
+                    listState.scrollToItem(target)
+                }
             }
         }
         // Each time the queue opens, anchor cleanly on "EN LECTURE" so the user sees the active card + maximum upcoming tracks.
@@ -413,6 +419,7 @@ internal fun QueuePanel(
                     fadeAlpha = { if (shown) fade.value else 0f },
                 ),
             dimPlayed = true,
+            waveformActive = shown,
         )
     }
     // The ground at the head: the rows melt into it behind the heading and the status bar.

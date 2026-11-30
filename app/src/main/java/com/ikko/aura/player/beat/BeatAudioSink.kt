@@ -16,44 +16,68 @@ class BeatAudioSink(private val sink: AudioSink, private val detector: BeatDetec
     // handleBuffer is called again with the same buffer until the sink has taken all of it: it is heard once.
     private var heard: ByteBuffer? = null
     private var heardAt = Long.MIN_VALUE
-    private var wasWanted = false
+    private var wasBeatWanted = false
+    private var wasSpectrumWanted = false
 
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
         if (inputFormat.pcmEncoding != Format.NO_VALUE) {
             detector.configure(inputFormat.sampleRate, inputFormat.channelCount, inputFormat.pcmEncoding)
+            detector.spectrum.configure(inputFormat.sampleRate, inputFormat.channelCount, inputFormat.pcmEncoding)
         } else {
             detector.configure(0, 0, C.ENCODING_INVALID)
+            detector.spectrum.configure(0, 0, C.ENCODING_INVALID)
         }
         sink.configure(inputFormat, specifiedBufferSize, outputChannels)
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-        if (!BeatGrids.wanted) {
-            wasWanted = false
+        val wantBeat = BeatGrids.wanted
+        val wantSpectrum = LiveSpectrumBridge.wanted
+        if (!wantBeat && !wantSpectrum) {
+            wasBeatWanted = false
+            wasSpectrumWanted = false
             heard = null
             return sink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         }
-        if (!wasWanted) {
-            wasWanted = true
+        if (wantBeat && !wasBeatWanted) {
+            wasBeatWanted = true
             detector.flush()
+        } else if (!wantBeat) {
+            wasBeatWanted = false
+        }
+        if (wantSpectrum && !wasSpectrumWanted) {
+            wasSpectrumWanted = true
+            detector.spectrum.flush()
+        } else if (!wantSpectrum) {
+            wasSpectrumWanted = false
         }
         if (buffer !== heard || presentationTimeUs != heardAt) {
             heard = buffer
             heardAt = presentationTimeUs
-            detector.onBuffer(buffer, presentationTimeUs)
+            if (wantBeat) detector.onBuffer(buffer, presentationTimeUs)
+            if (wantSpectrum) detector.spectrum.onBuffer(buffer, presentationTimeUs)
         }
         val taken = sink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         if (taken) heard = null
         val audible = sink.getCurrentPositionUs(false)
         if (audible != AudioSink.CURRENT_POSITION_NOT_SET) {
-            detector.noteAudible(audible / 1_000_000.0, android.os.SystemClock.elapsedRealtimeNanos() / 1e9)
+            val audibleSec = audible / 1_000_000.0
+            val wallSec = android.os.SystemClock.elapsedRealtimeNanos() / 1e9
+            if (wantBeat) detector.noteAudible(audibleSec, wallSec)
+            if (wantSpectrum) detector.spectrum.noteAudible(audibleSec, wallSec)
         }
         return taken
+    }
+
+    override fun pause() {
+        detector.spectrum.onPaused()
+        sink.pause()
     }
 
     override fun flush() {
         heard = null
         detector.flush()
+        detector.spectrum.flush()
         sink.flush()
     }
 }

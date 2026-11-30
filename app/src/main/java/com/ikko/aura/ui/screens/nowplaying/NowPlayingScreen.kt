@@ -80,6 +80,7 @@ import com.ikko.aura.ui.components.MediaContextHost
 import com.ikko.aura.ui.components.backdrop.GlassSettle
 import com.ikko.aura.ui.components.backdrop.LocalGlassSettle
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import androidx.compose.runtime.snapshotFlow
@@ -1198,6 +1199,9 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
             // Not made ahead: made at once, even in a run of skips (the pictures no longer dissolve into one another, so a picture that waits for the
         // run to end is the previous song's cover under the new title). One that a skip cancels is made all the same, and kept for the next.
         val picture = groundCache.get(key) ?: loadGround(context, track, groundW, groundH) ?: return@LaunchedEffect
+        if (blur() > 0f && picture.blurred == null) {
+            ensureBlurred(picture)
+        }
         if (picture === current) return@LaunchedEffect
         current = picture
     }
@@ -1520,11 +1524,18 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
         // Not while the player is opening: with the cache emptied by a run of skips behind it, the eight pictures made at once took the cores the
         // opening animation needs (a tenth of its frames late, against one in fifty with them ready).
         kotlinx.coroutines.delay(GROUND_OPEN_SETTLE_MS)
-        androidx.compose.runtime.snapshotFlow { tracks }.conflate().collect { (_, _, ahead) ->
-            // Together, and without waiting for them: a picture takes 80 to 100 ms to make, and a run of skips asks for more than one in that time (and
-            // for the one after them before these are done).
-            ahead.forEach { track ->
-                if (groundCache.get(track.albumId.toString()) == null) launch { loadGround(context, track, metrics.widthPixels, metrics.heightPixels) }
+        androidx.compose.runtime.snapshotFlow { tracks }.conflate().collectLatest { (_, _, ahead) ->
+            // Settle briefly after each track change (and yield while the user is actively touching/scrolling)
+            // then warm surrounding ground bitmaps sequentially (1 at a time) instead of launching 16 full-screen
+            // decodes + bakes simultaneously on a far jump down the queue.
+            kotlinx.coroutines.delay(GROUND_JUMP_SETTLE_MS)
+            for (track in ahead) {
+                if (groundCache.get(track.albumId.toString()) != null) continue
+                while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 500L) {
+                    kotlinx.coroutines.delay(150L)
+                }
+                loadGround(context, track, metrics.widthPixels, metrics.heightPixels)
+                kotlinx.coroutines.delay(GROUND_WARM_GAP_MS)
             }
         }
     }
@@ -1557,6 +1568,8 @@ private const val GROUND_PREFETCH_DELAY_MS = 300L
 /** How long the player has been open before the pictures ahead are made: longer than its opening animation. */
 // On the soft spring the card settles about a second after a tap: at 900 ms the pictures were made while it was still landing.
 private const val GROUND_OPEN_SETTLE_MS = 1300L
+private const val GROUND_JUMP_SETTLE_MS = 280L
+private const val GROUND_WARM_GAP_MS = 60L
 
 /** How long after the player closes the pictures made ahead are given up, and how many are kept then. */
 private const val GROUND_TRIM_DELAY_MS = 3_000L

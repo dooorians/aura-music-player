@@ -21,7 +21,10 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -259,6 +262,36 @@ fun Modifier.wispGlass(
     if (LocalAuraBatterySaver.current || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return this.glassSurface(shape)
     val density = LocalDensity.current
     val d = density.density
+    // Filled ("flat") controls (e.g. active Radio toggle, primary Play circle) do not sample any backdrop:
+    // render them directly at 100% native vector resolution instead of upscaling the 0.4x glass shader 2.5x,
+    // keeping circular contours razor-sharp and eliminating a GPU shader pass.
+    if (flat) {
+        return this
+            .then(if (jelly != null) Modifier.graphicsLayer { deform(jelly, density) } else Modifier)
+            .clip(shape)
+            .drawWithCache {
+                val lightRadiusPx = LIGHT_RADIUS_DP * d
+                onDrawBehind {
+                    drawRect(flatFill)
+                    val glow = jelly?.glow?.value?.coerceIn(0f, 1f) ?: 0f
+                    if (glow > 0.001f) {
+                        val lx = jelly?.lightX?.value ?: (size.width * 0.5f)
+                        val ly = jelly?.lightY?.value ?: (size.height * 0.5f)
+                        drawRect(Color.White.copy(alpha = (LIGHT_LIFT * glow).coerceIn(0f, 1f)))
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = (LIGHT_POOL * glow).coerceIn(0f, 1f)),
+                                    Color.Transparent,
+                                ),
+                                center = Offset(lx, ly),
+                                radius = lightRadiusPx.coerceAtLeast(1f),
+                            ),
+                        )
+                    }
+                }
+            }
+    }
     // The repository's 1 dp blur is a no-op over the background's mesh, which is drawn at a quarter of the screen's size and enlarged: it is
     // smoother than that blur already (measured with the background held still: at most 2 levels of 255 apart, on the buttons' pixels). Over it,
     // the pass is left out (1.3 to 1.5 ms of a frame less on Home and an album page, on the Mali-G57); over anything with detail
@@ -305,8 +338,10 @@ fun Modifier.wispGlass(
                     setFloatUniform("outerHeight", outerHeight)
                     setFloatUniform("outerAmount", -outerAmount)
                     setFloatUniform("keyThreshold", if (dark) .2588f else -.2756f)
-                    setFloatUniform("highlightAlpha", 1f)
-                    setFloatUniform("rimAlpha", if (dark) 1f else .55f)
+                    // Edge rim and anti-aliased clipping run at 100% native resolution (DrawBackdrop clip + pillEdge),
+                    // never inside the 0.4x shader layer where a 1 px stroke upscaled 2.5x looks blurry/jagged.
+                    setFloatUniform("highlightAlpha", 0f)
+                    setFloatUniform("rimAlpha", 0f)
                     setFloatUniform("surfaceOpacity", 1f)
                     setFloatUniform("dispersion", dispersion)
                     setFloatUniform("softBlur", if (softBlur) 1f else 0f)
@@ -546,10 +581,11 @@ half4 main(float2 coord) {
     float2 p = coord + nodeOrigin;
     float3 field = liquidFieldGradient(p);
     float depth = -field.x;
-    float coverage = nativeGlassShapeCoverage(field);
-    float key = depth < 2.0 ? nativeGlassStrokeKeyFill(field, density, keyThreshold) : 0.0;
+    bool drawShaderEdge = highlightAlpha > 0.0 || rimAlpha > 0.0;
+    float coverage = drawShaderEdge ? nativeGlassShapeCoverage(field) : 1.0;
+    float key = (drawShaderEdge && depth < 2.0) ? nativeGlassStrokeKeyFill(field, density, keyThreshold) : 0.0;
     float ring = 0.0;
-    if (depth < 16.0 * density && p.y < center.y + 8.0 * density) {
+    if (drawShaderEdge && depth < 16.0 * density && p.y < center.y + 8.0 * density) {
         float shifted = liquidFieldGradient(p - float2(0.0, 8.0 * density)).x;
         ring = nativeGlassRingCoverage(shifted, coverage, density);
     }
@@ -570,8 +606,10 @@ half4 main(float2 coord) {
     }
 
     half4 covered = (flatMode > 0.5 ? half4(flatFill.rgb * flatFill.a, flatFill.a) : half4(glassFace(filtered), 1.0)) * coverage;
-    covered.rgb *= 1.0 - ring;
-    covered.a = covered.a * (1.0 - ring) + ring;
+    if (ring > 0.0) {
+        covered.rgb *= 1.0 - ring;
+        covered.a = covered.a * (1.0 - ring) + ring;
+    }
 
     if (flatMode < 0.5 && key > .000001 && covered.a < 1.0) {
         half3 corrected = min(glassFace(original), original);
@@ -587,9 +625,9 @@ half4 main(float2 coord) {
     }
 
     float mask = 0.0;
-    float aa = max(abs(field.y) + abs(field.z), .0001);
     float strip = 0.0;
-    if (depth < 9.0 * density) {
+    if (drawShaderEdge && depth < 9.0 * density) {
+        float aa = max(abs(field.y) + abs(field.z), .0001);
         strip = nativeHighlightStrip(depth, density, .75, aa);
         float directional = nativeCasdfHighlightCoverage(field.x, field.yz, density, 0.0, .75) * highlightAlpha;
         mask = clamp(max(directional, strip * rimAlpha), 0.0, 1.0);

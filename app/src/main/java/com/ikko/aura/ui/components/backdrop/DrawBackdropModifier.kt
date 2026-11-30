@@ -411,8 +411,8 @@ private class DrawBackdropNode(
 
             if (!frozen) {
                 val recordSize = IntSize(
-                    ((size.width * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1),
-                    ((size.height * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1)
+                    (kotlin.math.ceil(size.width * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1),
+                    (kotlin.math.ceil(size.height * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1)
                 )
                 // What also shapes the picture and is not in the version: a layer block, a backdrop drawn another way, the shift while a screen travels.
                 val alwaysRecord = layerBlock != null || onDrawBackdrop !== DefaultOnDrawBackdrop ||

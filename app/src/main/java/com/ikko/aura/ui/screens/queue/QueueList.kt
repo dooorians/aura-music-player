@@ -1,11 +1,5 @@
 package com.ikko.aura.ui.screens.queue
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -32,9 +26,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -61,6 +57,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.zIndex
 import com.ikko.aura.data.model.Track
+import com.ikko.aura.player.beat.LiveAudioSpectrum
+import com.ikko.aura.player.beat.LiveSpectrumBridge
 import com.ikko.aura.reco.TrackCredits
 import com.ikko.aura.ui.components.AlbumArt
 import com.ikko.aura.ui.components.designSp
@@ -78,9 +76,8 @@ import com.ikko.aura.viewmodel.PlayerUiState
 import com.ikko.aura.viewmodel.PlayerViewModel
 import com.ikko.aura.viewmodel.keyAt
 import kotlinx.coroutines.launch
-import kotlin.math.PI
+import kotlin.math.exp
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 private val NOW_PLAYING_CARD_SHAPE = RoundedCornerShape(20.dp)
 private val ROW_SHAPE = RoundedCornerShape(16.dp)
@@ -106,6 +103,8 @@ fun QueueList(
     dimPlayed: Boolean = true,
     /** False while the queue is still coming in under a finger: the list then must not scroll with the pull that brings it. */
     userScrollEnabled: Boolean = true,
+    /** True only while the queue panel is visibly on screen (gates live audio spectrum capture and frame ticking). */
+    waveformActive: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -114,7 +113,16 @@ fun QueueList(
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var settlingKey by remember { mutableStateOf<Any?>(null) }
     val settlingOffset = remember { androidx.compose.animation.core.Animatable(0f) }
+    val dragLiftScale = remember { androidx.compose.animation.core.Animatable(1f) }
     var edgeScrollSpeedPxPerSec by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(draggedIndex != null) {
+        dragLiftScale.animateTo(
+            targetValue = if (draggedIndex != null) DRAG_SCALE else 1f,
+            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 500f),
+        )
+    }
+    val reorderActive = draggedIndex != null || settlingKey != null
 
     // Frame-rate independent edge auto-scroll (consistent across 60 Hz and 96 Hz).
     LaunchedEffect(edgeScrollSpeedPxPerSec != 0f) {
@@ -151,6 +159,8 @@ fun QueueList(
     val subtitleStyle = remember(subtitleSize, subtitleLine) { QUEUE_ROW_SUBTITLE_STYLE.copy(fontSize = subtitleSize, lineHeight = subtitleLine) }
     val titleColor = vibrantTitle(Color.White)
     val subtitleColor = vibrantSubtitle(Color.White.copy(alpha = 0.76f))
+    val titleColorProducer = remember(titleColor) { ColorProducer { titleColor } }
+    val subtitleColorProducer = remember(subtitleColor) { ColorProducer { subtitleColor } }
     val handleTint = vibrantSubtitle(Color.White.copy(alpha = 0.48f))
     val accent = rememberPlayerInk()
 
@@ -183,14 +193,13 @@ fun QueueList(
                     track = track,
                     titleStyle = titleStyle,
                     subtitleStyle = subtitleStyle,
-                    titleColor = titleColor,
-                    subtitleColor = subtitleColor,
+                    titleColor = titleColorProducer,
+                    subtitleColor = subtitleColorProducer,
                     onClick = { playerViewModel.jumpToQueueIndex(index) },
                     onLongClick = { onRowLongClick(track) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .alpha(if (dimPlayed) PLAYED_ALPHA else 1f)
-                        .animateItem()
                         .semantics { stateDescription = "Déjà écouté" },
                     trailingContent = null,
                 )
@@ -210,15 +219,15 @@ fun QueueList(
             NowPlayingQueueCard(
                 track = track,
                 isPlaying = uiState.isPlaying,
+                waveformActive = waveformActive,
                 titleStyle = titleStyle,
                 subtitleStyle = subtitleStyle,
-                titleColor = titleColor,
-                subtitleColor = subtitleColor,
+                titleColor = titleColorProducer,
+                subtitleColor = subtitleColorProducer,
                 waveformColor = accent,
                 onLongClick = { onRowLongClick(track) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .animateItem()
                     .semantics { stateDescription = "En cours de lecture" },
             )
         }
@@ -240,36 +249,36 @@ fun QueueList(
                 val rowIndex by rememberUpdatedState(index)
                 val isDragged = draggedIndex == index
                 val isSettling = !isDragged && settlingKey == itemKey
-                val liftScale = androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (isDragged) DRAG_SCALE else 1f,
-                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 500f),
-                    label = "queue-lift",
-                )
 
                 QueueTrackRow(
                     track = track,
                     titleStyle = titleStyle,
                     subtitleStyle = subtitleStyle,
-                    titleColor = titleColor,
-                    subtitleColor = subtitleColor,
+                    titleColor = titleColorProducer,
+                    subtitleColor = subtitleColorProducer,
                     onClick = { playerViewModel.jumpToQueueIndex(index) },
                     onLongClick = { onRowLongClick(track) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .zIndex(if (isDragged || isSettling) 1f else 0f)
-                        .graphicsLayer {
-                            val s = liftScale.value
-                            scaleX = s
-                            scaleY = s
-                            translationY = when {
-                                isDragged -> dragOffset
-                                isSettling -> settlingOffset.value
-                                else -> 0f
-                            }
-                        }
-                        .then(if (isDragged || isSettling) Modifier else Modifier.animateItem())
-                        .clip(ROW_SHAPE)
-                        .background(if (isDragged) Color.White.copy(alpha = 0.12f) else Color.Transparent),
+                        .then(
+                            if (isDragged || isSettling) {
+                                Modifier
+                                    .zIndex(1f)
+                                    .graphicsLayer {
+                                        val s = if (isDragged) dragLiftScale.value else 1f
+                                        scaleX = s
+                                        scaleY = s
+                                        translationY = if (isDragged) dragOffset else settlingOffset.value
+                                    }
+                            } else if (reorderActive) {
+                                Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .then(
+                            if (isDragged) Modifier.clip(ROW_SHAPE).background(Color.White.copy(alpha = 0.12f)) else Modifier,
+                        ),
                     trailingContent = {
                         Icon(
                             imageVector = CupertinoIcons.DragHandle,
@@ -364,7 +373,7 @@ fun QueueList(
             }
             if (autoplayDividerAt != null && autoplayDividerAt < queueSize) {
                 item(key = "autoplay-heading", contentType = "autoplay_heading") {
-                    AutoplayHeading(Modifier.animateItem())
+                    AutoplayHeading()
                 }
                 items(
                     count = queueSize - autoplayDividerAt,
@@ -407,10 +416,11 @@ private fun QueueSectionHeader(
 private fun NowPlayingQueueCard(
     track: Track,
     isPlaying: Boolean,
+    waveformActive: Boolean,
     titleStyle: TextStyle,
     subtitleStyle: TextStyle,
-    titleColor: Color,
-    subtitleColor: Color,
+    titleColor: ColorProducer,
+    subtitleColor: ColorProducer,
     waveformColor: Color,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -439,14 +449,14 @@ private fun NowPlayingQueueCard(
             BasicText(
                 text = cleanTitle,
                 style = titleStyle,
-                color = remember(titleColor) { ColorProducer { titleColor } },
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             BasicText(
                 text = track.artist,
                 style = subtitleStyle,
-                color = remember(subtitleColor) { ColorProducer { subtitleColor } },
+                color = subtitleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -454,6 +464,7 @@ private fun NowPlayingQueueCard(
         Spacer(Modifier.width(12.dp))
         AudioWaveformIndicator(
             isPlaying = isPlaying,
+            active = waveformActive,
             color = waveformColor,
             modifier = Modifier.padding(end = 6.dp),
         )
@@ -466,8 +477,8 @@ private fun QueueTrackRow(
     track: Track,
     titleStyle: TextStyle,
     subtitleStyle: TextStyle,
-    titleColor: Color,
-    subtitleColor: Color,
+    titleColor: ColorProducer,
+    subtitleColor: ColorProducer,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -497,14 +508,14 @@ private fun QueueTrackRow(
             BasicText(
                 text = cleanTitle,
                 style = titleStyle,
-                color = remember(titleColor) { ColorProducer { titleColor } },
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             BasicText(
                 text = track.artist,
                 style = subtitleStyle,
-                color = remember(subtitleColor) { ColorProducer { subtitleColor } },
+                color = subtitleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -517,58 +528,110 @@ private fun QueueTrackRow(
 }
 
 /**
- * 5-bar symmetrical rounded waveform indicator matching the queue mockup's "EN LECTURE" card.
- * Gently breathes when [isPlaying] is true and rests in a balanced static silhouette when paused.
+ * Real-time 5-band music-reactive waveform indicator inside the "EN LECTURE" card.
+ *
+ * Driven directly by decoded PCM audio via [LiveSpectrumBridge] (bass on the left -> treble on the right)
+ * synchronized to the audio sink's audible clock. Whenever a frequency band is quiet, or playback pauses /
+ * hits silence, each bar fluidly shrinks down into a crisp round dot (`• • • • •`) and sleeps at 0% CPU.
  */
 @Composable
 private fun AudioWaveformIndicator(
     isPlaying: Boolean,
+    active: Boolean,
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    val phase = if (isPlaying) {
-        val transition = rememberInfiniteTransition(label = "queue-waveform")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "queue-waveform-phase",
-        )
-    } else {
-        null
+    DisposableEffect(active) {
+        if (!active) return@DisposableEffect onDispose {}
+        LiveSpectrumBridge.retain()
+        onDispose { LiveSpectrumBridge.release() }
     }
-    Canvas(modifier = modifier.size(width = 24.dp, height = 22.dp)) {
-        val barCount = 5
-        val baseHeights = floatArrayOf(0.32f, 0.62f, 0.96f, 0.66f, 0.36f)
-        val phaseOffsets = floatArrayOf(0.0f, 1.3f, 2.5f, 3.8f, 5.0f)
-        val strokeW = 2.6.dp.toPx()
+
+    val smoothed = remember { FloatArray(LiveAudioSpectrum.BAND_COUNT) }
+    val targets = remember { FloatArray(LiveAudioSpectrum.BAND_COUNT) }
+    // Read inside the Canvas draw lambda only so every frame redraws this 26x22 dp glyph with zero recomposition.
+    var frameTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(active, isPlaying) {
+        if (!active) {
+            for (i in smoothed.indices) smoothed[i] = 0f
+            frameTick++
+            return@LaunchedEffect
+        }
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                val dt = if (lastNanos == 0L) {
+                    1f / 60f
+                } else {
+                    ((now - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                }
+                lastNanos = now
+
+                val hasAudio = isPlaying && LiveSpectrumBridge.readBands(targets)
+                if (!hasAudio) {
+                    for (i in targets.indices) targets[i] = 0f
+                }
+
+                // Frame-rate-independent smoothing: snappy attack on kicks/transients, fluid organic decay to dots.
+                val attackAlpha = 1f - exp(-WAVEFORM_ATTACK_RATE * dt)
+                val releaseAlpha = 1f - exp(-WAVEFORM_RELEASE_RATE * dt)
+                var anyMoving = false
+                for (i in smoothed.indices) {
+                    val target = targets[i]
+                    val curr = smoothed[i]
+                    val alpha = if (target > curr) attackAlpha else releaseAlpha
+                    var next = curr + (target - curr) * alpha
+                    if (target == 0f && next < 0.004f) next = 0f
+                    smoothed[i] = next
+                    if (next > 0f) anyMoving = true
+                }
+                frameTick++
+
+                // Once paused and all 5 bars have smoothly settled into dots, stop ticking until playback resumes.
+                if (!isPlaying && !anyMoving) {
+                    lastNanos = -1L
+                }
+            }
+            if (lastNanos == -1L) break
+        }
+    }
+
+    Canvas(modifier = modifier.size(width = 26.dp, height = 22.dp)) {
+        // Subscribe to draw-phase invalidation without recomposing.
+        @Suppress("UNUSED_VARIABLE")
+        val tick = frameTick
+        val barCount = LiveAudioSpectrum.BAND_COUNT
+        val strokeW = 3.0.dp.toPx()
+        val radius = strokeW * 0.5f
         val usableW = (size.width - strokeW).coerceAtLeast(1f)
         val step = usableW / (barCount - 1)
         val centerY = size.height * 0.5f
         val maxHalf = (size.height - strokeW) * 0.5f
-        val p = phase?.value ?: 0f
         for (i in 0 until barCount) {
-            val hFrac = if (isPlaying) {
-                val wave = 0.5f + 0.5f * sin(p + phaseOffsets[i])
-                (baseHeights[i] * (0.52f + 0.48f * wave)).coerceIn(0.22f, 1f)
+            val x = radius + i * step
+            val halfH = maxHalf * smoothed[i].coerceIn(0f, 1f)
+            if (halfH < 0.25f) {
+                drawCircle(
+                    color = color,
+                    radius = radius,
+                    center = Offset(x, centerY),
+                )
             } else {
-                baseHeights[i]
+                drawLine(
+                    color = color,
+                    start = Offset(x, centerY - halfH),
+                    end = Offset(x, centerY + halfH),
+                    strokeWidth = strokeW,
+                    cap = StrokeCap.Round,
+                )
             }
-            val x = strokeW * 0.5f + i * step
-            val halfH = maxHalf * hFrac
-            drawLine(
-                color = color,
-                start = Offset(x, centerY - halfH),
-                end = Offset(x, centerY + halfH),
-                strokeWidth = strokeW,
-                cap = StrokeCap.Round,
-            )
         }
     }
 }
+
+private const val WAVEFORM_ATTACK_RATE = 30f
+private const val WAVEFORM_RELEASE_RATE = 9.5f
 
 /**
  * The line that sets the recommended songs apart in the queue — "Lecture automatique": what comes under it was not chosen,

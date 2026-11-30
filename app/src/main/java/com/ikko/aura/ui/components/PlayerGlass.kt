@@ -163,7 +163,7 @@ fun Modifier.glassEdge(shape: Shape, strength: Float = 1f, angleDegrees: Float? 
 // The edge's line: its strength at the top, along the sides and at the foot, how far in from the top (or the foot) its light reaches as a share of
 // the height, and how many stops draw the curve.
 private const val EDGE_TOP = 0.40f
-private const val EDGE_SIDE = 0.015f
+private const val EDGE_SIDE = 0.085f
 private const val EDGE_FOOT = 0.20f
 private const val EDGE_REACH = 0.45f
 private const val EDGE_STOPS = 20

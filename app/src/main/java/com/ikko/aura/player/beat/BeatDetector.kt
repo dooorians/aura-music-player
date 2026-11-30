@@ -31,6 +31,9 @@ import kotlin.math.sqrt
  * Called from the playback thread; [grid] and the hits are read from anywhere.
  */
 class BeatDetector {
+    /** Real-time 5-band spectrum tap for the player that owns this detector (follows Automix swaps automatically). */
+    val spectrum = LiveAudioSpectrum()
+
     @Volatile
     var grid: BeatGrid? = null
         private set
