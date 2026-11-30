@@ -323,8 +323,11 @@ class SheetCard {
      * it, and the page under it comes back through it, so nothing is left to appear at once when it has gone.
      */
     val cardAlpha: Float
-        // Always whole: the docked mini player is an opaque bar the card sinks behind, so there is nothing to clear into.
-        get() = 1f
+        // Whole, but where it grows out of the mini player and lands back into it: the cover's colour comes over the pill there, and leaves it.
+        get() = fade
+
+    /** The card's own fade at the mini player's place: 0 to 1 as it opens (the colour), 1 to 0 once it has landed (see PlayerMorph). */
+    var fade by mutableFloatStateOf(1f)
 
     /** True while the sheet card is actively traveling (animating open or closed), so underlying backdrops and glass freeze. */
     private var _frozen by mutableStateOf(false)
@@ -345,6 +348,8 @@ class SheetCard {
             ready = true
             sinking = false
             frozen = false
+            landing = 0f
+            fade = 1f
         }
     }
 

@@ -526,14 +526,30 @@ fun NowPlayingScreen(
                 val handedVelocity = sheetCard.releaseVelocity
                 sheetCard.releaseVelocity = 0f
                 try {
+                    // Down to the mini player on the measured curve (from wherever the card is: a drag let go part-way takes the rest
+                    // of the way in the rest of the time), then it lands: a little below the mini player and back, and its colour leaves.
+                    val from = sheetCard.edge.coerceAtMost(sheetCard.restEdge)
+                    val left = 1f - com.ikko.aura.ui.components.PlayerMorph.progress(from, sheetCard.restEdge)
+                    val ms = (com.ikko.aura.ui.components.PlayerMorph.CLOSE_MS * (1f - left)).toInt().coerceAtLeast(60)
                     animate(
-                        initialValue = sheetCard.edge.coerceAtMost(sheetCard.restEdge),
+                        initialValue = from,
                         targetValue = sheetCard.restEdge,
-                        initialVelocity = handedVelocity,
-                        animationSpec = cardTripSpring(),
+                        animationSpec = tween(ms, easing = com.ikko.aura.ui.components.PlayerMorph.CloseEasing),
                     ) { value, _ ->
                         if (!sheetCard.holding && sheetCard.owner === token) {
                             sheetCard.edge = value.coerceIn(0f, sheetCard.restEdge)
+                        }
+                    }
+                    if (!sheetCard.holding && sheetCard.owner === token) {
+                        animate(
+                            initialValue = 0f,
+                            targetValue = 0f,
+                            initialVelocity = com.ikko.aura.ui.components.PlayerMorph.LANDING_VELOCITY,
+                            animationSpec = com.ikko.aura.ui.components.PlayerMorph.landingSpec(),
+                        ) { value, _ -> if (sheetCard.owner === token) sheetCard.landing = value }
+                        sheetCard.landing = 0f
+                        animate(1f, 0f, animationSpec = tween(com.ikko.aura.ui.components.PlayerMorph.UNCOLOR_MS, easing = androidx.compose.animation.core.LinearEasing)) { value, _ ->
+                            if (sheetCard.owner === token) sheetCard.fade = value
                         }
                     }
                     if (!sheetCard.holding && sheetCard.owner === token) {
@@ -579,12 +595,25 @@ fun NowPlayingScreen(
                         // layout, its picture recorded), 14-16 and 8-10 ms of the main thread, and were the first two frames of the rise:
                         // a stumble at the very start. The card waits them out where it is, under the mini player, and then leaves (as
                         // BitChord's sheet waits to be laid out before it slides). Pulled up by a finger, it goes on at once.
-                        if (handedVelocity == 0f) repeat(OPEN_SETTLE_FRAMES) { withFrameNanos { } }
+                        // Opened by a tap: the cover's colour comes over the mini player where it is (it also waits out the frames the
+                        // player takes to come to life), then the card grows out of it on the measured curve. Pulled up by a finger, it
+                        // goes on at once, at the finger's speed.
+                        val tapped = handedVelocity == 0f
+                        if (tapped) {
+                            animate(0f, 1f, animationSpec = tween(com.ikko.aura.ui.components.PlayerMorph.COLOR_MS, easing = androidx.compose.animation.core.LinearEasing)) { value, _ ->
+                                if (sheetCard.owner === token) sheetCard.fade = value
+                            }
+                        }
+                        sheetCard.fade = 1f
                         animate(
                             initialValue = sheetCard.edge,
                             targetValue = 0f,
                             initialVelocity = handedVelocity,
-                            animationSpec = cardTripSpring(CARD_OPEN_STIFFNESS),
+                            animationSpec = if (tapped) {
+                                tween(com.ikko.aura.ui.components.PlayerMorph.OPEN_MS, easing = com.ikko.aura.ui.components.PlayerMorph.OpenEasing)
+                            } else {
+                                cardTripSpring(CARD_OPEN_STIFFNESS)
+                            },
                         ) { value, _ ->
                             if (!sheetCard.holding && sheetCard.owner === token) {
                                 sheetCard.edge = value
@@ -655,14 +684,22 @@ fun NowPlayingScreen(
                     rawEdge >= 1f -> 0f
                     else -> rawEdge
                 }
-                translationY = o * size.height
-                val s = 1f - AuraMotion.SHEET_NARROWING * o
-                scaleX = s
-                scaleY = s
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
-                val corner = AuraMotion.cornerAt(o).toPx()
-                shape = RoundedCornerShape(corner)
-                clip = o > 0.0005f
+                // Not moved: drawn where it rests, and cut to the card's frame, the mini player's rectangle grown to the screen (see PlayerMorph).
+                // Only the cut changes from frame to frame; what is drawn inside is the player's own layer, not drawn again.
+                val landing = sheetCard.landing
+                if (o > 0.0005f || landing != 0f) {
+                    val f = sheetCard.frame(size.width, size.height)
+                    shape = androidx.compose.foundation.shape.GenericShape { _, _ ->
+                        addRoundRect(
+                            androidx.compose.ui.geometry.RoundRect(
+                                f.left, f.top, f.right, f.bottom, androidx.compose.ui.geometry.CornerRadius(f.radius),
+                            ),
+                        )
+                    }
+                    clip = true
+                } else {
+                    clip = false
+                }
                 alpha = if (!isReady) WARMING_ALPHA else cAlpha
             }
             .onSizeChanged { cardHeightPx = it.height }
@@ -711,6 +748,24 @@ fun NowPlayingScreen(
                 }
             },
     )
+    // Everything but the ground comes in over the last third of the opening and goes in the first fifth of the close (see PlayerMorph):
+    // while the card grows out of the mini player, only its colour is seen. Faded draw by draw, not through a picture of its own (a
+    // full-screen layer drawn again at every frame of the trip is what the player's open was paying for).
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val e = if (sheetCard.holding) sheetCard.dragEdge else sheetCard.edge
+                val p = if (sheetCard.owner !== token || e >= 1f) 1f else com.ikko.aura.ui.components.PlayerMorph.progress(e, sheetCard.restEdge)
+                alpha = com.ikko.aura.ui.components.PlayerMorph.reveal(p, closing = sheetCard.sinking)
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+            }
+            .drawWithContent {
+                val e = if (sheetCard.holding) sheetCard.dragEdge else sheetCard.edge
+                val p = if (sheetCard.owner !== token || e >= 1f) 1f else com.ikko.aura.ui.components.PlayerMorph.progress(e, sheetCard.restEdge)
+                if (com.ikko.aura.ui.components.PlayerMorph.reveal(p, closing = sheetCard.sinking) > 0f) drawContent()
+            },
+    ) {
     MediaContextHost(navController = navController, playerViewModel = viewModel) { queueMenu ->
     GradientScreenScaffold(applyContentInsets = true) {
         Column(
@@ -1038,6 +1093,7 @@ fun NowPlayingScreen(
             }
 
         }
+    }
     }
     }
         }
