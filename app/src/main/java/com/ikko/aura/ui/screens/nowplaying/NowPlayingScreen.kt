@@ -1,5 +1,6 @@
 package com.ikko.aura.ui.screens.nowplaying
 
+import androidx.compose.animation.core.VectorConverter
 import com.ikko.aura.ui.components.morphAnchor
 import com.ikko.aura.ui.components.wispGlassButton
 import com.ikko.aura.ui.components.heroAnchor
@@ -534,25 +535,35 @@ fun NowPlayingScreen(
                     val from = sheetCard.edge.coerceAtMost(sheetCard.restEdge)
                     val left = 1f - com.ikko.aura.ui.components.PlayerMorph.progress(from, sheetCard.restEdge)
                     val ms = (com.ikko.aura.ui.components.PlayerMorph.CLOSE_MS * (1f - left)).toInt().coerceAtLeast(60)
-                    animate(
-                        initialValue = from,
-                        targetValue = sheetCard.restEdge,
-                        animationSpec = tween(ms, easing = com.ikko.aura.ui.components.PlayerMorph.CloseEasing),
-                    ) { value, _ ->
-                        if (!sheetCard.holding && sheetCard.owner === token) {
-                            sheetCard.edge = value.coerceIn(0f, sheetCard.restEdge)
-                        }
-                    }
-                    if (!sheetCard.holding && sheetCard.owner === token) {
-                        animate(
-                            initialValue = 0f,
-                            targetValue = 0f,
-                            initialVelocity = com.ikko.aura.ui.components.PlayerMorph.LANDING_VELOCITY,
-                            animationSpec = com.ikko.aura.ui.components.PlayerMorph.landingSpec(),
-                        ) { value, _ -> if (sheetCard.owner === token) sheetCard.landing = value }
-                        sheetCard.landing = 0f
-                        animate(1f, 0f, animationSpec = tween(com.ikko.aura.ui.components.PlayerMorph.UNCOLOR_MS, easing = androidx.compose.animation.core.LinearEasing)) { value, _ ->
-                            if (sheetCard.owner === token) sheetCard.fade = value
+                    // One loop, frame by frame, for the descent, the landing and the colour leaving: run as three animations one
+                    // after the other, each started a frame after the last had ended, and the screen showed one frame twice where they met.
+                    val landingSpec = com.ikko.aura.ui.components.PlayerMorph.landingSpec()
+                        .vectorize(Float.VectorConverter)
+                    val zero = androidx.compose.animation.core.AnimationVector1D(0f)
+                    val kick = androidx.compose.animation.core.AnimationVector1D(com.ikko.aura.ui.components.PlayerMorph.LANDING_VELOCITY)
+                    val landNs = landingSpec.getDurationNanos(zero, zero, kick)
+                    val downNs = ms * 1_000_000L
+                    val clearNs = com.ikko.aura.ui.components.PlayerMorph.UNCOLOR_MS * 1_000_000L
+                    val ease = com.ikko.aura.ui.components.PlayerMorph.CloseEasing
+                    val to = sheetCard.restEdge
+                    var t0 = -1L
+                    while (true) {
+                        val now = withFrameNanos { it }
+                        if (t0 < 0L) t0 = now
+                        if (sheetCard.holding || sheetCard.owner !== token) break
+                        val t = now - t0
+                        when {
+                            t < downNs -> sheetCard.edge = (from + (to - from) * ease.transform(t / downNs.toFloat())).coerceIn(0f, to)
+                            t < downNs + landNs -> {
+                                sheetCard.edge = to
+                                sheetCard.landing = landingSpec.getValueFromNanos(t - downNs, zero, zero, kick).value
+                            }
+                            t < downNs + landNs + clearNs -> {
+                                sheetCard.edge = to
+                                sheetCard.landing = 0f
+                                sheetCard.fade = 1f - (t - downNs - landNs) / clearNs.toFloat()
+                            }
+                            else -> break
                         }
                     }
                     if (!sheetCard.holding && sheetCard.owner === token) {
