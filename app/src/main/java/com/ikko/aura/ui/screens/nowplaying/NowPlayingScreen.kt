@@ -1403,54 +1403,73 @@ private fun bakeGround(art: android.graphics.Bitmap?, cover: android.graphics.Bi
         val square = android.graphics.RectF(0f, top, w.toFloat(), top + w.toFloat())
         val fullDst = android.graphics.Rect(0, 0, w, h)
 
-        // Quarter-resolution full-screen canvas carrying the cover + a mirrored reflection below its bottom edge
-        // so the progressive frosted blur continues seamlessly down to the foot of the screen with zero seam.
-        val fw = (w / 4).coerceAtLeast(1)
-        val fh = (h / 4).coerceAtLeast(1)
-        val qSource = android.graphics.Bitmap.createBitmap(fw, fh, android.graphics.Bitmap.Config.ARGB_8888)
-        val qCanvas = android.graphics.Canvas(qSource)
-        val qTop = top / 4f
-        val qSquare = android.graphics.RectF(0f, qTop, fw.toFloat(), qTop + fw.toFloat())
-        qCanvas.drawBitmap(cover, src, qSquare, smooth)
-        if (qSquare.bottom < fh) {
-            qCanvas.save()
-            qCanvas.clipRect(0f, qSquare.bottom, fw.toFloat(), fh.toFloat())
-            qCanvas.scale(1f, -1f, 0f, qSquare.bottom)
-            qCanvas.drawBitmap(cover, src, qSquare, smooth)
-            qCanvas.restore()
+        // Half-resolution canvas for the first two ultra-delicate defocus stages (eliminating any resolution jump
+        // from the sharp 1080 px cover) and quarter-resolution canvas for the deeper pop-up-menu frost stages.
+        fun makeExtendedSource(divisor: Int): android.graphics.Bitmap {
+            val sw = (w / divisor).coerceAtLeast(1)
+            val sh = (h / divisor).coerceAtLeast(1)
+            val bmp = android.graphics.Bitmap.createBitmap(sw, sh, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            val sTop = top / divisor.toFloat()
+            val sSquare = android.graphics.RectF(0f, sTop, sw.toFloat(), sTop + sw.toFloat())
+            c.drawBitmap(cover, src, sSquare, smooth)
+            if (sSquare.bottom < sh) {
+                c.save()
+                c.clipRect(0f, sSquare.bottom, sw.toFloat(), sh.toFloat())
+                c.scale(1f, -1f, 0f, sSquare.bottom)
+                c.drawBitmap(cover, src, sSquare, smooth)
+                c.restore()
+            }
+            return bmp
         }
 
-        // Five finely stepped pop-up-menu frost stages (micro-soft -> whisper -> light -> medium -> full FrostStill)
-        // with long ~325 px overlapping ramps so the eye sees one continuous, silky optical defocus into frosted glass.
-        val frost1 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 0.85f * u, saturation = 1.06f)
-        val frost2 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 2.6f * u, saturation = 1.20f)
-        val frost3 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 6.2f * u, saturation = 1.42f)
-        val frost4 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 11.8f * u, saturation = 1.62f)
-        val frost5 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 19.0f * u, saturation = 1.80f)
+        val halfSource = makeExtendedSource(2)
+        val frost1 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(halfSource, sigmaPx = 1.4f * u, saturation = 1.04f)
+        val frost2 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(halfSource, sigmaPx = 3.6f * u, saturation = 1.14f)
+        halfSource.recycle()
+
+        val qSource = makeExtendedSource(4)
+        val frost3 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 3.8f * u, saturation = 1.32f)
+        val frost4 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 7.5f * u, saturation = 1.52f)
+        val frost5 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 13.0f * u, saturation = 1.68f)
+        val frost6 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 19.5f * u, saturation = 1.80f)
         qSource.recycle()
 
-        fun drawMaskedLayer(bitmap: android.graphics.Bitmap, srcRect: android.graphics.Rect?, dstRect: android.graphics.RectF, fadeStartY: Float, fadeEndY: Float) {
-            // Cover the full bitmap height with TileMode.CLAMP so every pixel past fadeEndY is cleanly
-            // cleared to 0 alpha (never leaving a 1 px horizontal seam at any layer boundary).
+        // Exact partition-of-unity progressive blur across 6 geometric stages spanning yStart..h (~790 px):
+        // depth(y) = 6 * t(y)^1.45, so at every pixel row ONLY the two adjacent blur levels blend linearly
+        // (zero sharp-over-blur ghosting, zero transition knee, zero horizontal seam).
+        val stages = 6
+        val rampStartY = top + 0.48f * w
+        val rampEndY = h.toFloat()
+        val rampSpan = (rampEndY - rampStartY).coerceAtLeast(1f)
+        fun yForDepth(depth: Float): Float {
+            val t = Math.pow((depth / stages).toDouble().coerceIn(0.0, 1.0), 1.0 / 1.45).toFloat()
+            return rampStartY + t * rampSpan
+        }
+
+        fun drawStageLayer(bitmap: android.graphics.Bitmap, srcRect: android.graphics.Rect?, dstRect: android.graphics.RectF, stageIndex: Int) {
+            val y0 = yForDepth(stageIndex.toFloat())
+            val y1 = yForDepth((stageIndex + 1).toFloat())
             val fullH = h.toFloat()
+            val stopsCount = 12
+            val colors = IntArray(stopsCount + 1)
+            val positions = FloatArray(stopsCount + 1)
+            for (i in 0..stopsCount) {
+                val frac = i / stopsCount.toFloat()
+                val y = y0 + frac * (y1 - y0)
+                val t = ((y - rampStartY) / rampSpan).coerceIn(0f, 1f)
+                val d = stages * Math.pow(t.toDouble(), 1.45).toFloat()
+                val alpha = (1f - (d - stageIndex)).coerceIn(0f, 1f)
+                colors[i] = ((alpha * 255f).toInt() shl 24) or 0x00FFFFFF
+                positions[i] = frac
+            }
             val layer = canvas.saveLayer(0f, 0f, w.toFloat(), fullH, null)
             canvas.drawBitmap(bitmap, srcRect, dstRect, smooth)
             val mask = android.graphics.Paint().apply {
                 xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
                 shader = android.graphics.LinearGradient(
-                    0f, fadeStartY, 0f, fadeEndY,
-                    intArrayOf(
-                        -1,
-                        0xF0FFFFFF.toInt(),
-                        0xD4FFFFFF.toInt(),
-                        0xA8FFFFFF.toInt(),
-                        0x75FFFFFF,
-                        0x45FFFFFF,
-                        0x1EFFFFFF,
-                        0x08FFFFFF,
-                        0x00FFFFFF,
-                    ),
-                    floatArrayOf(0f, 0.12f, 0.25f, 0.40f, 0.56f, 0.72f, 0.85f, 0.94f, 1f),
+                    0f, y0, 0f, y1,
+                    colors, positions,
                     android.graphics.Shader.TileMode.CLAMP,
                 )
             }
@@ -1459,36 +1478,35 @@ private fun bakeGround(art: android.graphics.Bitmap?, cover: android.graphics.Bi
         }
 
         val fullDstF = android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat())
-        // Deepest pop-up frost forms the base across the bottom controls.
-        canvas.drawBitmap(frost5, null, fullDst, smooth)
-        drawMaskedLayer(frost4, null, fullDstF, top + 0.80f * w, (top + 1.12f * w).coerceAtMost(h.toFloat()))
-        drawMaskedLayer(frost3, null, fullDstF, top + 0.72f * w, (top + 1.02f * w).coerceAtMost(h.toFloat()))
-        drawMaskedLayer(frost2, null, fullDstF, top + 0.64f * w, top + 0.94f * w)
-        drawMaskedLayer(frost1, null, fullDstF, top + 0.56f * w, top + 0.86f * w)
-        // Crisp original cover stays 100% sharp down to ~50%, then melts over ~30% width into the micro-soft stage.
-        drawMaskedLayer(cover, src, square, top + 0.50f * w, top + 0.80f * w)
+        canvas.drawBitmap(frost6, null, fullDst, smooth)
+        drawStageLayer(frost5, null, fullDstF, stageIndex = 5)
+        drawStageLayer(frost4, null, fullDstF, stageIndex = 4)
+        drawStageLayer(frost3, null, fullDstF, stageIndex = 3)
+        drawStageLayer(frost2, null, fullDstF, stageIndex = 2)
+        drawStageLayer(frost1, null, fullDstF, stageIndex = 1)
+        drawStageLayer(cover, src, square, stageIndex = 0)
 
-        // Pop-up menu charcoal veil (#1C1C1E) deepening gradually across the frosted lower half.
+        // Pop-up menu charcoal veil (#1C1C1E) deepening smoothly along the same long ramp.
         // Adapts gently to bright/white covers so legibility stays crisp.
-        val lowerLuma = lowerHalfLuminance(frost5)
+        val lowerLuma = lowerHalfLuminance(frost6)
         val brightBoost = ((lowerLuma - 0.38f) / 0.52f).coerceIn(0f, 1f) * 0.24f
         fun charcoal(alpha: Float): Int = (((alpha + brightBoost).coerceIn(0f, 0.82f) * 255f).toInt() shl 24) or 0x001C1C1E
-        val veilStartY = top + 0.50f * w
         val veil = android.graphics.Paint().apply {
             shader = android.graphics.LinearGradient(
-                0f, veilStartY, 0f, h.toFloat(),
-                intArrayOf(0x001C1C1E, charcoal(0.08f), charcoal(0.24f), charcoal(0.44f)),
-                floatArrayOf(0f, 0.28f, 0.66f, 1f),
+                0f, rampStartY, 0f, rampEndY,
+                intArrayOf(0x001C1C1E, charcoal(0.06f), charcoal(0.20f), charcoal(0.42f)),
+                floatArrayOf(0f, 0.30f, 0.66f, 1f),
                 android.graphics.Shader.TileMode.CLAMP,
             )
         }
-        canvas.drawRect(0f, veilStartY, w.toFloat(), h.toFloat(), veil)
+        canvas.drawRect(0f, rampStartY, w.toFloat(), rampEndY, veil)
 
         frost1.recycle()
         frost2.recycle()
         frost3.recycle()
         frost4.recycle()
         frost5.recycle()
+        frost6.recycle()
     } else {
         // Fallback when a track has no artwork at all: neutral aurora + gentle dark veil.
         val aurora = stillAurora(art)
