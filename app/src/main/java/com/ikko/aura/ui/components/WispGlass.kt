@@ -228,6 +228,8 @@ private const val LIGHT_RADIUS_DP = 38f
 private const val LIGHT_LIFT = .055f
 private const val LIGHT_POOL = .07f
 private const val LIGHT_RIM_LIFT = .3f
+/** Half resolution per axis (4x fewer GPU pixels) for the glass backdrop, blur, and AGSL shader. */
+private const val WISP_GLASS_SCALE = 0.5f
 
 /**
  * Draws this composable as the glass of the repository's control, over [backdrop]: the field of its rounded shape, the lens that bends what is
@@ -261,31 +263,34 @@ fun Modifier.wispGlass(
     // smoother than that blur already (measured with the background held still: at most 2 levels of 255 apart, on the buttons' pixels). Over it,
     // the pass is left out (1.3 to 1.5 ms of a frame less on Home and an album page, on the Mali-G57); over anything with detail
     // (the player's cover) it is kept.
-    val softBlur = backdrop !== LocalMeshBackdrop.current
+    // At 0.5x per axis (4x fewer GPU pixels), hardware bilinear downscale + upscale already provides ~1 dp softening
+    // without allocating 2 extra separable blur FBO passes per frame on Mali-G57.
+    val scale = WISP_GLASS_SCALE
+    val sd = d * scale
     return this
         .then(if (jelly != null) Modifier.graphicsLayer { deform(jelly, density) } else Modifier)
         .drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
+            backdropScale = scale,
             effects = {
-                // The repository blurs a control's backdrop by 1 dp, then runs the material over it.
-                if (softBlur) blur(1f * d)
                 val w = size.width
                 val h = size.height
-                val radius = min(shape.topStart.toPx(size, density), min(w, h) / 2f)
+                val fullSize = androidx.compose.ui.geometry.Size(w / scale, h / scale)
+                val radius = min(shape.topStart.toPx(fullSize, density) * scale, min(w, h) / 2f)
                 val recipe = if (clear) ClearLens else if (dark) AppDarkGlass else ControlLight
-                val extent = min(w, h) / d
-                val innerHeight = min(extent * .25f, 20f) * d
-                val innerAmount = min(extent * .5f, 60f) * d
-                val outerHeight = max(16f, extent * .2f) * d
-                val outerAmount = max(16f, extent * .25f) * d
+                val extent = min(w, h) / sd
+                val innerHeight = min(extent * .25f, 20f) * sd
+                val innerAmount = min(extent * .5f, 60f) * sd
+                val outerHeight = max(16f, extent * .2f) * sd
+                val outerAmount = max(16f, extent * .25f) * sd
                 val glow = jelly?.glow?.value?.coerceIn(0f, 1f) ?: 0f
-                val lx = jelly?.lightX?.value ?: (w / 2f)
-                val ly = jelly?.lightY?.value ?: (h / 2f)
+                val lx = jelly?.lightX?.value?.times(scale) ?: (w / 2f)
+                val ly = jelly?.lightY?.value?.times(scale) ?: (h / 2f)
                 runtimeShaderEffect("WispGlass", WispGlassShader, "content") {
                     setFloatUniform("nodeOrigin", -padding, -padding)
                     setFloatUniform("sampleExtent", w + 2f * padding, h + 2f * padding)
-                    setFloatUniform("density", d)
+                    setFloatUniform("density", sd)
                     setFloatUniform("center", w / 2f, h / 2f)
                     setFloatUniform("halfSize", w / 2f, h / 2f)
                     setFloatUniform("cornerRadii", radius, radius)
@@ -301,7 +306,7 @@ fun Modifier.wispGlass(
                     setFloatUniform("rimAlpha", if (dark) 1f else .55f)
                     setFloatUniform("surfaceOpacity", 1f)
                     setFloatUniform("dispersion", dispersion)
-                    setFloatUniform("press", lx, ly, LIGHT_RADIUS_DP * d, LIGHT_POOL * glow)
+                    setFloatUniform("press", lx, ly, LIGHT_RADIUS_DP * sd, LIGHT_POOL * glow)
                     setFloatUniform("pressLift", LIGHT_LIFT * glow)
                     setFloatUniform("rimLift", LIGHT_RIM_LIFT * glow)
                     setFloatUniform("ground", GROUND.red, GROUND.green, GROUND.blue, 1f)
@@ -527,7 +532,7 @@ half4 main(float2 coord) {
     float coverage = nativeGlassShapeCoverage(field);
     float key = depth < 2.0 ? nativeGlassStrokeKeyFill(field, density, keyThreshold) : 0.0;
     float ring = 0.0;
-    if (depth < 22.0 * density) {
+    if (depth < 16.0 * density && p.y < center.y + 8.0 * density) {
         float shifted = liquidFieldGradient(p - float2(0.0, 8.0 * density)).x;
         ring = nativeGlassRingCoverage(shifted, coverage, density);
     }

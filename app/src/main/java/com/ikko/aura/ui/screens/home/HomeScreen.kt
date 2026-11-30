@@ -78,6 +78,7 @@ import com.ikko.aura.viewmodel.HomeWidgetsViewModel
 import com.ikko.aura.viewmodel.PlayerViewModel
 import com.ikko.aura.viewmodel.TabCapsuleViewModel
 import com.ikko.aura.viewmodel.rememberAlbumTracks
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withPermit
 
@@ -131,7 +132,13 @@ fun HomeScreen(
     pages?.let { motion ->
         LaunchedEffect(motion) {
             androidx.compose.runtime.snapshotFlow { motion.p >= 0.999f }
-                .collect { away -> if (away) viewModel.refreshCarousels() }
+                .collectLatest { away ->
+                    if (away) {
+                        // Debounce so rapid back-and-forth swipes between Home and Library never trigger disk snapshot writes mid-gesture.
+                        kotlinx.coroutines.delay(600L)
+                        viewModel.refreshCarousels()
+                    }
+                }
         }
     }
     val u = designUnit()
@@ -145,12 +152,15 @@ fun HomeScreen(
             .filterNot { it.id == "loop" || it.id == "favnew" }
             .map { if (it.id == "new") it.copy(kicker = null, title = "Nouvelles sorties") else it }
     }
+    val shownSectionRows = remember(shownSections) {
+        shownSections.map { section -> section to section.albums.chunked(com.ikko.aura.data.home.HomeSections.PER_ROW) }
+    }
     val recentPairs = remember(recent) { recent.chunked(2) }
     // The covers are decoded ahead at their size, so they are there at once.
     val context = androidx.compose.ui.platform.LocalContext.current
     val coverPx = with(androidx.compose.ui.platform.LocalDensity.current) { (u * 130f).toPx().toInt() }.coerceAtLeast(1)
     val sectionCoverPx = with(androidx.compose.ui.platform.LocalDensity.current) { (u * 316f).toPx().toInt() }.coerceAtLeast(1)
-    LaunchedEffect(recent, state.sections, coverPx, sectionCoverPx) {
+    LaunchedEffect(recent, shownSections, coverPx, sectionCoverPx) {
         val gate = kotlinx.coroutines.sync.Semaphore(4)
         kotlinx.coroutines.coroutineScope {
             recent.forEach { album ->
@@ -160,13 +170,30 @@ fun HomeScreen(
                     }
                 }
             }
-            state.sections.take(2).forEach { section ->
+            shownSections.take(2).forEach { section ->
                 section.albums.forEach { item ->
                     val uri = item.album?.artworkUri ?: item.effectiveCover()?.let(android.net.Uri::parse)
                     val key = item.album?.id?.toString() ?: "sec:${item.key}"
                     if (uri != null) {
                         launch {
                             gate.withPermit {
+                                com.ikko.aura.ui.components.AlbumArtCache.load(context, uri, sectionCoverPx, key, shrink = true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Pre-warm remaining sections softly in background so fast vertical scrolling hits memory cache instead of uploading bitmaps mid-fling.
+        val restGate = kotlinx.coroutines.sync.Semaphore(2)
+        kotlinx.coroutines.coroutineScope {
+            shownSections.drop(2).forEach { section ->
+                section.albums.forEach { item ->
+                    val uri = item.album?.artworkUri ?: item.effectiveCover()?.let(android.net.Uri::parse)
+                    val key = item.album?.id?.toString() ?: "sec:${item.key}"
+                    if (uri != null) {
+                        launch {
+                            restGate.withPermit {
                                 com.ikko.aura.ui.components.AlbumArtCache.load(context, uri, sectionCoverPx, key, shrink = true)
                             }
                         }
@@ -184,7 +211,35 @@ fun HomeScreen(
         val resolveRef: suspend (com.ikko.aura.data.home.SectionAlbum) -> String? = remember(viewModel) {
             { item -> kotlinx.coroutines.withTimeoutOrNull(8_000L) { viewModel.albumRefOf(item) } }
         }
+        val prepareRef: suspend (String) -> Unit = remember(viewModel) {
+            { ref -> viewModel.prepareAlbum(ref) }
+        }
+        val resolveSong: suspend (com.ikko.aura.data.home.SectionAlbum) -> com.ikko.aura.data.model.Track? = remember(viewModel) {
+            { item -> kotlinx.coroutines.withTimeoutOrNull(8_000L) { viewModel.songFor(item.title, item.artist) } }
+        }
         val onMenuLongPress = remember(menu) { { target: LibraryContextTarget -> menu.show(target) } }
+        val listInk = com.ikko.aura.ui.theme.rememberListInk()
+        val titleFontSize = designSp(34f)
+        val titleLineHeight = designSp(42f)
+        val titleStyle = remember(titleFontSize, titleLineHeight) {
+            TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = titleFontSize, lineHeight = titleLineHeight)
+        }
+        val subFontSize = designSp(30f)
+        val subLineHeight = designSp(38f)
+        val subStyle = remember(subFontSize, subLineHeight) {
+            TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = subFontSize, lineHeight = subLineHeight)
+        }
+        val headFontSize = designSp(46f)
+        val headLineHeight = designSp(54f)
+        val headLetterSpacing = designSp(46f * -0.02f)
+        val headingStyle = remember(headFontSize, headLineHeight, headLetterSpacing) {
+            TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = headFontSize, lineHeight = headLineHeight, letterSpacing = headLetterSpacing)
+        }
+        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        val openingState = remember { androidx.compose.runtime.mutableStateOf(false) }
+        LaunchedEffect(lifecycleOwner) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { openingState.value = false }
+        }
 
         val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
         val sharedHomeScroll = com.ikko.aura.LocalHomeScrollPx.current
@@ -207,7 +262,7 @@ fun HomeScreen(
                     pair.forEach { album ->
                         RecentAlbumRect(
                             album = album,
-                            ink = com.ikko.aura.ui.theme.rememberListInk().title,
+                            ink = listInk.title,
                             modifier = Modifier.weight(1f),
                             // An album opens its page, and nothing else: it is the listener who starts the music from there.
                             onClick = { navController.navigate(album.route()) },
@@ -218,64 +273,68 @@ fun HomeScreen(
                 }
             }
 
-            // What is played again and what the external sources offer for it, in rows of the same form as the mixes.
-            items(shownSections, key = { it.id }, contentType = { "section" }) { section ->
-                HomeSectionBlock(
-                    section = section,
-                    navController = navController,
-                    playerViewModel = playerViewModel,
-                    resolveRef = resolveRef,
-                    onLongPress = onMenuLongPress,
-                    tracksOf = tracksOf,
-                    onBlockArtist = viewModel::blockArtist,
-                    prepareRef = { ref -> viewModel.prepareAlbum(ref) },
-                    resolveSong = { item -> kotlinx.coroutines.withTimeoutOrNull(8_000L) { viewModel.songFor(item.title, item.artist) } },
-                    onUnopenable = viewModel::markUnopenable,
-                )
+            // Granular LazyColumn items (one header + one 3-tile row per item instead of a whole 6..9-tile section block)
+            // so composition/layout work stays spread across frames during fast vertical flings.
+            shownSectionRows.forEach { (section, albumRows) ->
+                item(key = "sec_head_${section.id}", contentType = "section_header") {
+                    HomeSectionHeader(
+                        section = section,
+                        navController = navController,
+                        listInk = listInk,
+                        headingStyle = headingStyle,
+                        subStyle = subStyle,
+                    )
+                }
+                itemsIndexed(
+                    albumRows,
+                    key = { rowIdx, _ -> "sec_row_${section.id}_$rowIdx" },
+                    contentType = { _, _ -> "section_row" },
+                ) { rowIdx, pair ->
+                    if (rowIdx > 0) Spacer(Modifier.height(u * 32f))
+                    // Three by three, as the library's grid: tiles of 316 with 26 between them.
+                    Row(Modifier.padding(horizontal = u * 40f), horizontalArrangement = Arrangement.spacedBy(u * 26f)) {
+                        pair.forEach { item ->
+                            SectionTile(
+                                item = item,
+                                section = section,
+                                modifier = Modifier.weight(1f),
+                                navController = navController,
+                                playerViewModel = playerViewModel,
+                                resolveRef = resolveRef,
+                                onLongPress = onMenuLongPress,
+                                tracksOf = tracksOf,
+                                onBlockArtist = viewModel::blockArtist,
+                                prepareRef = prepareRef,
+                                resolveSong = resolveSong,
+                                onUnopenable = viewModel::markUnopenable,
+                                sharedScope = scope,
+                                sharedListInk = listInk,
+                                sharedTitleStyle = titleStyle,
+                                sharedSubStyle = subStyle,
+                                sharedOpeningState = openingState,
+                            )
+                        }
+                        repeat(com.ikko.aura.data.home.HomeSections.PER_ROW - pair.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
             }
         }
         }
     }
 }
 
-/** A row of Home: its heading (the first album's cover, a line over the title), then its albums two by two. */
-@OptIn(ExperimentalFoundationApi::class)
+/** Heading of a Home section, emitted as its own LazyColumn item so rows compose incrementally. */
 @Composable
-private fun HomeSectionBlock(
+private fun HomeSectionHeader(
     section: com.ikko.aura.data.home.HomeSection,
     navController: NavHostController,
-    playerViewModel: PlayerViewModel,
-    resolveRef: suspend (com.ikko.aura.data.home.SectionAlbum) -> String?,
-    onLongPress: (LibraryContextTarget) -> Unit,
-    tracksOf: (Long) -> List<com.ikko.aura.data.model.Track>,
-    onBlockArtist: (String) -> Unit,
-    prepareRef: suspend (String) -> Unit,
-    resolveSong: suspend (com.ikko.aura.data.home.SectionAlbum) -> com.ikko.aura.data.model.Track?,
-    onUnopenable: (com.ikko.aura.data.home.SectionAlbum) -> Unit = {},
+    listInk: com.ikko.aura.ui.theme.ListInk,
+    headingStyle: TextStyle,
+    subStyle: TextStyle,
 ) {
     val u = designUnit()
-    // The title in white, the lines under it in the ground's own colour lightened (see ListInk): not the grey of a translucent white.
-    val listInk = com.ikko.aura.ui.theme.rememberListInk()
     val ink = listInk.title
     val soft = listInk.secondary
-    val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
-    val titleFontSize = designSp(34f)
-    val titleLineHeight = designSp(42f)
-    val titleStyle = remember(titleFontSize, titleLineHeight) {
-        TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = titleFontSize, lineHeight = titleLineHeight)
-    }
-    val subFontSize = designSp(30f)
-    val subLineHeight = designSp(38f)
-    val subStyle = remember(subFontSize, subLineHeight) {
-        TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = subFontSize, lineHeight = subLineHeight)
-    }
-    val headFontSize = designSp(46f)
-    val headLineHeight = designSp(54f)
-    val headLetterSpacing = designSp(46f * -0.02f)
-    val headingStyle = remember(headFontSize, headLineHeight, headLetterSpacing) {
-        TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = headFontSize, lineHeight = headLineHeight, letterSpacing = headLetterSpacing)
-    }
-    val lead = section.albums.first()
     Spacer(Modifier.height(u * 54f))
     // "Plus de <artist>" headings jump straight to that artist's page; other rows open the full section grid.
     val hero = LocalHero.current
@@ -346,21 +405,6 @@ private fun HomeSectionBlock(
         Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = soft, modifier = Modifier.size(u * 40f))
     }
     Spacer(Modifier.height(u * 24f))
-    val albumRows = remember(section.albums) { section.albums.chunked(com.ikko.aura.data.home.HomeSections.PER_ROW) }
-    albumRows.forEachIndexed { row, pair ->
-        if (row > 0) Spacer(Modifier.height(u * 32f))
-        // Three by three, as the library's grid: tiles of 316 with 26 between them.
-        Row(Modifier.padding(horizontal = u * 40f), horizontalArrangement = Arrangement.spacedBy(u * 26f)) {
-            pair.forEach { item ->
-                SectionTile(
-                    item = item, section = section, modifier = Modifier.weight(1f), navController = navController,
-                    playerViewModel = playerViewModel, resolveRef = resolveRef, onLongPress = onLongPress, tracksOf = tracksOf,
-                    onBlockArtist = onBlockArtist, prepareRef = prepareRef, resolveSong = resolveSong, onUnopenable = onUnopenable,
-                )
-            }
-            repeat(com.ikko.aura.data.home.HomeSections.PER_ROW - pair.size) { Spacer(Modifier.weight(1f)) }
-        }
-    }
 }
 
 /**
@@ -384,28 +428,37 @@ internal fun SectionTile(
     resolveSong: suspend (com.ikko.aura.data.home.SectionAlbum) -> com.ikko.aura.data.model.Track?,
     pageKey: String? = null,
     onUnopenable: (com.ikko.aura.data.home.SectionAlbum) -> Unit = {},
+    sharedScope: kotlinx.coroutines.CoroutineScope? = null,
+    sharedListInk: com.ikko.aura.ui.theme.ListInk? = null,
+    sharedTitleStyle: TextStyle? = null,
+    sharedSubStyle: TextStyle? = null,
+    sharedOpeningState: androidx.compose.runtime.MutableState<Boolean>? = null,
 ) {
     val u = designUnit()
     val context = androidx.compose.ui.platform.LocalContext.current
     // The radio of one artist whose long press asked to stop recommending them: confirmed before it is done.
     var artistToBlock by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = sharedScope ?: androidx.compose.runtime.rememberCoroutineScope()
     val density = androidx.compose.ui.platform.LocalDensity.current
     val hero = LocalHero.current
     // The same inks as the section's header, and the very ones the words that fly to the page start from.
-    val listInk = com.ikko.aura.ui.theme.rememberListInk()
+    val listInk = sharedListInk ?: com.ikko.aura.ui.theme.rememberListInk()
     val ink = listInk.title
     val soft = listInk.secondary
     val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
-    val titleFontSize = designSp(34f)
-    val titleLineHeight = designSp(42f)
-    val titleStyle = remember(titleFontSize, titleLineHeight) {
-        TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = titleFontSize, lineHeight = titleLineHeight)
+    val titleStyle = sharedTitleStyle ?: run {
+        val titleFontSize = designSp(34f)
+        val titleLineHeight = designSp(42f)
+        remember(titleFontSize, titleLineHeight) {
+            TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = titleFontSize, lineHeight = titleLineHeight)
+        }
     }
-    val subFontSize = designSp(30f)
-    val subLineHeight = designSp(38f)
-    val subStyle = remember(subFontSize, subLineHeight) {
-        TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = subFontSize, lineHeight = subLineHeight)
+    val subStyle = sharedSubStyle ?: run {
+        val subFontSize = designSp(30f)
+        val subLineHeight = designSp(38f)
+        remember(subFontSize, subLineHeight) {
+            TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = subFontSize, lineHeight = subLineHeight)
+        }
     }
     val local = item.album
     // An album of a source has no page key yet: it is given one of the kind, the page answers to it by its kind.
@@ -414,25 +467,29 @@ internal fun SectionTile(
     val titleAnchor = remember { HeroAnchor() }
     val subAnchor = remember { HeroAnchor() }
     // The finger going down on an album of a source: its page is found and read already, so the tap opens it at once.
-    val warmOnTouch = Modifier.pointerInput(item.key) {
-        if (local != null || item.isArtist || item.playsItems) return@pointerInput
-        awaitPointerEventScope {
-            while (true) {
-                awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                scope.launch { (item.ref ?: resolveRef(item))?.let { prepareRef(it) } }
-                waitForUpOrCancellation(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+    // Only attach pointerInput for remote album tiles; local albums, artists, and stations need no touch listener node.
+    val warmOnTouch = if (local == null && !item.isArtist && !item.playsItems) {
+        Modifier.pointerInput(item.key) {
+            awaitPointerEventScope {
+                while (true) {
+                    awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    scope.launch { (item.ref ?: resolveRef(item))?.let { prepareRef(it) } }
+                    waitForUpOrCancellation(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                }
             }
         }
-    }
+    } else Modifier
     // One tap opens one page. A tile of a source is looked up before it opens (a second or two), and a finger that taps again meanwhile
     // used to start a second page, and a third, each on top of the other with a trip of its own. Taps are ignored while a page is
     // being opened, and once this page is no longer the one in front.
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    var opening by remember { androidx.compose.runtime.mutableStateOf(false) }
-    LaunchedEffect(lifecycleOwner) {
-        // Back in front (the page it opened has been left): it can open another.
-        lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { opening = false }
+    val openingHolder = sharedOpeningState ?: remember { androidx.compose.runtime.mutableStateOf(false) }.also { localOpening ->
+        LaunchedEffect(lifecycleOwner) {
+            // Back in front (the page it opened has been left): it can open another.
+            lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { localOpening.value = false }
+        }
     }
+    var opening by openingHolder
     val onItemClick: () -> Unit = click@{
         if (opening || !lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return@click
         if (item.isArtist) {

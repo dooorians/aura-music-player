@@ -530,31 +530,33 @@ fun AlbumArt(
     var bitmap by remember(effectiveKey, targetSizePx) { mutableStateOf(seeded) }
     var settled by remember(effectiveKey, targetSizePx) { mutableStateOf(seeded != null) }
     // A picture that arrives after the first frame fades in over the plain ground rather than
-    // popping in; one that was there from the start is simply there.
-    val reveal = remember(effectiveKey, targetSizePx) { Animatable(if (seeded != null) 1f else 0f) }
+    // popping in; one that was there from the start needs no Animatable or LaunchedEffect coroutine at all.
+    val reveal = remember(effectiveKey, targetSizePx) { if (seeded != null) null else Animatable(0f) }
 
     val folderTracker = LocalFolderLayerTracker.current
-    LaunchedEffect(effectiveKey, targetSizePx) {
-        if (bitmap == null) {
-            bitmap = if (keepLoading) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+    if (seeded == null) {
+        LaunchedEffect(effectiveKey, targetSizePx) {
+            if (bitmap == null) {
+                bitmap = if (keepLoading) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                        AlbumArtCache.load(context, uri, targetSizePx, effectiveKey, shrink = true)
+                    }
+                } else {
                     AlbumArtCache.load(context, uri, targetSizePx, effectiveKey, shrink = true)
                 }
-            } else {
-                AlbumArtCache.load(context, uri, targetSizePx, effectiveKey, shrink = true)
+                settled = true
             }
-            settled = true
-        }
-        if (bitmap != null) {
-            if (folderTracker != null) {
-                folderTracker.markDirty()
-                reveal.animateTo(1f, tween(REVEAL_MS)) { folderTracker.markDirty() }
-                folderTracker.markDirty()
-            } else {
-                reveal.animateTo(1f, tween(REVEAL_MS))
+            if (bitmap != null) {
+                if (folderTracker != null) {
+                    folderTracker.markDirty()
+                    reveal?.animateTo(1f, tween(REVEAL_MS)) { folderTracker.markDirty() }
+                    folderTracker.markDirty()
+                } else {
+                    reveal?.animateTo(1f, tween(REVEAL_MS))
+                }
+            } else if (settled) {
+                folderTracker?.markDirty()
             }
-        } else if (settled) {
-            folderTracker?.markDirty()
         }
     }
 
@@ -578,15 +580,20 @@ fun AlbumArt(
             // list rows that recompose while a fling is in flight were minting two throwaway
             // objects a frame apiece for a picture that had not changed.
             val painter = remember(currentBitmap) { BitmapPainter(currentBitmap.asImageBitmap()) }
+            val imageModifier = if (reveal != null) {
+                // One picture, so its fade needs no offscreen layer (the alpha is applied to the one drawing): a cover arriving while a list
+                // scrolls used to be drawn through a layer of its own size for the 130 ms of its fade.
+                Modifier.fillMaxSize().graphicsLayer {
+                    alpha = reveal.value
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                }
+            } else {
+                Modifier.fillMaxSize()
+            }
             Image(
                 painter = painter,
                 contentDescription = contentDescription,
-                // One picture, so its fade needs no offscreen layer (the alpha is applied to the one drawing): a cover arriving while a list
-                // scrolls used to be drawn through a layer of its own size for the 130 ms of its fade.
-                modifier = Modifier.fillMaxSize().graphicsLayer {
-                    alpha = reveal.value
-                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-                },
+                modifier = imageModifier,
                 contentScale = ContentScale.Crop,
             )
         } else if (settled) {

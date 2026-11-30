@@ -380,9 +380,6 @@ fun PagedContainer(
                         .graphicsLayer {
                             translationX = (index - state.p) * state.widthPx
                             clip = true
-                        }
-                        .drawWithContent {
-                            if (abs(index - state.p) < 1f) drawContent()
                         },
                 ) { content() }
             }

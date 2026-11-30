@@ -1636,8 +1636,13 @@ fun MainLayout() {
                     }
                 }
                 .drawWithContent {
-                    headerLayer.record { this@drawWithContent.drawContent() }
-                    drawLayer(headerLayer)
+                    if (headerLayer.colorFilter == null && headerLayer.compositingStrategy == androidx.compose.ui.graphics.layer.CompositingStrategy.Auto) {
+                        // Resting state (player closed): skip recording an extra full-screen 1080x1240 offscreen GraphicsLayer every frame.
+                        drawContent()
+                    } else {
+                        headerLayer.record { this@drawWithContent.drawContent() }
+                        drawLayer(headerLayer)
+                    }
                 } }
             val headerOwnLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             val buttonsOwnLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
@@ -2232,6 +2237,14 @@ private fun TabPager(
     androidx.compose.runtime.DisposableEffect(motion) { onDispose { motion.locked = false } }
     val homeScrollPx = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val libraryScrollPx = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    // Freeze in-page mesh glass surfaces (e.g. Home's RecentAlbumRect cards) during horizontal page swipes
+    // so they glide as cached textures instead of re-running AGSL shaders on every swipe frame.
+    val parentGlassSettle = com.ikko.aura.ui.components.backdrop.LocalGlassSettle.current
+    val pagerPagesSettle = remember { com.ikko.aura.ui.components.backdrop.GlassSettle() }
+    androidx.compose.runtime.LaunchedEffect(motion, parentGlassSettle) {
+        androidx.compose.runtime.snapshotFlow { motion.inTransit || (parentGlassSettle?.frozen == true) }
+            .collect { frozen -> pagerPagesSettle.frozen = frozen }
+    }
     CompositionLocalProvider(
         LocalLibraryHeaderOffsetPx provides libraryCollapseOffsetPx,
         LocalLibraryPageProgress provides libraryPageProgress,
@@ -2241,30 +2254,16 @@ private fun TabPager(
         Box(Modifier.fillMaxSize().nestedScroll(hideConnection)) {
             // The background of both pages (§2), still while they slide over it; in this layer, so the titles over it
             // can be added to it (their vibrancy).
-            CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides palette) {
+            CompositionLocalProvider(
+                com.ikko.aura.ui.components.LocalEctoPalette provides palette,
+                com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides pagerPagesSettle,
+            ) {
                 PagedContainer(
                     state = motion,
                     pages = pages,
                 )
             }
-            // Exactly as BitChord: top fade scrim under the common header spanning across both Home and Library:
             val unitPx = with(density) { com.ikko.aura.ui.components.designUnit().toPx() }
-            val rampPx = unitPx * 120f
-            // The header's scrim follows the pages' slide and their scroll. Worked out by a snapshot flow rather than here:
-            // read during composition, the pager's position and the two scroll offsets recomposed this whole block (the
-            // header, its view model, the profile picture) on every frame of a swipe between the tabs and of a scroll.
-            val headerScrim = LocalHeaderScrimAlpha.current
-            androidx.compose.runtime.LaunchedEffect(motion, headerScrim, rampPx) {
-                androidx.compose.runtime.snapshotFlow {
-                    val p = motion.p.coerceIn(0f, 1f)
-                    val homeStrength = (homeScrollPx.floatValue / rampPx).coerceIn(0f, 1f)
-                    val libStrength = (libraryScrollPx.floatValue / rampPx).coerceIn(0f, 1f)
-                    (homeStrength * (1f - p) + libStrength * p).coerceIn(0f, 1f)
-                }.collect { currentStrength ->
-                    val isTabsRoute = navController.currentBackStackEntry?.destination?.route == AuraDestination.Tabs.route
-                    if (isTabsRoute) headerScrim?.floatValue = currentStrength
-                }
-            }
             // One header for Home and Library, outside the pager: it stays put while the pages slide under it.
             val settingsVm: SettingsViewModel = hiltViewModel()
             val profileUri by settingsVm.profileImageUri.collectAsStateWithLifecycle()
@@ -2324,10 +2323,15 @@ private fun TabPager(
                     profileAnchor = profileAnchor,
                     profileTripKey = profileTripKey,
                     jelly = sharedSearchBarJelly ?: com.ikko.aura.ui.components.rememberWispJelly(),
-                    modifier = Modifier.offset {
-                        val libWeight = motion.p.coerceIn(0f, 1f)
-                        IntOffset(0, (libraryCollapseOffsetPx.floatValue * libWeight - unitPx * 60f * (1f - headerShown.value)).roundToInt())
-                    },
+                    modifier = Modifier
+                        .offset {
+                            val libWeight = motion.p.coerceIn(0f, 1f)
+                            IntOffset(0, (libraryCollapseOffsetPx.floatValue * libWeight - unitPx * 60f * (1f - headerShown.value)).roundToInt())
+                        }
+                        .drawWithContent {
+                            // Skip drawing CommonHeader (and its wispGlass backdrop pass) completely while scrolled out of sight.
+                            if (headerShown.value > 0.005f) drawContent()
+                        },
                     // Folded into the header's own layers (the title's is blended into the mesh: a layer above would blank it).
                     groupAlpha = {
                         val libWeight = motion.p.coerceIn(0f, 1f)
