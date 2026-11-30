@@ -76,7 +76,11 @@ internal object FrostStill {
     }
   }
 
-  private fun process(source: Bitmap, density: Float): Bitmap {
+  /**
+   * Produces a pop-up-menu-style frosted copy of [source]: boosts colour vibrancy by [saturation]
+   * and runs a 3-pass separable Gaussian blur of radius [sigmaPx] (in pixels of [source]).
+   */
+  internal fun frostBitmap(source: Bitmap, sigmaPx: Float, saturation: Float = Saturation): Bitmap {
     val width = source.width
     val height = source.height
     val pixels = IntArray(width * height)
@@ -90,19 +94,21 @@ internal object FrostStill {
       val g = Color.green(p)
       val b = Color.blue(p)
       val luminance = .213f * r + .715f * g + .072f * b
-      red[i] = (luminance + (r - luminance) * Saturation).roundToInt().coerceIn(0, 255)
-      green[i] = (luminance + (g - luminance) * Saturation).roundToInt().coerceIn(0, 255)
-      blue[i] = (luminance + (b - luminance) * Saturation).roundToInt().coerceIn(0, 255)
+      red[i] = (luminance + (r - luminance) * saturation).roundToInt().coerceIn(0, 255)
+      green[i] = (luminance + (g - luminance) * saturation).roundToInt().coerceIn(0, 255)
+      blue[i] = (luminance + (b - luminance) * saturation).roundToInt().coerceIn(0, 255)
     }
-    val sigma = BlurDp * density / Reduction
     val scratch = IntArray(pixels.size)
-    val boxes = boxesForGauss(sigma)
+    val boxes = boxesForGauss(sigmaPx.coerceAtLeast(0.5f))
     for (channel in arrayOf(red, green, blue)) {
       for (size in boxes) boxBlur(channel, scratch, width, height, (size - 1) / 2)
     }
     for (i in pixels.indices) pixels[i] = Color.rgb(red[i], green[i], blue[i])
     return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
   }
+
+  private fun process(source: Bitmap, density: Float): Bitmap =
+    frostBitmap(source, BlurDp * density / Reduction, Saturation)
 
   /** Three box widths whose passes make a gaussian of [sigma]. */
   private fun boxesForGauss(sigma: Float): IntArray {

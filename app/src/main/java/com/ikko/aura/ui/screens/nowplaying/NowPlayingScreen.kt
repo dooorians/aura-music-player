@@ -1379,10 +1379,11 @@ private suspend fun loadGround(context: android.content.Context, track: Track, w
 }
 
 /**
- * The "F" immersive ground, composed once into one image: the app's own aurora over the whole screen (the record's colours
- * as slow, very soft pools, made from the cover), the cover itself across the top, sharp, and melting from its middle
- * into that aurora — so the colours below the picture are the aurora's, running on from it with no edge — then the dark
- * fade at the top and a fine grain.
+ * The "F" immersive ground, composed once into one image: the cover sharp across the top, then melting
+ * continuously downward through a multi-stage progressive frosted blur matching the pop-up menus
+ * ([com.ikko.aura.ui.wispmenu.render.FrostStill]: vibrant saturation lift + wide 3-pass Gaussian frost
+ * + progressive charcoal veil), with the cover's lower edge mirrored seamlessly to the foot of the screen
+ * so there is zero seam and the actual artwork colours & shapes glow softly behind the controls.
  */
 private fun bakeGround(art: android.graphics.Bitmap?, cover: android.graphics.Bitmap?, w: Int, h: Int): android.graphics.Bitmap {
     val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
@@ -1390,41 +1391,107 @@ private fun bakeGround(art: android.graphics.Bitmap?, cover: android.graphics.Bi
     val smooth = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG)
     val u = w / 1080f
 
-    // The aurora, over the whole screen, at its natural softness (it is a 64 px field drawn up smoothly).
-    val aurora = stillAurora(art)
-    canvas.drawBitmap(aurora, null, android.graphics.Rect(0, 0, w, h), smooth)
-    // Drawn into the ground, it is not needed again: its pixels are given back now rather than at the next collection.
-    aurora.recycle()
-    // A little deeper towards the foot, for the white type and the controls.
-    val veil = android.graphics.Paint().apply {
-        shader = android.graphics.LinearGradient(
-            0f, 0f, 0f, h.toFloat(),
-            intArrayOf(0x00000000, 0x22000000, 0x55000000), floatArrayOf(0f, 0.5f, 1f),
-            android.graphics.Shader.TileMode.CLAMP,
-        )
-    }
-    canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), veil)
-
-    // The cover: sharp across the top, as it is, bleeding off it; it melts into the aurora from its middle, over a long
-    // stretch, with an alpha that eases (no step): what shows through is the aurora, whose colours are its own.
     if (cover != null) {
         val side = minOf(cover.width, cover.height)
-        val src = android.graphics.Rect((cover.width - side) / 2, (cover.height - side) / 2, (cover.width + side) / 2, (cover.height + side) / 2)
+        val src = android.graphics.Rect(
+            (cover.width - side) / 2,
+            (cover.height - side) / 2,
+            (cover.width + side) / 2,
+            (cover.height + side) / 2,
+        )
         val top = GROUND_COVER_TOP * u
         val square = android.graphics.RectF(0f, top, w.toFloat(), top + w.toFloat())
-        val layer = canvas.saveLayer(0f, 0f, w.toFloat(), square.bottom, null)
-        canvas.drawBitmap(cover, src, square, smooth)
-        val mask = android.graphics.Paint().apply {
-            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+        val fullDst = android.graphics.Rect(0, 0, w, h)
+
+        // Quarter-resolution full-screen canvas carrying the cover + a mirrored reflection below its bottom edge
+        // so the progressive frosted blur continues seamlessly down to the foot of the screen with zero seam.
+        val fw = (w / 4).coerceAtLeast(1)
+        val fh = (h / 4).coerceAtLeast(1)
+        val qSource = android.graphics.Bitmap.createBitmap(fw, fh, android.graphics.Bitmap.Config.ARGB_8888)
+        val qCanvas = android.graphics.Canvas(qSource)
+        val qTop = top / 4f
+        val qSquare = android.graphics.RectF(0f, qTop, fw.toFloat(), qTop + fw.toFloat())
+        qCanvas.drawBitmap(cover, src, qSquare, smooth)
+        if (qSquare.bottom < fh) {
+            qCanvas.save()
+            qCanvas.clipRect(0f, qSquare.bottom, fw.toFloat(), fh.toFloat())
+            qCanvas.scale(1f, -1f, 0f, qSquare.bottom)
+            qCanvas.drawBitmap(cover, src, qSquare, smooth)
+            qCanvas.restore()
+        }
+
+        // Three progressive pop-up-menu frost stages (gentle -> medium -> full ~28 dp FrostStill).
+        val frost1 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 4.5f * u, saturation = 1.35f)
+        val frost2 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 11.0f * u, saturation = 1.65f)
+        val frost3 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 18.5f * u, saturation = 1.80f)
+        qSource.recycle()
+
+        fun drawMaskedLayer(bitmap: android.graphics.Bitmap, srcRect: android.graphics.Rect?, dstRect: android.graphics.RectF, fadeStartY: Float, fadeEndY: Float) {
+            val layer = canvas.saveLayer(0f, 0f, w.toFloat(), fadeEndY.coerceAtMost(h.toFloat()), null)
+            canvas.drawBitmap(bitmap, srcRect, dstRect, smooth)
+            val mask = android.graphics.Paint().apply {
+                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+                shader = android.graphics.LinearGradient(
+                    0f, fadeStartY, 0f, fadeEndY,
+                    intArrayOf(
+                        -1,
+                        0xE6FFFFFF.toInt(),
+                        0xB8FFFFFF.toInt(),
+                        0x7AFFFFFF,
+                        0x3CFFFFFF,
+                        0x12FFFFFF,
+                        0x00FFFFFF,
+                    ),
+                    floatArrayOf(0f, 0.16f, 0.34f, 0.54f, 0.74f, 0.90f, 1f),
+                    android.graphics.Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRect(0f, 0f, w.toFloat(), fadeEndY.coerceAtMost(h.toFloat()), mask)
+            canvas.restoreToCount(layer)
+        }
+
+        val fullDstF = android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat())
+        // Deepest pop-up frost fills the base (visible from ~70% downward to the very bottom).
+        canvas.drawBitmap(frost3, null, fullDst, smooth)
+        // Medium frost bridges mid-lower cover seamlessly into the deepest frost.
+        drawMaskedLayer(frost2, null, fullDstF, top + 0.54f * w, top + 0.88f * w)
+        // Gentle frost bridges the sharp cover into the medium frost with zero double-vision halo.
+        drawMaskedLayer(frost1, null, fullDstF, top + 0.42f * w, top + 0.68f * w)
+        // Crisp original cover across the top, easing smoothly into the gentle frost from ~36% down.
+        drawMaskedLayer(cover, src, square, top + 0.36f * w, top + 0.58f * w)
+
+        // Pop-up menu charcoal veil (#1C1C1E) deepening progressively across the frosted lower half.
+        // Adapts gently to the lower cover's brightness so dark/rich covers stay luminous like the pop-up
+        // menu while very bright/white covers keep crisp contrast behind the title, lyrics and controls.
+        val lowerLuma = lowerHalfLuminance(frost3)
+        val brightBoost = ((lowerLuma - 0.38f) / 0.52f).coerceIn(0f, 1f) * 0.24f
+        fun charcoal(alpha: Float): Int = (((alpha + brightBoost).coerceIn(0f, 0.82f) * 255f).toInt() shl 24) or 0x001C1C1E
+        val veil = android.graphics.Paint().apply {
             shader = android.graphics.LinearGradient(
-                0f, top + 0.40f * w, 0f, square.bottom,
-                intArrayOf(-1, 0xD8FFFFFF.toInt(), 0xA8FFFFFF.toInt(), 0x70FFFFFF, 0x3CFFFFFF, 0x14FFFFFF, 0x00FFFFFF),
-                floatArrayOf(0f, 0.16f, 0.34f, 0.54f, 0.74f, 0.9f, 1f),
+                0f, top + 0.34f * w, 0f, h.toFloat(),
+                intArrayOf(0x001C1C1E, charcoal(0.14f), charcoal(0.30f), charcoal(0.46f)),
+                floatArrayOf(0f, 0.30f, 0.66f, 1f),
                 android.graphics.Shader.TileMode.CLAMP,
             )
         }
-        canvas.drawRect(0f, 0f, w.toFloat(), square.bottom, mask)
-        canvas.restoreToCount(layer)
+        canvas.drawRect(0f, top + 0.34f * w, w.toFloat(), h.toFloat(), veil)
+
+        frost1.recycle()
+        frost2.recycle()
+        frost3.recycle()
+    } else {
+        // Fallback when a track has no artwork at all: neutral aurora + gentle dark veil.
+        val aurora = stillAurora(art)
+        canvas.drawBitmap(aurora, null, android.graphics.Rect(0, 0, w, h), smooth)
+        aurora.recycle()
+        val veil = android.graphics.Paint().apply {
+            shader = android.graphics.LinearGradient(
+                0f, 0f, 0f, h.toFloat(),
+                intArrayOf(0x00000000, 0x22000000, 0x55000000), floatArrayOf(0f, 0.5f, 1f),
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), veil)
     }
 
     // The dark fade at the top: the clock, the battery and the first row of buttons read over any cover.
@@ -1435,14 +1502,38 @@ private fun bakeGround(art: android.graphics.Bitmap?, cover: android.graphics.Bi
     }
     canvas.drawRect(0f, 0f, w.toFloat(), 260f * u, scrim)
 
-    // The grain, overlaid at 14 %.
+    // Subtle frosted grain (9 %) for tactile glass depth without muddying the creamy blur.
     val grain = android.graphics.Paint().apply {
         shader = android.graphics.BitmapShader(grainTile, android.graphics.Shader.TileMode.REPEAT, android.graphics.Shader.TileMode.REPEAT)
         xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.OVERLAY)
-        alpha = (0.14f * 255f).toInt()
+        alpha = (0.09f * 255f).toInt()
     }
     canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), grain)
     return out
+}
+
+/** Average relative luminance (0..1) of the lower half of a quarter-res frosted ground bitmap. */
+private fun lowerHalfLuminance(bitmap: android.graphics.Bitmap): Float {
+    val w = bitmap.width
+    val h = bitmap.height
+    if (w <= 0 || h <= 0) return 0f
+    val startY = h / 2
+    val rows = (h - startY).coerceAtLeast(1)
+    val pixels = IntArray(w * rows)
+    bitmap.getPixels(pixels, 0, w, 0, startY, w, rows)
+    var sum = 0.0
+    var count = 0
+    var i = 0
+    while (i < pixels.size) {
+        val p = pixels[i]
+        val r = (p ushr 16) and 0xFF
+        val g = (p ushr 8) and 0xFF
+        val b = p and 0xFF
+        sum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+        count++
+        i += 4
+    }
+    return if (count > 0) (sum / count).toFloat() else 0f
 }
 
 /** A fixed tile of grey noise, repeated over the ground. */
