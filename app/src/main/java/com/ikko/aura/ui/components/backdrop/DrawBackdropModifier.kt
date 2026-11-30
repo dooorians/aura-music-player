@@ -353,6 +353,7 @@ private class DrawBackdropNode(
 
     // Where the coordinates last put this surface, so a callback that moves nothing writes nothing (see below).
     private var lastPositionInWindow = Offset.Unspecified
+    private var lastRecordedPositionInWindow = Offset.Unspecified
     private var lastSize = IntSize.Zero
 
     private var padding by mutableFloatStateOf(0f)
@@ -410,6 +411,16 @@ private class DrawBackdropNode(
             val frozen = settle?.frozen == true && hasRecordedLayer && !contentChanged
 
             if (!frozen) {
+                // Detect ancestor graphicsLayer translations (e.g. PagedContainer sliding Home from -width to 0)
+                // which move the node in window coordinates without firing onGloballyPositioned.
+                val livePosition = if (backdrop.isCoordinatesDependent) {
+                    layoutCoordinates?.takeIf { it.isAttached }?.positionInWindow()
+                } else {
+                    null
+                }
+                if (livePosition != null && livePosition != lastRecordedPositionInWindow) {
+                    recordDirty = true
+                }
                 val recordSize = IntSize(
                     (kotlin.math.ceil(size.width * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1),
                     (kotlin.math.ceil(size.height * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1)
@@ -427,6 +438,7 @@ private class DrawBackdropNode(
                     hasRecordedLayer = true
                     lastRecordedVersion = version
                     lastRecordSize = recordSize
+                    if (livePosition != null) lastRecordedPositionInWindow = livePosition
                     recordDirty = false
                 }
             }
@@ -553,6 +565,7 @@ private class DrawBackdropNode(
         effectScope.reset()
         layoutCoordinates = null
         lastPositionInWindow = Offset.Unspecified
+        lastRecordedPositionInWindow = Offset.Unspecified
         lastSize = IntSize.Zero
         exportedBackdrop?.layerCoordinates = null
     }

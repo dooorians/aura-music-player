@@ -43,14 +43,16 @@ class MeshSnapshot internal constructor(internal val graphicsLayer: GraphicsLaye
     internal var shownColours: List<androidx.compose.ui.graphics.Color>? = null
 
     private var tick by mutableIntStateOf(0)
-    private var recordings = 0
+    // Compose state so DrawBackdropNode.draw() ALWAYS stays subscribed to backdrop.version even on frames
+    // where recordLayer() is skipped (e.g. while frozen during player open/close transitions).
+    private var recordings by mutableIntStateOf(0)
 
     /** When the last picture was taken. */
     internal var lastMs = 0L
 
     override val version: Int get() = recordings
 
-    /** The picture was taken again: the glass that looks through it draws again. */
+    /** The picture was taken again (or surfaces shifted back on-screen): glass sampling it redraws. */
     internal fun recorded() {
         recordings++
         tick++
@@ -61,13 +63,20 @@ class MeshSnapshot internal constructor(internal val graphicsLayer: GraphicsLaye
         val observed = tick
         val coordinates = coordinates ?: return
         val layerCoordinates = layerCoordinates ?: return
-        val offset = try {
+        val rawOffset = try {
             layerCoordinates.localPositionOf(coordinates)
         } catch (_: Exception) {
             coordinates.positionInWindow() - layerCoordinates.positionInWindow()
         }
+        // Clamp within the screen-sized mesh bounds so cards composed off-screen in PagedContainer (e.g. Home at
+        // translationX = -width while returning to Library) never record empty transparent/black pixels.
+        val layerSize = layerCoordinates.size
+        val maxX = (layerSize.width.toFloat() - size.width).coerceAtLeast(0f)
+        val maxY = (layerSize.height.toFloat() - size.height).coerceAtLeast(0f)
+        val offsetX = if (layerSize.width > 0) rawOffset.x.coerceIn(0f, maxX) else rawOffset.x
+        val offsetY = if (layerSize.height > 0) rawOffset.y.coerceIn(0f, maxY) else rawOffset.y
         withTransform({
-            translate(-offset.x, -offset.y)
+            translate(-offsetX, -offsetY)
             scale(MESH_DOWN.toFloat(), MESH_DOWN.toFloat(), pivot = Offset.Zero)
         }) {
             drawLayer(graphicsLayer)

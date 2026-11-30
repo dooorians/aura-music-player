@@ -802,6 +802,14 @@ fun MainLayout() {
     // recorded without the background (pillBackdrop) over it.
     val meshSnapshot = com.ikko.aura.ui.components.rememberMeshSnapshot()
     val pageGlassBackdrop = com.ikko.aura.ui.components.backdrop.backdrops.rememberCombinedBackdrop(meshSnapshot, pillBackdrop)
+    // Refresh glass cards sampling meshSnapshot whenever the pager settles onto a tab (PagedContainer shifts
+    // pages with graphicsLayer translationX, which doesn't fire onGloballyPositioned on child glass cards).
+    LaunchedEffect(pageMotion, meshSnapshot) {
+        androidx.compose.runtime.snapshotFlow { pageMotion.inTransit to (pageMotion.p + 0.5f).toInt() }
+            .collect { (inTransit, _) ->
+                if (!inTransit) meshSnapshot.recorded()
+            }
+    }
     val playerViewModel: PlayerViewModel = hiltViewModel()
     val lyricsViewModel: com.ikko.aura.viewmodel.LyricsViewModel = hiltViewModel()
     // Makes the player's ground ahead of time, so its opening has nothing to build.
@@ -853,6 +861,12 @@ fun MainLayout() {
     val currentRoute = backStackEntry?.destination?.route
     val currentEntryId = backStackEntry?.id
     sheetCard.topRoute = currentRoute
+    // Refresh glass cards sampling meshSnapshot whenever returning to Tabs or after the player finishes closing.
+    LaunchedEffect(playerOpen, sheetCard.frozen, currentRoute, meshSnapshot) {
+        if (!playerOpen && !sheetCard.frozen && currentRoute == AuraDestination.Tabs.route) {
+            meshSnapshot.recorded()
+        }
+    }
 
     val backStack by navController.currentBackStack.collectAsStateWithLifecycle()
     LaunchedEffect(backStack, playerHostEntryId, playerOpen) {
