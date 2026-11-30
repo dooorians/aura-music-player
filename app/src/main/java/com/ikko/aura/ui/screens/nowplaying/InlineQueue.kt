@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -56,8 +57,7 @@ import com.ikko.aura.ui.components.wispGlassButton
 import com.ikko.aura.ui.theme.vibrantTitle
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.screens.queue.QueueList
-import com.ikko.aura.ui.screens.queue.autoplayRunStart
-import com.ikko.aura.ui.screens.queue.scrollTargetOfEntry
+import com.ikko.aura.ui.screens.queue.scrollTargetForNowPlaying
 import com.ikko.aura.ui.theme.AuraColors
 import com.ikko.aura.ui.theme.CupertinoIcons
 import com.ikko.aura.viewmodel.PlayerUiState
@@ -79,8 +79,8 @@ internal val QUEUE_ROW_INSET = 12.dp
 private const val QUEUE_PREWARM_MS = 1_500L
 private const val QUEUE_AWAY_PX = 100_000
 
-/** How far down the list's top fade goes, and the room the list leaves above its first row. */
-private val LIST_FADE_TOP = 10.dp
+/** Room the list leaves right below the header bar before its first resting row. */
+private val LIST_FADE_TOP = 4.dp
 
 /** How long the names take to travel the whole way between the player and the queue's head; a part of the way takes that part. */
 internal const val QUEUE_TRAVEL_MS = 420
@@ -328,27 +328,28 @@ internal fun QueuePanel(
             Text("Rien en cours de lecture", style = MaterialTheme.typography.bodyLarge, color = AuraColors.TextSecondary)
         }
     } else {
-        // Where the recommended songs begin: the list has a heading in front of them, and every entry from there on sits one place lower in it.
-        val autoplayFrom = autoplayRunStart(uiState.queueKeys, uiState.autoplayKeys, uiState.queueIndex)
-        val listSize = uiState.queue.size + if (autoplayFrom != null) 1 else 0
-        // Opens on what comes next (its heading, when that is where the recommendations begin); the played tracks are above it.
+        // Opens directly on the "EN LECTURE" header to maximize visible "À SUIVRE" tracks;
+        // "DÉJÀ ÉCOUTÉS" sits directly above and reveals naturally when scrolling up.
+        val initialTarget = scrollTargetForNowPlaying(uiState.queueIndex, uiState.queue.size)
         val listState = rememberLazyListState(
-            initialFirstVisibleItemIndex = scrollTargetOfEntry(uiState.queueIndex + 1, autoplayFrom).coerceIn(0, listSize - 1),
+            initialFirstVisibleItemIndex = initialTarget,
         )
-        // Follows the playing track when the list was resting on "next" — and only then: someone browsing the history, or the end of a
-        // long queue, is not pulled back.
+        // Follows the playing track when the list was resting on "EN LECTURE" — never interrupts browsing history or down the list.
         var lastIndex by remember { mutableIntStateOf(uiState.queueIndex) }
-        LaunchedEffect(uiState.queueIndex) {
-            val atNext = listState.firstVisibleItemIndex == scrollTargetOfEntry(lastIndex + 1, autoplayFrom) && listState.firstVisibleItemScrollOffset == 0
+        LaunchedEffect(uiState.queueIndex, uiState.queue.size) {
+            val prevTarget = scrollTargetForNowPlaying(lastIndex, uiState.queue.size)
+            val atNowPlaying = listState.firstVisibleItemIndex == prevTarget && listState.firstVisibleItemScrollOffset == 0
             lastIndex = uiState.queueIndex
-            val target = scrollTargetOfEntry(uiState.queueIndex + 1, autoplayFrom).coerceIn(0, listSize - 1)
-            if (atNext) { if (shown) listState.animateScrollToItem(target) else listState.scrollToItem(target) }
+            val target = scrollTargetForNowPlaying(uiState.queueIndex, uiState.queue.size)
+            if (atNowPlaying) {
+                if (shown) listState.animateScrollToItem(target) else listState.scrollToItem(target)
+            }
         }
-        // Each time the queue comes in it opens on what comes next, whatever it was left on (it is kept built between two visits).
+        // Each time the queue opens, anchor cleanly on "EN LECTURE" so the user sees the active card + maximum upcoming tracks.
         LaunchedEffect(shown) {
             if (shown) {
                 lastIndex = uiState.queueIndex
-                listState.scrollToItem(scrollTargetOfEntry(uiState.queueIndex + 1, autoplayFrom).coerceIn(0, listSize - 1))
+                listState.scrollToItem(scrollTargetForNowPlaying(uiState.queueIndex, uiState.queue.size))
             }
         }
         // Taking touches only once it has arrived: the finger that pulled the queue in is still on it, and the list, built under that finger,
@@ -402,21 +403,23 @@ internal fun QueuePanel(
             ),
             onRowLongClick = onRowLongClick,
             // The rows thin out as they climb: nothing left of them at the very top, whole again from the middle of the heading down (where the first row rests, under it).
+            // Completely erase scrolled rows behind the status bar & "File d'attente" header so nothing ever overlaps the title or buttons.
             modifier = Modifier
                 .nestedScroll(dismissConnection)
-                .fadingEdges(
-                top = with(density) { (slide.abovePx + headingPx * 0.6f).toDp() },
-                bottom = 150.dp,
-                fadeAlpha = { if (shown) fade.value else 0f },
-            ),
+                .queueFadingEdges(
+                    clearTopPx = { slide.abovePx + headingPx - 4.dp.roundToPx() },
+                    fadeTopBand = 8.dp,
+                    bottom = 86.dp,
+                    fadeAlpha = { if (shown) fade.value else 0f },
+                ),
             dimPlayed = true,
         )
     }
     // The ground at the head: the rows melt into it behind the heading and the status bar.
     TopGround(
         Modifier.align(Alignment.TopCenter),
-        { slide.abovePx + headingPx + 24.dp.roundToPx() },
-        strength = 0.45f,
+        { slide.abovePx + headingPx + 18.dp.roundToPx() },
+        strength = 0.56f,
     ) { if (shown) fade.value else 0f }
     // The heading, in the room's own corner (the box is taller than the room, up to the top of the screen).
     Box(
@@ -430,17 +433,15 @@ internal fun QueuePanel(
                 alpha = if (shown) fade.value else 0f
             },
     ) { QueueHeading(uiState, viewModel, onClose = slide::close) }
-    // The ground behind the buttons: the list melts into it, as the lyrics do.
-    // Its height is the buttons' alone, the same before and after the bar has gone: it changing at the end of the travel was a flash.
-    BottomGround(Modifier.align(Alignment.BottomCenter), { behindPx() }) { if (shown) fade.value else 0f }
+    // Progressive dark scrim behind the 5 pill-less transport controls so icons stay razor-crisp while rows scroll behind them.
+    QueueBottomScrim(Modifier.align(Alignment.BottomCenter), { behindPx() }) { if (shown) fade.value else 0f }
     }
 }
 
 /**
- * "À suivre", the automatic radio, the bin (empties the queue) and the button that closes the queue: its own controls, one row above the list.
- *
- * Drawn as the player draws its own title and toolbar: the same 60 design px type (in the tint of the titles), in the same 76 design px line, and the same
- * glass buttons (96 across, 16 apart, 112 for their row, raised by 8), so the heading and the buttons keep the proportions the player's have.
+ * Header matching the redesigned queue layout:
+ *  - Left: circular glass dismiss chevron + bold "File d'attente" title
+ *  - Right: circular autoplay radio toggle (filled pastel accent when active) + circular clear-queue trash button
  */
 @Composable
 private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel, onClose: () -> Unit) {
@@ -449,19 +450,43 @@ private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel, onC
     val autoplay = uiState.autoplaySimilar
     val accent = rememberPlayerInk()
     Row(
-        // The room under it is the list's margin: no padding in the list itself, where the row above the first would show through it.
-        // Room above and at the sides: the buttons swell and stretch under the finger, and must not meet the edge of what holds them.
-        Modifier.fillMaxWidth().padding(horizontal = QUEUE_ROW_INSET).padding(top = 8.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.Top,
+        // Room above and at the sides so WispJelly press swells never clip against parent bounds.
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = QUEUE_ROW_INSET)
+            .padding(top = 2.dp, bottom = 4.dp)
+            .height(u * 100f),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // No title: the page says what it is by what it holds. The buttons stand at the end of the row, and the rows pass behind them.
-        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+        Box(
+            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onClose),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                CupertinoIcons.ChevronDown,
+                contentDescription = "Fermer la file d'attente",
+                tint = accent,
+                modifier = Modifier.size(u * 44f),
+            )
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.size(u * 26f))
+        Text(
+            text = "File d'attente",
+            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = designSp(52f),
+            lineHeight = designSp(60f),
+            color = vibrantTitle(Color.White),
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        androidx.compose.foundation.layout.Spacer(Modifier.size(u * 16f))
         Row(
-            modifier = Modifier.height(u * 112f).offset(y = u * -8f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(u * 16f),
         ) {
-            // "Lecture automatique de musique similaire": lit (filled with the accent) when the queue goes on by itself once it runs out.
+            // "Lecture automatique de musique similaire": filled pastel accent when active, frosted glass when off.
             Box(
                 Modifier
                     .size(u * 96f)
@@ -487,19 +512,92 @@ private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel, onC
                     modifier = Modifier.size(u * 44f),
                 )
             }
-            // Only offered when there is something to clear beyond the track playing.
             if (uiState.queue.size > 1) {
-                Box(Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = viewModel::clearQueue), contentAlignment = Alignment.Center) {
-                    Icon(CupertinoIcons.Delete, contentDescription = "Vider la file d'attente", tint = accent, modifier = Modifier.size(u * 44f))
+                Box(
+                    Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = viewModel::clearQueue),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        CupertinoIcons.Delete,
+                        contentDescription = "Vider la file d'attente",
+                        tint = accent,
+                        modifier = Modifier.size(u * 44f),
+                    )
                 }
-            }
-            // The way out, at the end of the row: the names and the menu are gone while the queue is up, so it is the one button that puts it away.
-            Box(Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onClose), contentAlignment = Alignment.Center) {
-                Icon(CupertinoIcons.ChevronDown, contentDescription = "Fermer la file d'attente", tint = accent, modifier = Modifier.size(u * 44f))
             }
         }
     }
 }
+
+/** Progressive dark gradient behind the 5 pill-less bottom transport controls for high icon contrast during scroll. */
+@Composable
+private fun QueueBottomScrim(modifier: Modifier, extraBelowPx: () -> Int, alpha: () -> Float) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .layout { measurable, constraints ->
+                val h = (extraBelowPx() * 1.95f).toInt().coerceAtMost(constraints.maxHeight + extraBelowPx())
+                val bleed = 48.dp.roundToPx()
+                val w = constraints.maxWidth + 2 * bleed
+                val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h))
+                layout(constraints.maxWidth, p.height) { p.place(-bleed, 0) }
+            }
+            .graphicsLayer { this.alpha = alpha() }
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.28f to Color.Black.copy(alpha = 0.24f),
+                    0.62f to Color.Black.copy(alpha = 0.58f),
+                    1f to Color.Black.copy(alpha = 0.86f),
+                ),
+            ),
+    )
+}
+
+/**
+ * Queue-specific edge mask: completely clears everything behind the status bar and the "File d'attente" header
+ * (`0..clearTopPx` = transparent), ramps smoothly to full opacity right below the header (`fadeTopBand`), and
+ * softly melts rows above the bottom transport controls (`bottom`).
+ */
+private fun Modifier.queueFadingEdges(
+    clearTopPx: androidx.compose.ui.unit.Density.() -> Int,
+    fadeTopBand: androidx.compose.ui.unit.Dp,
+    bottom: androidx.compose.ui.unit.Dp,
+    fadeAlpha: () -> Float = { 1f },
+): Modifier = this
+    .graphicsLayer {
+        val a = fadeAlpha()
+        alpha = a
+        compositingStrategy = if (a > 0f) {
+            androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        } else {
+            androidx.compose.ui.graphics.CompositingStrategy.Auto
+        }
+    }
+    .drawWithCache {
+        val clearTop = clearTopPx().toFloat().coerceAtLeast(0f)
+        val topEnd = (clearTop + fadeTopBand.toPx()).coerceAtLeast(clearTop + 1f)
+        val fadeBottom = bottom.toPx()
+        val clearFrac = (clearTop / topEnd).coerceIn(0f, 0.98f)
+        val topMask = androidx.compose.ui.graphics.Brush.verticalGradient(
+            0f to Color.Transparent,
+            clearFrac to Color.Transparent,
+            1f to Color.Black,
+            startY = 0f,
+            endY = topEnd,
+        )
+        val bottomMask = androidx.compose.ui.graphics.Brush.verticalGradient(
+            colors = listOf(Color.Black, Color.Transparent),
+            startY = size.height - fadeBottom,
+            endY = size.height,
+        )
+        onDrawWithContent {
+            if (fadeAlpha() <= 0f) return@onDrawWithContent
+            drawContent()
+            drawRect(brush = topMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+            drawRect(brush = bottomMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+        }
+    }
 
 /**
  * Melts the list into the page at its two ends instead of cutting it: the rows fade out over [top] under the heading and over [bottom]

@@ -1,27 +1,36 @@
 package com.ikko.aura.ui.screens.queue
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,32 +44,55 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorProducer
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
-import kotlinx.coroutines.launch
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.zIndex
 import com.ikko.aura.data.model.Track
-import com.ikko.aura.ui.components.TrackListItem
+import com.ikko.aura.reco.TrackCredits
+import com.ikko.aura.ui.components.AlbumArt
+import com.ikko.aura.ui.components.designSp
+import com.ikko.aura.ui.components.designUnit
+import com.ikko.aura.ui.components.pressScale
+import com.ikko.aura.ui.components.rememberPlayerInk
+import com.ikko.aura.ui.screens.nowplaying.QUEUE_ROW_INSET
 import com.ikko.aura.ui.theme.AuraColors
+import com.ikko.aura.ui.theme.AuraFontFamily
 import com.ikko.aura.ui.theme.AuraShapes
 import com.ikko.aura.ui.theme.CupertinoIcons
+import com.ikko.aura.ui.theme.vibrantSubtitle
+import com.ikko.aura.ui.theme.vibrantTitle
 import com.ikko.aura.viewmodel.PlayerUiState
 import com.ikko.aura.viewmodel.PlayerViewModel
-import com.ikko.aura.ui.screens.nowplaying.QUEUE_ROW_INSET
 import com.ikko.aura.viewmodel.keyAt
+import kotlinx.coroutines.launch
+import kotlin.math.PI
 import kotlin.math.roundToInt
+import kotlin.math.sin
+
+private val NOW_PLAYING_CARD_SHAPE = RoundedCornerShape(20.dp)
+private val ROW_SHAPE = RoundedCornerShape(16.dp)
+private val QUEUE_ART_SIZE = 46.dp
+private val QUEUE_ROW_TITLE_STYLE = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold)
+private val QUEUE_ROW_SUBTITLE_STYLE = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold)
 
 /**
- * The whole queue as one list: tap to play that entry, drag the handle to move it, the cross to drop it.
- * The player's "À suivre" panel — the viewmodel's queue is the only copy.
+ * Structured playback queue with three clear visual tiers:
+ *  1. `DÉJÀ ÉCOUTÉS` (above, reduced opacity for clean history hierarchy, reachable by scrolling up)
+ *  2. `EN LECTURE` (initial open anchor: elevated translucent card with 5-bar waveform indicator)
+ *  3. `À SUIVRE • N TITRES` (upcoming tracks with streamlined 3-bar drag handles and smooth reorder)
  */
 @Composable
 fun QueueList(
@@ -71,23 +103,20 @@ fun QueueList(
     onRowLongClick: (Track) -> Unit,
     modifier: Modifier = Modifier,
     /** Greys what is behind the playing entry: heard, until it is played again (then it is the playing one). */
-    dimPlayed: Boolean = false,
+    dimPlayed: Boolean = true,
     /** False while the queue is still coming in under a finger: the list then must not scroll with the pull that brings it. */
     userScrollEnabled: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
-    // The row under the finger, and how far it has been dragged from where it sits. The
-    // index moves with the row rather than staying where the drag began: each swap re-homes
-    // it, which is what lets one long drag cross several rows instead of only ever one.
     var draggedIndex by remember { mutableStateOf<Int?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var settlingKey by remember { mutableStateOf<Any?>(null) }
     val settlingOffset = remember { androidx.compose.animation.core.Animatable(0f) }
     var edgeScrollSpeedPxPerSec by remember { mutableFloatStateOf(0f) }
 
-    // Frame-rate independent edge auto-scroll (consistent across 60 Hz and 90 Hz).
+    // Frame-rate independent edge auto-scroll (consistent across 60 Hz and 96 Hz).
     LaunchedEffect(edgeScrollSpeedPxPerSec != 0f) {
         if (edgeScrollSpeedPxPerSec == 0f) return@LaunchedEffect
         var lastNanos = 0L
@@ -102,11 +131,32 @@ fun QueueList(
         }
     }
 
-    // Where the songs the automatic playback of similar music added begin: a heading stands in front of them (and takes a place in the list of its own).
-    val autoplayFrom = remember(uiState.queueKeys, uiState.autoplayKeys, uiState.queueIndex) {
-        autoplayRunStart(uiState.queueKeys, uiState.autoplayKeys, uiState.queueIndex)
+    val queueSize = uiState.queue.size
+    if (queueSize == 0) return
+    val currentIndex = uiState.queueIndex.coerceIn(0, queueSize - 1)
+    val currentIndexNow by rememberUpdatedState(currentIndex)
+    val queueLastIndexNow by rememberUpdatedState(queueSize - 1)
+
+    val autoplayFrom = remember(uiState.queueKeys, uiState.autoplayKeys, currentIndex) {
+        autoplayRunStart(uiState.queueKeys, uiState.autoplayKeys, currentIndex)
     }
     val autoplayFromNow by rememberUpdatedState(autoplayFrom)
+
+    val u = designUnit()
+    val titleSize = designSp(39f)
+    val titleLine = designSp(47f)
+    val subtitleSize = designSp(31f)
+    val subtitleLine = designSp(39f)
+    val titleStyle = remember(titleSize, titleLine) { QUEUE_ROW_TITLE_STYLE.copy(fontSize = titleSize, lineHeight = titleLine) }
+    val subtitleStyle = remember(subtitleSize, subtitleLine) { QUEUE_ROW_SUBTITLE_STYLE.copy(fontSize = subtitleSize, lineHeight = subtitleLine) }
+    val titleColor = vibrantTitle(Color.White)
+    val subtitleColor = vibrantSubtitle(Color.White.copy(alpha = 0.76f))
+    val handleTint = vibrantSubtitle(Color.White.copy(alpha = 0.48f))
+    val accent = rememberPlayerInk()
+
+    val upNextStart = currentIndex + 1
+    val upNextCount = (queueSize - upNextStart).coerceAtLeast(0)
+    val autoplayDividerAt = autoplayFrom?.takeIf { it > currentIndex }
 
     LazyColumn(
         state = listState,
@@ -114,72 +164,120 @@ fun QueueList(
         contentPadding = contentPadding,
         userScrollEnabled = userScrollEnabled,
     ) {
-        val queueRow: @Composable LazyItemScope.(Int) -> Unit = { index ->
-            val track = uiState.queue[index]
-            val itemKey = uiState.queueKeys.keyAt(index)
-            // The row's position as it is now: the drag below outlives the moves it makes, and its gesture block is
-            // keyed on the entry, not on where the entry was when the block was made.
-            val rowIndex by rememberUpdatedState(index)
-            val isCurrent = index == uiState.queueIndex
-            val isDragged = draggedIndex == index
-            val isSettling = !isDragged && settlingKey == itemKey
-            val isPlayed = dimPlayed && index < uiState.queueIndex
-            val liftScale = androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (isDragged) DRAG_SCALE else 1f,
-                animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 500f),
-                label = "queue-lift",
-            )
+        // 1. History section ("DÉJÀ ÉCOUTÉS") above "EN LECTURE"
+        if (currentIndex > 0) {
+            item(key = "section-history", contentType = "section_header") {
+                QueueSectionHeader(
+                    text = "DÉJÀ ÉCOUTÉS",
+                    topPadding = 2.dp,
+                    bottomPadding = 6.dp,
+                )
+            }
+            items(
+                count = currentIndex,
+                key = { uiState.queueKeys.keyAt(it) },
+                contentType = { "queue_history_entry" },
+            ) { index ->
+                val track = uiState.queue[index]
+                QueueTrackRow(
+                    track = track,
+                    titleStyle = titleStyle,
+                    subtitleStyle = subtitleStyle,
+                    titleColor = titleColor,
+                    subtitleColor = subtitleColor,
+                    onClick = { playerViewModel.jumpToQueueIndex(index) },
+                    onLongClick = { onRowLongClick(track) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (dimPlayed) PLAYED_ALPHA else 1f)
+                        .animateItem()
+                        .semantics { stateDescription = "Déjà écouté" },
+                    trailingContent = null,
+                )
+            }
+        }
 
-            TrackListItem(
+        // 2. Active track section ("EN LECTURE") — default scroll target when opening the queue
+        item(key = "section-now-playing", contentType = "section_header") {
+            QueueSectionHeader(
+                text = "EN LECTURE",
+                topPadding = if (currentIndex > 0) 10.dp else 0.dp,
+                bottomPadding = 6.dp,
+            )
+        }
+        item(key = uiState.queueKeys.keyAt(currentIndex), contentType = "queue_now_playing") {
+            val track = uiState.queue[currentIndex]
+            NowPlayingQueueCard(
                 track = track,
-                onClick = { playerViewModel.jumpToQueueIndex(index) },
+                isPlaying = uiState.isPlaying,
+                titleStyle = titleStyle,
+                subtitleStyle = subtitleStyle,
+                titleColor = titleColor,
+                subtitleColor = subtitleColor,
+                waveformColor = accent,
                 onLongClick = { onRowLongClick(track) },
-                artSize = 52.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    // Lifted above its neighbours while it moves, so it slides over them
-                    // rather than being clipped between two of them.
-                    .zIndex(if (isDragged || isSettling) 1f else 0f)
-                    .alpha(if (isPlayed) PLAYED_ALPHA else 1f)
-                    .graphicsLayer {
-                        val s = liftScale.value
-                        scaleX = s
-                        scaleY = s
-                        translationY = when {
-                            isDragged -> dragOffset
-                            isSettling -> settlingOffset.value
-                            else -> 0f
+                    .animateItem()
+                    .semantics { stateDescription = "En cours de lecture" },
+            )
+        }
+
+        // 3. Up Next section ("À SUIVRE • N TITRES")
+        if (upNextCount > 0) {
+            item(key = "section-up-next", contentType = "section_header") {
+                val label = if (upNextCount == 1) "À SUIVRE • 1 TITRE" else "À SUIVRE • $upNextCount TITRES"
+                QueueSectionHeader(
+                    text = label,
+                    topPadding = 12.dp,
+                    bottomPadding = 4.dp,
+                )
+            }
+
+            val upcomingRow: @Composable LazyItemScope.(Int) -> Unit = { index ->
+                val track = uiState.queue[index]
+                val itemKey = uiState.queueKeys.keyAt(index)
+                val rowIndex by rememberUpdatedState(index)
+                val isDragged = draggedIndex == index
+                val isSettling = !isDragged && settlingKey == itemKey
+                val liftScale = androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (isDragged) DRAG_SCALE else 1f,
+                    animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 500f),
+                    label = "queue-lift",
+                )
+
+                QueueTrackRow(
+                    track = track,
+                    titleStyle = titleStyle,
+                    subtitleStyle = subtitleStyle,
+                    titleColor = titleColor,
+                    subtitleColor = subtitleColor,
+                    onClick = { playerViewModel.jumpToQueueIndex(index) },
+                    onLongClick = { onRowLongClick(track) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(if (isDragged || isSettling) 1f else 0f)
+                        .graphicsLayer {
+                            val s = liftScale.value
+                            scaleX = s
+                            scaleY = s
+                            translationY = when {
+                                isDragged -> dragOffset
+                                isSettling -> settlingOffset.value
+                                else -> 0f
+                            }
                         }
-                    }
-                    // The rows being displaced animate into their new places; the one being
-                    // dragged must not, or it would fight the finger for its position.
-                    .then(if (isDragged || isSettling) Modifier else Modifier.animateItem())
-                    .clip(AuraShapes.SquircleSmall)
-                    .background(
-                        when {
-                            isDragged -> AuraColors.GlassBorder
-                            isCurrent -> AuraColors.GlassFill
-                            else -> AuraColors.Black.copy(alpha = 0f)
-                        },
-                    )
-                    // The playing entry is told apart by its fill, and by a state for readers.
-                    .semantics {
-                        if (isCurrent) stateDescription = "En cours de lecture" else if (isPlayed) stateDescription = "Déjà écouté"
-                    }
-                    .padding(horizontal = 8.dp),
-                trailingContent = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        .then(if (isDragged || isSettling) Modifier else Modifier.animateItem())
+                        .clip(ROW_SHAPE)
+                        .background(if (isDragged) Color.White.copy(alpha = 0.12f) else Color.Transparent),
+                    trailingContent = {
                         Icon(
                             imageVector = CupertinoIcons.DragHandle,
                             contentDescription = "Déplacer dans la file",
-                            tint = AuraColors.TextTertiary,
+                            tint = handleTint,
                             modifier = Modifier
-                                .size(48.dp)
-                                .padding(12.dp)
-                                // A handle rather than a long press on the row: the row's own
-                                // tap already means "play this", and a queue is a thing you
-                                // scroll, so a drag starting anywhere on it would fight the
-                                // list for every gesture.
+                                .size(44.dp)
+                                .padding(10.dp)
                                 .pointerInput(itemKey) {
                                     fun settleDrop() {
                                         val releaseOffset = dragOffset
@@ -215,18 +313,18 @@ fun QueueList(
                                         change.consume()
                                         dragOffset += drag.y
                                         val from = draggedIndex ?: return@detectDragGestures
+                                        val curIdx = currentIndexNow
+                                        val listIdx = listIndexOfEntry(from, curIdx, autoplayFromNow)
                                         val row = listState.layoutInfo.visibleItemsInfo
-                                            .firstOrNull { it.index == listIndexOfEntry(from, autoplayFromNow) }
+                                            .firstOrNull { it.index == listIdx }
                                         val rowHeight = row?.size?.takeIf { it > 0 }
                                             ?: return@detectDragGestures
 
-                                        // Past half a row in either direction is a swap. Done
-                                        // in whole rows rather than by hit-testing centres so
-                                        // a fast drag that outruns a frame still lands right.
                                         val steps = (dragOffset / rowHeight).roundToInt()
                                         if (steps != 0) {
-                                            val to = (from + steps)
-                                                .coerceIn(0, uiState.queue.lastIndex)
+                                            // Keep reordered items strictly inside "À SUIVRE" (never displacing "EN LECTURE" or history).
+                                            val minTarget = (curIdx + 1).coerceAtMost(queueLastIndexNow)
+                                            val to = (from + steps).coerceIn(minTarget, queueLastIndexNow)
                                             if (to != from) {
                                                 playerViewModel.moveInQueue(from, to)
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -236,7 +334,7 @@ fun QueueList(
                                         }
 
                                         val viewport = listState.layoutInfo.viewportEndOffset
-                                        val centre = (row.offset + dragOffset + rowHeight / 2f)
+                                        val centre = row.offset + dragOffset + rowHeight / 2f
                                         edgeScrollSpeedPxPerSec = when {
                                             centre < EDGE_ZONE_PX -> {
                                                 val ratio = ((EDGE_ZONE_PX - centre) / EDGE_ZONE_PX).coerceIn(0f, 1f)
@@ -251,64 +349,270 @@ fun QueueList(
                                     }
                                 },
                         )
-                        IconButton(onClick = { playerViewModel.removeFromQueue(index) }) {
-                            Icon(CupertinoIcons.Close, contentDescription = "Retirer", tint = AuraColors.TextTertiary)
-                        }
-                    }
-                },
+                    },
+                )
+            }
+
+            val splitAt = autoplayDividerAt ?: queueSize
+            val manualCount = (splitAt - upNextStart).coerceAtLeast(0)
+            if (manualCount > 0) {
+                items(
+                    count = manualCount,
+                    key = { uiState.queueKeys.keyAt(upNextStart + it) },
+                    contentType = { "queue_upcoming_entry" },
+                ) { upcomingRow(upNextStart + it) }
+            }
+            if (autoplayDividerAt != null && autoplayDividerAt < queueSize) {
+                item(key = "autoplay-heading", contentType = "autoplay_heading") {
+                    AutoplayHeading(Modifier.animateItem())
+                }
+                items(
+                    count = queueSize - autoplayDividerAt,
+                    key = { uiState.queueKeys.keyAt(autoplayDividerAt + it) },
+                    contentType = { "queue_upcoming_entry" },
+                ) { upcomingRow(autoplayDividerAt + it) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueSectionHeader(
+    text: String,
+    topPadding: androidx.compose.ui.unit.Dp,
+    bottomPadding: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    val labelColor = vibrantSubtitle(Color.White.copy(alpha = 0.56f))
+    val fontSize = designSp(28f)
+    val lineHeight = designSp(34f)
+    Text(
+        text = text,
+        fontFamily = AuraFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+        letterSpacing = 0.05.em,
+        color = labelColor,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = QUEUE_ROW_INSET, end = QUEUE_ROW_INSET, top = topPadding, bottom = bottomPadding),
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NowPlayingQueueCard(
+    track: Track,
+    isPlaying: Boolean,
+    titleStyle: TextStyle,
+    subtitleStyle: TextStyle,
+    titleColor: Color,
+    subtitleColor: Color,
+    waveformColor: Color,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val u = designUnit()
+    val cleanTitle = remember(track.title) { TrackCredits.cleanTitle(track.title) }
+    Row(
+        modifier = modifier
+            .clip(NOW_PLAYING_CARD_SHAPE)
+            .background(Color.White.copy(alpha = 0.085f))
+            .border(width = 0.75.dp, color = Color.White.copy(alpha = 0.10f), shape = NOW_PLAYING_CARD_SHAPE)
+            .combinedClickable(onClick = {}, onLongClick = onLongClick)
+            .padding(horizontal = QUEUE_ROW_INSET, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AlbumArt(
+            uri = track.artworkUri,
+            contentDescription = track.album,
+            shape = AuraShapes.AlbumCover,
+            modifier = Modifier.size(QUEUE_ART_SIZE),
+            targetSizeDp = QUEUE_ART_SIZE,
+            cacheKey = track.albumId.toString(),
+        )
+        Spacer(Modifier.width(u * 28f))
+        Column(modifier = Modifier.weight(1f)) {
+            BasicText(
+                text = cleanTitle,
+                style = titleStyle,
+                color = remember(titleColor) { ColorProducer { titleColor } },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            BasicText(
+                text = track.artist,
+                style = subtitleStyle,
+                color = remember(subtitleColor) { ColorProducer { subtitleColor } },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        val before = autoplayFrom ?: uiState.queue.size
-        items(count = before, key = { uiState.queueKeys.keyAt(it) }, contentType = { "queue_entry" }) { queueRow(it) }
-        if (autoplayFrom != null) {
-            item(key = "autoplay-heading", contentType = "autoplay_heading") { AutoplayHeading(Modifier.animateItem()) }
-            items(
-                count = uiState.queue.size - autoplayFrom,
-                key = { uiState.queueKeys.keyAt(autoplayFrom + it) },
-                contentType = { "queue_entry" },
-            ) { queueRow(autoplayFrom + it) }
+        Spacer(Modifier.width(12.dp))
+        AudioWaveformIndicator(
+            isPlaying = isPlaying,
+            color = waveformColor,
+            modifier = Modifier.padding(end = 6.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun QueueTrackRow(
+    track: Track,
+    titleStyle: TextStyle,
+    subtitleStyle: TextStyle,
+    titleColor: Color,
+    subtitleColor: Color,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailingContent: (@Composable () -> Unit)? = null,
+) {
+    val u = designUnit()
+    val cleanTitle = remember(track.title) { TrackCredits.cleanTitle(track.title) }
+    Row(
+        modifier = modifier
+            .pressScale(0.97f)
+            .clip(ROW_SHAPE)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .heightIn(min = 58.dp)
+            .padding(start = QUEUE_ROW_INSET, end = if (trailingContent != null) 4.dp else QUEUE_ROW_INSET, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AlbumArt(
+            uri = track.artworkUri,
+            contentDescription = track.album,
+            shape = AuraShapes.AlbumCover,
+            modifier = Modifier.size(QUEUE_ART_SIZE),
+            targetSizeDp = QUEUE_ART_SIZE,
+            cacheKey = track.albumId.toString(),
+        )
+        Spacer(Modifier.width(u * 28f))
+        Column(modifier = Modifier.weight(1f)) {
+            BasicText(
+                text = cleanTitle,
+                style = titleStyle,
+                color = remember(titleColor) { ColorProducer { titleColor } },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            BasicText(
+                text = track.artist,
+                style = subtitleStyle,
+                color = remember(subtitleColor) { ColorProducer { subtitleColor } },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (trailingContent != null) {
+            Spacer(Modifier.width(6.dp))
+            trailingContent()
         }
     }
 }
 
 /**
- * The line that sets the recommended songs apart in the queue — "Lecture automatique": what comes under it was not chosen, the automatic playback of similar music added it.
- * Its text starts where the rows' covers do.
+ * 5-bar symmetrical rounded waveform indicator matching the queue mockup's "EN LECTURE" card.
+ * Gently breathes when [isPlaying] is true and rests in a balanced static silhouette when paused.
+ */
+@Composable
+private fun AudioWaveformIndicator(
+    isPlaying: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val phase = if (isPlaying) {
+        val transition = rememberInfiniteTransition(label = "queue-waveform")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "queue-waveform-phase",
+        )
+    } else {
+        null
+    }
+    Canvas(modifier = modifier.size(width = 24.dp, height = 22.dp)) {
+        val barCount = 5
+        val baseHeights = floatArrayOf(0.32f, 0.62f, 0.96f, 0.66f, 0.36f)
+        val phaseOffsets = floatArrayOf(0.0f, 1.3f, 2.5f, 3.8f, 5.0f)
+        val strokeW = 2.6.dp.toPx()
+        val usableW = (size.width - strokeW).coerceAtLeast(1f)
+        val step = usableW / (barCount - 1)
+        val centerY = size.height * 0.5f
+        val maxHalf = (size.height - strokeW) * 0.5f
+        val p = phase?.value ?: 0f
+        for (i in 0 until barCount) {
+            val hFrac = if (isPlaying) {
+                val wave = 0.5f + 0.5f * sin(p + phaseOffsets[i])
+                (baseHeights[i] * (0.52f + 0.48f * wave)).coerceIn(0.22f, 1f)
+            } else {
+                baseHeights[i]
+            }
+            val x = strokeW * 0.5f + i * step
+            val halfH = maxHalf * hFrac
+            drawLine(
+                color = color,
+                start = Offset(x, centerY - halfH),
+                end = Offset(x, centerY + halfH),
+                strokeWidth = strokeW,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
+/**
+ * The line that sets the recommended songs apart in the queue — "Lecture automatique": what comes under it was not chosen,
+ * the automatic playback of similar music added it.
  */
 @Composable
 private fun AutoplayHeading(modifier: Modifier = Modifier) {
-    val accent = com.ikko.aura.ui.components.rememberPlayerAccent()
-    Column(modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(AuraColors.GlassFill))
+    val accent = rememberPlayerInk()
+    Column(modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = QUEUE_ROW_INSET)
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.10f)),
+        )
         Row(
-            Modifier.fillMaxWidth().padding(start = QUEUE_ROW_INSET, end = QUEUE_ROW_INSET, top = 14.dp),
+            Modifier.fillMaxWidth().padding(start = QUEUE_ROW_INSET, end = QUEUE_ROW_INSET, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(CupertinoIcons.Radio, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+            Icon(CupertinoIcons.Radio, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(10.dp))
             Column {
                 Text(
                     text = "Lecture automatique",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = com.ikko.aura.ui.theme.vibrantTitle(Color.White),
+                    color = vibrantTitle(Color.White),
                 )
                 Text(
                     text = "Recommandations de musique similaire",
                     style = MaterialTheme.typography.bodySmall,
-                    color = com.ikko.aura.ui.theme.vibrantSubtitle(Color.White.copy(alpha = 0.6f)),
+                    color = vibrantSubtitle(Color.White.copy(alpha = 0.6f)),
                 )
             }
         }
     }
 }
 
-/** How faint a row already played is drawn. */
-private const val PLAYED_ALPHA = 0.4f
+/** Opacity for already-played history rows ("DÉJÀ ÉCOUTÉS"): clearly subordinate to "EN LECTURE" and "À SUIVRE". */
+private const val PLAYED_ALPHA = 0.44f
 
 /** How much the dragged row lifts off the list. */
 private const val DRAG_SCALE = 1.03f
 
-/** How close to an edge starts scrolling, and how fast, in pixels. */
+/** How close to an edge starts auto-scrolling during drag-reorder, in pixels. */
 private const val EDGE_ZONE_PX = 120f
-private const val EDGE_SPEED_PX = 14f
