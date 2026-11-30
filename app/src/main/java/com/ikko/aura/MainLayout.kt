@@ -84,6 +84,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -359,6 +361,29 @@ class SheetCard {
     /** Whether the card is over the mini player and the tab capsule. */
     val coversPill: Boolean get() = owner != null && edge < CARD_COVERS_PILL_BELOW
 
+    /**
+     * The mini player's own rectangle, in px of the window, with its corners: where the card grows out of and lands back into (see
+     * PlayerMorph). Null until the mini player has been laid out once.
+     */
+    var pillFrame: com.ikko.aura.ui.components.PlayerMorph.Frame? by mutableStateOf(null)
+
+    /** The landing of a closing card: 0 at rest, about 1 at its deepest (see PlayerMorph.landingSpec). Read in draw. */
+    var landing by mutableFloatStateOf(0f)
+
+    /** The corners of the phone's screen, in px: where the card's corners end when it is full screen. */
+    var screenRadiusPx = 0f
+
+    /**
+     * The card's frame now, in a full-screen box of [width] x [height]: the mini player's rectangle grown to the screen by how far the card
+     * is (its top edge, or the finger's while it pulls), and the landing. Before the mini player is measured, the full width at the edge.
+     */
+    fun frame(width: Float, height: Float): com.ikko.aura.ui.components.PlayerMorph.Frame {
+        val e = if (holding) dragEdge else edge
+        val pill = pillFrame ?: com.ikko.aura.ui.components.PlayerMorph.Frame(0f, restEdge * height, width, height, screenRadiusPx)
+        val p = com.ikko.aura.ui.components.PlayerMorph.progress(e.coerceAtMost(restEdge), restEdge)
+        return com.ikko.aura.ui.components.PlayerMorph.frame(p, pill, width, height, screenRadiusPx, landing)
+    }
+
     /** Where the card's top edge is while it travels, as a fraction of the screen's height; 0 when it is up or absent. */
     val cardTop: Float get() = if (owner == null || edge >= 1f) 0f else edge.coerceIn(0f, 1f)
 
@@ -591,24 +616,18 @@ private class PageSnapshotState {
 }
 
 /**
- * Sets [path] to the player's card as NowPlayingScreen lays it out, in the coordinates of a full-screen box of
- * [size]: pushed down by [edge] of the height, scaled about its top centre by 1 - SHEET_NARROWING * edge, with
- * top corners of cornerAt(edge) ([radiusPx], before that scale). The page under the card is drawn outside
- * this and the cover's wash inside it, so the two meet exactly at the card's own edge, corners included.
+ * Sets [path] to the player's card, [frame] (see SheetCard.frame): the mini player's rectangle grown to the screen. The cover's wash is
+ * drawn inside it, so it meets the card exactly, corners included.
  */
-private fun setToCard(path: androidx.compose.ui.graphics.Path, edge: Float, size: Size, radiusPx: Float) {
-    val s = 1f - AuraMotion.SHEET_NARROWING * edge
-    val width = size.width * s
-    val left = (size.width - width) / 2f
-    val top = edge * size.height
-    val radius = androidx.compose.ui.geometry.CornerRadius(radiusPx * s)
+private fun setToCard(path: androidx.compose.ui.graphics.Path, frame: com.ikko.aura.ui.components.PlayerMorph.Frame) {
+    val radius = androidx.compose.ui.geometry.CornerRadius(frame.radius)
     path.reset()
     path.addRoundRect(
         androidx.compose.ui.geometry.RoundRect(
-            left = left,
-            top = top,
-            right = left + width,
-            bottom = top + size.height * s,
+            left = frame.left,
+            top = frame.top,
+            right = frame.right,
+            bottom = frame.bottom,
             topLeftCornerRadius = radius,
             topRightCornerRadius = radius,
             bottomRightCornerRadius = radius,
@@ -971,7 +990,9 @@ fun MainLayout() {
     // The card's rest: the docked bar's top, or (floating glass pastille) the screen's foot: it goes right down, off the screen.
     androidx.compose.runtime.SideEffect {
         // 1 itself means "no card" to the player (it would draw the card in full for a frame as it arrives): a quarter of a pixel short.
-        sheetCard.restEdge = if (miniPlayerGlass) 0.9998f else AuraMotion.SHEET_PILL_TOP_FRACTION
+        // Once the mini player is measured, its own top: the card grows out of its rectangle and lands back into it (see PlayerMorph).
+        val measured = sheetCard.pillFrame?.top?.let { top -> rootView.height.takeIf { it > 0 }?.let { (top / it).coerceIn(0.5f, 0.9998f) } }
+        sheetCard.restEdge = measured ?: if (miniPlayerGlass) 0.9998f else AuraMotion.SHEET_PILL_TOP_FRACTION
     }
     val showsMiniPlayer = (showPill || (playerOpen && !playerBelow)) && backdropHasTrack && !(playerOpen && !playerFullyBack)
     val hasMiniPlayerDock = showsMiniPlayer && !miniPlayerGlass
@@ -1150,13 +1171,14 @@ fun MainLayout() {
                         drawContent()
                         return@drawWithContent
                     }
-                    setToCard(washClip, edge, size, AuraMotion.cornerAt(edge).toPx())
+                    setToCard(washClip, sheetCard.frame(size.width, size.height))
                     clipPath(washClip) { this@drawWithContent.drawContent() }
                 },
         )
         // The page ends above the dock with the corners of the phone's own screen (the radius Android reports for it, as on
         // the iKKO's), so the dock and the screen's edge read as one shape.
         val screenCorner = com.ikko.aura.ui.theme.rememberIkkoTopCornerRadius()
+        sheetCard.screenRadiusPx = with(androidx.compose.ui.platform.LocalDensity.current) { screenCorner.toPx() }
         val pageCutShape = remember(hasMiniPlayerDock, screenCorner) {
             if (hasMiniPlayerDock) {
                 androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = screenCorner, bottomEnd = screenCorner)
@@ -1869,9 +1891,11 @@ fun MainLayout() {
                     return when {
                         waiting -> 1f
                         sheetCard.owner != null -> {
-                            // The mini player rides with the card's top edge and is faded out near the top (see its layer): it
-                            // does not cut out as the card covers it.
-                            if (!miniPlayerGlass && sheetCard.edge >= 1f && playerOpen && !sheetCard.holding) 0f else 1f
+                            // The card grows out of the mini player and lands back into it (see PlayerMorph): the mini player is there
+                            // while the card is at its place (taking the cover's colour over it, or landing and clearing), and nowhere
+                            // while the card travels: the card is what it became.
+                            val atRest = !sheetCard.holding && sheetCard.edge >= sheetCard.restEdge - 0.001f
+                            if (atRest || sheetCard.landing != 0f) 1f else 0f
                         }
                         playerOpen -> 0f
                         else -> pillAlpha.value
@@ -1927,33 +1951,12 @@ fun MainLayout() {
                                     return@graphicsLayer
                                 }
                                 val a = arrival.value
-                                // Where the card's top edge is: under the finger while it pulls, else the card's own.
-                                val top = sheetCard.restEdge
-                                val edgeNow = when {
-                                    sheetCard.holding -> sheetCard.dragEdge
-                                    sheetCard.owner != null && sheetCard.ready -> sheetCard.edge.coerceAtMost(top)
-                                    else -> top
-                                }
-                                // The docked bar rides with the card's top edge; the glass pastille stays where it is (the card
-                                // passes over it, see below).
-                                val rise = if (miniPlayerGlass) 0f else (top - edgeNow).coerceIn(0f, top)
-                                translationY = (1f - a) * PageMotionSpec.CAPSULE_RISE_DP.dp.toPx() - rise * rootView.height
-                                // Gone by the time the card is up, so it never sits on the player's own controls.
-                                val leaving = if (miniPlayerGlass) 1f else ((edgeNow - 0.08f) / 0.30f).coerceIn(0f, 1f)
-                                alpha = pAlpha * leaving * (1.6f * a).coerceIn(0f, 1f) * searchClear(searchPull.value, !searchOpen)
+                                // The mini player stays where it is: the card grows out of it and lands back into it (see pillBaseAlpha).
+                                translationY = (1f - a) * PageMotionSpec.CAPSULE_RISE_DP.dp.toPx()
+                                alpha = pAlpha * (1.6f * a).coerceIn(0f, 1f) * searchClear(searchPull.value, !searchOpen)
                             }
                             .drawWithContent {
-                                if (pillBaseAlpha() > 0f && arrival.value > 0f) {
-                                    if (miniPlayerGlass && sheetCard.owner != null && sheetCard.ready) {
-                                        // The player's card goes over the glass pastille: only what is above the card's top edge
-                                        // shows (the pastille is in the screen's foot, the host is bottom aligned).
-                                        val edgeY = (if (sheetCard.holding) sheetCard.dragEdge else sheetCard.edge) * rootView.height
-                                        val visible = (edgeY - (rootView.height - size.height)).coerceIn(0f, size.height)
-                                        clipRect(top = 0f, bottom = visible) { this@drawWithContent.drawContent() }
-                                    } else {
-                                        drawContent()
-                                    }
-                                }
+                                if (pillBaseAlpha() > 0f && arrival.value > 0f) drawContent()
                             },
                     )
                 }
@@ -2072,7 +2075,7 @@ private fun PlayerPillHost(
                     onOpenDragStart = onOpenDragStart,
                     onOpenDrag = onOpenDrag,
                     onOpenDragEnd = onOpenDragEnd,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).reportPillFrame(PILL_GLASS_RADIUS),
                     enabled = enabled,
                 )
                 if (showPageSwitch) {
@@ -2126,7 +2129,26 @@ private fun PlayerPillHost(
                     )
                 }
             },
+            // The docked bar is square-cornered: the card grows out of its rectangle.
+            modifier = Modifier.reportPillFrame(0.dp),
         )
+    }
+}
+
+/** The glass pastille's corners (GlassPlayerPill's PillShape): the card's corners where it grows out of it. */
+private val PILL_GLASS_RADIUS = 16.dp
+
+/** Tells the player's card where the mini player is, in px of the window, and its corners: where the card grows out of and lands into. */
+@Composable
+private fun Modifier.reportPillFrame(radius: androidx.compose.ui.unit.Dp): Modifier {
+    val card = LocalSheetCard.current
+    val radiusPx = with(androidx.compose.ui.platform.LocalDensity.current) { radius.toPx() }
+    return this.onGloballyPositioned { c ->
+        val r = c.boundsInWindow()
+        if (r.width > 0f && r.height > 0f) {
+            val f = com.ikko.aura.ui.components.PlayerMorph.Frame(r.left, r.top, r.right, r.bottom, radiusPx)
+            if (card.pillFrame != f) card.pillFrame = f
+        }
     }
 }
 
