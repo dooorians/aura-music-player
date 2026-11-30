@@ -402,14 +402,18 @@ private class DrawBackdropNode(
             val padding = padding
             val scale = backdropScale
             val settle = currentValueOf(LocalGlassSettle)
-            val frozen = settle?.frozen == true && hasRecordedLayer
+            val version = backdrop.version
+            // If a versioned backdrop (e.g. GroundBackdrop after a track change while the player was closed)
+            // changed since the last record, allow one single record even while frozen so glass buttons
+            // (⋮ / ☆) immediately wear the new track's tint instead of flipping after the opening animation ends.
+            val contentChanged = version != BackdropRecording.UNKNOWN && version != lastRecordedVersion
+            val frozen = settle?.frozen == true && hasRecordedLayer && !contentChanged
 
             if (!frozen) {
                 val recordSize = IntSize(
                     ((size.width * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1),
                     ((size.height * scale).toInt() + padding.toInt() * 2).coerceAtLeast(1)
                 )
-                val version = backdrop.version
                 // What also shapes the picture and is not in the version: a layer block, a backdrop drawn another way, the shift while a screen travels.
                 val alwaysRecord = layerBlock != null || onDrawBackdrop !== DefaultOnDrawBackdrop ||
                     currentValueOf(LocalGlassSettle)?.let { it.offset != Offset.Zero } == true

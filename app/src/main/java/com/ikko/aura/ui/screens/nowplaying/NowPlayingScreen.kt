@@ -276,16 +276,10 @@ fun NowPlayingScreen(
     /** Called when navigating from the player to one of its own destinations (Queue, Lyrics, Album, Artist). */
     onNavigateFromPlayer: (String) -> Unit = { navController.navigate(it) },
 ) {
-    val liveActive = active || sheetCard.owner != null
-    val uiState by remember(viewModel, liveActive) {
-        if (liveActive) viewModel.uiState else kotlinx.coroutines.flow.flowOf(viewModel.uiState.value)
-    }.collectAsStateWithLifecycle(initialValue = viewModel.uiState.value)
-    val lyricsState by remember(lyricsViewModel, liveActive) {
-        if (liveActive) lyricsViewModel.uiState else kotlinx.coroutines.flow.flowOf(lyricsViewModel.uiState.value)
-    }.collectAsStateWithLifecycle(initialValue = lyricsViewModel.uiState.value)
-    val isLiked by remember(viewModel, liveActive) {
-        if (liveActive) viewModel.isLiked else kotlinx.coroutines.flow.flowOf(viewModel.isLiked.value)
-    }.collectAsStateWithLifecycle(initialValue = viewModel.isLiked.value)
+    val liveActive = active || sheetCard.owner != null || sheetCard.prewarming
+    val uiState by viewModel.uiState.collectWhileActive(liveActive)
+    val lyricsState by lyricsViewModel.uiState.collectWhileActive(liveActive)
+    val isLiked by viewModel.isLiked.collectWhileActive(liveActive)
     val albumScope = androidx.compose.runtime.rememberCoroutineScope()
     val closeScope = androidx.compose.runtime.rememberCoroutineScope()
     val composeView = androidx.compose.ui.platform.LocalView.current
@@ -361,12 +355,8 @@ fun NowPlayingScreen(
         coverAlbumId = playing.albumId,
         coverAlbumTitle = playing.album,
     )
-    val positionMsState = remember(viewModel, liveActive) {
-        if (liveActive) viewModel.positionMs else kotlinx.coroutines.flow.flowOf(viewModel.positionMs.value)
-    }.collectAsStateWithLifecycle(initialValue = viewModel.positionMs.value)
-    val durationMsState = remember(viewModel, liveActive) {
-        if (liveActive) viewModel.durationMs else kotlinx.coroutines.flow.flowOf(viewModel.durationMs.value)
-    }.collectAsStateWithLifecycle(initialValue = viewModel.durationMs.value)
+    val positionMsState = viewModel.positionMs.collectWhileActive(liveActive)
+    val durationMsState = viewModel.durationMs.collectWhileActive(liveActive)
     // Where the Automix will blend into the next song; read while the bar draws, so a new plan does not recompose the player.
     val windowState = com.ikko.aura.player.smart.AutomixSettings.smartTransitionWindow.collectAsStateWithLifecycle()
     val automixOn = uiState.automixEnabled
@@ -435,13 +425,17 @@ fun NowPlayingScreen(
     val onRequestCloseState = androidx.compose.runtime.rememberUpdatedState(onRequestClose)
     val onClosedState = androidx.compose.runtime.rememberUpdatedState(onClosed)
     val onNavigateFromPlayerState = androidx.compose.runtime.rememberUpdatedState(onNavigateFromPlayer)
-    val frozenPositionRef = remember { longArrayOf(0L) }
+    val frozenPositionState = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    val lastLivePositionRef = remember { longArrayOf(0L) }
 
     val token = remember { Any() }
     val wasActiveRef = remember { booleanArrayOf(false) }
     if (active && !wasActiveRef[0]) {
         wasActiveRef[0] = true
-        frozenPositionRef[0] = positionMsState.value
+        // Read live ExoPlayer position synchronously on frame 0 so the progress bar never opens on the previous song's timestamp.
+        val livePos = viewModel.livePositionMs()
+        frozenPositionState.longValue = livePos
+        lastLivePositionRef[0] = livePos
         val alreadyWarm = drawnOnce.value
         landedRef[0] = !sheetOpening
         sheetCard.claim(
@@ -459,6 +453,10 @@ fun NowPlayingScreen(
         wasActiveRef[0] = false
         landedRef[0] = false
         sheetCard.release(token)
+    } else if (sheetCard.prewarming && !active) {
+        val livePos = viewModel.livePositionMs()
+        frozenPositionState.longValue = livePos
+        lastLivePositionRef[0] = livePos
     }
     DisposableEffect(token) { onDispose { sheetCard.release(token) } }
 
@@ -527,6 +525,7 @@ fun NowPlayingScreen(
                 }
                 settle.frozen = true
                 sheetCard.frozen = true
+                frozenPositionState.longValue = lastLivePositionRef[0]
                 val handedVelocity = sheetCard.releaseVelocity
                 sheetCard.releaseVelocity = 0f
                 try {
@@ -1103,9 +1102,9 @@ fun NowPlayingScreen(
                     // to positionMsState so 1-second boundary crossings never trigger TextStringSimpleNode::measure mid-flight.
                     positionMs = {
                         if (!activeState.value || sheetCard.frozen || leavingSidewaysState.value) {
-                            frozenPositionRef[0]
+                            frozenPositionState.longValue
                         } else {
-                            positionMsState.value.also { frozenPositionRef[0] = it }
+                            positionMsState.value.also { lastLivePositionRef[0] = it }
                         }
                     },
                     durationMs = { durationMsState.value },
@@ -1212,8 +1211,10 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
     // The blurred version the queue fades in is made as soon as the picture is the one shown (a few milliseconds, off the main thread), well
     // before anyone pulls the queue in.
     LaunchedEffect(shown) { shown?.let { ensureBlurred(it) } }
-        val holder = LocalGroundPicture.current
-    androidx.compose.runtime.SideEffect { if (holder != null && holder.value !== shown) holder.value = shown }
+    // Update GroundBackdrop synchronously during composition (not deferred to SideEffect) so glass buttons
+    // (⋮ / ☆) immediately see the new song's GroundPicture.serial on frame 0 when opening or switching tracks.
+    val holder = LocalGroundPicture.current
+    if (holder != null && holder.value !== shown) holder.value = shown
     // A trip from the player that is still out (on a page it opened) goes back as the player's ground of now.
     val heroForGround = com.ikko.aura.ui.components.LocalHero.current
     androidx.compose.runtime.SideEffect { heroForGround.updatePlayerPicture(shown?.baked, track?.artworkUri, track?.albumId?.toString()) }
@@ -2241,3 +2242,21 @@ private const val CARD_OPEN_STIFFNESS = 300f
 
 /** Frames a tap-opened card waits under the mini player before it rises: see the opening. */
 private const val OPEN_SETTLE_FRAMES = 2
+
+/**
+ * Collects a [StateFlow] only while [active] is true (zero recompositions while parked),
+ * catching up synchronously to [StateFlow.value] on the exact composition frame [active] becomes true
+ * so opening after a background track change never renders a stale pre-close snapshot.
+ */
+@Composable
+private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectWhileActive(active: Boolean): androidx.compose.runtime.State<T> {
+    val state = remember(this) { mutableStateOf(value) }
+    if (active) {
+        val current = value
+        if (state.value != current) state.value = current
+    }
+    LaunchedEffect(this, active) {
+        if (active) collect { state.value = it }
+    }
+    return state
+}
