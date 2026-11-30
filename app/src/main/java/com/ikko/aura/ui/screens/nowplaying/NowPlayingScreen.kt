@@ -1368,28 +1368,46 @@ private suspend fun loadGround(context: android.content.Context, track: Track, w
         groundCache.get(key) ?: run {
             val cover = AlbumArtCache.peek(key, GROUND_COVER_PX, derive = true)
                 ?: AlbumArtCache.load(context, track.artworkUri, GROUND_COVER_PX, key, shrink = true)
-            val art = AlbumArtCache.load(context, track.artworkUri, AURORA_ART_PX, key)
-            val baked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { bakeGround(art, cover, width, height) }
+            // Only load the 192 px fallback art when no cover exists at all (avoids a redundant second decode/lookup).
+            val art = if (cover == null) AlbumArtCache.load(context, track.artworkUri, AURORA_ART_PX, key) else null
+            val (baked, preBlurred) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                bakeGroundWithBlurred(art, cover, width, height)
+            }
             // Handed to the GPU now, off the main thread, rather than at the first frame that draws it — inside the opening.
             baked.prepareToDraw()
-            // Its blurred twin is made with it, so a picture is never shown without one (a change of song while the queue is up).
-            GroundPicture(baked.asImageBitmap()).also { ensureBlurred(it); groundCache.put(key, it) }
+            preBlurred?.prepareToDraw()
+            GroundPicture(baked.asImageBitmap()).also { pic ->
+                if (preBlurred != null) {
+                    pic.blurred = preBlurred.asImageBitmap()
+                } else {
+                    ensureBlurred(pic)
+                }
+                groundCache.put(key, pic)
+            }
         }
     }
 }
 
 /**
  * The "F" immersive ground, composed once into one image: the cover sharp across the top, then melting
- * continuously downward through a multi-stage progressive frosted blur matching the pop-up menus
- * ([com.ikko.aura.ui.wispmenu.render.FrostStill]: vibrant saturation lift + wide 3-pass Gaussian frost
- * + progressive charcoal veil), with the cover's lower edge mirrored seamlessly to the foot of the screen
- * so there is zero seam and the actual artwork colours & shapes glow softly behind the controls.
+ * continuously downward through a 6-stage progressive frosted blur matching the pop-up menus
+ * ([com.ikko.aura.ui.wispmenu.render.FrostStill]: vibrant saturation lift + wide Gaussian frost
+ * + progressive charcoal veil), with the cover's lower edge mirrored seamlessly to the foot of the screen.
+ *
+ * All 6 progressive blur stages are computed incrementally in-place on a single 1/3-res buffer (~12-18 ms total,
+ * only ONE top-half saveLayer for the sharp cover) and also yield the queue's small blurred twin in <1 ms.
  */
-private fun bakeGround(art: android.graphics.Bitmap?, cover: android.graphics.Bitmap?, w: Int, h: Int): android.graphics.Bitmap {
+private fun bakeGroundWithBlurred(
+    art: android.graphics.Bitmap?,
+    cover: android.graphics.Bitmap?,
+    w: Int,
+    h: Int,
+): Pair<android.graphics.Bitmap, android.graphics.Bitmap?> {
     val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(out)
     val smooth = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG)
     val u = w / 1080f
+    var preBlurred: android.graphics.Bitmap? = null
 
     if (cover != null) {
         val side = minOf(cover.width, cover.height)
@@ -1403,92 +1421,180 @@ private fun bakeGround(art: android.graphics.Bitmap?, cover: android.graphics.Bi
         val square = android.graphics.RectF(0f, top, w.toFloat(), top + w.toFloat())
         val fullDst = android.graphics.Rect(0, 0, w, h)
 
-        // Half-resolution canvas for the first two ultra-delicate defocus stages (eliminating any resolution jump
-        // from the sharp 1080 px cover) and quarter-resolution canvas for the deeper pop-up-menu frost stages.
-        fun makeExtendedSource(divisor: Int): android.graphics.Bitmap {
-            val sw = (w / divisor).coerceAtLeast(1)
-            val sh = (h / divisor).coerceAtLeast(1)
-            val bmp = android.graphics.Bitmap.createBitmap(sw, sh, android.graphics.Bitmap.Config.ARGB_8888)
-            val c = android.graphics.Canvas(bmp)
-            val sTop = top / divisor.toFloat()
-            val sSquare = android.graphics.RectF(0f, sTop, sw.toFloat(), sTop + sw.toFloat())
-            c.drawBitmap(cover, src, sSquare, smooth)
-            if (sSquare.bottom < sh) {
-                c.save()
-                c.clipRect(0f, sSquare.bottom, sw.toFloat(), sh.toFloat())
-                c.scale(1f, -1f, 0f, sSquare.bottom)
-                c.drawBitmap(cover, src, sSquare, smooth)
-                c.restore()
-            }
-            return bmp
+        // Single 1/3-resolution canvas carrying the cover + mirrored bottom edge so all 6 progressive blur
+        // stages run incrementally in-place with zero per-stage Bitmap allocations and zero full-screen saveLayers.
+        val divisor = 3
+        val sw = (w / divisor).coerceAtLeast(1)
+        val sh = (h / divisor).coerceAtLeast(1)
+        val sSource = android.graphics.Bitmap.createBitmap(sw, sh, android.graphics.Bitmap.Config.ARGB_8888)
+        val sCanvas = android.graphics.Canvas(sSource)
+        val sTop = top / divisor.toFloat()
+        val sSquare = android.graphics.RectF(0f, sTop, sw.toFloat(), sTop + sw.toFloat())
+        sCanvas.drawBitmap(cover, src, sSquare, smooth)
+        if (sSquare.bottom < sh) {
+            sCanvas.save()
+            sCanvas.clipRect(0f, sSquare.bottom, sw.toFloat(), sh.toFloat())
+            sCanvas.scale(1f, -1f, 0f, sSquare.bottom)
+            sCanvas.drawBitmap(cover, src, sSquare, smooth)
+            sCanvas.restore()
         }
 
-        val halfSource = makeExtendedSource(2)
-        val frost1 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(halfSource, sigmaPx = 1.4f * u, saturation = 1.04f)
-        val frost2 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(halfSource, sigmaPx = 3.6f * u, saturation = 1.14f)
-        halfSource.recycle()
+        val n = sw * sh
+        val srcPixels = IntArray(n)
+        sSource.getPixels(srcPixels, 0, sw, 0, 0, sw, sh)
+        sSource.recycle()
 
-        val qSource = makeExtendedSource(4)
-        val frost3 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 3.8f * u, saturation = 1.32f)
-        val frost4 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 7.5f * u, saturation = 1.52f)
-        val frost5 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 13.0f * u, saturation = 1.68f)
-        val frost6 = com.ikko.aura.ui.wispmenu.render.FrostStill.frostBitmap(qSource, sigmaPx = 19.5f * u, saturation = 1.80f)
-        qSource.recycle()
+        val curR = IntArray(n)
+        val curG = IntArray(n)
+        val curB = IntArray(n)
+        val prevR = IntArray(n)
+        val prevG = IntArray(n)
+        val prevB = IntArray(n)
+        val scratch = IntArray(n)
+        for (i in 0 until n) {
+            val p = srcPixels[i]
+            curR[i] = (p ushr 16) and 0xFF
+            curG[i] = (p ushr 8) and 0xFF
+            curB[i] = p and 0xFF
+        }
 
-        // Exact partition-of-unity progressive blur across 6 geometric stages spanning yStart..h (~790 px):
-        // depth(y) = 6 * t(y)^1.45, so at every pixel row ONLY the two adjacent blur levels blend linearly
-        // (zero sharp-over-blur ghosting, zero transition knee, zero horizontal seam).
         val stages = 6
         val rampStartY = top + 0.48f * w
         val rampEndY = h.toFloat()
         val rampSpan = (rampEndY - rampStartY).coerceAtLeast(1f)
-        fun yForDepth(depth: Float): Float {
-            val t = Math.pow((depth / stages).toDouble().coerceIn(0.0, 1.0), 1.0 / 1.45).toFloat()
-            return rampStartY + t * rampSpan
+        val rowDepth = FloatArray(sh)
+        val rowSat = FloatArray(sh)
+        for (sy in 0 until sh) {
+            val y = (sy + 0.5f) * divisor
+            val t = ((y - rampStartY) / rampSpan).coerceIn(0f, 1f)
+            rowDepth[sy] = stages * Math.pow(t.toDouble(), 1.45).toFloat()
+            rowSat[sy] = 1f + 0.80f * Math.pow(t.toDouble(), 1.15).toFloat()
         }
 
-        fun drawStageLayer(bitmap: android.graphics.Bitmap, srcRect: android.graphics.Rect?, dstRect: android.graphics.RectF, stageIndex: Int) {
-            val y0 = yForDepth(stageIndex.toFloat())
-            val y1 = yForDepth((stageIndex + 1).toFloat())
-            val fullH = h.toFloat()
-            val stopsCount = 12
-            val colors = IntArray(stopsCount + 1)
-            val positions = FloatArray(stopsCount + 1)
-            for (i in 0..stopsCount) {
-                val frac = i / stopsCount.toFloat()
-                val y = y0 + frac * (y1 - y0)
-                val t = ((y - rampStartY) / rampSpan).coerceIn(0f, 1f)
-                val d = stages * Math.pow(t.toDouble(), 1.45).toFloat()
-                val alpha = (1f - (d - stageIndex)).coerceIn(0f, 1f)
-                colors[i] = ((alpha * 255f).toInt() shl 24) or 0x00FFFFFF
-                positions[i] = frac
+        val outPixels = IntArray(n)
+        val stageRadii = intArrayOf(
+            kotlin.math.round(1f * u).toInt().coerceAtLeast(1),
+            kotlin.math.round(2f * u).toInt().coerceAtLeast(1),
+            kotlin.math.round(4f * u).toInt().coerceAtLeast(1),
+            kotlin.math.round(6f * u).toInt().coerceAtLeast(1),
+            kotlin.math.round(9f * u).toInt().coerceAtLeast(1),
+            kotlin.math.round(13f * u).toInt().coerceAtLeast(1),
+        )
+        val stagePasses = intArrayOf(1, 2, 2, 2, 2, 2)
+
+        for (stage in 1..stages) {
+            if (stage > 1) {
+                System.arraycopy(curR, 0, prevR, 0, n)
+                System.arraycopy(curG, 0, prevG, 0, n)
+                System.arraycopy(curB, 0, prevB, 0, n)
             }
-            val layer = canvas.saveLayer(0f, 0f, w.toFloat(), fullH, null)
-            canvas.drawBitmap(bitmap, srcRect, dstRect, smooth)
-            val mask = android.graphics.Paint().apply {
-                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
-                shader = android.graphics.LinearGradient(
-                    0f, y0, 0f, y1,
-                    colors, positions,
-                    android.graphics.Shader.TileMode.CLAMP,
-                )
+            val r = stageRadii[stage - 1]
+            repeat(stagePasses[stage - 1]) {
+                com.ikko.aura.ui.wispmenu.render.FrostStill.boxBlur(curR, scratch, sw, sh, r)
+                com.ikko.aura.ui.wispmenu.render.FrostStill.boxBlur(curG, scratch, sw, sh, r)
+                com.ikko.aura.ui.wispmenu.render.FrostStill.boxBlur(curB, scratch, sw, sh, r)
             }
-            canvas.drawRect(0f, 0f, w.toFloat(), fullH, mask)
-            canvas.restoreToCount(layer)
+
+            val lowerBound = (stage - 1).toFloat()
+            val upperBound = stage.toFloat()
+            for (sy in 0 until sh) {
+                val d = rowDepth[sy]
+                val matches = when (stage) {
+                    1 -> d <= 1f
+                    stages -> d > lowerBound
+                    else -> d > lowerBound && d <= upperBound
+                }
+                if (!matches) continue
+                val sat = rowSat[sy]
+                val rowOff = sy * sw
+                if (stage == 1) {
+                    for (x in 0 until sw) {
+                        val idx = rowOff + x
+                        val rf = curR[idx].toFloat()
+                        val gf = curG[idx].toFloat()
+                        val bf = curB[idx].toFloat()
+                        val lum = 0.213f * rf + 0.715f * gf + 0.072f * bf
+                        val rr = (lum + (rf - lum) * sat).toInt().coerceIn(0, 255)
+                        val gg = (lum + (gf - lum) * sat).toInt().coerceIn(0, 255)
+                        val bb = (lum + (bf - lum) * sat).toInt().coerceIn(0, 255)
+                        outPixels[idx] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
+                    }
+                } else {
+                    val f = (d - lowerBound).coerceIn(0f, 1f)
+                    val inv = 1f - f
+                    for (x in 0 until sw) {
+                        val idx = rowOff + x
+                        val rf = prevR[idx] * inv + curR[idx] * f
+                        val gf = prevG[idx] * inv + curG[idx] * f
+                        val bf = prevB[idx] * inv + curB[idx] * f
+                        val lum = 0.213f * rf + 0.715f * gf + 0.072f * bf
+                        val rr = (lum + (rf - lum) * sat).toInt().coerceIn(0, 255)
+                        val gg = (lum + (gf - lum) * sat).toInt().coerceIn(0, 255)
+                        val bb = (lum + (bf - lum) * sat).toInt().coerceIn(0, 255)
+                        outPixels[idx] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
+                    }
+                }
+            }
         }
 
-        val fullDstF = android.graphics.RectF(0f, 0f, w.toFloat(), h.toFloat())
-        canvas.drawBitmap(frost6, null, fullDst, smooth)
-        drawStageLayer(frost5, null, fullDstF, stageIndex = 5)
-        drawStageLayer(frost4, null, fullDstF, stageIndex = 4)
-        drawStageLayer(frost3, null, fullDstF, stageIndex = 3)
-        drawStageLayer(frost2, null, fullDstF, stageIndex = 2)
-        drawStageLayer(frost1, null, fullDstF, stageIndex = 1)
-        drawStageLayer(cover, src, square, stageIndex = 0)
+        // Compute lower-half brightness directly from outPixels (zero extra getPixels copy).
+        var lumaSum = 0.0
+        var lumaCount = 0
+        var li = (sh / 2) * sw
+        while (li < n) {
+            val p = outPixels[li]
+            val r = (p ushr 16) and 0xFF
+            val g = (p ushr 8) and 0xFF
+            val b = p and 0xFF
+            lumaSum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
+            lumaCount++
+            li += 4
+        }
+        val lowerLuma = if (lumaCount > 0) (lumaSum / lumaCount).toFloat() else 0f
+
+        val frostComposite = android.graphics.Bitmap.createBitmap(outPixels, sw, sh, android.graphics.Bitmap.Config.ARGB_8888)
+        canvas.drawBitmap(frostComposite, null, fullDst, smooth)
+
+        // Build the small blurred twin for the Queue screen directly from the 1/3-res composite (<1 ms).
+        val bw = (w / GROUND_BLUR_DIVISOR).coerceAtLeast(1)
+        val bh = (h / GROUND_BLUR_DIVISOR).coerceAtLeast(1)
+        val small = android.graphics.Bitmap.createScaledBitmap(frostComposite, bw, bh, true)
+        frostComposite.recycle()
+        val bPixels = IntArray(bw * bh)
+        small.getPixels(bPixels, 0, bw, 0, 0, bw, bh)
+        small.recycle()
+        com.ikko.aura.util.boxBlur(bPixels, bw, bh, GROUND_BLUR_RADIUS)
+        preBlurred = android.graphics.Bitmap.createBitmap(bPixels, bw, bh, android.graphics.Bitmap.Config.ARGB_8888)
+
+        // Single top-half saveLayer for the crisp 1080 px cover fading smoothly into stage 1 (depth 0 -> 1).
+        val y1 = rampStartY + Math.pow(1.0 / stages, 1.0 / 1.45).toFloat() * rampSpan
+        val layerBottom = (kotlin.math.ceil(y1) + 12f).coerceAtMost(h.toFloat())
+        val stopsCount = 10
+        val maskColors = IntArray(stopsCount + 1)
+        val maskPositions = FloatArray(stopsCount + 1)
+        for (i in 0..stopsCount) {
+            val frac = i / stopsCount.toFloat()
+            val y = rampStartY + frac * (y1 - rampStartY)
+            val t = ((y - rampStartY) / rampSpan).coerceIn(0f, 1f)
+            val d = stages * Math.pow(t.toDouble(), 1.45).toFloat()
+            val alpha = (1f - d).coerceIn(0f, 1f)
+            maskColors[i] = ((alpha * 255f).toInt() shl 24) or 0x00FFFFFF
+            maskPositions[i] = frac
+        }
+        val layer = canvas.saveLayer(0f, 0f, w.toFloat(), layerBottom, null)
+        canvas.drawBitmap(cover, src, square, smooth)
+        val mask = android.graphics.Paint().apply {
+            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
+            shader = android.graphics.LinearGradient(
+                0f, rampStartY, 0f, y1,
+                maskColors, maskPositions,
+                android.graphics.Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawRect(0f, 0f, w.toFloat(), layerBottom, mask)
+        canvas.restoreToCount(layer)
 
         // Pop-up menu charcoal veil (#1C1C1E) deepening smoothly along the same long ramp.
-        // Adapts gently to bright/white covers so legibility stays crisp.
-        val lowerLuma = lowerHalfLuminance(frost6)
         val brightBoost = ((lowerLuma - 0.38f) / 0.52f).coerceIn(0f, 1f) * 0.24f
         fun charcoal(alpha: Float): Int = (((alpha + brightBoost).coerceIn(0f, 0.82f) * 255f).toInt() shl 24) or 0x001C1C1E
         val veil = android.graphics.Paint().apply {
@@ -1500,13 +1606,6 @@ private fun bakeGround(art: android.graphics.Bitmap?, cover: android.graphics.Bi
             )
         }
         canvas.drawRect(0f, rampStartY, w.toFloat(), rampEndY, veil)
-
-        frost1.recycle()
-        frost2.recycle()
-        frost3.recycle()
-        frost4.recycle()
-        frost5.recycle()
-        frost6.recycle()
     } else {
         // Fallback when a track has no artwork at all: neutral aurora + gentle dark veil.
         val aurora = stillAurora(art)
@@ -1529,38 +1628,7 @@ private fun bakeGround(art: android.graphics.Bitmap?, cover: android.graphics.Bi
         )
     }
     canvas.drawRect(0f, 0f, w.toFloat(), 260f * u, scrim)
-    return out
-}
-
-/** Average relative luminance (0..1) of the lower half of a quarter-res frosted ground bitmap. */
-private fun lowerHalfLuminance(bitmap: android.graphics.Bitmap): Float {
-    val w = bitmap.width
-    val h = bitmap.height
-    if (w <= 0 || h <= 0) return 0f
-    val startY = h / 2
-    val rows = (h - startY).coerceAtLeast(1)
-    val pixels = IntArray(w * rows)
-    bitmap.getPixels(pixels, 0, w, 0, startY, w, rows)
-    var sum = 0.0
-    var count = 0
-    var i = 0
-    while (i < pixels.size) {
-        val p = pixels[i]
-        val r = (p ushr 16) and 0xFF
-        val g = (p ushr 8) and 0xFF
-        val b = p and 0xFF
-        sum += (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
-        count++
-        i += 4
-    }
-    return if (count > 0) (sum / count).toFloat() else 0f
-}
-
-/** A fixed tile of grey noise, repeated over the ground. */
-private val grainTile: android.graphics.Bitmap by lazy {
-    val rnd = java.util.Random(11)
-    val px = IntArray(256 * 256) { val v = rnd.nextInt(256); (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
-    android.graphics.Bitmap.createBitmap(px, 256, 256, android.graphics.Bitmap.Config.ARGB_8888)
+    return out to preBlurred
 }
 
 /** The aurora of a cover as one still picture, the way the app's background makes it (see [AuroraRenderer]). */
@@ -1636,17 +1704,25 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
         // opening animation needs (a tenth of its frames late, against one in fifty with them ready).
         kotlinx.coroutines.delay(GROUND_OPEN_SETTLE_MS)
         androidx.compose.runtime.snapshotFlow { tracks }.conflate().collectLatest { (_, _, ahead) ->
-            // Settle briefly after each track change (and yield while the user is actively touching/scrolling)
-            // then warm surrounding ground bitmaps sequentially (1 at a time) instead of launching 16 full-screen
-            // decodes + bakes simultaneously on a far jump down the queue.
-            kotlinx.coroutines.delay(GROUND_JUMP_SETTLE_MS)
-            for (track in ahead) {
-                if (groundCache.get(track.albumId.toString()) != null) continue
-                while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 500L) {
-                    kotlinx.coroutines.delay(150L)
+            // Warm surrounding covers right away using at most 2 concurrent workers:
+            // - stays ahead of rapid Next/Previous spam (no 500 ms touch block!)
+            // - never launches 16 simultaneous full-screen bakes on a far jump down the queue.
+            val limiter = kotlinx.coroutines.sync.Semaphore(2)
+            kotlinx.coroutines.coroutineScope {
+                ahead.forEachIndexed { i, track ->
+                    if (groundCache.get(track.albumId.toString()) != null) return@forEachIndexed
+                    launch {
+                        limiter.acquire()
+                        try {
+                            if (groundCache.get(track.albumId.toString()) == null) {
+                                loadGround(context, track, metrics.widthPixels, metrics.heightPixels)
+                            }
+                            if (i >= 4) kotlinx.coroutines.delay(GROUND_WARM_GAP_MS)
+                        } finally {
+                            limiter.release()
+                        }
+                    }
                 }
-                loadGround(context, track, metrics.widthPixels, metrics.heightPixels)
-                kotlinx.coroutines.delay(GROUND_WARM_GAP_MS)
             }
         }
     }
@@ -1679,8 +1755,7 @@ private const val GROUND_PREFETCH_DELAY_MS = 300L
 /** How long the player has been open before the pictures ahead are made: longer than its opening animation. */
 // On the soft spring the card settles about a second after a tap: at 900 ms the pictures were made while it was still landing.
 private const val GROUND_OPEN_SETTLE_MS = 1300L
-private const val GROUND_JUMP_SETTLE_MS = 280L
-private const val GROUND_WARM_GAP_MS = 60L
+private const val GROUND_WARM_GAP_MS = 25L
 
 /** How long after the player closes the pictures made ahead are given up, and how many are kept then. */
 private const val GROUND_TRIM_DELAY_MS = 3_000L

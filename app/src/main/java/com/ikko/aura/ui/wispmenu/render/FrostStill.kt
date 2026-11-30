@@ -123,7 +123,7 @@ internal object FrostStill {
   }
 
   /** One box blur of radius [r] (the edge's pixel repeated beyond the edge), across then down; the result is in [channel]. */
-  private fun boxBlur(channel: IntArray, scratch: IntArray, width: Int, height: Int, r: Int) {
+  internal fun boxBlur(channel: IntArray, scratch: IntArray, width: Int, height: Int, r: Int) {
     val span = 2 * r + 1
     for (y in 0 until height) {
       val row = y * width
