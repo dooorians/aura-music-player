@@ -182,6 +182,26 @@ class PlayerViewModel @Inject constructor(
 
     private fun cachedPalette(track: Track): CoverPalette? = synchronized(paletteCache) { paletteCache[paletteKey(track)] }
 
+    /**
+     * Applies [track]'s cached palette atomically inside the same [_uiState] update that sets [currentTrack],
+     * so full-screen and mini-player ink/colors switch on the exact same frame as the title and cover (0 ms gap).
+     */
+    private fun PlayerUiState.withTrackPalette(track: Track): PlayerUiState {
+        if (track.artworkUri == null) {
+            return copy(
+                meshColors = AuraColors.DefaultMesh,
+                primaryColor = AuraColors.DefaultPrimary,
+                albumTheme = AlbumTheme.Neutral,
+            )
+        }
+        val cached = cachedPalette(track) ?: return this
+        return copy(
+            meshColors = cached.mesh,
+            primaryColor = cached.primary,
+            albumTheme = cached.theme,
+        )
+    }
+
     /** Set once [PlayerController.awaitPlayer] resolves; every read below happens after that. */
     private var boundPlayer: Player? = null
 
@@ -494,7 +514,7 @@ class PlayerViewModel @Inject constructor(
                 it.copy(
                     currentTrack = track,
                     queueIndex = index.coerceIn(0, (it.queue.size - 1).coerceAtLeast(0)),
-                )
+                ).withTrackPalette(track)
             }
             refillIfNeeded()
             _positionMs.value = 0L
@@ -616,7 +636,7 @@ class PlayerViewModel @Inject constructor(
             it.copy(
                 currentTrack = track,
                 queueIndex = index,
-            )
+            ).withTrackPalette(track)
         }
         _positionMs.value = player.currentPosition.coerceAtLeast(0L)
         val dur = player.duration
@@ -662,15 +682,16 @@ class PlayerViewModel @Inject constructor(
         originalQueueKeys = keys
         // The entries that stayed, in order, are the ones `queue` holds: their flags, the same way.
         val keptFlags = ids.indices.filter { ids[it] in byId }.map { addedByAutoplay[it] }
+        val track = queue[index]
         _uiState.update {
             it.copy(
                 queue = queue,
                 queueKeys = keys,
                 autoplayKeys = keys.filterIndexed { i, _ -> keptFlags.getOrNull(i) == true }.toSet(),
                 queueIndex = index,
-                currentTrack = queue[index],
+                currentTrack = track,
                 isPlaying = player.isPlaying,
-            )
+            ).withTrackPalette(track)
         }
         _positionMs.value = player.currentPosition.coerceAtLeast(0L)
         _durationMs.value = player.duration.coerceAtLeast(0L)
@@ -717,7 +738,7 @@ class PlayerViewModel @Inject constructor(
                 isPlaying = false,
                 shuffleEnabled = snapshot.shuffle,
                 repeatMode = snapshot.repeat.toRepeatMode(),
-            )
+            ).withTrackPalette(track)
         }
         _positionMs.value = snapshot.positionMs
         _durationMs.value = track.durationMs
@@ -799,7 +820,7 @@ class PlayerViewModel @Inject constructor(
                     currentTrack = startTrack,
                     isPlaying = true,
                     queueIndex = safeStartIndex,
-                )
+                ).withTrackPalette(startTrack)
             }
             extractPalette(startTrack, recordPlayed = true)
             if (playerController.hasQueueSize(tracks.size)) {
@@ -839,7 +860,7 @@ class PlayerViewModel @Inject constructor(
                     queueKeys = newKeys,
                     queueIndex = newIndex,
                     shuffleEnabled = true,
-                )
+                ).withTrackPalette(startTrack)
             }
             extractPalette(startTrack, recordPlayed = true)
             viewModelScope.launch { settingsStore.setShuffleEnabled(true) }
@@ -854,7 +875,7 @@ class PlayerViewModel @Inject constructor(
                     queueKeys = keys,
                     queueIndex = safeStartIndex,
                     shuffleEnabled = false,
-                )
+                ).withTrackPalette(startTrack)
             }
             extractPalette(startTrack, recordPlayed = true)
             viewModelScope.launch { settingsStore.setShuffleEnabled(false) }
@@ -1154,28 +1175,26 @@ class PlayerViewModel @Inject constructor(
         paletteJob?.cancel()
         val ready = cachedPalette(track)
         paletteJob = viewModelScope.launch {
-            // From the cache this does not suspend: the colours are in the state before the frame is drawn. They are never held back for a
-            // finger on the screen: the tap on "next" is itself a touch, and the player showed the new cover under the old song's colours
-            // for half a second.
             var bitmap: Bitmap? = null
-            val palette = ready ?: run {
-                // Keyed by album and loaded small (the backdrop's own cache entry).
+            if (ready == null) {
+                // Not yet in paletteCache: compute off-thread right away and publish only if still on this track.
                 bitmap = AlbumArtCache.load(
                     context = appContext,
                     uri = artworkUri,
                     targetSizePx = PALETTE_SIZE_PX,
                     cacheKey = track.albumId.toString(),
                 )
-                bitmap?.let { readPalette(it, track.albumId.hashCode()) }?.also { made ->
+                val palette = bitmap?.let { readPalette(it, track.albumId.hashCode()) }?.also { made ->
                     synchronized(paletteCache) { paletteCache[paletteKey(track)] = made }
                 }
-            }
-            _uiState.update {
-                it.copy(
-                    meshColors = palette?.mesh ?: AuraColors.DefaultMesh,
-                    primaryColor = palette?.primary ?: AuraColors.DefaultPrimary,
-                    albumTheme = palette?.theme ?: AlbumTheme.Neutral,
-                )
+                _uiState.update { state ->
+                    if (state.currentTrack?.id != track.id) return@update state
+                    state.copy(
+                        meshColors = palette?.mesh ?: AuraColors.DefaultMesh,
+                        primaryColor = palette?.primary ?: AuraColors.DefaultPrimary,
+                        albumTheme = palette?.theme ?: AlbumTheme.Neutral,
+                    )
+                }
             }
             prefetchPalettes()
             // After the player's ground has finished changing: wait until the user stops scrolling/tapping
@@ -1208,18 +1227,17 @@ class PlayerViewModel @Inject constructor(
     }
 
     /**
-     * The palettes of the tracks the player is about to go to (the next two and the one before), made while the current one plays, so that
-     * a change of track finds them. Not at once: after the swap's frames have passed.
+     * Pre-computes palettes for surrounding tracks in the queue (8 ahead + 4 behind, matching GROUND_AHEAD)
+     * off the main thread shortly after a track change so skips find cached palettes on frame 0.
      */
     private fun prefetchPalettes() {
         palettePrefetchJob?.cancel()
-        palettePrefetchJob = viewModelScope.launch {
+        palettePrefetchJob = viewModelScope.launch(Dispatchers.Default) {
             delay(PALETTE_PREFETCH_DELAY_MS)
-            while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 700L) {
-                delay(200)
-            }
             val state = _uiState.value
-            val around = listOf(1, 2, -1).mapNotNull { state.queue.getOrNull(state.queueIndex + it) }
+            val around = listOf(1, -1, 2, -2, 3, -3, 4, 5, 6, 7, 8, -4).mapNotNull {
+                state.queue.getOrNull(state.queueIndex + it)
+            }
             for (next in around) {
                 val uri = next.artworkUri ?: continue
                 if (cachedPalette(next) != null) continue
@@ -1297,8 +1315,8 @@ class PlayerViewModel @Inject constructor(
          * those frames are over, not on them.
          */
         private const val NOTIFICATION_COVER_DELAY_MS = 500L
-        private const val PALETTE_PREFETCH_DELAY_MS = 900L
-        private const val PALETTE_CACHE_SIZE = 16
+        private const val PALETTE_PREFETCH_DELAY_MS = 120L
+        private const val PALETTE_CACHE_SIZE = 64
         private const val REFILL_RETRY_MS = 60_000L
         private const val ALBUM_WARM_DELAY_MS = 1_500L
     }
