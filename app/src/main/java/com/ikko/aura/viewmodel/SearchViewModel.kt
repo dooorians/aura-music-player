@@ -368,13 +368,24 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    val recents: StateFlow<List<String>> = settings.searchRecents
+    val recents: StateFlow<List<com.ikko.aura.data.RecentSearchItem>> = settings.searchRecents
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    /** Remembers a search the listener acted on (opened a result, or let it run). */
-    fun rememberQuery(value: String) {
-        viewModelScope.launch { settings.addSearchRecent(value) }
+    /** Remembers the exact item the listener tapped in search (album, artist, track) for 1-tap direct reopening. */
+    fun rememberRecent(item: com.ikko.aura.data.RecentSearchItem) {
+        viewModelScope.launch { settings.addSearchRecent(item) }
     }
+
+    fun removeRecent(dedupKey: String) {
+        viewModelScope.launch { settings.removeSearchRecent(dedupKey) }
+    }
+
+    /** Resolves a recent track entry against the live local library when available, falling back to its saved fields. */
+    fun resolveTrack(entry: com.ikko.aura.data.RecentSearchItem.TrackEntry): Track =
+        repository.tracks.value.firstOrNull { it.id == entry.id } ?: entry.toTrack()
+
+    fun resolveLocalAlbum(albumId: Long): Album? =
+        repository.albums.value.firstOrNull { it.id == albumId }
 
     fun clearRecents() {
         viewModelScope.launch { settings.clearSearchRecents() }

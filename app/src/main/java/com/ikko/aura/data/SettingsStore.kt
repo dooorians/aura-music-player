@@ -233,17 +233,26 @@ class SettingsStore @Inject constructor(
 
     private val searchRecentsKey = stringPreferencesKey("search_recents")
 
-    /** The last searches, most recent first (at most [SEARCH_RECENTS_MAX]), shown when the search opens empty. */
+    /** The last tapped search results (albums, artists, tracks — plus any legacy text queries), most recent first. */
     val searchRecents = setting { prefs ->
-        prefs[searchRecentsKey].orEmpty().split('\n').filter { it.isNotBlank() }
+        RecentSearchItem.decodeList(prefs[searchRecentsKey])
     }
 
-    suspend fun addSearchRecent(query: String) {
-        val q = query.trim()
-        if (q.length < 2) return
+    suspend fun addSearchRecent(item: RecentSearchItem) {
+        if (item is RecentSearchItem.Query && item.query.trim().length < 2) return
         context.settingsDataStore.edit { prefs ->
-            val kept = prefs[searchRecentsKey].orEmpty().split('\n').filter { it.isNotBlank() && !it.equals(q, ignoreCase = true) }
-            prefs[searchRecentsKey] = (listOf(q) + kept).take(SEARCH_RECENTS_MAX).joinToString("\n")
+            val current = RecentSearchItem.decodeList(prefs[searchRecentsKey])
+            val updated = RecentSearchItem.upsert(current, item, SEARCH_RECENTS_MAX)
+            prefs[searchRecentsKey] = RecentSearchItem.encodeList(updated)
+        }
+    }
+
+    suspend fun removeSearchRecent(dedupKey: String) {
+        context.settingsDataStore.edit { prefs ->
+            val current = RecentSearchItem.decodeList(prefs[searchRecentsKey])
+            val updated = current.filterNot { it.dedupKey == dedupKey }
+            if (updated.isEmpty()) prefs.remove(searchRecentsKey)
+            else prefs[searchRecentsKey] = RecentSearchItem.encodeList(updated)
         }
     }
 
@@ -336,7 +345,7 @@ class SettingsStore @Inject constructor(
     }
 }
 
-private const val SEARCH_RECENTS_MAX = 8
+private const val SEARCH_RECENTS_MAX = 10
 
 const val MIN_SMOOTH_SKIP_SECONDS = 1
 const val MAX_SMOOTH_SKIP_SECONDS = 10

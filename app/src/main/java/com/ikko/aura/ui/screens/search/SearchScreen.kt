@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import com.ikko.aura.data.RecentSearchItem
 import com.ikko.aura.data.model.Track
 import com.ikko.aura.navigation.AuraDestination
 import com.ikko.aura.navigation.streamedAlbumRoute
@@ -177,9 +178,10 @@ fun SearchPanel(
     val showLocal = scope != SearchScope.ONLINE
     val showOnline = scope != SearchScope.LOCAL
 
-    // A search the listener acted on is one worth coming back to: remembered on leaving a result.
-    val leave: () -> Unit = {
-        searchViewModel.rememberQuery(query)
+    // Remembers the exact item the listener tapped (album, artist, track) so "Recherches récentes"
+    // provides a direct 1-tap shortcut back to it rather than only repeating the typed text.
+    val leaveWith: (RecentSearchItem) -> Unit = { item ->
+        searchViewModel.rememberRecent(item)
         onNavigate()
     }
 
@@ -275,8 +277,13 @@ fun SearchPanel(
                             }
                             }
                         } else {
-                            // Scrolls: with the keyboard up there is room for a line or two only.
-                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = listTop)) {
+                            // Scrolls: with the keyboard up there is room for a few entries; extra bottom padding clears the mini player.
+                            Column(
+                                Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(top = listTop, bottom = LocalPlayerPillHeight.current + 16.dp),
+                            ) {
                                 scopeSwitch()
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(top = u * 8f, bottom = u * 12f).settle(timeline, 2),
@@ -289,22 +296,113 @@ fun SearchPanel(
                                     ClearRecentsText { searchViewModel.clearRecents() }
                                 }
                                 recents.forEachIndexed { idx, recent ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(u * 114f)
-                                            .settle(timeline, 3 + idx)
-                                            .clickable { query = recent; searchViewModel.setQuery(recent) },
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(u * 28f),
-                                    ) {
-                                        Icon(CupertinoIcons.ClockFilled, null, tint = Color(0xFF7F7F89), modifier = Modifier.size(u * 44f))
-                                        Text(
-                                            recent, color = Color.White, fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
-                                            fontSize = designSp(38f), lineHeight = designSp(46f), maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                                        )
+                                    val settleMod = Modifier.settle(timeline, 3 + idx)
+                                    val chevron: @Composable () -> Unit = {
                                         Icon(CupertinoIcons.ChevronRight, null, tint = Color(0xFF7F7F89), modifier = Modifier.size(u * 40f))
+                                    }
+                                    when (recent) {
+                                        is RecentSearchItem.LocalArtist -> SearchRow(
+                                            modifier = settleMod,
+                                            title = recent.name,
+                                            subtitle = "Artiste · Dans ta bibliothèque",
+                                            query = "",
+                                            accent = accent,
+                                            cover = { InitialCover(recent.name) },
+                                            trailing = chevron,
+                                            onClick = {
+                                                leaveWith(recent)
+                                                navController.navigate(AuraDestination.ArtistPattern.route(recent.artistId.toString()))
+                                            },
+                                        )
+                                        is RecentSearchItem.RemoteArtist -> SearchRow(
+                                            modifier = settleMod,
+                                            title = recent.name,
+                                            subtitle = "Artiste · En ligne",
+                                            query = "",
+                                            accent = accent,
+                                            cover = { InitialCover(recent.name) },
+                                            trailing = chevron,
+                                            onClick = {
+                                                leaveWith(recent)
+                                                navController.navigate(AuraDestination.RemoteArtistPattern.route(recent.sourceId, recent.name))
+                                            },
+                                        )
+                                        is RecentSearchItem.LocalAlbum -> SearchRow(
+                                            modifier = settleMod,
+                                            title = recent.title,
+                                            subtitle = if (recent.artist.isNotBlank()) "Album · ${recent.artist}" else "Album",
+                                            query = "",
+                                            accent = accent,
+                                            cover = { RowCover(recent.artworkUri?.let(android.net.Uri::parse), recent.albumId.toString()) },
+                                            trailing = chevron,
+                                            onClick = {
+                                                leaveWith(recent)
+                                                navController.navigate(AuraDestination.AlbumPattern.route(recent.albumId.toString()))
+                                            },
+                                            onLongClick = {
+                                                searchViewModel.resolveLocalAlbum(recent.albumId)?.let { album ->
+                                                    menu.show(LibraryContextTarget.AlbumTarget(album, tracksOf(album.id)))
+                                                }
+                                            },
+                                        )
+                                        is RecentSearchItem.RemoteAlbum -> SearchRow(
+                                            modifier = settleMod,
+                                            title = recent.title,
+                                            subtitle = if (recent.artist.isNotBlank()) "Album · ${recent.artist}" else "Album · En ligne",
+                                            query = "",
+                                            accent = accent,
+                                            cover = { RowCover(recent.thumbnailUrl?.let(android.net.Uri::parse), "ytmalbum:${recent.remoteId}") },
+                                            trailing = chevron,
+                                            onClick = {
+                                                leaveWith(recent)
+                                                navController.navigate(streamedAlbumRoute(recent.remoteId, online = true))
+                                            },
+                                            onLongClick = {
+                                                menu.show(LibraryContextTarget.RemoteAlbumTarget(recent.remoteId, recent.title, recent.artist, recent.thumbnailUrl))
+                                            },
+                                        )
+                                        is RecentSearchItem.TrackEntry -> {
+                                            val subtitle = buildString {
+                                                append("Titre")
+                                                if (recent.artist.isNotBlank()) append(" · ").append(recent.artist)
+                                                if (recent.sourceLabel.isNotBlank() && recent.sourceLabel != "Bibliothèque") {
+                                                    append(" · ").append(recent.sourceLabel)
+                                                }
+                                            }
+                                            SearchRow(
+                                                modifier = settleMod,
+                                                title = recent.title,
+                                                subtitle = subtitle,
+                                                query = "",
+                                                accent = accent,
+                                                cover = { RowCover(recent.artworkUri?.let(android.net.Uri::parse), recent.albumId.toString()) },
+                                                trailing = chevron,
+                                                onClick = {
+                                                    val track = searchViewModel.resolveTrack(recent)
+                                                    leaveWith(recent)
+                                                    playerViewModel.playQueue(listOf(track), 0)
+                                                    navController.navigate(AuraDestination.NowPlaying.route)
+                                                },
+                                                onLongClick = { menu.show(searchViewModel.resolveTrack(recent)) },
+                                            )
+                                        }
+                                        is RecentSearchItem.Query -> Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(u * 114f)
+                                                .then(settleMod)
+                                                .clickable { query = recent.query; searchViewModel.setQuery(recent.query) },
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(u * 28f),
+                                        ) {
+                                            Icon(CupertinoIcons.ClockFilled, null, tint = Color(0xFF7F7F89), modifier = Modifier.size(u * 44f))
+                                            Text(
+                                                recent.query, color = Color.White, fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
+                                                fontSize = designSp(38f), lineHeight = designSp(46f), maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                                            )
+                                            chevron()
+                                        }
                                     }
                                 }
                             }
@@ -399,7 +497,7 @@ fun SearchPanel(
                                             title = artist.name, subtitle = "Dans ta bibliothèque", query = query, accent = accent,
                                             cover = { InitialCover(artist.name) },
                                             onClick = {
-                                                leave()
+                                                leaveWith(RecentSearchItem.fromLocalArtist(artist))
                                                 navController.navigate(AuraDestination.ArtistPattern.route(artist.id.toString()))
                                             },
                                         )
@@ -410,7 +508,7 @@ fun SearchPanel(
                                             title = name, subtitle = "En ligne", query = query, accent = accent,
                                             cover = { InitialCover(name) },
                                             onClick = {
-                                                leave()
+                                                leaveWith(RecentSearchItem.fromRemoteArtist(online.sourceId, name))
                                                 navController.navigate(AuraDestination.RemoteArtistPattern.route(online.sourceId, name))
                                             },
                                         )
@@ -424,7 +522,7 @@ fun SearchPanel(
                                             title = album.title, subtitle = album.artist, query = query, accent = accent,
                                             cover = { RowCover(album.artworkUri, album.id.toString()) },
                                             onClick = {
-                                                leave()
+                                                leaveWith(RecentSearchItem.fromLocalAlbum(album))
                                                 navController.navigate(AuraDestination.AlbumPattern.route(album.id.toString()))
                                             },
                                             onLongClick = { menu.show(LibraryContextTarget.AlbumTarget(album, tracksOf(album.id))) },
@@ -436,7 +534,7 @@ fun SearchPanel(
                                             title = album.title, subtitle = "${album.artist} · En ligne", query = query, accent = accent,
                                             cover = { RowCover(album.thumbnailUrl?.let(android.net.Uri::parse), "ytmalbum:${album.id}") },
                                             onClick = {
-                                                leave()
+                                                leaveWith(RecentSearchItem.fromRemoteAlbum(album))
                                                 navController.navigate(streamedAlbumRoute(album.id, online = true))
                                             },
                                             onLongClick = {
@@ -453,7 +551,7 @@ fun SearchPanel(
                                             title = track.title, subtitle = track.artist, query = query, accent = accent,
                                             cover = { RowCover(track.artworkUri, track.albumId.toString()) },
                                             onClick = {
-                                                leave()
+                                                leaveWith(RecentSearchItem.fromTrack(track, "Bibliothèque"))
                                                 playerViewModel.playQueue(localTracks, index)
                                                 navController.navigate(AuraDestination.NowPlaying.route)
                                             },
@@ -465,14 +563,15 @@ fun SearchPanel(
                                         YtmNote(if (online.sourceId == "unified") "Aucune source ne répond. Es-tu hors ligne ?" else "${online.name} ne répond pas")
                                     }
                                     itemsIndexed(onlineSongs, key = { _, track -> "rs_song_${track.id}" }, contentType = { _, _ -> "remote_song" }) { index, track ->
+                                        val sourceLabel = sourceLabelOf(track, sources)
                                         SearchRow(
                                             modifier = Modifier.animateItem().rise(localTracks.size + index),
                                             title = track.title,
-                                            subtitle = "${track.artist} · ${sourceLabelOf(track, sources)}",
+                                            subtitle = "${track.artist} · $sourceLabel",
                                             query = query, accent = accent,
                                             cover = { RowCover(track.artworkUri, track.albumId.toString()) },
                                             onClick = {
-                                                leave()
+                                                leaveWith(RecentSearchItem.fromTrack(track, sourceLabel))
                                                 playerViewModel.playQueue(onlineSongs, index)
                                                 navController.navigate(AuraDestination.NowPlaying.route)
                                             },
