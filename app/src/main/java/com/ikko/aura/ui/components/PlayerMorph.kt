@@ -45,27 +45,44 @@ object PlayerMorph {
         return if (room > 1f) min(desired, room * 0.85f) else min(desired, screenHeight * 0.008f)
     }
 
+    /** Shared horizontal squash factor during the closing landing bounce (applied identically to card, travellers, and glass pill). */
+    fun landingScaleX(landing: Float): Float = 1f - (landing * LANDING_SCALE_X).coerceIn(-0.06f, 0.06f)
+
+    /** Shared vertical squash factor during the closing landing bounce (applied identically to card, travellers, and glass pill). */
+    fun landingScaleY(landing: Float): Float = 1f - (landing * LANDING_SCALE_Y).coerceIn(-0.05f, 0.05f)
+
     /**
      * The card's rounded frame at [p] (0 = pill, 1 = full screen), with generous rounded corners in flight
      * and a bounded elastic landing squash/drop when [landing] != 0.
      */
     fun frame(p: Float, pill: Frame, screenWidth: Float, screenHeight: Float, screenRadius: Float, landing: Float = 0f): Frame {
         val clampedP = p.coerceIn(0f, 1f)
-        val drop = landing * safeLandingDropPx(pill.bottom, screenHeight)
-        val inset = landing * LANDING_NARROW * screenWidth
+        val baseLeft = mix(pill.left, 0f, clampedP)
+        val baseTop = mix(pill.top, 0f, clampedP)
+        val baseRight = mix(pill.right, screenWidth, clampedP)
+        val baseBottom = mix(pill.bottom, screenHeight, clampedP)
         // Generous rounded corners mid-flight (like the mockup), easing cleanly from pill.radius to screenRadius.
         val baseRadius = mix(pill.radius, screenRadius, clampedP)
         val flightRadius = max(pill.radius * 1.55f, screenRadius)
         val midArc = sin(clampedP * PI).toFloat().coerceIn(0f, 1f)
         val radius = baseRadius + midArc * (flightRadius - baseRadius).coerceAtLeast(0f)
-        // Subtle vertical squash on landing impact (top moves slightly more than bottom) while staying on screen.
-        val topDrop = drop * 1.12f
-        val bottomDrop = drop * 0.88f
+        if (landing == 0f) {
+            return Frame(baseLeft, baseTop, baseRight, baseBottom, radius)
+        }
+        val drop = landing * safeLandingDropPx(pill.bottom, screenHeight)
+        val sx = landingScaleX(landing)
+        val sy = landingScaleY(landing)
+        val cx = (baseLeft + baseRight) * 0.5f
+        val cy = (baseTop + baseBottom) * 0.5f + drop
+        val hw = (baseRight - baseLeft) * 0.5f * sx
+        val hh = (baseBottom - baseTop) * 0.5f * sy
+        val bottom = (cy + hh).coerceAtMost(screenHeight)
+        val top = bottom - hh * 2f
         return Frame(
-            left = mix(pill.left, 0f, clampedP) + inset,
-            top = mix(pill.top, 0f, clampedP) + topDrop,
-            right = mix(pill.right, screenWidth, clampedP) - inset,
-            bottom = (mix(pill.bottom, screenHeight, clampedP) + bottomDrop).coerceAtMost(screenHeight),
+            left = cx - hw,
+            top = top,
+            right = cx + hw,
+            bottom = bottom,
             radius = radius,
         )
     }
@@ -81,18 +98,19 @@ object PlayerMorph {
     val CloseEasing: Easing = CubicBezierEasing(0.32f, 0.05f, 0.58f, 1.0f)
     const val CLOSE_MS = 230
 
-    /** Smooth album-color-to-glass return once the landing bounce settles back up. */
-    const val UNCOLOR_MS = 120
+    /** Smooth album-color-to-glass return starting immediately at landing impact so glass blooms during the bounce. */
+    const val UNCOLOR_MS = 110
 
     /** Subtle landing drop as a fraction of screen height (~24 px on 1240 px, clamped to available bottom gap). */
     private const val LANDING_DROP_FRACTION = 0.022f
-    const val LANDING_NARROW = 0.015f
+    private const val LANDING_SCALE_X = 0.030f
+    private const val LANDING_SCALE_Y = 0.025f
 
     /** Initial velocity (landing units/s) feeding [landingSpec] so the bounce peaks around ~0.82 smoothly. */
     const val LANDING_VELOCITY = 42f
 
-    /** Soft underdamped spring from 0 back to 0: tactile elastic dip and clean recovery in ~200 ms. */
-    fun landingSpec(): AnimationSpec<Float> = spring(dampingRatio = 0.54f, stiffness = 760f, visibilityThreshold = 0.002f)
+    /** Soft underdamped spring from 0 back to 0: tactile elastic dip and clean recovery in ~220 ms. */
+    fun landingSpec(): AnimationSpec<Float> = spring(dampingRatio = 0.54f, stiffness = 760f, visibilityThreshold = 0.008f)
 
     /**
      * Exact press swell of WispJelly (CONTROL_LIFT_DP = 4 dp), faded smoothly to 1.0 over the first 30%

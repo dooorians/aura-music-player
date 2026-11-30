@@ -544,9 +544,9 @@ fun NowPlayingScreen(
                     val landNs = landingSpec.getDurationNanos(zero, zero, kick)
                     val downNs = ms * 1_000_000L
                     val clearNs = com.ikko.aura.ui.components.PlayerMorph.UNCOLOR_MS * 1_000_000L
-                    // Begin dissolving back into the glass pill as the landing spring rebounds upward, so there is
-                    // zero static pause at the bottom before the glass returns.
-                    val clearStartNs = downNs + (landNs * 0.55f).toLong()
+                    // Begin dissolving back into the live glass pill immediately at landing impact so the frosted glass
+                    // blooms back organically during the elastic bounce rather than waiting until after it finishes.
+                    val clearStartNs = downNs
                     val totalNs = maxOf(downNs + landNs, clearStartNs + clearNs)
                     val ease = com.ikko.aura.ui.components.PlayerMorph.CloseEasing
                     val to = sheetCard.restEdge

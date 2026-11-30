@@ -86,6 +86,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -1921,8 +1922,10 @@ fun MainLayout() {
                             // would show above it, beside the ones travelling down with it. It comes back as the card's colour leaves.
                             // It is drawn over the card: it fades out as the cover's colour comes over its place (opening), and fades
                             // back in as the landed card's colour leaves (closing) - the card's own fade, the other way round.
+                            // PlayerPillHost rides the exact same landing drop & squash as the closing card and MorphTravellers,
+                            // so the live frosted glass can bloom back immediately on landing impact without any vertical mismatch.
                             val atRest = !sheetCard.holding && sheetCard.edge >= sheetCard.restEdge - 0.001f
-                            if (atRest && kotlin.math.abs(sheetCard.landing) <= 0.14f) (1f - sheetCard.fade).coerceIn(0f, 1f) else 0f
+                            if (atRest) (1f - sheetCard.fade).coerceIn(0f, 1f) else 0f
                         }
                         playerOpen -> 0f
                         else -> pillAlpha.value
@@ -1991,8 +1994,17 @@ fun MainLayout() {
                                     return@graphicsLayer
                                 }
                                 val a = arrival.value
-                                // The mini player stays where it is: the card grows out of it and lands back into it (see pillBaseAlpha).
-                                translationY = (1f - a) * PageMotionSpec.CAPSULE_RISE_DP.dp.toPx()
+                                val landing = if (sheetCard.owner != null) sheetCard.landing else 0f
+                                val landingDrop = if (landing != 0f) {
+                                    val pillBottom = sheetCard.pillFrame?.bottom ?: sheetCard.screenHeightPx
+                                    landing * com.ikko.aura.ui.components.PlayerMorph.safeLandingDropPx(pillBottom, sheetCard.screenHeightPx)
+                                } else 0f
+                                // The mini player rides the closing landing bounce identically to the card and MorphTravellers.
+                                translationY = (1f - a) * PageMotionSpec.CAPSULE_RISE_DP.dp.toPx() + landingDrop
+                                if (landing != 0f) {
+                                    scaleX = com.ikko.aura.ui.components.PlayerMorph.landingScaleX(landing)
+                                    scaleY = com.ikko.aura.ui.components.PlayerMorph.landingScaleY(landing)
+                                }
                                 alpha = pAlpha * (1.6f * a).coerceIn(0f, 1f) * searchClear(searchPull.value, !searchOpen)
                             }
                             .drawWithContent {
@@ -2187,9 +2199,13 @@ private fun Modifier.reportPillFrame(radius: androidx.compose.ui.unit.Dp): Modif
     val card = LocalSheetCard.current
     val radiusPx = with(androidx.compose.ui.platform.LocalDensity.current) { radius.toPx() }
     return this.onGloballyPositioned { c ->
-        val r = c.boundsInWindow()
-        if (r.width > 0f && r.height > 0f) {
-            val f = com.ikko.aura.ui.components.PlayerMorph.Frame(r.left, r.top, r.right, r.bottom, radiusPx)
+        // Never overwrite resting pill bounds while a sheet morph or landing bounce is active.
+        if (card.owner != null && card.landing != 0f) return@onGloballyPositioned
+        val w = c.size.width.toFloat()
+        val h = c.size.height.toFloat()
+        if (w > 0f && h > 0f) {
+            val p = c.positionInWindow()
+            val f = com.ikko.aura.ui.components.PlayerMorph.Frame(p.x, p.y, p.x + w, p.y + h, radiusPx)
             if (card.pillFrame != f) card.pillFrame = f
         }
     }

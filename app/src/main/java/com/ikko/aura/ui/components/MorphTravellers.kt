@@ -45,6 +45,8 @@ object MorphAnchor {
 fun Modifier.morphAnchor(key: String, inPill: Boolean): Modifier {
     val card = LocalSheetCard.current
     return this.onGloballyPositioned { c ->
+        // Never overwrite resting pill anchors while a landing bounce is shifting PlayerPillHost.
+        if (inPill && card.owner != null && card.landing != 0f) return@onGloballyPositioned
         val w = c.size.width.toFloat()
         val h = c.size.height.toFloat()
         if (w > 0f && h > 0f) {
@@ -97,22 +99,34 @@ fun MorphTravellers(track: Track, isPlaying: Boolean, credits: List<String>?) {
                     return@graphicsLayer
                 }
                 val p = PlayerMorph.progress(e.coerceAtMost(card.restEdge), card.restEdge)
-                val baseFrame = card.frame(size.width, size.height)
+                val pill = card.pillFrame
+                val screenH = size.height
+                // Compute un-landed base frame so clip + travellers transform together via identical landing drop/scale as PlayerPillHost.
+                val unlandedFrame = if (pill != null) {
+                    PlayerMorph.frame(p, pill, size.width, screenH, card.screenRadiusPx, landing = 0f)
+                } else {
+                    card.frame(size.width, screenH)
+                }
                 val press = card.pillJelly?.press?.value ?: 0f
-                val pillH = card.pillFrame?.height ?: baseFrame.height
+                val pillH = pill?.height ?: unlandedFrame.height
                 val js = PlayerMorph.jellyScale(press, pillH, density.density, p)
-                // Clip in local space to baseFrame; scaleX/Y below scales both clip and travellers by js around pill center.
-                shape = PlayerMorph.RoundedFrameShape(baseFrame)
+                val landing = card.landing
+                val lx = if (landing != 0f) PlayerMorph.landingScaleX(landing) else 1f
+                val ly = if (landing != 0f) PlayerMorph.landingScaleY(landing) else 1f
+                val lDrop = if (landing != 0f) landing * PlayerMorph.safeLandingDropPx(unlandedFrame.bottom, screenH) else 0f
+                // Clip in local space to unlandedFrame; layer transform applies jelly swell or landing squash/drop identically to PlayerPillHost.
+                shape = PlayerMorph.RoundedFrameShape(unlandedFrame)
                 clip = true
-                if (js > 1.0005f) {
-                    val cx = (baseFrame.left + baseFrame.right) * 0.5f
-                    val cy = (baseFrame.top + baseFrame.bottom) * 0.5f
+                if (js > 1.0005f || landing != 0f) {
+                    val cx = (unlandedFrame.left + unlandedFrame.right) * 0.5f
+                    val cy = (unlandedFrame.top + unlandedFrame.bottom) * 0.5f
                     transformOrigin = TransformOrigin(
                         (cx / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
                         (cy / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
                     )
-                    scaleX = js
-                    scaleY = js
+                    scaleX = js * lx
+                    scaleY = js * ly
+                    translationY = lDrop
                 }
             },
     ) {
@@ -156,15 +170,12 @@ private fun ArtTraveller(card: SheetCard, track: Track) {
                     return@graphicsLayer
                 }
                 val start = card.pillAnchors[MorphAnchor.ART] ?: from
-                val pillBottom = card.pillFrame?.bottom ?: (start.bottom + 16f)
-                val landingDrop = card.landing * PlayerMorph.safeLandingDropPx(pillBottom, card.screenHeightPx)
-                val landingInset = card.landing * PlayerMorph.LANDING_NARROW * card.screenWidthPx
-                // Softly lift and scale down as it fades into the expanding card; reverses cleanly into the landing bounce.
+                // Softly lift and scale down as it fades into the expanding card; parent layer applies landing bounce uniformly.
                 val fadeT = 1f - a
                 val s = lerp(1f, 0.88f, fadeT)
                 transformOrigin = TransformOrigin(0.5f, 0.5f)
-                translationX = start.left + landingInset
-                translationY = start.top - fadeT * 18f + landingDrop
+                translationX = start.left
+                translationY = start.top - fadeT * 18f
                 scaleX = s
                 scaleY = s
                 alpha = a * card.cardAlpha
@@ -191,9 +202,16 @@ private fun Traveller(
 ) {
     val from = card.pillAnchors[key] ?: return
     val density = LocalDensity.current
-    val toInitial = card.playerAnchors[key]
-    // Give text enough unclipped width so scaling to the player's wider HeroPanel never truncates mid-flight.
-    val boxW = if (isText && toInitial != null) maxOf(from.width, toInitial.width / textEndScale.coerceAtLeast(0.5f)) else from.width
+    // Always span the full available pill text slot (between album art and play button) so changing from a short
+    // track title/artist to a longer one never clips text mid-flight or pops it back in when the glass pill returns.
+    val playLeft = card.pillAnchors[MorphAnchor.PLAY]?.left
+    val slotGapPx = with(density) { 12.dp.toPx() }
+    val pillSlotW = if (isText && playLeft != null && playLeft > from.left + slotGapPx) {
+        maxOf(from.width, playLeft - from.left - slotGapPx)
+    } else {
+        from.width
+    }
+    val boxW = if (isText) pillSlotW else from.width
     val sizeMod = if (isText) {
         Modifier
             .width(with(density) { boxW.toDp() })
@@ -225,15 +243,12 @@ private fun Traveller(
                 val endLeft = if (isText) to.left else to.left + (to.width - start.width * end) / 2f
                 // HeroPanel text is top-aligned inside its fixed line-height box; glyphs are vertically centered.
                 val endTop = if (isText) to.top else to.top + (to.height - start.height * end) / 2f
-                val pillBottom = card.pillFrame?.bottom ?: (start.bottom + 16f)
-                val landingDrop = card.landing * PlayerMorph.safeLandingDropPx(pillBottom, card.screenHeightPx)
-                val landingInset = if (isText) card.landing * PlayerMorph.LANDING_NARROW * card.screenWidthPx else -card.landing * PlayerMorph.LANDING_NARROW * card.screenWidthPx
-                val left = lerp(start.left, endLeft, t) + landingInset
+                val left = lerp(start.left, endLeft, t)
                 val top = lerp(start.top, endTop, t)
                 val s = lerp(1f, end, t)
                 transformOrigin = TransformOrigin(0f, 0f)
                 translationX = left
-                translationY = top + landingDrop
+                translationY = top
                 scaleX = s
                 scaleY = s
                 alpha = a * card.cardAlpha

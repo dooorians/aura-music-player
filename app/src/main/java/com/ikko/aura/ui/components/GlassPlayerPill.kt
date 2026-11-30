@@ -463,7 +463,7 @@ fun GlassPlayerPill(
                         maxLines = 1,
                         overflow = TextOverflow.Clip,
                         textAlign = TextAlign.Start,
-                        modifier = Modifier.morphAnchor(MorphAnchor.TITLE, inPill = true).basicMarquee(iterations = 1),
+                        modifier = Modifier.fillMaxWidth().morphAnchor(MorphAnchor.TITLE, inPill = true).basicMarquee(iterations = 1),
                     )
                     Text(
                         text = shownArtistLine,
@@ -472,7 +472,7 @@ fun GlassPlayerPill(
                         maxLines = 1,
                         overflow = TextOverflow.Clip,
                         textAlign = TextAlign.Start,
-                        modifier = Modifier.morphAnchor(MorphAnchor.ARTIST, inPill = true).basicMarquee(iterations = 1),
+                        modifier = Modifier.fillMaxWidth().morphAnchor(MorphAnchor.ARTIST, inPill = true).basicMarquee(iterations = 1),
                     )
                 }
             }
