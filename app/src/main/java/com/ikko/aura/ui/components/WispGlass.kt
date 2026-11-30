@@ -228,8 +228,8 @@ private const val LIGHT_RADIUS_DP = 38f
 private const val LIGHT_LIFT = .055f
 private const val LIGHT_POOL = .07f
 private const val LIGHT_RIM_LIFT = .3f
-/** Half resolution per axis (4x fewer GPU pixels) for the glass backdrop, blur, and AGSL shader. */
-private const val WISP_GLASS_SCALE = 0.5f
+/** 0.4x per axis (6.25x fewer GPU pixels) for the glass backdrop + single-pass Kawase frosted AGSL shader. */
+private const val WISP_GLASS_SCALE = 0.4f
 
 /**
  * Draws this composable as the glass of the repository's control, over [backdrop]: the field of its rounded shape, the lens that bends what is
@@ -263,8 +263,11 @@ fun Modifier.wispGlass(
     // smoother than that blur already (measured with the background held still: at most 2 levels of 255 apart, on the buttons' pixels). Over it,
     // the pass is left out (1.3 to 1.5 ms of a frame less on Home and an album page, on the Mali-G57); over anything with detail
     // (the player's cover) it is kept.
-    // At 0.5x per axis (4x fewer GPU pixels), hardware bilinear downscale + upscale already provides ~1 dp softening
-    // without allocating 2 extra separable blur FBO passes per frame on Mali-G57.
+    val softBlur = backdrop !== LocalMeshBackdrop.current
+    // Render the glass backdrop + AGSL shader at 0.4x per axis (6.25x fewer GPU pixels).
+    // Instead of chaining a separate RenderEffect blur (2 extra FBO passes H+V per glass surface per frame),
+    // the ~1 dp frosted softening runs inline as a 4-tap bilinear Kawase sample inside WispGlassShader (0 extra FBOs).
+    // Crisp rims (pillEdge) and all foreground text/icons still render at 100% native resolution on top.
     val scale = WISP_GLASS_SCALE
     val sd = d * scale
     return this
@@ -306,6 +309,7 @@ fun Modifier.wispGlass(
                     setFloatUniform("rimAlpha", if (dark) 1f else .55f)
                     setFloatUniform("surfaceOpacity", 1f)
                     setFloatUniform("dispersion", dispersion)
+                    setFloatUniform("softBlur", if (softBlur) 1f else 0f)
                     setFloatUniform("press", lx, ly, LIGHT_RADIUS_DP * sd, LIGHT_POOL * glow)
                     setFloatUniform("pressLift", LIGHT_LIFT * glow)
                     setFloatUniform("rimLift", LIGHT_RIM_LIFT * glow)
@@ -485,13 +489,26 @@ uniform float flatMode;
 uniform float4 flatFill;
 // How far the colours part where the glass bends: red bent this share further, blue as much less. 0: one read.
 uniform float dispersion;
+// 1.0 when sampling detailed page content: inline 4-tap Kawase softening (exact ~1 dp frosted blur, 0 extra FBO passes).
+uniform float softBlur;
 """ + SdfFunctions + EdgeFunctions + """
 float glassDisplacement(float signedDistance, float inverseHeight, float signedAmount) {
     float u = clamp(-signedDistance * inverseHeight, 0.0, 1.0);
     return signedAmount * (1.0 - clamp(sqrt(u * (2.0 - u)), 0.0, 1.0));
 }
 half3 glassSample(float2 coord) {
-    half4 color = content.eval(clamp(coord, float2(0.5), sampleExtent - float2(0.5)));
+    float2 lo = float2(0.5);
+    float2 hi = sampleExtent - float2(0.5);
+    half4 color;
+    if (softBlur > 0.5) {
+        float2 o = float2(0.75);
+        color = (content.eval(clamp(coord + float2(-o.x, -o.y), lo, hi))
+               + content.eval(clamp(coord + float2( o.x, -o.y), lo, hi))
+               + content.eval(clamp(coord + float2(-o.x,  o.y), lo, hi))
+               + content.eval(clamp(coord + float2( o.x,  o.y), lo, hi))) * half(0.25);
+    } else {
+        color = content.eval(clamp(coord, lo, hi));
+    }
     // Un-premultiplied in full precision (a tiny alpha would flush to nought in half), then kept in half.
     float a = clamp(float(color.a), 0.0, 1.0);
     return half3(mix(ground.rgb, float3(color.rgb) / max(a, 0.000001), a));

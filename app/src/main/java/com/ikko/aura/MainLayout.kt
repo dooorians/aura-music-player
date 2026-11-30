@@ -1097,7 +1097,12 @@ fun MainLayout() {
         if (albumAuroraVisible && !miniPlayerGlass) {
             // One background for every page (the mesh of Home and Library): the colours of the cover it comes from,
             // and a change of page or cover fades them (see EctoMesh).
-            TrackMesh(meshPalette, drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes, fadeMs = meshFadeMs)
+            TrackMesh(
+                meshPalette,
+                drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes,
+                fadeMs = meshFadeMs,
+                pauseDrift = { pageMotion.inTransit },
+            )
         }
         if (amoledBackgroundEnabled && scrimAboveZero) {
             Box(
@@ -1196,13 +1201,16 @@ fun MainLayout() {
                 fadeMs = meshFadeMs,
                 snapshot = meshSnapshot,
                 drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes,
+                pauseDrift = { pageMotion.inTransit },
             )
         }
         val pillBackdropAllowed = rememberUpdatedState(miniPlayerGlass && showPill && !playerOpen)
-        val pillBackdropEnabledProvider = remember(sheetCard) {
+        val pillBackdropEnabledProvider = remember(sheetCard, pageMotion) {
             {
+                // Never freeze pillBackdrop while swiping between Home and Library so the header and mini-player
+                // always refract live moving content instead of appearing flat/frozen mid-swipe.
                 pillBackdropAllowed.value && sheetCard.owner == null && !sheetCard.frozen &&
-                    !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()
+                    (pageMotion.inTransit || !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen())
             }
         }
         Box(
@@ -1223,7 +1231,6 @@ fun MainLayout() {
                     }
                 }
                 // What the glass pastille looks through: the page, recorded only while it is on show and nothing moves it.
-                .graphicsLayer { }
                 .layerBackdrop(
                     pillBackdrop,
                     enabledProvider = pillBackdropEnabledProvider,
@@ -2226,8 +2233,11 @@ private fun TabPager(
     androidx.compose.runtime.LaunchedEffect(motion) {
         androidx.compose.runtime.snapshotFlow { (motion.p + 0.5f).toInt() to (libraryPageProgress.floatValue > 0.001f) }
             .collect { (_, subPageOpen) ->
-                if (subPageOpen) headerShown.snapTo(1f)
-                else headerShown.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 420f))
+                if (subPageOpen) {
+                    if (headerShown.value < 1f) headerShown.snapTo(1f)
+                } else if (headerShown.targetValue < 1f) {
+                    headerShown.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 420f))
+                }
             }
     }
     // With a page of the library up, the pages hold still: Home is not a swipe away from it.
@@ -2237,14 +2247,6 @@ private fun TabPager(
     androidx.compose.runtime.DisposableEffect(motion) { onDispose { motion.locked = false } }
     val homeScrollPx = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     val libraryScrollPx = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    // Freeze in-page mesh glass surfaces (e.g. Home's RecentAlbumRect cards) during horizontal page swipes
-    // so they glide as cached textures instead of re-running AGSL shaders on every swipe frame.
-    val parentGlassSettle = com.ikko.aura.ui.components.backdrop.LocalGlassSettle.current
-    val pagerPagesSettle = remember { com.ikko.aura.ui.components.backdrop.GlassSettle() }
-    androidx.compose.runtime.LaunchedEffect(motion, parentGlassSettle) {
-        androidx.compose.runtime.snapshotFlow { motion.inTransit || (parentGlassSettle?.frozen == true) }
-            .collect { frozen -> pagerPagesSettle.frozen = frozen }
-    }
     CompositionLocalProvider(
         LocalLibraryHeaderOffsetPx provides libraryCollapseOffsetPx,
         LocalLibraryPageProgress provides libraryPageProgress,
@@ -2254,10 +2256,7 @@ private fun TabPager(
         Box(Modifier.fillMaxSize().nestedScroll(hideConnection)) {
             // The background of both pages (§2), still while they slide over it; in this layer, so the titles over it
             // can be added to it (their vibrancy).
-            CompositionLocalProvider(
-                com.ikko.aura.ui.components.LocalEctoPalette provides palette,
-                com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides pagerPagesSettle,
-            ) {
+            CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides palette) {
                 PagedContainer(
                     state = motion,
                     pages = pages,
@@ -2288,9 +2287,18 @@ private fun TabPager(
             // At the very top of the page the bar is always there, however the scroll came back.
             androidx.compose.runtime.LaunchedEffect(motion) {
                 androidx.compose.runtime.snapshotFlow {
-                    val p = motion.p.coerceIn(0f, 1f)
-                    (homeScrollPx.floatValue * (1f - p) + libraryScrollPx.floatValue * p) <= 2f
-                }.collect { atTop -> if (atTop) headerShown.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 420f)) }
+                    val h = homeScrollPx.floatValue
+                    val l = libraryScrollPx.floatValue
+                    if (h <= 2f && l <= 2f) true
+                    else {
+                        val p = motion.p.coerceIn(0f, 1f)
+                        (h * (1f - p) + l * p) <= 2f
+                    }
+                }.collect { atTop ->
+                    if (atTop && headerShown.targetValue < 1f) {
+                        headerShown.animateTo(1f, spring(dampingRatio = 0.9f, stiffness = 420f))
+                    }
+                }
             }
             // It still folds away with the library's scroll, as before: slid up and faded by the same offset the
             // library's header takes, weighted by how much of the Library page is showing (none on Home).
@@ -2503,11 +2511,12 @@ private fun TrackMesh(
     drifting: Boolean,
     fadeMs: Int,
     snapshot: com.ikko.aura.ui.components.MeshSnapshot? = null,
+    pauseDrift: () -> Boolean = { false },
 ) {
     if (snapshot != null) {
-        com.ikko.aura.ui.components.EctoMesh(palette(), fadeMs = fadeMs, snapshot = snapshot, drifting = drifting)
+        com.ikko.aura.ui.components.EctoMesh(palette(), fadeMs = fadeMs, snapshot = snapshot, drifting = drifting, pauseDrift = pauseDrift)
     } else {
-        com.ikko.aura.ui.components.EctoMesh(palette(), drifting = drifting, fadeMs = fadeMs)
+        com.ikko.aura.ui.components.EctoMesh(palette(), drifting = drifting, fadeMs = fadeMs, pauseDrift = pauseDrift)
     }
 }
 

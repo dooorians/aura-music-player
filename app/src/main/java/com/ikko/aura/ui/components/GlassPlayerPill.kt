@@ -210,7 +210,6 @@ fun GlassPlayerPill(
                 transformOrigin = touchPivot
             }
             .clip(PillShape)
-            .drawBehind { drawRect(Color.Transparent, blendMode = BlendMode.Clear) }
             .sheen(
                 // The light slides across as the pages travel between two neighbours: 0 at one, 1 at the other.
                 position = { val p = motion?.p ?: 0f; 1.3f - 1.7f * (p - kotlin.math.floor(p)).coerceIn(-0.2f, 1.2f) },

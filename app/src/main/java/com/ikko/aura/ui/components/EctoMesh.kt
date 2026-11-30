@@ -151,6 +151,8 @@ fun EctoMesh(
     fadeMs: Int = MeshFade.TRACK,
     /** Where the glass's picture of the background is taken (see [MeshSnapshot]). */
     snapshot: MeshSnapshot? = null,
+    /** When true, holds the slow background drift still so gesture frames (e.g. pager swipes) get 100% of GPU budget. */
+    pauseDrift: () -> Boolean = { false },
 ) {
     val fade = tween<Color>(fadeMs)
     val ground by animateColorAsState(palette.ground, fade, label = "mesh-ground")
@@ -187,6 +189,7 @@ fun EctoMesh(
         }
     }
     val takePictureNow by androidx.compose.runtime.rememberUpdatedState(takePicture)
+    val pauseDriftNow by androidx.compose.runtime.rememberUpdatedState(pauseDrift)
     if (drifting) {
         androidx.compose.runtime.LaunchedEffect(Unit) {
             var last = 0L
@@ -195,14 +198,20 @@ fun EctoMesh(
                     if (last == 0L) {
                         last = now
                     } else {
-                        // The field is a slow, soft drift: it is moved thirty times a second (twenty while the screen is being touched, when the
-                        // frames are wanted by what is moving under the finger), not on every frame of a 96 Hz screen. Redrawing it on every frame
-                        // kept the screen rendering at 92 frames a second with nothing happening, and the GPU half busy before anything moved.
-                        val busy = android.os.SystemClock.uptimeMillis() - AuroraPace.lastTouchAt < 1500L
-                        val elapsed = (now - last) / 1e9f
-                        if (elapsed >= (if (busy) 0.045f else 0.033f)) {
-                            MeshClock.seconds.floatValue = (MeshClock.seconds.floatValue + elapsed.coerceAtMost(0.1f)) % MESH_PERIOD_S
+                        val touchAgeMs = android.os.SystemClock.uptimeMillis() - AuroraPace.lastTouchAt
+                        if (pauseDriftNow() || touchAgeMs < 220L) {
+                            // Pause the 70s slow drift during active gestures/swipes so the mesh shader never steals GPU frames.
                             last = now
+                        } else {
+                            // The field is a slow, soft drift: it is moved thirty times a second (twenty while the screen is being touched, when the
+                            // frames are wanted by what is moving under the finger), not on every frame of a 96 Hz screen. Redrawing it on every frame
+                            // kept the screen rendering at 92 frames a second with nothing happening, and the GPU half busy before anything moved.
+                            val busy = touchAgeMs < 1500L
+                            val elapsed = (now - last) / 1e9f
+                            if (elapsed >= (if (busy) 0.045f else 0.033f)) {
+                                MeshClock.seconds.floatValue = (MeshClock.seconds.floatValue + elapsed.coerceAtMost(0.1f)) % MESH_PERIOD_S
+                                last = now
+                            }
                         }
                     }
                 }

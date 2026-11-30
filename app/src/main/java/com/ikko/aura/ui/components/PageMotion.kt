@@ -251,10 +251,16 @@ fun rememberPageMotion(pageCount: Int): PageMotionState {
     }
     val state = remember { PageMotionState(pageCount, reduce) }
     // A frame loop, alive only while the pages are moving, that turns position into velocity.
+    // Keyed on `inTransit` rather than every float change of `p` so collectLatest does not cancel and
+    // re-launch the coroutine on every single 96 Hz swipe frame.
     LaunchedEffect(state) {
-        var last = state.p
-        var lastNanos = 0L
-        snapshotFlow { state.p }.collectLatest {
+        snapshotFlow { state.inTransit }.collectLatest { moving ->
+            if (!moving) {
+                state.setSpeed(0f)
+                return@collectLatest
+            }
+            var last = state.p
+            var lastNanos = 0L
             while (true) {
                 val now = androidx.compose.runtime.withFrameNanos { it }
                 val dt = if (lastNanos == 0L) 0f else ((now - lastNanos) / 1e9f).coerceIn(0.001f, 0.1f)
@@ -263,9 +269,8 @@ fun rememberPageMotion(pageCount: Int): PageMotionState {
                 last = state.p
                 val smoothed = state.velocity * 0.6f + instant * 0.4f
                 state.setSpeed(if (abs(smoothed) < 0.02f) 0f else smoothed)
-                if (state.velocity == 0f && instant == 0f) break
+                if (!state.inTransit && state.velocity == 0f && instant == 0f) break
             }
-            lastNanos = 0L
         }
     }
     return state
