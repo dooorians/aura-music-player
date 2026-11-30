@@ -4,72 +4,157 @@ import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.spring
+import kotlin.math.PI
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
 
 /**
- * The mini player that becomes the player, and back: one rounded frame, from the pill's own rectangle to the full screen. Measured frame by
- * frame on Dorian's mockup (60 fps, 720 x 826 px):
+ * The mini player morphing into the full-screen player and landing back into it.
  *
- *  - opening: the pill takes the cover's colour where it is (2 frames), then grows, its foot staying in place, its top rising at full speed
- *    from the first frame (about 70 px a frame) and braking all the way (62, 54, 46 ... 7, 1): an easeOutQuad over 270 ms, with no bounce;
- *  - closing (a tap, Back): its top goes down faster and faster (12, 42, 58, 70, 80) and slows without stopping (78, 70, 60, 56) over about
- *    170 ms, and the frame lands: it drops about 5.4 % of the screen below the pill, a little narrower, and is back two frames later;
- *  - then the colour goes back to the pill's glass, in about 5 frames.
+ * Designed from Dorian's mockup (`wisp-lecteur-ouverture-fermeture.mp4`) and adapted cleanly to
+ * the Mind One Pro (96 Hz, 1080x1240, 10 dp bottom gap under the floating pill):
+ *
+ *  - Opening: the pill's glass dissolves cleanly into the album's rich color (45 ms, zero alpha dip),
+ *    then expands seamlessly in one continuous frame loop over 330 ms on a brisk-start / silky-settle
+ *    curve. The cover grows anchored to the card's top edge so artwork is never sliced in half.
+ *  - Closing: descends smoothly in 230 ms on an accelerating-then-gliding curve, lands with a soft
+ *    elastic squash-and-bounce that stays strictly inside the screen bounds (never clipping the pill
+ *    or artist text below the bottom edge), and dissolves back into the live glass pill as it settles.
  */
 object PlayerMorph {
     /** A rounded rectangle, in px of the window. */
-    data class Frame(val left: Float, val top: Float, val right: Float, val bottom: Float, val radius: Float)
+    data class Frame(val left: Float, val top: Float, val right: Float, val bottom: Float, val radius: Float) {
+        val width: Float get() = (right - left).coerceAtLeast(1f)
+        val height: Float get() = (bottom - top).coerceAtLeast(1f)
+    }
 
-    /** How far the card is from the pill (0) to the full screen (1), from its top edge [edge] and the pill's [restEdge] (fractions of the screen). */
+    /** How far the card is from the pill (0) to the full screen (1), from its top edge [edge] and the pill's [restEdge]. */
     fun progress(edge: Float, restEdge: Float): Float =
         if (restEdge <= 0f) 1f else (1f - edge / restEdge).coerceIn(0f, 1f)
 
     private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
 
     /**
-     * The frame at [p], each side and the corners mixed from [pill] to the screen; [landing] (0 at rest, about 1 at the landing's deepest)
-     * moves it down by 5.4 % of the screen's height and narrows it by 1 % of its width on each side.
+     * Maximum safe vertical drop (in px) during the closing landing bounce so the pill and its text
+     * never clip below the bottom edge of the screen.
+     */
+    fun safeLandingDropPx(pillBottom: Float, screenHeight: Float): Float {
+        val desired = LANDING_DROP_FRACTION * screenHeight
+        val room = (screenHeight - pillBottom).coerceAtLeast(0f)
+        return if (room > 1f) min(desired, room * 0.85f) else min(desired, screenHeight * 0.008f)
+    }
+
+    /**
+     * The card's rounded frame at [p] (0 = pill, 1 = full screen), with generous rounded corners in flight
+     * and a bounded elastic landing squash/drop when [landing] != 0.
      */
     fun frame(p: Float, pill: Frame, screenWidth: Float, screenHeight: Float, screenRadius: Float, landing: Float = 0f): Frame {
-        val drop = landing * LANDING_DROP * screenHeight
+        val clampedP = p.coerceIn(0f, 1f)
+        val drop = landing * safeLandingDropPx(pill.bottom, screenHeight)
         val inset = landing * LANDING_NARROW * screenWidth
+        // Generous rounded corners mid-flight (like the mockup), easing cleanly from pill.radius to screenRadius.
+        val baseRadius = mix(pill.radius, screenRadius, clampedP)
+        val flightRadius = max(pill.radius * 1.55f, screenRadius)
+        val midArc = sin(clampedP * PI).toFloat().coerceIn(0f, 1f)
+        val radius = baseRadius + midArc * (flightRadius - baseRadius).coerceAtLeast(0f)
+        // Subtle vertical squash on landing impact (top moves slightly more than bottom) while staying on screen.
+        val topDrop = drop * 1.12f
+        val bottomDrop = drop * 0.88f
         return Frame(
-            left = mix(pill.left, 0f, p) + inset,
-            top = mix(pill.top, 0f, p) + drop,
-            right = mix(pill.right, screenWidth, p) - inset,
-            bottom = mix(pill.bottom, screenHeight, p) + drop,
-            radius = mix(pill.radius, screenRadius, p),
+            left = mix(pill.left, 0f, clampedP) + inset,
+            top = mix(pill.top, 0f, clampedP) + topDrop,
+            right = mix(pill.right, screenWidth, clampedP) - inset,
+            bottom = (mix(pill.bottom, screenHeight, clampedP) + bottomDrop).coerceAtMost(screenHeight),
+            radius = radius,
         )
     }
 
-    /** The opening's curve: an easeOutQuad, at full speed from its first frame. */
-    val OpenEasing: Easing = CubicBezierEasing(0.25f, 0.46f, 0.45f, 0.94f)
-    const val OPEN_MS = 270
+    /** Brisk launch, silky deceleration into full screen without overshoot. */
+    val OpenEasing: Easing = CubicBezierEasing(0.18f, 0.90f, 0.24f, 1.0f)
+    const val OPEN_MS = 330
 
-    /** The cover's colour coming over the pill where it is, before the frame grows. */
-    const val COLOR_MS = 33
+    /** Smooth glass-to-album-color takeover at the pill before the card expands. */
+    const val COLOR_MS = 45
 
-    /** The closing's curve: slow off the line, fastest in the middle, still moving at its end (the landing takes that speed). */
-    val CloseEasing: Easing = CubicBezierEasing(0.45f, 0.05f, 0.7f, 0.75f)
-    const val CLOSE_MS = 170
+    /** Smooth accelerating descent that carries natural momentum into the landing spring. */
+    val CloseEasing: Easing = CubicBezierEasing(0.32f, 0.05f, 0.58f, 1.0f)
+    const val CLOSE_MS = 230
 
-    /** The colour going back to the pill's glass, once landed. */
-    const val UNCOLOR_MS = 80
+    /** Smooth album-color-to-glass return once the landing bounce settles back up. */
+    const val UNCOLOR_MS = 120
 
-    /** How far down and how much narrower the landing takes the frame at its deepest, in screen heights and widths. */
-    private const val LANDING_DROP = 0.054f
-    private const val LANDING_NARROW = 0.01f
+    /** Subtle landing drop as a fraction of screen height (~24 px on 1240 px, clamped to available bottom gap). */
+    private const val LANDING_DROP_FRACTION = 0.022f
+    const val LANDING_NARROW = 0.015f
 
-    /** The speed the landing starts with (landing units a second): it peaks near 1 in under two frames. */
-    const val LANDING_VELOCITY = 100f
+    /** Initial velocity (landing units/s) feeding [landingSpec] so the bounce peaks around ~0.82 smoothly. */
+    const val LANDING_VELOCITY = 42f
 
-    /** The landing: an underdamped spring from 0 back to 0, started at [LANDING_VELOCITY]; down, back within a few frames, a trace of rebound. */
-    fun landingSpec(): AnimationSpec<Float> = spring(dampingRatio = 0.6f, stiffness = 2500f, visibilityThreshold = 0.002f)
+    /** Soft underdamped spring from 0 back to 0: tactile elastic dip and clean recovery in ~200 ms. */
+    fun landingSpec(): AnimationSpec<Float> = spring(dampingRatio = 0.54f, stiffness = 760f, visibilityThreshold = 0.002f)
+
+    /**
+     * Exact press swell of WispJelly (CONTROL_LIFT_DP = 4 dp), faded smoothly to 1.0 over the first 30%
+     * of the card's rise so the emerging album card and MorphTravellers align 0.0 px with the jellied pill.
+     */
+    fun jellyScale(press: Float, pillHeight: Float, density: Float, p: Float): Float {
+        if (press <= 0.001f || p >= 0.30f) return 1f
+        val weight = 1f - (p / 0.30f).coerceIn(0f, 1f)
+        return 1f + (press * weight * (4f * density)) / pillHeight.coerceAtLeast(1f)
+    }
+
+    /** Scales [frame] around its own center by [s] (used to mirror WispJelly's press swell cleanly). */
+    fun scaleFrame(frame: Frame, s: Float): Frame {
+        if (kotlin.math.abs(s - 1f) < 0.0005f) return frame
+        val cx = (frame.left + frame.right) * 0.5f
+        val cy = (frame.top + frame.bottom) * 0.5f
+        val hw = frame.width * 0.5f * s
+        val hh = frame.height * 0.5f * s
+        return Frame(cx - hw, cy - hh, cx + hw, cy + hh, frame.radius * s)
+    }
+
+    /** Hardware-accelerated round-rect clip shape (Outline.Rounded uses RenderNode.setOutline directly, avoiding slow Path clip). */
+    class RoundedFrameShape(private val frame: Frame) : androidx.compose.ui.graphics.Shape {
+        override fun createOutline(
+            size: androidx.compose.ui.geometry.Size,
+            layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+            density: androidx.compose.ui.unit.Density,
+        ): androidx.compose.ui.graphics.Outline =
+            androidx.compose.ui.graphics.Outline.Rounded(
+                androidx.compose.ui.geometry.RoundRect(
+                    frame.left,
+                    frame.top,
+                    frame.right,
+                    frame.bottom,
+                    androidx.compose.ui.geometry.CornerRadius(frame.radius, frame.radius),
+                ),
+            )
+    }
+
+    /**
+     * Traveller motion progress: linear in card progress [p] over 0..[TRAVEL_END_P] so shared elements
+     * inherit OpenEasing / CloseEasing naturally without double-easing ahead of the card's top edge.
+     */
+    const val TRAVEL_END_P = 0.84f
+    fun travelProgress(p: Float): Float = (p / TRAVEL_END_P).coerceIn(0f, 1f)
 
     private fun smoothstep(from: Float, to: Float, x: Float): Float {
         val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
     }
 
-    /** How visible the player's own content is (its ground apart): it comes in over the last third of the opening, goes in the first fifth of the close. */
-    fun reveal(p: Float, closing: Boolean): Float = if (closing) smoothstep(0.8f, 1f, p) else smoothstep(0.66f, 1f, p)
+    /** Visibility of the player's own controls/content (progress bar, secondary buttons, HeroPanel, TransportRow). */
+    fun reveal(p: Float, closing: Boolean): Float =
+        if (closing) smoothstep(0.74f, 0.94f, p) else smoothstep(0.74f, 0.96f, p)
+
+    /** Visibility of the travelling copies of title, artist, play and next (lockstep handover once stationary at destination). */
+    fun travellerAlpha(p: Float, closing: Boolean): Float =
+        if (closing) 1f - smoothstep(0.76f, 0.92f, p) else 1f - smoothstep(0.76f, 0.92f, p)
+
+    /** Visibility of the mini player's small album thumbnail inside the morphing card (fades softly near pill size). */
+    fun artAlpha(p: Float): Float = 1f - smoothstep(0.02f, 0.28f, p)
+
+    /** Visibility of the full-bleed cover ground inside the morphing card (cleanly clears before pill height on close). */
+    fun coverAlpha(p: Float): Float = smoothstep(0.22f, 0.62f, p)
 }

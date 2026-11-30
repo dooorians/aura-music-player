@@ -544,6 +544,10 @@ fun NowPlayingScreen(
                     val landNs = landingSpec.getDurationNanos(zero, zero, kick)
                     val downNs = ms * 1_000_000L
                     val clearNs = com.ikko.aura.ui.components.PlayerMorph.UNCOLOR_MS * 1_000_000L
+                    // Begin dissolving back into the glass pill as the landing spring rebounds upward, so there is
+                    // zero static pause at the bottom before the glass returns.
+                    val clearStartNs = downNs + (landNs * 0.55f).toLong()
+                    val totalNs = maxOf(downNs + landNs, clearStartNs + clearNs)
                     val ease = com.ikko.aura.ui.components.PlayerMorph.CloseEasing
                     val to = sheetCard.restEdge
                     var t0 = -1L
@@ -552,18 +556,23 @@ fun NowPlayingScreen(
                         if (t0 < 0L) t0 = now
                         if (sheetCard.holding || sheetCard.owner !== token) break
                         val t = now - t0
-                        when {
-                            t < downNs -> sheetCard.edge = (from + (to - from) * ease.transform(t / downNs.toFloat())).coerceIn(0f, to)
-                            t < downNs + landNs -> {
-                                sheetCard.edge = to
-                                sheetCard.landing = landingSpec.getValueFromNanos(t - downNs, zero, zero, kick).value
-                            }
-                            t < downNs + landNs + clearNs -> {
-                                sheetCard.edge = to
-                                sheetCard.landing = 0f
-                                sheetCard.fade = 1f - (t - downNs - landNs) / clearNs.toFloat()
-                            }
-                            else -> break
+                        if (t < downNs) {
+                            sheetCard.edge = (from + (to - from) * ease.transform(t / downNs.toFloat())).coerceIn(0f, to)
+                            sheetCard.landing = 0f
+                            sheetCard.fade = 1f
+                        } else if (t < totalNs) {
+                            sheetCard.edge = to
+                            sheetCard.landing = if (t < downNs + landNs) {
+                                landingSpec.getValueFromNanos(t - downNs, zero, zero, kick).value
+                            } else 0f
+                            sheetCard.fade = if (t >= clearStartNs) {
+                                (1f - (t - clearStartNs) / clearNs.toFloat()).coerceIn(0f, 1f)
+                            } else 1f
+                        } else {
+                            sheetCard.edge = to
+                            sheetCard.landing = 0f
+                            sheetCard.fade = 0f
+                            break
                         }
                     }
                     if (!sheetCard.holding && sheetCard.owner === token) {
@@ -614,26 +623,44 @@ fun NowPlayingScreen(
                         // goes on at once, at the finger's speed.
                         val tapped = handedVelocity == 0f
                         if (tapped) {
-                            animate(0f, 1f, animationSpec = tween(com.ikko.aura.ui.components.PlayerMorph.COLOR_MS, easing = androidx.compose.animation.core.LinearEasing)) { value, _ ->
-                                if (sheetCard.owner === token) sheetCard.fade = value
+                            // One continuous frame loop for the glass-to-color takeover and card expansion (zero frame gap).
+                            val colorNs = com.ikko.aura.ui.components.PlayerMorph.COLOR_MS * 1_000_000L
+                            val openNs = com.ikko.aura.ui.components.PlayerMorph.OPEN_MS * 1_000_000L
+                            val ease = com.ikko.aura.ui.components.PlayerMorph.OpenEasing
+                            val startEdge = sheetCard.edge.coerceIn(0f, sheetCard.restEdge)
+                            var t0 = -1L
+                            while (true) {
+                                val now = withFrameNanos { it }
+                                if (t0 < 0L) t0 = now
+                                if (sheetCard.holding || sheetCard.owner !== token) break
+                                val t = now - t0
+                                if (t < colorNs) {
+                                    sheetCard.fade = (t / colorNs.toFloat()).coerceIn(0f, 1f)
+                                    sheetCard.edge = startEdge
+                                } else if (t < colorNs + openNs) {
+                                    sheetCard.fade = 1f
+                                    val u = ((t - colorNs) / openNs.toFloat()).coerceIn(0f, 1f)
+                                    sheetCard.edge = (startEdge * (1f - ease.transform(u))).coerceIn(0f, startEdge)
+                                } else {
+                                    sheetCard.fade = 1f
+                                    sheetCard.edge = 0f
+                                    break
+                                }
                             }
-                        }
-                        sheetCard.fade = 1f
-                        animate(
-                            initialValue = sheetCard.edge,
-                            targetValue = 0f,
-                            initialVelocity = handedVelocity,
-                            animationSpec = if (tapped) {
-                                tween(com.ikko.aura.ui.components.PlayerMorph.OPEN_MS, easing = com.ikko.aura.ui.components.PlayerMorph.OpenEasing)
-                            } else {
-                                cardTripSpring(CARD_OPEN_STIFFNESS)
-                            },
-                        ) { value, _ ->
-                            if (!sheetCard.holding && sheetCard.owner === token) {
-                                sheetCard.edge = value
-                            }
-                            if (!sheetCard.ready && value < sheetCard.restEdge) {
-                                sheetCard.markReady()
+                        } else {
+                            sheetCard.fade = 1f
+                            animate(
+                                initialValue = sheetCard.edge,
+                                targetValue = 0f,
+                                initialVelocity = handedVelocity,
+                                animationSpec = cardTripSpring(CARD_OPEN_STIFFNESS),
+                            ) { value, _ ->
+                                if (!sheetCard.holding && sheetCard.owner === token) {
+                                    sheetCard.edge = value
+                                }
+                                if (!sheetCard.ready && value < sheetCard.restEdge) {
+                                    sheetCard.markReady()
+                                }
                             }
                         }
                     } finally {
@@ -702,14 +729,15 @@ fun NowPlayingScreen(
                 // Only the cut changes from frame to frame; what is drawn inside is the player's own layer, not drawn again.
                 val landing = sheetCard.landing
                 if (o > 0.0005f || landing != 0f) {
-                    val f = sheetCard.frame(size.width, size.height)
-                    shape = androidx.compose.foundation.shape.GenericShape { _, _ ->
-                        addRoundRect(
-                            androidx.compose.ui.geometry.RoundRect(
-                                f.left, f.top, f.right, f.bottom, androidx.compose.ui.geometry.CornerRadius(f.radius),
-                            ),
-                        )
-                    }
+                    val p = com.ikko.aura.ui.components.PlayerMorph.progress(o.coerceAtMost(sheetCard.restEdge), sheetCard.restEdge)
+                    val baseFrame = sheetCard.frame(size.width, size.height)
+                    val press = sheetCard.pillJelly?.press?.value ?: 0f
+                    val pillH = sheetCard.pillFrame?.height ?: baseFrame.height
+                    val js = com.ikko.aura.ui.components.PlayerMorph.jellyScale(press, pillH, density, p)
+                    // Outline.Rounded uses Android HWUI's hardware RenderNode round-rect clip (unlike GenericShape/Path).
+                    shape = com.ikko.aura.ui.components.PlayerMorph.RoundedFrameShape(
+                        com.ikko.aura.ui.components.PlayerMorph.scaleFrame(baseFrame, js),
+                    )
                     clip = true
                 } else {
                     clip = false
@@ -735,15 +763,40 @@ fun NowPlayingScreen(
     // responsible only for the sheet transform; changing its position, scale or shape no
     // longer invalidates the artwork, text and glass panels inside this layer.
     Box(Modifier.graphicsLayer { }) {
-    // The player's own ground: the cover across the top, melting into one flat colour of the record below it. Drawn over
-    // the shared backdrop (the blurred wash and its aurora are no longer seen here).
-    PlayerCoverGround(
-        track = uiState.currentTrack,
-        nextTrack = uiState.queue.getOrNull(uiState.queueIndex + 1),
-        solid = uiState.albumTheme.solid,
-        // Blurred as the queue comes in, by the progress itself (a blurred picture made once and faded up over the sharp one).
-        blur = { maxOf(queue.progress, lyrics.progress) },
-    )
+    // The player's own ground: the cover across the top, melting into one flat colour of the record below it.
+    // During the open/close morph, anchor the cover's top edge to the growing card's top edge and scale it cleanly
+    // with the card so album artwork (and text on covers) expands organically instead of being sliced in half.
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawBehind { drawRect(uiState.albumTheme.solid) },
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val e = if (sheetCard.holding) sheetCard.dragEdge else sheetCard.edge
+                    val isMorphing = sheetCard.owner === token && (e > 0.0005f || sheetCard.landing != 0f)
+                    if (!isMorphing) return@graphicsLayer
+                    val f = sheetCard.frame(size.width, size.height)
+                    val p = com.ikko.aura.ui.components.PlayerMorph.progress(e.coerceAtMost(sheetCard.restEdge), sheetCard.restEdge)
+                    val coverScale = (f.width / size.width.coerceAtLeast(1f)) * (0.86f + 0.14f * p)
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                    scaleX = coverScale
+                    scaleY = coverScale
+                    translationY = f.top - (1f - p) * size.height * 0.05f
+                    alpha = com.ikko.aura.ui.components.PlayerMorph.coverAlpha(p)
+                },
+        ) {
+            PlayerCoverGround(
+                track = uiState.currentTrack,
+                nextTrack = uiState.queue.getOrNull(uiState.queueIndex + 1),
+                solid = uiState.albumTheme.solid,
+                // Blurred as the queue comes in, by the progress itself (a blurred picture made once and faded up over the sharp one).
+                blur = { maxOf(queue.progress, lyrics.progress) },
+            )
+        }
+    }
     // The ground goes darker as the queue comes in, so the list reads on any cover. Drawn, not composed: it follows the queue's progress.
     Box(
         Modifier
@@ -762,22 +815,15 @@ fun NowPlayingScreen(
                 }
             },
     )
-    // Everything but the ground comes in over the last third of the opening and goes in the first fifth of the close (see PlayerMorph):
-    // while the card grows out of the mini player, only its colour is seen. Faded draw by draw, not through a picture of its own (a
-    // full-screen layer drawn again at every frame of the trip is what the player's open was paying for).
+    // Player's own controls & chrome fade in seamlessly locked to playerAnchors (zero vertical drift, zero per-frame draw invalidation).
     Box(
         Modifier
             .fillMaxSize()
             .graphicsLayer {
                 val e = if (sheetCard.holding) sheetCard.dragEdge else sheetCard.edge
-                val p = if (sheetCard.owner !== token || e >= 1f) 1f else com.ikko.aura.ui.components.PlayerMorph.progress(e, sheetCard.restEdge)
+                val p = if (sheetCard.owner !== token || e >= 1f) 1f else com.ikko.aura.ui.components.PlayerMorph.progress(e.coerceAtMost(sheetCard.restEdge), sheetCard.restEdge)
                 alpha = com.ikko.aura.ui.components.PlayerMorph.reveal(p, closing = sheetCard.sinking)
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-            }
-            .drawWithContent {
-                val e = if (sheetCard.holding) sheetCard.dragEdge else sheetCard.edge
-                val p = if (sheetCard.owner !== token || e >= 1f) 1f else com.ikko.aura.ui.components.PlayerMorph.progress(e, sheetCard.restEdge)
-                if (com.ikko.aura.ui.components.PlayerMorph.reveal(p, closing = sheetCard.sinking) > 0f) drawContent()
             },
     ) {
     MediaContextHost(navController = navController, playerViewModel = viewModel) { queueMenu ->

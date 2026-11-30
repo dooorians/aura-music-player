@@ -171,6 +171,8 @@ fun GlassPlayerPill(
     // The press of every glass control of the app (the buttons, the search bar): it swells and lights up under the finger, leans and
     // stretches towards a finger that drags it, and springs back when let go.
     val jelly = rememberWispJelly()
+    val pillSheetCard = com.ikko.aura.LocalSheetCard.current
+    androidx.compose.runtime.SideEffect { pillSheetCard.pillJelly = jelly }
     var dragging by remember { mutableStateOf(false) }
     val scale = remember { Animatable(1f) }
     var touchPivot by remember { mutableStateOf(TransformOrigin.Center) }
@@ -440,7 +442,7 @@ fun GlassPlayerPill(
                     uri = shown.artworkUri,
                     contentDescription = shown.album,
                     shape = ART_SHAPE,
-                    modifier = Modifier.size(ART_SIZE),
+                    modifier = Modifier.size(ART_SIZE).morphAnchor(MorphAnchor.ART, inPill = true),
                     targetSizeDp = ART_SIZE,
                     cacheKey = shown.albumId.toString(),
                 )

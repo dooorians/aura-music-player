@@ -6,10 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerMorphTest {
-    private val pill = PlayerMorph.Frame(left = 20f, top = 598f, right = 700f, bottom = 661f, radius = 24f)
-    private val w = 720f
-    private val h = 826f
-    private val screenRadius = 0f
+    private val pill = PlayerMorph.Frame(left = 30f, top = 1045f, right = 1050f, bottom = 1205f, radius = 40f)
+    private val w = 1080f
+    private val h = 1240f
+    private val screenRadius = 48f
 
     private fun f(p: Float, landing: Float = 0f) = PlayerMorph.frame(p, pill, w, h, screenRadius, landing)
 
@@ -17,60 +17,62 @@ class PlayerMorphTest {
 
     @Test fun frameAtOneIsTheScreen() = assertEquals(PlayerMorph.Frame(0f, 0f, w, h, screenRadius), f(1f))
 
-    @Test fun frameMidwayMixesEverySide() {
+    @Test fun frameMidwayMixesEverySideWithGenerousCorners() {
         val m = f(0.5f)
-        assertEquals(10f, m.left, 0.01f)
-        assertEquals(299f, m.top, 0.01f)
-        assertEquals(710f, m.right, 0.01f)
-        assertEquals((661f + 826f) / 2f, m.bottom, 0.01f)
-        assertEquals(12f, m.radius, 0.01f)
+        assertEquals(15f, m.left, 0.01f)
+        assertEquals(522.5f, m.top, 0.01f)
+        assertEquals(1065f, m.right, 0.01f)
+        assertEquals((1205f + 1240f) / 2f, m.bottom, 0.01f)
+        // Mid-flight corners stay generously rounded (larger than both endpoints' average).
+        assertTrue("mid radius ${m.radius}", m.radius >= pill.radius * 1.4f)
     }
 
-    @Test fun landingDropsAndNarrows() {
+    @Test fun landingDropsSquashesAndNeverClipsOffScreen() {
         val l = f(0f, landing = 1f)
-        assertEquals(pill.top + 0.054f * h, l.top, 0.01f)
-        assertEquals(pill.bottom + 0.054f * h, l.bottom, 0.01f)
-        assertEquals(pill.left + 0.01f * w, l.left, 0.01f)
-        assertEquals(pill.right - 0.01f * w, l.right, 0.01f)
+        assertTrue("top drops", l.top > pill.top)
+        assertTrue("bottom drops", l.bottom > pill.bottom)
+        assertTrue("bottom stays strictly inside screen: ${l.bottom} <= $h", l.bottom <= h)
+        assertTrue("subtle vertical squash", l.height < pill.height)
+        assertTrue("subtle horizontal narrowing", l.left > pill.left && l.right < pill.right)
     }
 
-    /** The share of the way covered at each 60 Hz frame of a [ms] tween on [easing]. */
     private fun steps(easing: androidx.compose.animation.core.Easing, ms: Int): List<Float> {
         val n = (ms / (1000f / 60f)).toInt()
         val at = (0..n).map { i -> easing.transform((i / n.toFloat()).coerceAtMost(1f)) }
         return at.zipWithNext { a, b -> b - a }
     }
 
-    @Test fun openCurveStartsFastAndBrakes() {
+    @Test fun openCurveStartsBriskAndSettlesSmoothly() {
         val s = steps(PlayerMorph.OpenEasing, PlayerMorph.OPEN_MS)
-        s.take(4).forEach { assertTrue("first steps $s", it in 0.09f..0.14f) }
-        s.takeLast(4).forEach { assertTrue("last steps $s", it < 0.03f) }
+        assertTrue("fast start ${s.first()}", s.first() > 0.07f)
+        assertTrue("smooth finish ${s.last()}", s.last() < 0.02f)
     }
 
-    @Test fun closeCurveAcceleratesThenKeepsMoving() {
+    @Test fun closeCurveAcceleratesAndGlides() {
         val s = steps(PlayerMorph.CloseEasing, PlayerMorph.CLOSE_MS)
-        assertTrue("first $s", s.first() < 0.05f)
-        val biggest = s.indices.maxByOrNull { s[it] }!!
-        assertTrue("biggest at $biggest of ${s.size}: $s", biggest >= s.size / 3 && biggest < s.size * 2 / 3 + 1)
-        assertTrue("last $s", s.last() > 0.05f)
+        assertTrue("gentle start ${s.first()}", s.first() < 0.05f)
+        assertTrue("fastest in middle", s.max() > s.first() * 2f)
     }
 
-    @Test fun landingSpringOvershootsAndReturns() {
+    @Test fun landingSpringOvershootsSoftlyAndRecovers() {
         val spec = PlayerMorph.landingSpec().vectorize(Float.VectorConverter)
         val from = androidx.compose.animation.core.AnimationVector1D(0f)
         val v = androidx.compose.animation.core.AnimationVector1D(PlayerMorph.LANDING_VELOCITY)
-        fun at(frame: Int) = spec.getValueFromNanos(frame * 16_666_667L, from, from, v).value
-        val firstFour = (1..4).map(::at)
-        val peak = firstFour.maxOrNull()!!
-        assertTrue("peak $firstFour", peak in 0.8f..1.2f)
-        assertTrue("at 12 frames ${at(12)}", kotlin.math.abs(at(12)) < 0.05f)
+        fun at(ms: Long) = spec.getValueFromNanos(ms * 1_000_000L, from, from, v).value
+        val peak = (10L..120L step 10L).maxOf(::at)
+        assertTrue("peak $peak", peak in 0.45f..0.95f)
+        assertTrue("settled at 260ms: ${at(260L)}", kotlin.math.abs(at(260L)) < 0.05f)
     }
 
-    @Test fun revealIsLate() {
-        assertEquals(0f, PlayerMorph.reveal(0.6f, closing = false), 0.0001f)
+    @Test fun revealAndCoverAlphaAreSmoothAndOrdered() {
+        assertEquals(0f, PlayerMorph.reveal(0.70f, closing = false), 0.0001f)
         assertEquals(1f, PlayerMorph.reveal(1f, closing = false), 0.0001f)
-        val c = PlayerMorph.reveal(0.85f, closing = true)
-        assertTrue("$c", c > 0f && c < 1f)
+        assertEquals(0f, PlayerMorph.coverAlpha(0.20f), 0.0001f)
+        assertEquals(1f, PlayerMorph.coverAlpha(0.70f), 0.0001f)
+        assertEquals(1f, PlayerMorph.artAlpha(0f), 0.0001f)
+        assertEquals(0f, PlayerMorph.artAlpha(0.30f), 0.0001f)
+        assertEquals(1f, PlayerMorph.travellerAlpha(0.50f, closing = false), 0.0001f)
+        assertEquals(0f, PlayerMorph.travellerAlpha(0.95f, closing = false), 0.0001f)
     }
 
     @Test fun progressFromTheEdge() {

@@ -3,7 +3,10 @@ package com.ikko.aura.ui.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,9 +16,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.ikko.aura.LocalSheetCard
 import com.ikko.aura.SheetCard
 import com.ikko.aura.data.model.Track
@@ -23,8 +28,9 @@ import com.ikko.aura.reco.TrackCredits
 import com.ikko.aura.ui.theme.CupertinoIcons
 import com.ikko.aura.ui.theme.LibraryTypography
 
-/** The four things that travel between the mini player and the player (see MorphTravellers). */
+/** The elements that travel cleanly between the mini player and the full-screen player. */
 object MorphAnchor {
+    const val ART = "art"
     const val TITLE = "title"
     const val ARTIST = "artist"
     const val PLAY = "play"
@@ -32,38 +38,89 @@ object MorphAnchor {
 }
 
 /**
- * Tells the player's card where [key] is, in px of the window: in the mini player ([inPill]) or in the player at rest. Read in draw only, by
- * MorphTravellers, as the card travels.
+ * Records the window bounds of [key] in the mini player ([inPill] = true) or in the full-screen player.
+ * Read strictly in draw/layer phase by [MorphTravellers].
  */
 @Composable
 fun Modifier.morphAnchor(key: String, inPill: Boolean): Modifier {
     val card = LocalSheetCard.current
     return this.onGloballyPositioned { c ->
-        val r = c.boundsInWindow()
-        if (r.width > 0f && r.height > 0f) (if (inPill) card.pillAnchors else card.playerAnchors)[key] = r
+        val w = c.size.width.toFloat()
+        val h = c.size.height.toFloat()
+        if (w > 0f && h > 0f) {
+            // Use unclipped layout size + positionInWindow so slide-in arrival never records a window-clipped height.
+            val p = c.positionInWindow()
+            val r = Rect(p.x, p.y, p.x + w, p.y + h)
+            if (inPill) {
+                card.pillAnchors[key] = r
+                if (!card.pillAnchorsReady && card.pillAnchors.size >= 5) card.pillAnchorsReady = true
+            } else {
+                card.playerAnchors[key] = r
+            }
+        }
     }
 }
 
 private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
-/** How far along the card's way the travellers reach the player's places (the player's own come in after, see PlayerMorph.reveal). */
-private const val ARRIVE_BY = 0.66f
+private val PillArtShape = RoundedCornerShape(12.dp)
 
 /**
- * The title, the artist and the play and next buttons, while the card travels: drawn as the mini player draws them, each moved from its place
- * in the mini player to its place in the player (and back) by translation and scale only, as far along as the card is. They give way to the
- * player's own as its content comes in (see PlayerMorph.reveal), and are not there at rest.
+ * Draws the shared elements (thumbnail, title, artist, play and next) travelling smoothly across the
+ * morphing card. Text scales strictly by exact font-size ratio (never container width ratio) so short
+ * or long titles never stretch or jump at handover, and the pill thumbnail fades cleanly in and out
+ * inside the landing bounce instead of popping abruptly.
  */
 @Composable
 fun MorphTravellers(track: Track, isPlaying: Boolean, credits: List<String>?) {
     val card = LocalSheetCard.current
+    val density = LocalDensity.current
     val title = TrackCredits.cleanTitle(track.title)
     val line = TrackCredits.libraryLine(track.title, track.artist, credits)
-    Box(Modifier.fillMaxSize()) {
-        Traveller(card, MorphAnchor.TITLE, isText = true) {
+    // Exact typographic ratios between GlassPlayerPill (17sp / 14sp) and NowPlayingScreen HeroPanel (designSp 60 / 42).
+    val playerTitleSp = designSp(60f)
+    val playerArtistSp = designSp(42f)
+    val titleEndScale = with(density) {
+        playerTitleSp.toPx() / LibraryTypography.PlayerTitle.fontSize.toPx().coerceAtLeast(1f)
+    }
+    val artistEndScale = with(density) {
+        playerArtistSp.toPx() / LibraryTypography.PlayerArtist.fontSize.toPx().coerceAtLeast(1f)
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val e = if (card.holding) card.dragEdge else card.edge
+                val travelling = card.owner != null && card.ready && (card.landing != 0f || e > 0.0005f)
+                if (!travelling) {
+                    clip = false
+                    return@graphicsLayer
+                }
+                val p = PlayerMorph.progress(e.coerceAtMost(card.restEdge), card.restEdge)
+                val baseFrame = card.frame(size.width, size.height)
+                val press = card.pillJelly?.press?.value ?: 0f
+                val pillH = card.pillFrame?.height ?: baseFrame.height
+                val js = PlayerMorph.jellyScale(press, pillH, density.density, p)
+                // Clip in local space to baseFrame; scaleX/Y below scales both clip and travellers by js around pill center.
+                shape = PlayerMorph.RoundedFrameShape(baseFrame)
+                clip = true
+                if (js > 1.0005f) {
+                    val cx = (baseFrame.left + baseFrame.right) * 0.5f
+                    val cy = (baseFrame.top + baseFrame.bottom) * 0.5f
+                    transformOrigin = TransformOrigin(
+                        (cx / size.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
+                        (cy / size.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
+                    )
+                    scaleX = js
+                    scaleY = js
+                }
+            },
+    ) {
+        ArtTraveller(card, track)
+        Traveller(card, MorphAnchor.TITLE, isText = true, textEndScale = titleEndScale) {
             Text(title, style = LibraryTypography.PlayerTitle, color = Color.White, maxLines = 1, overflow = TextOverflow.Clip)
         }
-        Traveller(card, MorphAnchor.ARTIST, isText = true) {
+        Traveller(card, MorphAnchor.ARTIST, isText = true, textEndScale = artistEndScale) {
             Text(line, style = LibraryTypography.PlayerArtist, color = Color.White.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Clip)
         }
         Traveller(card, MorphAnchor.PLAY) {
@@ -76,43 +133,110 @@ fun MorphTravellers(track: Track, isPlaying: Boolean, credits: List<String>?) {
 }
 
 @Composable
-private fun Traveller(card: SheetCard, key: String, isText: Boolean = false, content: @Composable () -> Unit) {
-    // Laid out once at its size in the mini player; every frame of the trip only moves and scales it.
-    val from = card.pillAnchors[key] ?: return
-    val density = androidx.compose.ui.platform.LocalDensity.current
+private fun ArtTraveller(card: SheetCard, track: Track) {
+    val from = card.pillAnchors[MorphAnchor.ART] ?: return
+    val density = LocalDensity.current
+    val wDp = with(density) { from.width.toDp() }
+    val hDp = with(density) { from.height.toDp() }
     Box(
         Modifier
             .wrapContentSize(Alignment.TopStart, unbounded = true)
-            .size(with(density) { from.width.toDp() }, with(density) { from.height.toDp() })
+            .size(wDp, hDp)
+            .graphicsLayer {
+                val e = if (card.holding) card.dragEdge else card.edge
+                val travelling = card.owner != null && card.ready && (card.landing != 0f || e > 0.0005f)
+                if (!travelling) {
+                    alpha = 0f
+                    return@graphicsLayer
+                }
+                val p = PlayerMorph.progress(e.coerceAtMost(card.restEdge), card.restEdge)
+                val a = PlayerMorph.artAlpha(p)
+                if (a <= 0.002f) {
+                    alpha = 0f
+                    return@graphicsLayer
+                }
+                val start = card.pillAnchors[MorphAnchor.ART] ?: from
+                val pillBottom = card.pillFrame?.bottom ?: (start.bottom + 16f)
+                val landingDrop = card.landing * PlayerMorph.safeLandingDropPx(pillBottom, card.screenHeightPx)
+                val landingInset = card.landing * PlayerMorph.LANDING_NARROW * card.screenWidthPx
+                // Softly lift and scale down as it fades into the expanding card; reverses cleanly into the landing bounce.
+                val fadeT = 1f - a
+                val s = lerp(1f, 0.88f, fadeT)
+                transformOrigin = TransformOrigin(0.5f, 0.5f)
+                translationX = start.left + landingInset
+                translationY = start.top - fadeT * 18f + landingDrop
+                scaleX = s
+                scaleY = s
+                alpha = a * card.cardAlpha
+            },
+    ) {
+        AlbumArt(
+            uri = track.artworkUri,
+            contentDescription = null,
+            shape = PillArtShape,
+            modifier = Modifier.fillMaxSize(),
+            targetSizeDp = wDp,
+            cacheKey = track.albumId.toString(),
+        )
+    }
+}
+
+@Composable
+private fun Traveller(
+    card: SheetCard,
+    key: String,
+    isText: Boolean = false,
+    textEndScale: Float = 1f,
+    content: @Composable () -> Unit,
+) {
+    val from = card.pillAnchors[key] ?: return
+    val density = LocalDensity.current
+    val toInitial = card.playerAnchors[key]
+    // Give text enough unclipped width so scaling to the player's wider HeroPanel never truncates mid-flight.
+    val boxW = if (isText && toInitial != null) maxOf(from.width, toInitial.width / textEndScale.coerceAtLeast(0.5f)) else from.width
+    val sizeMod = if (isText) {
+        Modifier
+            .width(with(density) { boxW.toDp() })
+            .wrapContentHeight(Alignment.Top, unbounded = true)
+    } else {
+        Modifier.size(with(density) { boxW.toDp() }, with(density) { from.height.toDp() })
+    }
+    Box(
+        Modifier
+            .wrapContentSize(Alignment.TopStart, unbounded = true)
+            .then(sizeMod)
             .graphicsLayer {
                 val to: Rect? = card.playerAnchors[key]
                 val e = if (card.holding) card.dragEdge else card.edge
-                // While there is a card and it is not full screen: travelling, landing, and at the mini player's place, where they fade
-                // with the card's colour (in as it comes, out as it leaves), against the mini player's own fading the other way.
                 val travelling = card.owner != null && card.ready && (card.landing != 0f || e > 0.0005f)
                 if (!travelling || to == null) {
                     alpha = 0f
                     return@graphicsLayer
                 }
-                val p = PlayerMorph.progress(e, card.restEdge)
-                // At the player's place by two thirds of the way, before the player's own come in: the hand-over is a cross-fade in
-                // one place, not two copies sliding apart.
-                val t = (p / ARRIVE_BY).coerceIn(0f, 1f)
+                val p = PlayerMorph.progress(e.coerceAtMost(card.restEdge), card.restEdge)
+                val a = PlayerMorph.travellerAlpha(p, closing = card.sinking)
+                if (a <= 0.002f) {
+                    alpha = 0f
+                    return@graphicsLayer
+                }
+                val t = PlayerMorph.travelProgress(p)
                 val start = card.pillAnchors[key] ?: from
-                // A text grows to the player's by its width (its line box there is taller than the letters); a glyph by its height.
-                // It lands centred on the player's own: the cross-fade is then between two copies in one place.
-                val end = if (isText) to.width / start.width.coerceAtLeast(1f) else to.height / start.height.coerceAtLeast(1f)
+                val end = if (isText) textEndScale else to.height / start.height.coerceAtLeast(1f)
                 val endLeft = if (isText) to.left else to.left + (to.width - start.width * end) / 2f
-                val endTop = to.top + (to.height - start.height * end) / 2f
-                val left = lerp(start.left, endLeft, t)
+                // HeroPanel text is top-aligned inside its fixed line-height box; glyphs are vertically centered.
+                val endTop = if (isText) to.top else to.top + (to.height - start.height * end) / 2f
+                val pillBottom = card.pillFrame?.bottom ?: (start.bottom + 16f)
+                val landingDrop = card.landing * PlayerMorph.safeLandingDropPx(pillBottom, card.screenHeightPx)
+                val landingInset = if (isText) card.landing * PlayerMorph.LANDING_NARROW * card.screenWidthPx else -card.landing * PlayerMorph.LANDING_NARROW * card.screenWidthPx
+                val left = lerp(start.left, endLeft, t) + landingInset
                 val top = lerp(start.top, endTop, t)
                 val s = lerp(1f, end, t)
                 transformOrigin = TransformOrigin(0f, 0f)
                 translationX = left
-                translationY = top + card.landing * 0.054f * card.screenHeightPx
+                translationY = top + landingDrop
                 scaleX = s
                 scaleY = s
-                alpha = (1f - PlayerMorph.reveal(p, closing = card.sinking)) * card.cardAlpha
+                alpha = a * card.cardAlpha
             },
     ) { content() }
 }

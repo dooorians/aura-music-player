@@ -230,6 +230,8 @@ class SheetCard {
 
     fun dragTo(edge: Float) {
         cancelAnimation()
+        landing = 0f
+        fade = 1f
         dragEdge = edge
         this.edge = edge
     }
@@ -260,6 +262,7 @@ class SheetCard {
         this.edge = edge
         this.ready = ready
         sinking = false
+        landing = 0f
         pageSettle?.frozen = true
     }
 
@@ -323,10 +326,11 @@ class SheetCard {
      * it, and the page under it comes back through it, so nothing is left to appear at once when it has gone.
      */
     val cardAlpha: Float
-        // Whole, but where it grows out of the mini player and lands back into it: the cover's colour comes over the pill there, and leaves it.
-        get() = if (holding) 1f else fade
+        // Always opaque while claimed: PlayerPillHost sits above the card and crossfades (1 - fade) over it,
+        // avoiding any SrcOver transparency dip where the underlying page would flash through at mid-fade.
+        get() = 1f
 
-    /** The card's own fade at the mini player's place: 0 to 1 as it opens (the colour), 1 to 0 once it has landed (see PlayerMorph). */
+    /** Progress of the pill's glass-to-album-color takeover: 0 = glass pill visible above card, 1 = album card fully shown. */
     var fade by mutableFloatStateOf(1f)
 
     /** True while the sheet card is actively traveling (animating open or closed), so underlying backdrops and glass freeze. */
@@ -378,18 +382,24 @@ class SheetCard {
     /** The corners of the phone's screen, in px: where the card's corners end when it is full screen. */
     var screenRadiusPx = 0f
 
-    /** The screen's height in px, as the card was last drawn: the landing's drop, for what travels with it (see MorphTravellers). */
+    /** The screen's dimensions in px, as the card was last drawn: used for landing drop/inset in MorphTravellers. */
+    var screenWidthPx = 0f
     var screenHeightPx = 0f
 
     /** Where the title, the artist, play and next are in the mini player and in the player at rest, in px of the window (see MorphTravellers). */
     val pillAnchors = HashMap<String, androidx.compose.ui.geometry.Rect>()
     val playerAnchors = HashMap<String, androidx.compose.ui.geometry.Rect>()
+    var pillAnchorsReady by mutableStateOf(false)
+
+    /** Live WispJelly of the mini player so the emerging card matches its press swell pixel-for-pixel at handover. */
+    var pillJelly: com.ikko.aura.ui.components.WispJelly? = null
 
     /**
      * The card's frame now, in a full-screen box of [width] x [height]: the mini player's rectangle grown to the screen by how far the card
      * is (its top edge, or the finger's while it pulls), and the landing. Before the mini player is measured, the full width at the edge.
      */
     fun frame(width: Float, height: Float): com.ikko.aura.ui.components.PlayerMorph.Frame {
+        screenWidthPx = width
         screenHeightPx = height
         val e = if (holding) dragEdge else edge
         val pill = pillFrame ?: com.ikko.aura.ui.components.PlayerMorph.Frame(0f, restEdge * height, width, height, screenRadiusPx)
@@ -1912,15 +1922,16 @@ fun MainLayout() {
                             // It is drawn over the card: it fades out as the cover's colour comes over its place (opening), and fades
                             // back in as the landed card's colour leaves (closing) - the card's own fade, the other way round.
                             val atRest = !sheetCard.holding && sheetCard.edge >= sheetCard.restEdge - 0.001f
-                            if (atRest && sheetCard.landing == 0f) (1f - sheetCard.fade).coerceIn(0f, 1f) else 0f
+                            if (atRest && kotlin.math.abs(sheetCard.landing) <= 0.14f) (1f - sheetCard.fade).coerceIn(0f, 1f) else 0f
                         }
                         playerOpen -> 0f
                         else -> pillAlpha.value
                     }
                 }
 
-                if (backdropHasTrack && sheetCard.owner != null) {
-                    // What travels between the mini player and the player as the card grows out of it and lands back (see MorphTravellers).
+                if (backdropHasTrack && sheetCard.pillAnchorsReady) {
+                    // Pre-composed once pill anchors exist (zero frame-1 composition or thumbnail decode hitch on open);
+                    // stays idle at alpha = 0f in graphicsLayer when the player is closed or settled.
                     val travelTrack by playerViewModel.currentTrack.collectAsStateWithLifecycle()
                     val travelPlayback by playerViewModel.playback.collectAsStateWithLifecycle()
                     travelTrack?.let { t ->
