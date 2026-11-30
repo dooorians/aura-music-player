@@ -205,7 +205,7 @@ fun GlassPlayerPill(
                 scaleY = s * (1f - PageMotionSpec.PLAYER_STRETCH_Y * w)
                 transformOrigin = touchPivot
             }
-            .wispGlass(PillShape, jelly = jelly)
+            .wispGlass(PillShape, jelly = jelly, backdrop = LocalAuraBackdrop.current)
             .clip(PillShape)
             .sheen(
                 // The light slides across as the pages travel between two neighbours: 0 at one, 1 at the other.

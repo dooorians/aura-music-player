@@ -2093,7 +2093,10 @@ private fun PlayerPillHost(
     if (glass) {
         // The same slot as the docked bar (so the card's top edge and the pastille rise together as before), with the
         // pastille floating in it: clear of the screen's foot, and no bar behind it.
-        CompositionLocalProvider(LocalAuraBackdrop provides glassBackdrop) {
+        CompositionLocalProvider(
+            LocalAuraBackdrop provides glassBackdrop,
+            com.ikko.aura.ui.components.LocalWispBackdrop provides glassBackdrop,
+        ) {
             androidx.compose.foundation.layout.Row(
                 modifier = modifier
                     .fillMaxWidth()
