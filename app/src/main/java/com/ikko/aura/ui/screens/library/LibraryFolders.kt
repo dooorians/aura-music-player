@@ -386,14 +386,15 @@ internal fun LibraryFoldersRoot(
     }
 
     // Favoris opens like every other folder in the library: the whole menu ripples back from it
-    // without flying text, and PlaylistScreen rises in its place (coming back the same way).
+    // without flying text, and the Favoris page rises in its place (coming back the same way). It is there before the first heart too:
+    // the favourite albums are on it.
     val hero = LocalHero.current
-    val favoritesKey = "playlist:${favorites?.id}"
+    val favoritesKey = com.ikko.aura.navigation.settingsTripKey("librarypage/favorites")
     val favoritesAnchor = remember { HeroAnchor() }
     val favoritesCount = many(favorites?.trackCount ?: 0, "titre", "titres")
     val openFavorites = remember(favorites, favoritesKey, hero, onOpenFavorites) {
         {
-            if (favorites == null || hero.begin(
+            if (hero.begin(
                     key = favoritesKey, uri = null, cacheKey = null, cover = favoritesAnchor, radiusPx = 0f,
                     title = null, sub = null, drawCover = false,
                 )

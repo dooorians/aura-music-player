@@ -56,7 +56,7 @@ class AlbumListViewModel @Inject constructor(
             // As Home's row has it: a starred streamed album is a favourite like any other.
             "favorites" -> AlbumListUiState(
                 "Albums favoris",
-                (albums + com.ikko.aura.source.ytm.YtmLibrary.albumsOf((known + kept).distinctBy { it.id })).distinctBy { it.id }.filter { it.id in favoriteIds },
+                favoriteAlbumsOf(albums, known, kept, favoriteIds),
             )
             "top" -> {
                 val countById = plays.associate { it.albumId to it.playCount }
@@ -82,4 +82,18 @@ class AlbumListViewModel @Inject constructor(
             }
         }
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AlbumListUiState())
+}
+
+/**
+ * The favourite albums, in the library's order: the device's albums and the streamed ones Wisp knows or keeps, each once, those starred.
+ * As Home's row has it: a starred streamed album is a favourite like any other.
+ */
+internal fun favoriteAlbumsOf(
+    albums: List<Album>,
+    known: List<com.ikko.aura.data.model.Track>,
+    kept: List<com.ikko.aura.data.model.Track>,
+    favoriteIds: Set<Long>,
+): List<Album> {
+    if (favoriteIds.isEmpty()) return emptyList()
+    return (albums + com.ikko.aura.source.ytm.YtmLibrary.albumsOf((known + kept).distinctBy { it.id })).distinctBy { it.id }.filter { it.id in favoriteIds }
 }

@@ -828,7 +828,7 @@ private fun LoadingBar(modifier: Modifier, shape: androidx.compose.ui.graphics.S
 }
 
 @Composable
-private fun ArtistAlbumCard(
+internal fun ArtistAlbumCard(
     album: Album,
     index: Int,
     artistHeroKey: String?,

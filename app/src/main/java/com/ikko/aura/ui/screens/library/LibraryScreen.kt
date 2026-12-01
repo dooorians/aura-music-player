@@ -540,8 +540,7 @@ fun LibraryScreen(
                                 { filter, bounds -> latestOpenPage(filter, bounds) }
                             }
                             val latestOpenFavorites by androidx.compose.runtime.rememberUpdatedState {
-                                if (favorites != null) navController.navigate(AuraDestination.PlaylistPattern.route(favorites.id.toString()))
-                                else openPage(LibraryFilter.PLAYLISTS, androidx.compose.ui.geometry.Rect.Zero)
+                                navController.navigate(AuraDestination.LibraryPagePattern.route("favorites")) { launchSingleTop = true }
                             }
                             val stableOpenFavorites: () -> Unit = remember { { latestOpenFavorites() } }
                             LibraryFoldersRoot(
@@ -570,11 +569,8 @@ fun LibraryScreen(
                                 artists = uiState.artists,
                                 albums = uiState.recentlyAdded,
                                 onOpen = ::openPage,
-                                // Favoris is a playlist like the others; before the first heart there is none, and the playlists' page is shown.
-                                onOpenFavorites = {
-                                    if (favorites != null) navController.navigate(AuraDestination.PlaylistPattern.route(favorites.id.toString()))
-                                    else openPage(LibraryFilter.PLAYLISTS, androidx.compose.ui.geometry.Rect.Zero)
-                                },
+                                // The Favoris page: the favourite albums and the favourite songs, there before the first heart too.
+                                onOpenFavorites = { navController.navigate(AuraDestination.LibraryPagePattern.route("favorites")) { launchSingleTop = true } },
                                 rowBounds = rowBounds,
                                 rowAnchors = rowAnchors,
                                 scrollState = rootScrollState,
