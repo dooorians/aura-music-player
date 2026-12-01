@@ -683,14 +683,26 @@ private fun isAlbumKind(route: String?): Boolean =
 
 private fun isSheet(entry: NavBackStackEntry) = entry.destination.route == AuraDestination.NowPlaying.route
 
-// A page that opens or closes with no trip of the hero (from the search, a menu's option, a link) does a plain, quick fade: nothing
-// slides, so nothing of the page it leaves can show through as a ghost while the other comes back. The pages that do have a trip
-// are moved by it (see HeroState); the player and the lyrics keep their own transitions below.
-private const val QUICK_FADE_MS = 150
+// Non-hero page transitions (pages opened from menus, links, or scrolled fallback closes): smooth depth scale + fade
+// with zero sideways slide so nothing ghosts across screens, and a clear, tactile return on Back.
+private val PageEaseOut = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private val PageEaseIn = androidx.compose.animation.core.CubicBezierEasing(0.32f, 0f, 0.67f, 0f)
 
-private fun quickFadeIn() = fadeIn(tween(QUICK_FADE_MS, easing = LinearEasing))
+private fun pageFadeEnter() =
+    fadeIn(tween(240, easing = PageEaseOut)) +
+        androidx.compose.animation.scaleIn(tween(280, easing = PageEaseOut), initialScale = 0.96f)
 
-private fun quickFadeOut() = fadeOut(tween(QUICK_FADE_MS, easing = LinearEasing))
+private fun pageFadeExit() =
+    fadeOut(tween(180, easing = PageEaseIn)) +
+        androidx.compose.animation.scaleOut(tween(220, easing = PageEaseIn), targetScale = 0.985f)
+
+private fun pagePopEnter() =
+    fadeIn(tween(240, easing = PageEaseOut)) +
+        androidx.compose.animation.scaleIn(tween(280, easing = PageEaseOut), initialScale = 0.975f)
+
+private fun pagePopExit() =
+    fadeOut(tween(220, easing = PageEaseIn)) +
+        androidx.compose.animation.scaleOut(tween(240, easing = PageEaseIn), targetScale = 0.945f)
 
 // A page opened while the player is up: it fades in. No page slides sideways anywhere in the app.
 private fun pushEnter() =
@@ -978,25 +990,69 @@ fun MainLayout() {
     val density = LocalDensity.current
 
     // Search: how far the page has receded to make room for it, 0 shut, 1 open.
+    // When a page (Album, Artist, Playlist) or Full-Screen Player is opened from Search, Search stays parked
+    // on its host back-stack entry so pressing Back smoothly restores Search with its exact query and results.
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchHostEntryId by rememberSaveable { mutableStateOf<String?>(null) }
     val searchPull = remember { Animatable(if (searchOpen) 1f else 0f) }
+    val searchPageAlpha = remember { Animatable(1f) }
     val searchBarJelly = com.ikko.aura.ui.components.rememberWispJelly()
     val scope = rememberCoroutineScope()
 
+    LaunchedEffect(backStack, searchHostEntryId, searchOpen) {
+        if (searchOpen && searchHostEntryId != null && backStack.isNotEmpty() && backStack.none { it.id == searchHostEntryId }) {
+            searchOpen = false
+            searchHostEntryId = null
+            searchPull.snapTo(0f)
+            searchPageAlpha.snapTo(1f)
+        }
+    }
+
+    val searchCoveredByPage = searchOpen && searchHostEntryId != null && currentEntryId != null && currentEntryId != searchHostEntryId
+    val searchCoveredByPlayer = searchOpen && playerOpen && !playerLeavingSideways
+    val searchCovered = searchCoveredByPage || searchCoveredByPlayer
+    val searchPageShows by remember { derivedStateOf { searchPageAlpha.value > 0f } }
+    val searchActiveOnTop = searchOpen && !searchCovered
+    fun effectiveSearchPull(): Float = searchPull.value * searchPageAlpha.value
+
+    LaunchedEffect(searchOpen, searchCovered) {
+        if (!searchOpen) {
+            searchPageAlpha.snapTo(1f)
+        } else if (searchCovered) {
+            val dur = if (pageMotion.reduceMotion) 120 else 200
+            searchPageAlpha.animateTo(0f, tween(dur, easing = PageEaseIn))
+        } else if (searchPageAlpha.value < 1f) {
+            val dur = if (pageMotion.reduceMotion) 140 else 260
+            searchPageAlpha.animateTo(1f, tween(dur, easing = PageEaseOut))
+        }
+    }
+
     fun openSearch() {
         if (searchOpen) return
+        searchHostEntryId = navController.currentBackStackEntry?.id
         searchOpen = true
         val dur = if (pageMotion.reduceMotion) 180 else 440
-        scope.launch { searchPull.animateTo(1f, tween(dur, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0.9f, 0.2f, 1f))) }
+        scope.launch {
+            searchPageAlpha.snapTo(1f)
+            searchPull.animateTo(1f, tween(dur, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0.9f, 0.2f, 1f)))
+        }
     }
 
     fun closeSearch() {
         searchOpen = false
+        searchHostEntryId = null
         val dur = if (pageMotion.reduceMotion) 150 else 380
         scope.launch { searchPull.animateTo(0f, tween(dur, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0.9f, 0.2f, 1f))) }
     }
 
-    BackHandler(enabled = searchOpen) { closeSearch() }
+    // Keep Search parked when opening a destination from Search so Back returns directly to Search.
+    fun openDestinationFromSearch() {
+        if (searchHostEntryId == null) {
+            searchHostEntryId = navController.currentBackStackEntry?.id
+        }
+    }
+
+    BackHandler(enabled = searchOpen && !searchCovered) { closeSearch() }
 
     // Wisp Deck, the playlist assistant: a sheet over the page, which draws back (smaller, rounded, darker) as the sheet comes up. [deckPull] is how
     // far up the sheet is, [deckDrag] how far it has been pulled down (as a share of its height); the page follows both.
@@ -1314,7 +1370,7 @@ fun MainLayout() {
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(52f * unit * d)
                         clip = true
                     }
-                    val p = searchPull.value
+                    val p = effectiveSearchPull()
                     if (p == 0f) return@graphicsLayer
                     val shrink = (1f - PAGE_RECEDE * p) * (1f - 0.08f * d)
                     scaleX = shrink
@@ -1349,7 +1405,7 @@ fun MainLayout() {
                             sheetFlags.away = true
                             pushEnter()
                         }
-                        else -> quickFadeIn()
+                        else -> pageFadeEnter()
                     }
                     // An album opened from a card or from the player: nothing of the page slides or fades as a whole.
                     // The cover, the title and the artist travel (the hero), what the page brings rises by itself and
@@ -1377,7 +1433,7 @@ fun MainLayout() {
                         }
                         isLyricsOrAlbum(targetState) && isSheet(initialState) -> throughExit(toLeft = true, startMs = AuraMotion.PUSH_START_DELAY_MS)
                         isSheet(initialState) -> fadeOut(tween(com.ikko.aura.ui.theme.AuraMotion.PUSH_MS, delayMillis = com.ikko.aura.ui.theme.AuraMotion.PUSH_START_DELAY_MS))
-                        else -> quickFadeOut()
+                        else -> pageFadeExit()
                     }
                     // The list stays composed until it has cleared (the ripple of the hero, 310 ms) and is not dimmed as a
                     // whole: a transparent fade that does nothing but keep the page alive for as long.
@@ -1403,7 +1459,9 @@ fun MainLayout() {
                 },
                 popEnterTransition = {
                     if (isSheet(targetState)) { sheetFlags.opening = false; sheetFlags.away = false }
+                    val returningToSearch = searchOpen && searchHostEntryId != null && targetState.id == searchHostEntryId
                     val base: EnterTransition = when {
+                        returningToSearch -> EnterTransition.None
                         isSheet(initialState) -> AuraMotion.sheetUnderEnter
                         isUnderPlayer(targetState) -> {
                             sheetFlags.opening = false
@@ -1416,22 +1474,26 @@ fun MainLayout() {
                         }
                         isSheet(targetState) && isLyricsOrAlbum(initialState) -> { sheetCard.passing = true; throughEnter(fromLeft = true, startMs = AuraMotion.PUSH_START_DELAY_MS) }
                         isSheet(targetState) -> fadeIn(tween(com.ikko.aura.ui.theme.AuraMotion.PUSH_MS, delayMillis = com.ikko.aura.ui.theme.AuraMotion.POP_START_DELAY_MS))
-                        else -> quickFadeIn()
+                        else -> pagePopEnter()
                     }
                     // Back to the list: it is there, and each item comes back by itself from the one that was touched.
                     val toHeroList = targetState.destination.route == AuraDestination.Tabs.route ||
                         isArtistRoute(targetState.destination.route) ||
                         (isArtistRoute(initialState.destination.route) && isAlbumKind(targetState.destination.route)) ||
                         com.ikko.aura.navigation.isSettingsPageRoute(targetState.destination.route)
-                    if (isAlbumRoute(initialState) && toHeroList &&
+                    if (returningToSearch) {
+                        EnterTransition.None
+                    } else if (isAlbumRoute(initialState) && toHeroList &&
                         hero.matchesEntry(initialState.destination.route, initialState.arguments) &&
-                        (hero.canClose || hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing)
+                        (hero.canClose || hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing) &&
+                        !hero.scrolledFallbackClose
                     ) {
                         EnterTransition.None
                     } else base
                 },
                 popExitTransition = {
                     if (isSheet(initialState)) sheetFlags.closing = !isLyricsOrAlbum(targetState)
+                    val returningToSearch = searchOpen && searchHostEntryId != null && targetState.id == searchHostEntryId
                     // An album page opened from another album's (the whole album, from the menu of what is downloaded of it) has no
                     // cover to land on: the trip belongs to the page under it, not to this one.
                     val albumOverAlbum = isAlbumKind(initialState.destination.route) && isAlbumKind(targetState.destination.route)
@@ -1445,20 +1507,25 @@ fun MainLayout() {
                     val returningToPlayer = isSheet(targetState) || isUnderPlayer(targetState)
                     val base: ExitTransition = when {
                         isSheet(initialState) -> AuraMotion.sheetExit
+                        returningToSearch ->
+                            // Stay visually solid while smoothly shrinking away behind the rising SearchOverlay
+                            // so Home/Library never flashes through underneath.
+                            androidx.compose.animation.scaleOut(tween(260, easing = PageEaseOut), targetScale = 0.94f)
                         returningToPlayer && isLyricsOrAlbum(initialState) ->
                             androidx.compose.animation.scaleOut(tween(PLAYER_RETURN_FADE_MS + 40, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
-                        else -> quickFadeOut()
+                        else -> pagePopExit()
                     }
                     val toHeroList = targetState.destination.route == AuraDestination.Tabs.route ||
                         isArtistRoute(targetState.destination.route) ||
                         (isArtistRoute(initialState.destination.route) && isAlbumKind(targetState.destination.route)) ||
                         com.ikko.aura.navigation.isSettingsPageRoute(targetState.destination.route)
-                    if (returningToPlayer && (matchesClosing || isLyricsOrAlbum(initialState))) {
+                    if (returningToSearch) {
+                        androidx.compose.animation.scaleOut(tween(260, easing = PageEaseOut), targetScale = 0.94f)
+                    } else if (returningToPlayer && (matchesClosing || isLyricsOrAlbum(initialState))) {
                         androidx.compose.animation.scaleOut(tween(PLAYER_RETURN_FADE_MS + 40, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
                     } else if (matchesClosing && hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && hero.scrolledFallbackClose && !(toHeroList && hero.hasParentTrip)) {
-                        // The target is scrolled off screen: the page leaves in place, as it always does (it never slides or shrinks), and the
-                        // list it comes back to returns by the standard.
-                        fadeOut(tween(com.ikko.aura.ui.components.HeroState.PAGE_OUT_MS, easing = LinearEasing))
+                        // The target is scrolled off screen: use the tactile depth scale + fade-out back transition.
+                        pagePopExit()
                     } else if (matchesClosing && hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing &&
                         toHeroList
                     ) {
@@ -1543,8 +1610,9 @@ fun MainLayout() {
                 composable(AuraDestination.AlbumPattern.route) { backStack ->
                     val sliding = transition.currentState != androidx.compose.animation.EnterExitState.Visible ||
                         transition.targetState != androidx.compose.animation.EnterExitState.Visible
+                    val returningToSearch = searchOpen && searchHostEntryId != null && currentEntryId == searchHostEntryId
                     // Called back (not by the player): the page gives its touch to the list under it from the start of its fade.
-                    val leaving = transition.targetState == androidx.compose.animation.EnterExitState.PostExit &&
+                    val leaving = !returningToSearch && transition.targetState == androidx.compose.animation.EnterExitState.PostExit &&
                         hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && !hero.fromPlayer && !hero.lyricsMode
                     HandsOverTouchWhenLeaving(leaving) {
                     UnderSheet {
@@ -1558,8 +1626,9 @@ fun MainLayout() {
                     }
                 }
                 composable(AuraDestination.ArtistPattern.route) { backStack ->
+                    val returningToSearch = searchOpen && searchHostEntryId != null && currentEntryId == searchHostEntryId
                     // Called back (not by the player): the page gives its touch to the list under it from the start of its fade.
-                    val leaving = transition.targetState == androidx.compose.animation.EnterExitState.PostExit &&
+                    val leaving = !returningToSearch && transition.targetState == androidx.compose.animation.EnterExitState.PostExit &&
                         hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && !hero.fromPlayer && !hero.lyricsMode
                     HandsOverTouchWhenLeaving(leaving) {
                     UnderSheet {
@@ -1572,8 +1641,9 @@ fun MainLayout() {
                     }
                 }
                 composable(AuraDestination.PlaylistPattern.route) { backStack ->
+                    val returningToSearch = searchOpen && searchHostEntryId != null && currentEntryId == searchHostEntryId
                     // Called back (not by the player): the page gives its touch to the list under it from the start of its fade.
-                    val leaving = transition.targetState == androidx.compose.animation.EnterExitState.PostExit &&
+                    val leaving = !returningToSearch && transition.targetState == androidx.compose.animation.EnterExitState.PostExit &&
                         hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && !hero.fromPlayer && !hero.lyricsMode
                     HandsOverTouchWhenLeaving(leaving) {
                     UnderSheet {
@@ -1591,14 +1661,16 @@ fun MainLayout() {
                 ) {
                     val sliding = transition.currentState != androidx.compose.animation.EnterExitState.Visible ||
                         transition.targetState != androidx.compose.animation.EnterExitState.Visible
-                    HandsOverTouchWhenLeaving(rememberLeaving(hero)) {
+                    val returningToSearch = searchOpen && searchHostEntryId != null && currentEntryId == searchHostEntryId
+                    HandsOverTouchWhenLeaving(rememberLeaving(hero) && !returningToSearch) {
                         UnderSheet {
                             YtmAlbumScreen(navController = navController, playerViewModel = playerViewModel, isTransitioning = sliding)
                         }
                     }
                 }
                 composable(AuraDestination.YtmArtistPattern.route) {
-                    HandsOverTouchWhenLeaving(rememberLeaving(hero)) {
+                    val returningToSearch = searchOpen && searchHostEntryId != null && currentEntryId == searchHostEntryId
+                    HandsOverTouchWhenLeaving(rememberLeaving(hero) && !returningToSearch) {
                         UnderSheet {
                             YtmArtistScreen(navController = navController, playerViewModel = playerViewModel)
                         }
@@ -1610,14 +1682,16 @@ fun MainLayout() {
                 ) {
                     val sliding = transition.currentState != androidx.compose.animation.EnterExitState.Visible ||
                         transition.targetState != androidx.compose.animation.EnterExitState.Visible
-                    HandsOverTouchWhenLeaving(rememberLeaving(hero)) {
+                    val returningToSearch = searchOpen && searchHostEntryId != null && currentEntryId == searchHostEntryId
+                    HandsOverTouchWhenLeaving(rememberLeaving(hero) && !returningToSearch) {
                         UnderSheet {
                             RemoteAlbumScreen(navController = navController, playerViewModel = playerViewModel, isTransitioning = sliding)
                         }
                     }
                 }
                 composable(AuraDestination.RemoteArtistPattern.route) {
-                    HandsOverTouchWhenLeaving(rememberLeaving(hero)) {
+                    val returningToSearch = searchOpen && searchHostEntryId != null && currentEntryId == searchHostEntryId
+                    HandsOverTouchWhenLeaving(rememberLeaving(hero) && !returningToSearch) {
                         UnderSheet {
                             RemoteArtistScreen(navController = navController, playerViewModel = playerViewModel)
                         }
@@ -1813,24 +1887,28 @@ fun MainLayout() {
                 }
             }
 
-            // The cover that travels from a card to the album page (and back): over the pages, under the player and search.
-            com.ikko.aura.ui.components.HeroOverlay(hero, reduceMotion = pageMotion.reduceMotion)
-
-            // Search, over everything the page is doing. Composed only while it is on its way in
-            // or already there, so a shut search costs nothing at all.
+            // Search, over the tabs page and kept alive (unplaced while covered) when a page is opened from it
+            // so pressing Back returns directly to Search with its query, results, and scroll intact.
             val searchVisible by remember {
                 derivedStateOf { searchPull.value > 0f }
             }
             if (searchVisible) {
                 SearchOverlay(
                     progressProvider = { searchPull.value },
+                    pageAlphaProvider = { searchPageAlpha.value },
+                    placed = searchPageShows,
                     open = searchOpen,
+                    covered = searchCovered,
                     onDismiss = ::closeSearch,
+                    onOpenPage = ::openDestinationFromSearch,
                     navController = navController,
                     playerViewModel = playerViewModel,
                     searchBarJelly = searchBarJelly,
                 )
             }
+
+            // Hero overlay sits above Search so trips originating from Search items never render underneath it.
+            com.ikko.aura.ui.components.HeroOverlay(hero, reduceMotion = pageMotion.reduceMotion)
 
             val pillAlpha = remember { Animatable(if (showPill) 1f else 0f) }
             LaunchedEffect(showPill) {
@@ -1883,7 +1961,7 @@ fun MainLayout() {
             fun capsuleAlpha(): Float {
                 val isTabs = currentRoute == AuraDestination.Tabs.route
                 if (CAPSULE_HIDDEN) return 0f
-                return searchClear(searchPull.value, !searchOpen) * when {
+                return searchClear(effectiveSearchPull(), !searchActiveOnTop) * when {
                     !isTabs || playerBelow -> 0f
                     sheetCard.owner == null && playerOpen && sheetFlags.fromPill -> 1f
                     sheetCard.owner == null -> if (isTabs) 1f else 0f
@@ -1895,7 +1973,7 @@ fun MainLayout() {
 
             CompositionLocalProvider(LocalGlassSettle provides pillGlassSettle) {
                 if (!CAPSULE_HIDDEN) {
-                    val capsuleEnabled = isTabsRoute && !playerOpen && !searchOpen
+                    val capsuleEnabled = isTabsRoute && !playerOpen && !searchActiveOnTop
                     TabCapsule(
                         state = capsule,
                         selected = selectedFilter,
@@ -1963,7 +2041,7 @@ fun MainLayout() {
                 }
                 if (backdropHasTrack) {
                     // Also while the finger is pulling the player up from it: the player opens under the finger, and the bar keeps its gesture.
-                    val pillInteractive = (showPill && (!playerOpen || playerClosingToPill) && !searchOpen) || sheetCard.holding
+                    val pillInteractive = (showPill && (!playerOpen || playerClosingToPill) && !searchActiveOnTop) || sheetCard.holding
                     PlayerPillHost(
                         playerViewModel = playerViewModel,
                         glass = miniPlayerGlass,
@@ -1971,6 +2049,7 @@ fun MainLayout() {
                         enabled = pillInteractive,
                         showPageSwitch = pageSwitchButton,
                         onPageSwitch = {
+                            if (searchOpen) closeSearch()
                             if (navController.currentBackStackEntry?.destination?.route != AuraDestination.Tabs.route) {
                                 navController.popBackStack(AuraDestination.Tabs.route, inclusive = false)
                             }
@@ -2021,7 +2100,7 @@ fun MainLayout() {
                                     scaleX = com.ikko.aura.ui.components.PlayerMorph.landingScaleX(landing)
                                     scaleY = com.ikko.aura.ui.components.PlayerMorph.landingScaleY(landing)
                                 }
-                                alpha = pAlpha * (1.6f * a).coerceIn(0f, 1f) * searchClear(searchPull.value, !searchOpen)
+                                alpha = pAlpha * (1.6f * a).coerceIn(0f, 1f) * searchClear(effectiveSearchPull(), !searchActiveOnTop)
                             }
                             .drawWithContent {
                                 if (pillBaseAlpha() > 0f && arrival.value > 0f) drawContent()
@@ -2480,46 +2559,79 @@ private fun TabPager(
 @Composable
 private fun SearchOverlay(
     progressProvider: () -> Float,
+    pageAlphaProvider: () -> Float,
+    placed: Boolean,
     open: Boolean,
+    covered: Boolean,
     onDismiss: () -> Unit,
+    onOpenPage: () -> Unit,
     navController: NavHostController,
     playerViewModel: PlayerViewModel,
     searchBarJelly: com.ikko.aura.ui.components.WispJelly,
 ) {
-    Box(
+    // Kept composed (but unplaced when hidden behind a pushed page/player) so Search preserves its query,
+    // results, and scroll position at zero overdraw and zero touch interception until Back returns to it.
+    androidx.compose.ui.layout.Layout(
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = progressProvider() }
-            // Tapping what is left of the page puts it back — the same way the gesture came.
-            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
-    ) {
-        // The app's own ground under the search, as every page has it (the search's glass reads over it), and not a black plate.
-        com.ikko.aura.ui.components.EctoMesh(com.ikko.aura.ui.components.LocalEctoPalette.current, drifting = false)
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            // Above the keyboard: the panel is the height that is left, so the prompt is centred in what can be seen
-            // and not under the keys. From the top of the screen: the field is laid out in the design's own units.
-            .imePadding()
             .graphicsLayer {
-                // The field is the header's own, carried over: it must be there from the first frame, not fade in.
-                alpha = (progressProvider() * 4f).coerceAtMost(1f)
+                val pa = pageAlphaProvider()
+                alpha = pa
+                if (pa < 0.999f) {
+                    val s = 0.96f + 0.04f * pa
+                    scaleX = s
+                    scaleY = s
+                    translationY = (1f - pa) * 16.dp.toPx()
+                }
+            }
+            .drawWithContent {
+                if (pageAlphaProvider() > 0f) drawContent()
             },
-    ) {
-        // Built only once the gesture has committed: the field takes focus and raises the
-        // keyboard the moment it exists, which is not something to do halfway through a drag that
-        // may yet be pulled back.
-        // Kept while the search closes: it has its own way out (the board's close is not its open played backwards).
-        SearchPanel(
-            navController = navController,
-            playerViewModel = playerViewModel,
-            onNavigate = onDismiss,
-            closing = !open,
-            progressProvider = progressProvider,
-            searchBarJelly = searchBarJelly,
-        )
+        content = {
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = progressProvider() }
+                        // Tapping what is left of the page puts it back — the same way the gesture came.
+                        .pointerInput(covered) {
+                            if (!covered) detectTapGestures { onDismiss() }
+                        },
+                ) {
+                    // The app's own ground under the search, as every page has it (the search's glass reads over it), and not a black plate.
+                    com.ikko.aura.ui.components.EctoMesh(com.ikko.aura.ui.components.LocalEctoPalette.current, drifting = false)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // Above the keyboard: the panel is the height that is left, so the prompt is centred in what can be seen
+                        // and not under the keys. From the top of the screen: the field is laid out in the design's own units.
+                        .imePadding()
+                        .graphicsLayer {
+                            // The field is the header's own, carried over: it must be there from the first frame, not fade in.
+                            alpha = (progressProvider() * 4f).coerceAtMost(1f)
+                        },
+                ) {
+                    // Kept while the search closes: it has its own way out (the board's close is not its open played backwards).
+                    SearchPanel(
+                        navController = navController,
+                        playerViewModel = playerViewModel,
+                        onDismiss = onDismiss,
+                        onOpenPage = onOpenPage,
+                        closing = !open,
+                        covered = covered,
+                        progressProvider = progressProvider,
+                        searchBarJelly = searchBarJelly,
+                    )
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(constraints) }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            if (placed) placeables.forEach { it.place(0, 0) }
+        }
     }
 }
 

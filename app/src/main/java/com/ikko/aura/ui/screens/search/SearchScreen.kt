@@ -102,12 +102,19 @@ import com.ikko.aura.navigation.streamedAlbumRoute
 import com.ikko.aura.source.ytm.YtmAlbumRef
 import com.ikko.aura.source.ytm.YtmLibrary
 import com.ikko.aura.ui.components.AlbumArt
+import com.ikko.aura.ui.components.HeroAnchor
+import com.ikko.aura.ui.components.HeroText
 import com.ikko.aura.ui.components.LibraryContextTarget
+import com.ikko.aura.ui.components.LocalHero
 import com.ikko.aura.ui.components.MediaContextHost
+import com.ikko.aura.ui.components.PlayingCoverVeil
 import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
+import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.listTopBlur
 import com.ikko.aura.ui.components.rememberPlayerAccent
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import com.ikko.aura.ui.theme.AuraColors
 import com.ikko.aura.ui.theme.AuraFontFamily
 import com.ikko.aura.ui.theme.CupertinoIcons
@@ -138,10 +145,13 @@ private class SearchTimeline(private val clock: Animatable<Float, *>, val closin
 fun SearchPanel(
     navController: NavHostController,
     playerViewModel: PlayerViewModel,
-    onNavigate: () -> Unit,
+    onDismiss: () -> Unit,
+    onOpenPage: () -> Unit = onDismiss,
     modifier: Modifier = Modifier,
     /** Whether the search is on its way out: the board's close is not the open played backwards. */
     closing: Boolean = false,
+    /** True while a page opened from Search (or the full-screen player) sits on top of Search. */
+    covered: Boolean = false,
     /** How far the field has travelled, 0..1 (440 ms out, 380 back, on the board's curve). */
     progressProvider: () -> Float = { 1f },
     /** Shared jelly state from CommonHeader so the bar's elastic rebound continues unbroken into SearchField. */
@@ -156,16 +166,30 @@ fun SearchPanel(
     val unifiedLoadingMore by searchViewModel.unifiedLoadingMore.collectAsStateWithLifecycle()
     val sources by searchViewModel.sources.collectAsStateWithLifecycle()
     val recents by searchViewModel.recents.collectAsStateWithLifecycle()
+    val nowPlayingState = remember(playerViewModel) {
+        playerViewModel.uiState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = playerViewModel.uiState.value.let { it.currentTrack?.id to it.isPlaying },
+    )
+    val nowPlayingProvider: () -> Pair<String?, Boolean> = remember(nowPlayingState) { { nowPlayingState.value } }
     var query by rememberSaveable { mutableStateOf("") }
     var scope by rememberSaveable { mutableStateOf(SearchScope.ALL) }
     // The results are no longer filtered by kind (they file themselves under it): a filter left from before is let go.
     LaunchedEffect(Unit) { searchViewModel.setFilter(SearchFilter.ALL) }
     val focusRequester = remember { FocusRequester() }
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    LaunchedEffect(closing) {
-        if (closing) focusManager.clearFocus() else focusRequester.requestFocus()
+    var autoFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(closing, covered) {
+        if (closing || covered) {
+            focusManager.clearFocus()
+        } else if (!autoFocused) {
+            autoFocused = true
+            focusRequester.requestFocus()
+        }
     }
     val u = designUnit()
+    val density = LocalDensity.current
+    val hero = LocalHero.current
     val accent = com.ikko.aura.ui.components.rememberPlayerAccentState()
 
     val clock = remember { Animatable(0f) }
@@ -178,11 +202,56 @@ fun SearchPanel(
     val showLocal = scope != SearchScope.ONLINE
     val showOnline = scope != SearchScope.LOCAL
 
-    // Remembers the exact item the listener tapped (album, artist, track) so "Recherches récentes"
-    // provides a direct 1-tap shortcut back to it rather than only repeating the typed text.
-    val leaveWith: (RecentSearchItem) -> Unit = { item ->
+    // Remembers the exact item the listener tapped (album, artist, track) and keeps Search parked
+    // underneath the pushed page so pressing Back smoothly returns right to Search.
+    val openItem: (RecentSearchItem) -> Unit = { item ->
         searchViewModel.rememberRecent(item)
-        onNavigate()
+        onOpenPage()
+    }
+
+    val titleHeroStyle = TextStyle(
+        fontFamily = AuraFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = designSp(40f),
+        lineHeight = designSp(48f),
+    )
+    val subHeroStyle = TextStyle(
+        fontFamily = AuraFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = designSp(32f),
+        lineHeight = designSp(40f),
+    )
+    val albumCornerPx = with(density) { (u * 24f).toPx() }
+    val artistCornerPx = with(density) { (u * 54f).toPx() }
+
+    fun openHeroDestination(
+        item: RecentSearchItem,
+        heroKey: String,
+        coverUri: android.net.Uri?,
+        cacheKey: String?,
+        coverAnchor: HeroAnchor,
+        radiusPx: Float,
+        title: String,
+        subtitle: String?,
+        anyOfKind: Boolean,
+        route: String,
+    ) {
+        if (!hero.begin(
+                key = heroKey,
+                uri = coverUri,
+                cacheKey = cacheKey,
+                cover = coverAnchor,
+                radiusPx = radiusPx,
+                title = coverAnchor to HeroText(title, androidx.compose.ui.geometry.Rect.Zero, titleHeroStyle, Color.White),
+                sub = subtitle?.takeIf { it.isNotBlank() }?.let {
+                    coverAnchor to HeroText(it, androidx.compose.ui.geometry.Rect.Zero, subHeroStyle, Color(0xFF8B8B95))
+                },
+                drawCover = false,
+                anyOfKind = anyOfKind,
+            )
+        ) return
+        openItem(item)
+        navController.navigate(route)
     }
 
     // What the results do when they arrive: a new set (the first letters typed, a change of scope) comes in one item
@@ -301,67 +370,134 @@ fun SearchPanel(
                                         Icon(CupertinoIcons.ChevronRight, null, tint = Color(0xFF7F7F89), modifier = Modifier.size(u * 40f))
                                     }
                                     when (recent) {
-                                        is RecentSearchItem.LocalArtist -> SearchRow(
-                                            modifier = settleMod,
-                                            title = recent.name,
-                                            subtitle = "Artiste · Dans ta bibliothèque",
-                                            query = "",
-                                            accent = accent,
-                                            cover = { InitialCover(recent.name) },
-                                            trailing = chevron,
-                                            onClick = {
-                                                leaveWith(recent)
-                                                navController.navigate(AuraDestination.ArtistPattern.route(recent.artistId.toString()))
-                                            },
-                                        )
-                                        is RecentSearchItem.RemoteArtist -> SearchRow(
-                                            modifier = settleMod,
-                                            title = recent.name,
-                                            subtitle = "Artiste · En ligne",
-                                            query = "",
-                                            accent = accent,
-                                            cover = { InitialCover(recent.name) },
-                                            trailing = chevron,
-                                            onClick = {
-                                                leaveWith(recent)
-                                                navController.navigate(AuraDestination.RemoteArtistPattern.route(recent.sourceId, recent.name))
-                                            },
-                                        )
-                                        is RecentSearchItem.LocalAlbum -> SearchRow(
-                                            modifier = settleMod,
-                                            title = recent.title,
-                                            subtitle = if (recent.artist.isNotBlank()) "Album · ${recent.artist}" else "Album",
-                                            query = "",
-                                            accent = accent,
-                                            cover = { RowCover(recent.artworkUri?.let(android.net.Uri::parse), recent.albumId.toString()) },
-                                            trailing = chevron,
-                                            onClick = {
-                                                leaveWith(recent)
-                                                navController.navigate(AuraDestination.AlbumPattern.route(recent.albumId.toString()))
-                                            },
-                                            onLongClick = {
-                                                searchViewModel.resolveLocalAlbum(recent.albumId)?.let { album ->
-                                                    menu.show(LibraryContextTarget.AlbumTarget(album, tracksOf(album.id)))
-                                                }
-                                            },
-                                        )
-                                        is RecentSearchItem.RemoteAlbum -> SearchRow(
-                                            modifier = settleMod,
-                                            title = recent.title,
-                                            subtitle = if (recent.artist.isNotBlank()) "Album · ${recent.artist}" else "Album · En ligne",
-                                            query = "",
-                                            accent = accent,
-                                            cover = { RowCover(recent.thumbnailUrl?.let(android.net.Uri::parse), "ytmalbum:${recent.remoteId}") },
-                                            trailing = chevron,
-                                            onClick = {
-                                                leaveWith(recent)
-                                                navController.navigate(streamedAlbumRoute(recent.remoteId, online = true))
-                                            },
-                                            onLongClick = {
-                                                menu.show(LibraryContextTarget.RemoteAlbumTarget(recent.remoteId, recent.title, recent.artist, recent.thumbnailUrl))
-                                            },
-                                        )
+                                        is RecentSearchItem.LocalArtist -> {
+                                            val heroKey = "artist:${recent.artistId}"
+                                            val anchor = remember(heroKey) { HeroAnchor() }
+                                            SearchRow(
+                                                modifier = settleMod.heroAnchor(heroKey, anchor),
+                                                title = recent.name,
+                                                subtitle = "Artiste · Dans ta bibliothèque",
+                                                query = "",
+                                                accent = accent,
+                                                cover = { InitialCover(recent.name) },
+                                                trailing = chevron,
+                                                onClick = {
+                                                    openHeroDestination(
+                                                        item = recent,
+                                                        heroKey = heroKey,
+                                                        coverUri = null,
+                                                        cacheKey = null,
+                                                        coverAnchor = anchor,
+                                                        radiusPx = artistCornerPx,
+                                                        title = recent.name,
+                                                        subtitle = null,
+                                                        anyOfKind = false,
+                                                        route = AuraDestination.ArtistPattern.route(recent.artistId.toString()),
+                                                    )
+                                                },
+                                            )
+                                        }
+                                        is RecentSearchItem.RemoteArtist -> {
+                                            val heroKey = "artist:${recent.name}"
+                                            val anchor = remember(heroKey) { HeroAnchor() }
+                                            SearchRow(
+                                                modifier = settleMod.heroAnchor(heroKey, anchor),
+                                                title = recent.name,
+                                                subtitle = "Artiste · En ligne",
+                                                query = "",
+                                                accent = accent,
+                                                cover = { InitialCover(recent.name) },
+                                                trailing = chevron,
+                                                onClick = {
+                                                    openHeroDestination(
+                                                        item = recent,
+                                                        heroKey = heroKey,
+                                                        coverUri = null,
+                                                        cacheKey = null,
+                                                        coverAnchor = anchor,
+                                                        radiusPx = artistCornerPx,
+                                                        title = recent.name,
+                                                        subtitle = null,
+                                                        anyOfKind = true,
+                                                        route = AuraDestination.RemoteArtistPattern.route(recent.sourceId, recent.name),
+                                                    )
+                                                },
+                                            )
+                                        }
+                                        is RecentSearchItem.LocalAlbum -> {
+                                            val heroKey = "album:${recent.albumId}"
+                                            val anchor = remember(heroKey) { HeroAnchor() }
+                                            val coverUri = recent.artworkUri?.let(android.net.Uri::parse)
+                                            SearchRow(
+                                                modifier = settleMod.heroAnchor(heroKey, anchor),
+                                                title = recent.title,
+                                                subtitle = if (recent.artist.isNotBlank()) "Album · ${recent.artist}" else "Album",
+                                                query = "",
+                                                accent = accent,
+                                                cover = { RowCover(coverUri, recent.albumId.toString()) },
+                                                trailing = chevron,
+                                                onClick = {
+                                                    openHeroDestination(
+                                                        item = recent,
+                                                        heroKey = heroKey,
+                                                        coverUri = coverUri,
+                                                        cacheKey = recent.albumId.toString(),
+                                                        coverAnchor = anchor,
+                                                        radiusPx = albumCornerPx,
+                                                        title = recent.title,
+                                                        subtitle = recent.artist,
+                                                        anyOfKind = false,
+                                                        route = AuraDestination.AlbumPattern.route(recent.albumId.toString()),
+                                                    )
+                                                },
+                                                onLongClick = {
+                                                    searchViewModel.resolveLocalAlbum(recent.albumId)?.let { album ->
+                                                        menu.show(LibraryContextTarget.AlbumTarget(album, tracksOf(album.id)))
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        is RecentSearchItem.RemoteAlbum -> {
+                                            val heroKey = "album:${recent.remoteId}"
+                                            val anchor = remember(heroKey) { HeroAnchor() }
+                                            val coverUri = recent.thumbnailUrl?.let(android.net.Uri::parse)
+                                            SearchRow(
+                                                modifier = settleMod.heroAnchor(heroKey, anchor),
+                                                title = recent.title,
+                                                subtitle = if (recent.artist.isNotBlank()) "Album · ${recent.artist}" else "Album · En ligne",
+                                                query = "",
+                                                accent = accent,
+                                                cover = { RowCover(coverUri, "ytmalbum:${recent.remoteId}") },
+                                                trailing = chevron,
+                                                onClick = {
+                                                    openHeroDestination(
+                                                        item = recent,
+                                                        heroKey = heroKey,
+                                                        coverUri = coverUri,
+                                                        cacheKey = "ytmalbum:${recent.remoteId}",
+                                                        coverAnchor = anchor,
+                                                        radiusPx = albumCornerPx,
+                                                        title = recent.title,
+                                                        subtitle = recent.artist,
+                                                        anyOfKind = true,
+                                                        route = streamedAlbumRoute(recent.remoteId, online = true),
+                                                    )
+                                                },
+                                                onLongClick = {
+                                                    menu.show(LibraryContextTarget.RemoteAlbumTarget(recent.remoteId, recent.title, recent.artist, recent.thumbnailUrl))
+                                                },
+                                            )
+                                        }
                                         is RecentSearchItem.TrackEntry -> {
+                                            val isCurrent by remember(recent.id) {
+                                                androidx.compose.runtime.derivedStateOf { nowPlayingProvider().first == recent.id }
+                                            }
+                                            val isPlaying by remember(recent.id) {
+                                                androidx.compose.runtime.derivedStateOf {
+                                                    val np = nowPlayingProvider()
+                                                    np.first == recent.id && np.second
+                                                }
+                                            }
                                             val subtitle = buildString {
                                                 append("Titre")
                                                 if (recent.artist.isNotBlank()) append(" · ").append(recent.artist)
@@ -375,11 +511,20 @@ fun SearchPanel(
                                                 subtitle = subtitle,
                                                 query = "",
                                                 accent = accent,
-                                                cover = { RowCover(recent.artworkUri?.let(android.net.Uri::parse), recent.albumId.toString()) },
+                                                isCurrent = isCurrent,
+                                                cover = {
+                                                    RowCover(
+                                                        uri = recent.artworkUri?.let(android.net.Uri::parse),
+                                                        cacheKey = recent.albumId.toString(),
+                                                        isCurrent = isCurrent,
+                                                        isPlaying = isPlaying,
+                                                        accent = accent.value,
+                                                    )
+                                                },
                                                 trailing = chevron,
                                                 onClick = {
                                                     val track = searchViewModel.resolveTrack(recent)
-                                                    leaveWith(recent)
+                                                    openItem(recent)
                                                     playerViewModel.playQueue(listOf(track), 0)
                                                     navController.navigate(AuraDestination.NowPlaying.route)
                                                 },
@@ -492,24 +637,48 @@ fun SearchPanel(
                                 if (localArtists.isNotEmpty() || onlineArtists.isNotEmpty()) {
                                     item(key = "section_artists", contentType = "group_label") { GroupLabel("Artistes", Modifier.rise(0)) }
                                     itemsIndexed(localArtists, key = { _, a -> "artist_${a.id}" }, contentType = { _, _ -> "artist" }) { n, artist ->
+                                        val heroKey = "artist:${artist.id}"
+                                        val anchor = remember(heroKey) { HeroAnchor() }
                                         SearchRow(
-                                            modifier = Modifier.animateItem().rise(n),
+                                            modifier = Modifier.animateItem().rise(n).heroAnchor(heroKey, anchor),
                                             title = artist.name, subtitle = "Dans ta bibliothèque", query = query, accent = accent,
                                             cover = { InitialCover(artist.name) },
                                             onClick = {
-                                                leaveWith(RecentSearchItem.fromLocalArtist(artist))
-                                                navController.navigate(AuraDestination.ArtistPattern.route(artist.id.toString()))
+                                                openHeroDestination(
+                                                    item = RecentSearchItem.fromLocalArtist(artist),
+                                                    heroKey = heroKey,
+                                                    coverUri = null,
+                                                    cacheKey = null,
+                                                    coverAnchor = anchor,
+                                                    radiusPx = artistCornerPx,
+                                                    title = artist.name,
+                                                    subtitle = null,
+                                                    anyOfKind = false,
+                                                    route = AuraDestination.ArtistPattern.route(artist.id.toString()),
+                                                )
                                             },
                                         )
                                     }
                                     itemsIndexed(onlineArtists, key = { _, n -> "rs_artist_${online.sourceId}_$n" }, contentType = { _, _ -> "remote_artist" }) { n, name ->
+                                        val heroKey = "artist:$name"
+                                        val anchor = remember(heroKey) { HeroAnchor() }
                                         SearchRow(
-                                            modifier = Modifier.rise(localArtists.size + n),
+                                            modifier = Modifier.rise(localArtists.size + n).heroAnchor(heroKey, anchor),
                                             title = name, subtitle = "En ligne", query = query, accent = accent,
                                             cover = { InitialCover(name) },
                                             onClick = {
-                                                leaveWith(RecentSearchItem.fromRemoteArtist(online.sourceId, name))
-                                                navController.navigate(AuraDestination.RemoteArtistPattern.route(online.sourceId, name))
+                                                openHeroDestination(
+                                                    item = RecentSearchItem.fromRemoteArtist(online.sourceId, name),
+                                                    heroKey = heroKey,
+                                                    coverUri = null,
+                                                    cacheKey = null,
+                                                    coverAnchor = anchor,
+                                                    radiusPx = artistCornerPx,
+                                                    title = name,
+                                                    subtitle = null,
+                                                    anyOfKind = true,
+                                                    route = AuraDestination.RemoteArtistPattern.route(online.sourceId, name),
+                                                )
                                             },
                                         )
                                     }
@@ -517,25 +686,50 @@ fun SearchPanel(
                                 if (localAlbums.isNotEmpty() || onlineAlbums.isNotEmpty()) {
                                     item(key = "section_albums", contentType = "group_label") { GroupLabel("Albums", Modifier.rise(0)) }
                                     itemsIndexed(localAlbums, key = { _, a -> "album_${a.id}" }, contentType = { _, _ -> "album" }) { n, album ->
+                                        val heroKey = "album:${album.id}"
+                                        val anchor = remember(heroKey) { HeroAnchor() }
                                         SearchRow(
-                                            modifier = Modifier.animateItem().rise(n),
+                                            modifier = Modifier.animateItem().rise(n).heroAnchor(heroKey, anchor),
                                             title = album.title, subtitle = album.artist, query = query, accent = accent,
                                             cover = { RowCover(album.artworkUri, album.id.toString()) },
                                             onClick = {
-                                                leaveWith(RecentSearchItem.fromLocalAlbum(album))
-                                                navController.navigate(AuraDestination.AlbumPattern.route(album.id.toString()))
+                                                openHeroDestination(
+                                                    item = RecentSearchItem.fromLocalAlbum(album),
+                                                    heroKey = heroKey,
+                                                    coverUri = album.artworkUri,
+                                                    cacheKey = album.id.toString(),
+                                                    coverAnchor = anchor,
+                                                    radiusPx = albumCornerPx,
+                                                    title = album.title,
+                                                    subtitle = album.artist,
+                                                    anyOfKind = false,
+                                                    route = AuraDestination.AlbumPattern.route(album.id.toString()),
+                                                )
                                             },
                                             onLongClick = { menu.show(LibraryContextTarget.AlbumTarget(album, tracksOf(album.id))) },
                                         )
                                     }
                                     itemsIndexed(onlineAlbums, key = { _, a -> "rs_album_${a.id}" }, contentType = { _, _ -> "remote_album" }) { n, album: YtmAlbumRef ->
+                                        val heroKey = "album:${album.id}"
+                                        val anchor = remember(heroKey) { HeroAnchor() }
+                                        val coverUri = album.thumbnailUrl?.let(android.net.Uri::parse)
                                         SearchRow(
-                                            modifier = Modifier.rise(localAlbums.size + n),
+                                            modifier = Modifier.rise(localAlbums.size + n).heroAnchor(heroKey, anchor),
                                             title = album.title, subtitle = "${album.artist} · En ligne", query = query, accent = accent,
-                                            cover = { RowCover(album.thumbnailUrl?.let(android.net.Uri::parse), "ytmalbum:${album.id}") },
+                                            cover = { RowCover(coverUri, "ytmalbum:${album.id}") },
                                             onClick = {
-                                                leaveWith(RecentSearchItem.fromRemoteAlbum(album))
-                                                navController.navigate(streamedAlbumRoute(album.id, online = true))
+                                                openHeroDestination(
+                                                    item = RecentSearchItem.fromRemoteAlbum(album),
+                                                    heroKey = heroKey,
+                                                    coverUri = coverUri,
+                                                    cacheKey = "ytmalbum:${album.id}",
+                                                    coverAnchor = anchor,
+                                                    radiusPx = albumCornerPx,
+                                                    title = album.title,
+                                                    subtitle = album.artist,
+                                                    anyOfKind = true,
+                                                    route = streamedAlbumRoute(album.id, online = true),
+                                                )
                                             },
                                             onLongClick = {
                                                 menu.show(LibraryContextTarget.RemoteAlbumTarget(album.id, album.title, album.artist, album.thumbnailUrl))
@@ -546,12 +740,30 @@ fun SearchPanel(
                                 if (localTracks.isNotEmpty() || onlineSongs.isNotEmpty() || onlineLoading || onlineError) {
                                     item(key = "section_tracks", contentType = "group_label") { GroupLabel("Titres", Modifier.rise(0)) }
                                     itemsIndexed(localTracks, key = { _, t -> "track_${t.id}" }, contentType = { _, _ -> "track" }) { index, track ->
+                                        val isCurrent by remember(track.id) {
+                                            androidx.compose.runtime.derivedStateOf { nowPlayingProvider().first == track.id }
+                                        }
+                                        val isPlaying by remember(track.id) {
+                                            androidx.compose.runtime.derivedStateOf {
+                                                val np = nowPlayingProvider()
+                                                np.first == track.id && np.second
+                                            }
+                                        }
                                         SearchRow(
                                             modifier = Modifier.animateItem().rise(index),
                                             title = track.title, subtitle = track.artist, query = query, accent = accent,
-                                            cover = { RowCover(track.artworkUri, track.albumId.toString()) },
+                                            isCurrent = isCurrent,
+                                            cover = {
+                                                RowCover(
+                                                    uri = track.artworkUri,
+                                                    cacheKey = track.albumId.toString(),
+                                                    isCurrent = isCurrent,
+                                                    isPlaying = isPlaying,
+                                                    accent = accent.value,
+                                                )
+                                            },
                                             onClick = {
-                                                leaveWith(RecentSearchItem.fromTrack(track, "Bibliothèque"))
+                                                openItem(RecentSearchItem.fromTrack(track, "Bibliothèque"))
                                                 playerViewModel.playQueue(localTracks, index)
                                                 navController.navigate(AuraDestination.NowPlaying.route)
                                             },
@@ -564,14 +776,32 @@ fun SearchPanel(
                                     }
                                     itemsIndexed(onlineSongs, key = { _, track -> "rs_song_${track.id}" }, contentType = { _, _ -> "remote_song" }) { index, track ->
                                         val sourceLabel = sourceLabelOf(track, sources)
+                                        val isCurrent by remember(track.id) {
+                                            androidx.compose.runtime.derivedStateOf { nowPlayingProvider().first == track.id }
+                                        }
+                                        val isPlaying by remember(track.id) {
+                                            androidx.compose.runtime.derivedStateOf {
+                                                val np = nowPlayingProvider()
+                                                np.first == track.id && np.second
+                                            }
+                                        }
                                         SearchRow(
                                             modifier = Modifier.animateItem().rise(localTracks.size + index),
                                             title = track.title,
                                             subtitle = "${track.artist} · $sourceLabel",
                                             query = query, accent = accent,
-                                            cover = { RowCover(track.artworkUri, track.albumId.toString()) },
+                                            isCurrent = isCurrent,
+                                            cover = {
+                                                RowCover(
+                                                    uri = track.artworkUri,
+                                                    cacheKey = track.albumId.toString(),
+                                                    isCurrent = isCurrent,
+                                                    isPlaying = isPlaying,
+                                                    accent = accent.value,
+                                                )
+                                            },
                                             onClick = {
-                                                leaveWith(RecentSearchItem.fromTrack(track, sourceLabel))
+                                                openItem(RecentSearchItem.fromTrack(track, sourceLabel))
                                                 playerViewModel.playQueue(onlineSongs, index)
                                                 navController.navigate(AuraDestination.NowPlaying.route)
                                             },
@@ -614,7 +844,7 @@ fun SearchPanel(
                 SearchField(
                     query = query,
                     onQuery = { query = it; searchViewModel.setQuery(it) },
-                    onClose = onNavigate,
+                    onClose = onDismiss,
                     progressProvider = progressProvider,
                     timeline = timeline,
                     placeholder = placeholder,
@@ -662,6 +892,7 @@ private fun SearchRow(
     accent: androidx.compose.runtime.State<Color>,
     cover: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    isCurrent: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
@@ -680,7 +911,7 @@ private fun SearchRow(
     ) {
         Box(Modifier.size(u * 108f)) { cover() }
         Column(Modifier.weight(1f)) {
-            SearchRowTitle(title = title, query = query, accent = accent)
+            SearchRowTitle(title = title, query = query, accent = accent, isCurrent = isCurrent)
             Text(
                 text = subtitle, color = Color(0xFF8B8B95), fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold,
                 fontSize = designSp(32f), lineHeight = designSp(40f), maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -691,14 +922,25 @@ private fun SearchRow(
 }
 
 @Composable
-private fun SearchRowTitle(title: String, query: String, accent: androidx.compose.runtime.State<Color>) {
+private fun SearchRowTitle(
+    title: String,
+    query: String,
+    accent: androidx.compose.runtime.State<Color>,
+    isCurrent: Boolean = false,
+) {
     val q = query.trim()
     val hasMatch = q.isNotEmpty() && title.contains(q, ignoreCase = true)
     val matchColor = if (hasMatch) accent.value else Color.Unspecified
     val highlighted = remember(title, q, matchColor) { highlight(title, q, matchColor) }
     Text(
-        text = highlighted, color = Color.White, fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold,
-        fontSize = designSp(40f), lineHeight = designSp(48f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        text = highlighted,
+        color = if (isCurrent) lerp(accent.value, Color.White, 0.25f) else Color.White,
+        fontFamily = AuraFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = designSp(40f),
+        lineHeight = designSp(48f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -720,16 +962,34 @@ private fun highlight(text: String, query: String, accent: Color) = buildAnnotat
 
 /** A result's cover, in the shape of every cover of the app's lists (the library's rows): the same corners, albums and songs alike. */
 @Composable
-private fun RowCover(uri: android.net.Uri?, cacheKey: String) {
+private fun RowCover(
+    uri: android.net.Uri?,
+    cacheKey: String,
+    isCurrent: Boolean = false,
+    isPlaying: Boolean = false,
+    accent: Color = Color.White,
+) {
     val u = designUnit()
-    AlbumArt(
-        uri = uri,
-        contentDescription = null,
-        shape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover,
-        modifier = Modifier.fillMaxSize(),
-        targetSizeDp = u * 108f,
-        cacheKey = cacheKey,
-    )
+    val shape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
+    Box(Modifier.fillMaxSize().clip(shape)) {
+        AlbumArt(
+            uri = uri,
+            contentDescription = null,
+            shape = shape,
+            modifier = Modifier.fillMaxSize(),
+            targetSizeDp = u * 108f,
+            cacheKey = cacheKey,
+        )
+        if (isCurrent) {
+            PlayingCoverVeil(
+                color = accent,
+                isPlaying = isPlaying,
+                width = 24.dp,
+                height = 19.dp,
+                barWidth = 2.6.dp,
+            )
+        }
+    }
 }
 
 @Composable
