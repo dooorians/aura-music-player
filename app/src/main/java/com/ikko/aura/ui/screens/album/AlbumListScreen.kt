@@ -48,17 +48,6 @@ fun AlbumListScreen(
     com.ikko.aura.ui.components.MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
     GradientScreenScaffold {
         PageHeader(title = uiState.title)
-        // The favourite albums play from here, all of them: each album's songs in their order, the albums in the page's.
-        if (mode == "favorites" && uiState.albums.isNotEmpty()) {
-            val everything = { com.ikko.aura.viewmodel.favoritesQueue(uiState.albums, tracksOf, emptyList()) }
-            Box(Modifier.padding(horizontal = 12.dp)) {
-                com.ikko.aura.ui.components.ActionBar(
-                    online = false, onSource = {}, source = false,
-                    onShuffle = { everything().takeIf { it.isNotEmpty() }?.let { playerViewModel.playShuffled(it) } },
-                    onPlay = { everything().takeIf { it.isNotEmpty() }?.let { playerViewModel.playQueue(it, 0) } },
-                )
-            }
-        }
 
         if (uiState.albums.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

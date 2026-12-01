@@ -119,7 +119,12 @@ fun SettingsPageScreen(
 // ---------------------------------------------------------------------------------------------------------------------
 
 @Composable
-internal fun SettingsHeader(title: String, onBack: () -> Unit) {
+internal fun SettingsHeader(
+    title: String,
+    /** Drawn at the right of the title, centred on it (the Favoris pages' Aléatoire and Lecture). */
+    trailing: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
+    onBack: () -> Unit,
+) {
     val u = designUnit()
     val pageKey = rememberSettingsPageKey()
     val titleStyle = TextStyle(
@@ -130,10 +135,11 @@ internal fun SettingsHeader(title: String, onBack: () -> Unit) {
         letterSpacing = designSp(84f * -0.03f),
     )
     val titleInk = com.ikko.aura.ui.theme.rememberListInk().title
-    Box(
+    androidx.compose.foundation.layout.Row(
         Modifier
             .fillMaxWidth()
             .padding(top = u * 112f, start = u * 40f, end = u * 40f, bottom = u * 24f),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
         Text(
             title,
@@ -144,6 +150,7 @@ internal fun SettingsHeader(title: String, onBack: () -> Unit) {
                 .heroRipple(pageKey = pageKey)
                 .settingsPageTitle(title, titleStyle, titleInk),
         )
+        trailing?.invoke(this)
     }
 }
 
@@ -153,7 +160,7 @@ private fun PageScaffold(title: String, onBack: () -> Unit, content: @Composable
     val rise = remember { SettingsRise() }
     androidx.compose.runtime.CompositionLocalProvider(LocalSettingsRise provides rise) {
         Column(Modifier.fillMaxSize().settingsPageBody().verticalScroll(rememberScrollState())) {
-            SettingsHeader(title, onBack)
+            SettingsHeader(title, onBack = onBack)
             content()
             Spacer(Modifier.height(LocalPlayerPillHeight.current + u * 60f))
         }

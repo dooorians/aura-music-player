@@ -114,7 +114,7 @@ object HomeWidgetResolver {
                 albums = data.favoriteAlbums,
                 data = data,
                 countNoun = "album" to "albums",
-                openRoute = AuraDestination.AlbumListPattern.route("favorites"),
+                openRoute = AuraDestination.LibraryPagePattern.route("favorite_albums"),
                 emptyHint = "Marque un album favori (★) pour le retrouver ici",
                 hue = hue,
                 carousel = true,

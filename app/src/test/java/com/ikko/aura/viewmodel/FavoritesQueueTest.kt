@@ -32,4 +32,18 @@ class FavoritesQueueTest {
         val q = favoritesQueue(listOf(album(7), album(2)), { songs[it].orEmpty() }, emptyList())
         assertEquals(listOf("b1", "b2"), q.map { it.id })
     }
+
+    private fun numbered(id: String, albumId: Long, disc: Int, no: Int) = track(id, albumId).copy(discNumber = disc, trackNumber = no)
+
+    @Test fun knownButNotKeptSongsPlayTheirAlbum() {
+        val device = listOf(numbered("d2", 1, 1, 2), numbered("d1", 1, 1, 1))
+        val known = listOf(numbered("k2", 5, 1, 2), numbered("k1", 5, 1, 1), numbered("d1", 1, 1, 1))
+        val songs = albumSongsOf(device, known, setOf(1L, 5L))
+        assertEquals(listOf("d1", "d2"), songs[1L].orEmpty().map { it.id })
+        assertEquals(listOf("k1", "k2"), songs[5L].orEmpty().map { it.id })
+        val q = favoritesQueue(listOf(album(5)), { songs[it].orEmpty() }, emptyList())
+        assertEquals(listOf("k1", "k2"), q.map { it.id })
+    }
+
+    @Test fun onlyTheAsked() = assertEquals(setOf(1L), albumSongsOf(listOf(track("a", 1), track("b", 2)), emptyList(), setOf(1L)).keys)
 }

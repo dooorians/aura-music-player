@@ -87,6 +87,7 @@ fun LibraryPageScreen(navController: NavHostController, playerViewModel: PlayerV
     when {
         page == "recent" -> RecentPage(navController, playerViewModel)
         page == "favorites" -> FavoritesPage(navController, playerViewModel)
+        page == "favorite_albums" -> FavoriteAlbumsPage(navController, playerViewModel)
         page == "genres" -> GenresPage(navController, playerViewModel)
         page.startsWith("genre:") -> GenrePage(page.removePrefix("genre:"), navController, playerViewModel)
         else -> LaunchedEffect(Unit) { navController.popBackStack() }

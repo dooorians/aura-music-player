@@ -54,10 +54,7 @@ class AlbumListViewModel @Inject constructor(
         val albumsById = (albums + com.ikko.aura.source.ytm.YtmLibrary.albumsOf(known)).associateBy { it.id }
         when (mode) {
             // As Home's row has it: a starred streamed album is a favourite like any other.
-            "favorites" -> AlbumListUiState(
-                "Albums favoris",
-                favoriteAlbumsOf(albums, known, kept, favoriteIds),
-            )
+            "favorites" -> AlbumListUiState("Albums favoris", favoriteAlbumsOf(albums, known, kept, favoriteIds))
             "top" -> {
                 val countById = plays.associate { it.albumId to it.playCount }
                 AlbumListUiState(

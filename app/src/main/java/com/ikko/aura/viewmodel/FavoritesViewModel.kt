@@ -24,6 +24,8 @@ data class FavoritesUiState(
     val albums: List<Album> = emptyList(),
     val favoriteTracks: List<Track> = emptyList(),
     val favoritesPlaylistId: Long? = null,
+    /** The songs of each favourite album, streamed ones included, to play them all. */
+    val albumSongs: Map<Long, List<Track>> = emptyMap(),
     val loaded: Boolean = false,
 )
 
@@ -50,8 +52,10 @@ class FavoritesViewModel @Inject constructor(
         @Suppress("UNCHECKED_CAST") val kept = values[4] as List<Track>
         @Suppress("UNCHECKED_CAST") val playlists = values[5] as List<PlaylistSummary>
         val favorites = playlists.firstOrNull { it.isFavorites }
+        val favoriteAlbums = favoriteAlbumsOf(albums, known, kept, favoriteIds)
         FavoritesUiState(
-            albums = favoriteAlbumsOf(albums, known, kept, favoriteIds),
+            albums = favoriteAlbums,
+            albumSongs = albumSongsOf(tracks, known, favoriteAlbums.mapTo(HashSet()) { it.id }),
             // As Home's "Tes préférés" resolves them: the device's songs, then the kept streams, then the streams Wisp knows.
             favoriteTracks = favorites?.trackIds.orEmpty().let { ids ->
                 if (ids.isEmpty()) emptyList()
