@@ -107,21 +107,15 @@ internal fun FavoritesPage(
                     contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + u * 60f),
                 ) {
                     item(key = "favorites_header", contentType = "header") {
-                        SettingsHeader(
-                            "Favoris", onBack = {},
-                            trailing = if (albums.isNotEmpty() || songs.isNotEmpty()) {
-                                { PlayButtons(everything, playerViewModel) }
-                            } else null,
-                        )
                         val count = remember(albums.size, songs.size) { favoritesCount(albums.size, songs.size) }
-                        if (count != null || empty) {
-                            Text(
-                                text = if (empty) "Aucun favori pour l'instant" else count!!,
-                                color = ink.secondary, fontFamily = AuraFontFamily, fontWeight = FontWeight.Medium, fontSize = designSp(36f),
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = u * 40f).padding(bottom = u * 16f).heroRise(0, rows = true),
-                            )
-                        }
+                        SettingsHeader(
+                            "Favoris",
+                            subtitle = if (empty) "Aucun favori pour l'instant" else count,
+                            trailing = if (albums.isNotEmpty() || songs.isNotEmpty()) {
+                                { height -> PlayButtons(everything, playerViewModel, height) }
+                            } else null,
+                            onBack = {},
+                        )
                     }
                     if (albums.isNotEmpty()) {
                         item(key = "favorites_albums_title", contentType = "section_title") {
@@ -237,7 +231,7 @@ internal fun FavoriteAlbumsPage(
                             SettingsHeader(
                                 "Albums favoris", onBack = {},
                                 trailing = if (albums.isNotEmpty()) {
-                                    { PlayButtons(everything, playerViewModel) }
+                                    { height -> PlayButtons(everything, playerViewModel, height) }
                                 } else null,
                             )
                         }
@@ -268,11 +262,13 @@ internal fun FavoriteAlbumsPage(
     }
 }
 
-/** Aléatoire and Lecture, at the right of a page's title and centred on it: [queue] is worked out at the touch. */
+/** Aléatoire and Lecture, at the right of a page's title and centred on it, [heightU] tall at most: [queue] is worked out at the touch. */
 @Composable
-private fun RowScope.PlayButtons(queue: () -> List<Track>, playerViewModel: PlayerViewModel) {
+private fun RowScope.PlayButtons(queue: () -> List<Track>, playerViewModel: PlayerViewModel, heightU: Float) {
     com.ikko.aura.ui.components.ActionBar(
         online = false, onSource = {}, source = false, divider = false,
+        // Never taller than the title beside them: the play button, the tallest, takes its height at most.
+        buttonScale = (heightU / com.ikko.aura.ui.components.ACTION_PLAY_U).coerceAtMost(1f),
         onShuffle = { queue().takeIf { it.isNotEmpty() }?.let { playerViewModel.playShuffled(it) } },
         onPlay = { queue().takeIf { it.isNotEmpty() }?.let { playerViewModel.playQueue(it, 0) } },
         modifier = Modifier.weight(1f).heroRise(0, rows = true),

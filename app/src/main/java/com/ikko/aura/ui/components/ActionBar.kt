@@ -43,10 +43,15 @@ import com.ikko.aura.ui.screens.album.rememberAlbumButtonColors
 
 // Round buttons of 120 units (about 46 dp on a phone): the 94 of the other headers were hard to hit.
 private const val BUTTON_U = 120f
-private const val PLAY_U = 150f
+/** The play button's size, in design units: the tallest of the bar. */
+internal const val ACTION_PLAY_U = 150f
+private const val PLAY_U = ACTION_PLAY_U
 
 /** How much the bar's buttons are drawn at: a bar that carries one more button (the download's plus) draws them a little smaller so that the play button is not squeezed out. */
 private val LocalButtonScale = androidx.compose.runtime.compositionLocalOf { 1f }
+
+/** How much the glyphs inside the buttons are drawn at: 1 but on a bar given its own [ActionBar] buttonScale, where they shrink with the buttons. */
+private val LocalGlyphScale = androidx.compose.runtime.compositionLocalOf { 1f }
 
 /**
  * The action bar of an album or an artist: the source switch (online / on the device), then the round buttons (favourite, add to a
@@ -87,12 +92,18 @@ fun ActionBar(
      * its buttons were drawn at full size then shrank when the page was in: this says so from the first frame.
      */
     compact: Boolean = download != null,
+    /**
+     * The buttons' size, glyphs included, fixed by the page: beside a title they are never taller than it (the Favoris pages). Null for
+     * the bars of the albums, artists and playlists, which keep their own size.
+     */
+    buttonScale: Float? = null,
 ) {
     val colors = rememberAlbumButtonColors()
     val u = designUnit()
     // The buttons' size follows the same 220 ms as the switch that turns into the check: the download button leaves and they grow back
     // together, instead of jumping 10 % as the check lands. A bar that opens already one or the other starts at its size (no movement).
-    val buttonScale by androidx.compose.animation.core.animateFloatAsState(
+    val fixedScale = buttonScale
+    val animatedScale by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (compact) 0.9f else 1f,
         animationSpec = androidx.compose.animation.core.tween(220),
         label = "button-scale",
@@ -102,7 +113,7 @@ fun ActionBar(
     val kept = remember { arrayOfNulls<@Composable () -> Unit>(1) }
     if (download != null) kept[0] = download
     val lastDownload = kept[0]
-    androidx.compose.runtime.CompositionLocalProvider(LocalButtonScale provides buttonScale) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalButtonScale provides (fixedScale ?: animatedScale), LocalGlyphScale provides (fixedScale ?: 1f)) {
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -141,7 +152,7 @@ fun ActionBar(
             ) { lastDownload?.invoke() }
             Box(Modifier.weight(1f))
             if (playback) GlassCircle(onShuffle) {
-                Icon(CupertinoIcons.Shuffle, contentDescription = "Aléatoire", tint = colors.secondaryContent, modifier = Modifier.size(u * 52f))
+                Icon(CupertinoIcons.Shuffle, contentDescription = "Aléatoire", tint = colors.secondaryContent, modifier = Modifier.size(u * 52f * LocalGlyphScale.current))
             }
             if (playback) Box(
                 modifier = Modifier
@@ -155,7 +166,7 @@ fun ActionBar(
                     CupertinoIcons.Play,
                     contentDescription = "Lire",
                     tint = colors.primaryInk,
-                    modifier = Modifier.size(u * 62f).graphicsLayer { translationX = (u * 4f).toPx() },
+                    modifier = Modifier.size(u * 62f * LocalGlyphScale.current).graphicsLayer { translationX = (u * 4f).toPx() },
                 )
             }
         }

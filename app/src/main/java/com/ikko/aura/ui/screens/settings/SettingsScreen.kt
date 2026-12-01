@@ -64,6 +64,7 @@ import com.ikko.aura.ui.components.ProfileAvatar
 import com.ikko.aura.ui.components.auraMenuSurface
 import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.heroRipple
+import com.ikko.aura.ui.components.heroRise
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.components.glassSurface
 import com.ikko.aura.ui.theme.AuraColors
@@ -118,11 +119,22 @@ fun SettingsPageScreen(
 
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** The header's lines, in design units: the title's, and the subtitle's under it. */
+private const val TITLE_LINE_U = 96f
+private const val SUBTITLE_SIZE_U = 36f
+private const val SUBTITLE_LINE_U = 44f
+private const val SUBTITLE_GAP_U = 4f
+
 @Composable
 internal fun SettingsHeader(
     title: String,
-    /** Drawn at the right of the title, centred on it (the Favoris pages' Aléatoire and Lecture). */
-    trailing: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null,
+    /** A line under the title, close to it (« 5 albums · 8 titres »). */
+    subtitle: String? = null,
+    /**
+     * Drawn at the right of the title and its subtitle, centred on both (the Favoris pages' Aléatoire and Lecture). It is handed the
+     * height of the two, in design units: what it draws is never taller.
+     */
+    trailing: (@Composable androidx.compose.foundation.layout.RowScope.(blockHeightU: Float) -> Unit)? = null,
     onBack: () -> Unit,
 ) {
     val u = designUnit()
@@ -131,7 +143,7 @@ internal fun SettingsHeader(
         fontFamily = AuraFontFamily,
         fontWeight = FontWeight.ExtraBold,
         fontSize = designSp(84f),
-        lineHeight = designSp(96f),
+        lineHeight = designSp(TITLE_LINE_U),
         letterSpacing = designSp(84f * -0.03f),
     )
     val titleInk = com.ikko.aura.ui.theme.rememberListInk().title
@@ -141,16 +153,27 @@ internal fun SettingsHeader(
             .padding(top = u * 112f, start = u * 40f, end = u * 40f, bottom = u * 24f),
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
     ) {
-        Text(
-            title,
-            // Same ink as Home section titles ("Pour toi") and Library folders (ListInk.title).
-            color = titleInk,
-            style = titleStyle,
-            modifier = Modifier
-                .heroRipple(pageKey = pageKey)
-                .settingsPageTitle(title, titleStyle, titleInk),
-        )
-        trailing?.invoke(this)
+        androidx.compose.foundation.layout.Column {
+            Text(
+                title,
+                // Same ink as Home section titles ("Pour toi") and Library folders (ListInk.title).
+                color = titleInk,
+                style = titleStyle,
+                modifier = Modifier
+                    .heroRipple(pageKey = pageKey)
+                    .settingsPageTitle(title, titleStyle, titleInk),
+            )
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    color = com.ikko.aura.ui.theme.rememberListInk().secondary,
+                    fontFamily = AuraFontFamily, fontWeight = FontWeight.Medium,
+                    fontSize = designSp(SUBTITLE_SIZE_U), lineHeight = designSp(SUBTITLE_LINE_U), maxLines = 1,
+                    modifier = Modifier.padding(top = u * SUBTITLE_GAP_U).heroRise(0, rows = true),
+                )
+            }
+        }
+        trailing?.invoke(this, TITLE_LINE_U + if (subtitle != null) SUBTITLE_GAP_U + SUBTITLE_LINE_U else 0f)
     }
 }
 
