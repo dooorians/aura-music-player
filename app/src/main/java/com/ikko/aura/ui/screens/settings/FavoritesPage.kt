@@ -228,8 +228,12 @@ internal fun FavoriteAlbumsPage(
                 ) {
                     item(key = "favorite_albums_header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                         Box(Modifier.takeBackPadding(u * 40f)) {
+                            // « 5 albums · 47 titres »: the songs Lecture plays. It gives the title its second line, and the buttons their height.
+                            val count = remember(albums, albumSongs) {
+                                favoritesCount(albums.size, albums.sumOf { albumSongs[it.id]?.size ?: 0 })
+                            }
                             SettingsHeader(
-                                "Albums favoris", onBack = {},
+                                "Albums favoris", subtitle = count, onBack = {},
                                 trailing = if (albums.isNotEmpty()) {
                                     { height -> PlayButtons(everything, playerViewModel, height) }
                                 } else null,
