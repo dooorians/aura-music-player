@@ -1042,8 +1042,19 @@ internal fun LibraryListRow(
         Modifier
             .fillMaxWidth()
             .height(u * 138f)
-            .pressScale(0.965f)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .pressScale(
+                pressedScale = 0.965f,
+                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
+                highlightOutset = if (compact) 6.dp else 8.dp,
+                highlightInsetY = 2.dp,
+            )
+            .combinedClickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
     ) {
         Row(
             Modifier.fillMaxSize(),
@@ -1433,8 +1444,17 @@ private fun ArtistList(
                             .heroRise(index / columns, rows = true)
                             .height(u * 132f)
                             .heroRipple(heroKey, pageKey = LocalLibraryPageKey.current)
-                            .pressScale(0.97f)
-                            .clickable {
+                            .pressScale(
+                                pressedScale = 0.965f,
+                                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                                highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
+                                highlightOutset = if (columns > 1) 6.dp else 8.dp,
+                                highlightInsetY = 2.dp,
+                            )
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                            ) {
                                 if (hero.begin(
                                     key = heroKey,
                                     uri = null,

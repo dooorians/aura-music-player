@@ -290,7 +290,7 @@ fun SearchPanel(
                 scope = scope,
                 onScope = { scope = it },
                 backdrop = meshGround,
-                modifier = Modifier.fillMaxWidth().padding(bottom = u * 24f).settle(timeline, 0),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = u * 24f).settle(timeline, 0),
             )
         }
         Box(modifier = modifier.fillMaxSize()) {
@@ -301,7 +301,7 @@ fun SearchPanel(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = u * 40f, end = u * 40f),
+                    .padding(horizontal = u * 40f - 8.dp),
             ) {
 
                 val localHas = showLocal && uiState.hasResults
@@ -355,7 +355,7 @@ fun SearchPanel(
                             ) {
                                 scopeSwitch()
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(top = u * 8f, bottom = u * 12f).settle(timeline, 2),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = u * 8f, bottom = u * 12f).settle(timeline, 2),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
@@ -536,7 +536,17 @@ fun SearchPanel(
                                                 .fillMaxWidth()
                                                 .height(u * 114f)
                                                 .then(settleMod)
-                                                .clickable { query = recent.query; searchViewModel.setQuery(recent.query) },
+                                                .pressScale(
+                                                    pressedScale = 0.965f,
+                                                    highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                                                    highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
+                                                    highlightInsetY = 2.dp,
+                                                )
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                ) { query = recent.query; searchViewModel.setQuery(recent.query) }
+                                                .padding(horizontal = 8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(u * 28f),
                                         ) {
@@ -898,14 +908,22 @@ private fun SearchRow(
     onClick: () -> Unit,
 ) {
     val u = designUnit()
+    val interaction = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(u * 124f)
+            .pressScale(
+                pressedScale = 0.965f,
+                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
+                highlightInsetY = 2.dp,
+            )
             .then(
-                if (onLongClick == null) Modifier.clickable(onClick = onClick)
-                else Modifier.combinedClickableCompat(onClick, onLongClick),
-            ),
+                if (onLongClick == null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                else Modifier.combinedClickableCompat(interaction, onClick, onLongClick),
+            )
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(u * 26f),
     ) {
@@ -945,8 +963,16 @@ private fun SearchRowTitle(
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun Modifier.combinedClickableCompat(onClick: () -> Unit, onLongClick: () -> Unit): Modifier =
-    this.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+private fun Modifier.combinedClickableCompat(
+    interactionSource: MutableInteractionSource,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+): Modifier = this.combinedClickable(
+    interactionSource = interactionSource,
+    indication = null,
+    onClick = onClick,
+    onLongClick = onLongClick,
+)
 
 private fun highlight(text: String, query: String, accent: Color) = buildAnnotatedString {
     val q = query.trim()
@@ -1191,7 +1217,7 @@ private fun GroupLabel(text: String, modifier: Modifier = Modifier) {
         fontWeight = FontWeight.Bold,
         fontSize = designSp(32f),
         lineHeight = designSp(40f),
-        modifier = modifier.padding(vertical = 8.dp).padding(top = 8.dp),
+        modifier = modifier.padding(horizontal = 8.dp, vertical = 8.dp).padding(top = 8.dp),
     )
 }
 
@@ -1201,7 +1227,7 @@ private fun YtmNote(text: String) {
         text = text,
         style = MaterialTheme.typography.bodyMedium,
         color = AuraColors.TextSecondary,
-        modifier = Modifier.padding(vertical = 10.dp),
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
     )
 }
 

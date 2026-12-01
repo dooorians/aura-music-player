@@ -426,10 +426,20 @@ private fun NowPlayingQueueCard(
     val cleanTitle = remember(track.title) { TrackCredits.cleanTitle(track.title) }
     Row(
         modifier = modifier
+            .pressScale(
+                pressedScale = 0.965f,
+                highlightAlpha = 0.08f,
+                highlightRadius = 20.dp,
+            )
             .clip(NOW_PLAYING_CARD_SHAPE)
             .background(Color.White.copy(alpha = 0.085f))
             .border(width = 0.75.dp, color = Color.White.copy(alpha = 0.10f), shape = NOW_PLAYING_CARD_SHAPE)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .padding(horizontal = QUEUE_ROW_INSET, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -488,9 +498,19 @@ private fun QueueTrackRow(
     val cleanTitle = remember(track.title) { TrackCredits.cleanTitle(track.title) }
     Row(
         modifier = modifier
-            .pressScale(0.97f)
+            .pressScale(
+                pressedScale = 0.965f,
+                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
+                highlightInsetY = 1.dp,
+            )
             .clip(ROW_SHAPE)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .heightIn(min = 58.dp)
             .padding(start = QUEUE_ROW_INSET, end = if (trailingContent != null) 4.dp else QUEUE_ROW_INSET, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,

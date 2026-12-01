@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -197,7 +198,23 @@ private fun GenresPage(navController: NavHostController, playerViewModel: Player
 private fun GenreRow(name: String, count: Int, onClick: () -> Unit) {
     val u = designUnit()
     val ink = rememberListInk()
-    Box(Modifier.fillMaxWidth().height(u * 138f).pressScale(0.98f).combinedClickable(onClick = onClick)) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(u * 138f)
+            .pressScale(
+                pressedScale = 0.965f,
+                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
+                highlightOutset = 8.dp,
+                highlightInsetY = 2.dp,
+            )
+            .combinedClickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+    ) {
         Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(u * 28f)) {
             Text(
                 name, color = ink.title, fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,

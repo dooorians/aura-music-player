@@ -216,11 +216,20 @@ internal fun LibraryRoot(
                         .fillMaxWidth()
                         .then(if (shared) Modifier.weight(1f) else Modifier.height(u * LIBRARY_ROW_HEIGHT))
                         // Each row steps back and clears from the touched one (the nearer first), and comes back from it.
-                        .pressScale(0.965f)
+                        .pressScale(
+                            pressedScale = 0.965f,
+                            highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                            highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
+                            highlightOutset = (-4).dp,
+                            highlightInsetY = 3.dp,
+                        )
                         .heroRipple()
                         .heroAnchor(libraryTripKey(filter), rowAnchor)
                         .onGloballyPositioned { bounds[0] = it.boundsInRoot(); rowBounds[filter] = bounds[0] }
-                        .clickable { onOpen(filter, bounds[0]) },
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                        ) { onOpen(filter, bounds[0]) },
                 ) {
                     Row(
                         // In from the page's margin as far as the search bar's content is, on both sides.

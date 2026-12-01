@@ -136,7 +136,7 @@ private val PLAY_HEIGHT = 40.dp
 
 /** The play capsule's width: about three round buttons' worth. */
 private val PLAY_WIDTH = 144.dp
-private val ROW_RADIUS = 20.dp
+private val ROW_RADIUS = 16.dp
 
 /** How far the playing row's highlight reaches past the page's margin on each side. */
 private val HIGHLIGHT_OUTSET = 8.dp
@@ -1070,10 +1070,15 @@ internal fun AlbumTrackRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .pressScale(0.965f)
             // The row (its press mark and the playing row's highlight) reaches HIGHLIGHT_OUTSET past the page's margin on each
-            // side, with rounded corners; its content sits back on the margin, on the cover's and the buttons' line.
+            // side, with the mini-player's 16 dp corners; its content sits back on the margin, on the cover's and the buttons' line.
             .padding(horizontal = com.ikko.aura.ui.components.designUnit() * 40f - HIGHLIGHT_OUTSET)
+            .pressScale(
+                pressedScale = 0.965f,
+                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                highlightRadius = ROW_RADIUS,
+                highlightInsetY = 2.dp,
+            )
             .clip(RoundedCornerShape(ROW_RADIUS))
             .then(
                 if (isCurrent) Modifier.drawWithCache {
@@ -1082,7 +1087,12 @@ internal fun AlbumTrackRow(
                     Modifier
                 },
             )
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             // As tall as a row of an external album, whose download button (32 dp) sets its height: local rows match it.
             .heightIn(min = com.ikko.aura.ui.components.designUnit() * (if (leading != null) 170f else 140f))
             .padding(horizontal = HIGHLIGHT_OUTSET + inset),

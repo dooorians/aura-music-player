@@ -42,7 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ikko.aura.data.model.Track
 
-private val ROW_PRESS_SHAPE = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)
+private val ROW_PRESS_SHAPE = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
 
 // The "F" design's row: 170 px high, a 130 px cover with 32 px corners, 30 px to the text (design px, see designUnit()).
 private val ROW_TITLE = androidx.compose.ui.text.TextStyle(
@@ -80,18 +80,23 @@ fun TrackListItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .pressScale(0.965f)
-            // The press highlight is cut to a rounded shape: uncut, it is the row's own rectangle, a dark
-            // square with sharp corners behind two rounded thumbnails.
+            .pressScale(
+                pressedScale = 0.965f,
+                highlightAlpha = LIST_ROW_PRESS_ALPHA,
+                highlightRadius = LIST_ROW_PRESS_RADIUS,
+                highlightInsetY = 2.dp,
+            )
+            // The press highlight is cut to the mini-player's 16 dp rounded shape.
             .clip(ROW_PRESS_SHAPE)
             // combinedClickable only where a long press is actually handled: it makes every tap
             // wait out the long-press timeout before it reports, and a row with no menu behind it
             // has no reason to pay that.
             .let { base ->
+                val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 if (onLongClick == null) {
-                    base.clickable(onClick = onClick)
+                    base.clickable(interactionSource = interaction, indication = null, onClick = onClick)
                 } else {
-                    base.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                    base.combinedClickable(interactionSource = interaction, indication = null, onClick = onClick, onLongClick = onLongClick)
                 }
             }
             .heightIn(min = u * (if (compact) 112f else 170f))

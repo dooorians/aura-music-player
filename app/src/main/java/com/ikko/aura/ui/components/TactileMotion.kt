@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -58,12 +59,19 @@ import kotlin.math.hypot
 private const val PRESS_DELAY_MS = 100L
 private const val QUICK_TAP_HOLD_MS = 120L
 
-private val PRESS_SPRING = spring<Float>(dampingRatio = 0.90f, stiffness = 1400f, visibilityThreshold = 0.001f)
-private val TAP_DIP_TWEEN = tween<Float>(durationMillis = 55, easing = FastOutSlowInEasing)
-private val RELEASE_SPRING = spring<Float>(dampingRatio = 0.62f, stiffness = 680f, visibilityThreshold = 0.001f)
+/** Matches the mini-player pill's 16 dp corner radius so list row press highlights share the same language. */
+internal val LIST_ROW_PRESS_RADIUS: Dp = 16.dp
+internal const val LIST_ROW_PRESS_ALPHA: Float = 0.10f
+
+// Matches WispJelly's expressive spring on the mini-player (dampingRatio = 0.50, response = 0.45s -> stiffness ≈ 195):
+// rows sink smoothly into depth on press and rebound with the same liquid elastic overshoot on release.
+private val PRESS_SPRING = spring<Float>(dampingRatio = 0.56f, stiffness = 280f, visibilityThreshold = 0.0005f)
+private val TAP_DIP_TWEEN = tween<Float>(durationMillis = 85, easing = FastOutSlowInEasing)
+private val RELEASE_SPRING = spring<Float>(dampingRatio = 0.50f, stiffness = 195f, visibilityThreshold = 0.0005f)
 private val REDUCED_MOTION_TWEEN = tween<Float>(55)
-private val GLOW_IN_TWEEN = tween<Float>(40, easing = FastOutSlowInEasing)
-private val GLOW_OUT_TWEEN = tween<Float>(180, easing = FastOutSlowInEasing)
+private val GLOW_IN_TWEEN = tween<Float>(75, easing = FastOutSlowInEasing)
+private val GLOW_OUT_TWEEN = tween<Float>(300, easing = FastOutSlowInEasing)
+private const val JELLY_BACKDROP_FREEZE_MS = 450L
 
 internal fun pressScaleTargetDown(pressedScale: Float, reduceMotion: Boolean): Float =
     if (reduceMotion) 0.985f else pressedScale
@@ -116,7 +124,7 @@ fun Modifier.pressScale(
     pressedScale: Float = 0.96f,
     enabled: Boolean = true,
     highlightAlpha: Float = 0f,
-    highlightRadius: Dp = 18.dp,
+    highlightRadius: Dp = LIST_ROW_PRESS_RADIUS,
     highlightOutset: Dp = 0.dp,
     highlightInsetY: Dp = 0.dp,
 ): Modifier = if (!enabled) {
@@ -331,7 +339,7 @@ internal class PressScaleNode(
                     return@awaitEachGesture
                 }
                 if (liftedCleanly) {
-                    PillBackdropFreeze.freezeFor(260L)
+                    PillBackdropFreeze.freezeFor(JELLY_BACKDROP_FREEZE_MS)
                     runQuickTapBounce()
                     return@awaitEachGesture
                 }
@@ -345,7 +353,7 @@ internal class PressScaleNode(
                         if (event.changes.size > 1) break
                         if (!change.pressed) {
                             if (!isPressTapCanceledByDrag(hypot(dx, dy), slop)) {
-                                PillBackdropFreeze.freezeFor(260L)
+                                PillBackdropFreeze.freezeFor(JELLY_BACKDROP_FREEZE_MS)
                                 runQuickTapBounce()
                             }
                             break
@@ -366,7 +374,7 @@ internal class PressScaleNode(
                 }
 
                 // Stationary hold (>100ms, <35% touchSlop): genuine press-and-hold, dip smoothly.
-                PillBackdropFreeze.freezeFor(260L)
+                PillBackdropFreeze.freezeFor(JELLY_BACKDROP_FREEZE_MS)
                 animatePressed(true)
                 var liftedCleanlyAfterHold = false
                 try {
@@ -394,9 +402,10 @@ internal class PressScaleNode(
                 } finally {
                     val targetDown = pressScaleTargetDown(pressedScale, reduceMotion())
                     if (shouldFinishTapBounceOnRelease(liftedCleanlyAfterHold, currentScale, targetDown)) {
-                        PillBackdropFreeze.freezeFor(260L)
+                        PillBackdropFreeze.freezeFor(JELLY_BACKDROP_FREEZE_MS)
                         runQuickTapBounce()
                     } else {
+                        PillBackdropFreeze.freezeFor(JELLY_BACKDROP_FREEZE_MS)
                         animatePressed(false)
                     }
                 }
@@ -428,18 +437,24 @@ internal class PressScaleNode(
         if (g != null && highlightAlpha > 0f) {
             val a = g.value
             if (a > 0.001f) {
+                val s = scaleAnim?.value ?: 1f
                 val radiusPx = highlightRadius.toPx()
                 val outsetPx = highlightOutset.toPx()
                 val insetYPx = highlightInsetY.toPx()
-                drawRoundRect(
-                    color = Color.White.copy(alpha = a),
-                    topLeft = Offset(-outsetPx, insetYPx),
-                    size = Size(
-                        size.width + outsetPx * 2f,
-                        (size.height - insetYPx * 2f).coerceAtLeast(0f),
-                    ),
-                    cornerRadius = CornerRadius(radiusPx, radiusPx),
-                )
+                val rectW = size.width + outsetPx * 2f
+                val rectH = (size.height - insetYPx * 2f).coerceAtLeast(0f)
+                withTransform({
+                    if (s != 1f) {
+                        scale(scaleX = s, scaleY = s, pivot = Offset(size.width * 0.5f, size.height * 0.5f))
+                    }
+                }) {
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = a),
+                        topLeft = Offset(-outsetPx, insetYPx),
+                        size = Size(rectW, rectH),
+                        cornerRadius = CornerRadius(radiusPx, radiusPx),
+                    )
+                }
             }
         }
         drawContent()

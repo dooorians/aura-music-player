@@ -160,9 +160,19 @@ internal fun SettingsRow(
             // first. No key: no cover or title travels from the touched row, so it must not wait for one to land on the way back.
             .heroRipple(pageKey = pageKey)
             .then(if (tripKey != null) Modifier.heroAnchor(tripKey, rowAnchor) else Modifier)
-            .pressScale(0.98f, enabled = onClick != null)
+            .pressScale(
+                pressedScale = 0.975f,
+                enabled = onClick != null,
+                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
+                highlightOutset = (-4).dp,
+                highlightInsetY = 2.dp,
+            )
             .then(
-                if (onClick != null) Modifier.clickable {
+                if (onClick != null) Modifier.clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                ) {
                     if (tripKey == null) onClick()
                     // No title travels: the page's own rises with it, as the settings' do from Home's picture. A row's words and
                     // a page's title differ in size, in length and in the lines they take, and a copy crossing between them
