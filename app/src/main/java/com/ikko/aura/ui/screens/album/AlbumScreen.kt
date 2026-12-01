@@ -1091,14 +1091,14 @@ internal fun AlbumTrackRow(
         if (leading != null) {
             leading()
             Spacer(Modifier.width(com.ikko.aura.ui.components.designUnit() * 30f))
-        } else Box(modifier = Modifier.width(com.ikko.aura.ui.components.designUnit() * 56f), contentAlignment = Alignment.CenterStart) {
+        } else Box(modifier = Modifier.width(com.ikko.aura.ui.components.designUnit() * 64f), contentAlignment = Alignment.CenterStart) {
             if (isCurrent) {
                 com.ikko.aura.ui.components.LiveAudioWaveform(
                     color = currentTint,
                     isPlaying = isPlaying,
-                    width = 20.dp,
-                    height = 16.dp,
-                    barWidth = 2.3.dp,
+                    width = 24.dp,
+                    height = 18.dp,
+                    barWidth = 2.6.dp,
                 )
             } else {
                 Text(

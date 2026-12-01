@@ -98,14 +98,27 @@ fun TrackListItem(
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AlbumArt(
-            uri = track.artworkUri,
-            contentDescription = track.album,
-            shape = coverShape,
-            modifier = Modifier.size(if (compact) u * 84f else artSize),
-            targetSizeDp = if (compact) u * 84f else artSize,
-            cacheKey = track.albumId.toString(),
-        )
+        val thumbSize = if (compact) u * 84f else artSize
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier.size(thumbSize).clip(coverShape),
+        ) {
+            AlbumArt(
+                uri = track.artworkUri,
+                contentDescription = track.album,
+                shape = coverShape,
+                modifier = Modifier.matchParentSize(),
+                targetSizeDp = thumbSize,
+                cacheKey = track.albumId.toString(),
+            )
+            if (isPlayingTrack) {
+                PlayingCoverVeil(
+                    color = rememberPlayerAccent(),
+                    width = if (compact) 20.dp else 26.dp,
+                    height = if (compact) 16.dp else 20.dp,
+                    barWidth = if (compact) 2.2.dp else 2.8.dp,
+                )
+            }
+        }
         Spacer(Modifier.width(u * if (compact) 24f else 30f))
         Column(modifier = Modifier.weight(1f)) {
             RowTitle(track.title, titleStyle, isPlayingTrack)

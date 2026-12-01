@@ -50,6 +50,7 @@ class LiveAudioSpectrum {
     // Audible clock anchor reported by the real AudioSink (output latency included).
     @Volatile private var audibleSeconds = Double.NaN
     @Volatile private var audibleWallSeconds = 0.0
+    @Volatile private var lastBufferWallSeconds = Double.NaN
     @Volatile private var paused = false
 
     fun configure(sampleRate: Int, channels: Int, encoding: Int) {
@@ -72,12 +73,14 @@ class LiveAudioSpectrum {
         filled = 0
         adaptivePeak = MIN_PEAK_REF
         audibleSeconds = Double.NaN
+        lastBufferWallSeconds = Double.NaN
         ringWritten = 0
     }
 
     fun onPaused() {
         paused = true
         audibleSeconds = Double.NaN
+        lastBufferWallSeconds = Double.NaN
     }
 
     fun noteAudible(seconds: Double, wallSeconds: Double) {
@@ -87,8 +90,10 @@ class LiveAudioSpectrum {
     }
 
     /** Reads decoded PCM samples from [buffer] without modifying its position or limit. */
-    fun onBuffer(buffer: ByteBuffer, presentationUs: Long) {
+    fun onBuffer(buffer: ByteBuffer, presentationUs: Long, wallSeconds: Double = Double.NaN) {
         if (sampleRate <= 0 || channels <= 0) return
+        paused = false
+        if (!wallSeconds.isNaN()) lastBufferWallSeconds = wallSeconds
         val bytes = when (encoding) {
             C.ENCODING_PCM_16BIT -> 2
             C.ENCODING_PCM_FLOAT -> 4
@@ -206,8 +211,28 @@ class LiveAudioSpectrum {
     fun readAt(wallSeconds: Double, out: FloatArray): Boolean {
         val heard = audibleSeconds
         val written = ringWritten
-        if (paused || heard.isNaN() || written == 0 || wallSeconds - audibleWallSeconds > STALE_SECONDS) {
-            for (i in 0 until min(BAND_COUNT, out.size)) out[i] = 0f
+        val count = min(BAND_COUNT, out.size)
+        if (paused || written == 0) {
+            for (i in 0 until count) out[i] = 0f
+            return false
+        }
+        // Right after starting a track, AudioTrack can take 100-300 ms before reporting its first
+        // audible timestamp while PCM buffers are already flowing; surface the latest decoded frame
+        // immediately so the waveform wakes up on tap instead of sitting flat as dots.
+        if (heard.isNaN()) {
+            val bufWall = lastBufferWallSeconds
+            if (!bufWall.isNaN() && wallSeconds - bufWall <= STALE_SECONDS) {
+                val latestSlot = (written - 1) % RING_SIZE
+                val base = latestSlot * BAND_COUNT
+                for (b in 0 until count) out[b] = ringBands[base + b]
+                return true
+            }
+            for (i in 0 until count) out[i] = 0f
+            return false
+        }
+        val freshestWall = if (!lastBufferWallSeconds.isNaN()) max(audibleWallSeconds, lastBufferWallSeconds) else audibleWallSeconds
+        if (wallSeconds - freshestWall > STALE_SECONDS) {
+            for (i in 0 until count) out[i] = 0f
             return false
         }
         val now = heard + (wallSeconds - audibleWallSeconds).coerceAtLeast(0.0)
@@ -219,29 +244,30 @@ class LiveAudioSpectrum {
             if (t <= now) {
                 if (now - t > MAX_FRAME_AGE_SECONDS) break
                 val base = slot * BAND_COUNT
-                val count = min(BAND_COUNT, out.size)
                 for (b in 0 until count) out[b] = ringBands[base + b]
                 return true
             }
             i--
         }
-        // Fallback: if audio just started and the earliest buffered frame is slightly ahead (< 80 ms), use it.
+        // When spectrum capture activates mid-track (opening Album / Morceaux / Playlist while
+        // audio is already playing), DefaultAudioSink can hold 0.4-1.2 s of PCM buffered ahead of
+        // the audible clock; use the earliest buffered frame until `now` catches up.
         val oldestSlot = stop % RING_SIZE
         val oldestTime = ringTimes[oldestSlot]
         if (oldestTime > now && oldestTime - now <= EARLY_LEAD_SECONDS) {
             val base = oldestSlot * BAND_COUNT
-            val count = min(BAND_COUNT, out.size)
             for (b in 0 until count) out[b] = ringBands[base + b]
             return true
         }
-        for (b in 0 until min(BAND_COUNT, out.size)) out[b] = 0f
+        for (b in 0 until count) out[b] = 0f
         return false
     }
 
     companion object {
         const val BAND_COUNT = 5
         private const val WINDOW_SIZE = 512
-        private const val RING_SIZE = 128
+        // ~2.7 s of 512-sample hops at 48 kHz so Bluetooth / large AudioTrack buffers never wrap before playback.
+        private const val RING_SIZE = 256
 
         // Five musical frequency centres (left = bass/kick, right = treble/hats).
         private val BAND_FREQS_HZ = floatArrayOf(85f, 230f, 680f, 1900f, 5200f)
@@ -258,10 +284,10 @@ class LiveAudioSpectrum {
         // Minimum adaptive peak reference so soft background noise is never boosted into fake bars.
         private const val MIN_PEAK_REF = 0.06f
 
-        // If the audio sink hasn't reported progress for this long, treat output as paused/silent.
-        private const val STALE_SECONDS = 0.18
-        private const val MAX_FRAME_AGE_SECONDS = 0.22
-        private const val EARLY_LEAD_SECONDS = 0.30
+        // Tolerate ExoPlayer's 200-450 ms AudioTrack drain pauses without falsely collapsing bars to dots.
+        private const val STALE_SECONDS = 0.65
+        private const val MAX_FRAME_AGE_SECONDS = 0.50
+        private const val EARLY_LEAD_SECONDS = 2.00
     }
 }
 

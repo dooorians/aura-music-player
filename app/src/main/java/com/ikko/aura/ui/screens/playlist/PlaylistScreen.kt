@@ -530,18 +530,13 @@ fun PlaylistScreen(
                                     cacheKey = track.albumId.toString(),
                                 )
                                 if (isCurrent) {
-                                    Box(
-                                        Modifier.fillMaxSize().background(Color(0x8C080E45)),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        com.ikko.aura.ui.components.LiveAudioWaveform(
-                                            color = accent.value,
-                                            isPlaying = isPlaying,
-                                            width = 22.dp,
-                                            height = 18.dp,
-                                            barWidth = 2.5.dp,
-                                        )
-                                    }
+                                    com.ikko.aura.ui.components.PlayingCoverVeil(
+                                        color = accent.value,
+                                        isPlaying = isPlaying,
+                                        width = 28.dp,
+                                        height = 22.dp,
+                                        barWidth = 3.0.dp,
+                                    )
                                 }
                             }
                         },

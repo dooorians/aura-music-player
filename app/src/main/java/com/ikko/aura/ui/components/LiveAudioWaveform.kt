@@ -1,6 +1,9 @@
 package com.ikko.aura.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -11,11 +14,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ikko.aura.player.beat.LiveAudioSpectrum
@@ -107,8 +112,7 @@ fun LiveAudioWaveform(
             .size(width = width, height = height)
             .graphicsLayer(),
     ) {
-        @Suppress("UNUSED_VARIABLE")
-        val tick = frameTick
+        if (frameTick < 0) return@Canvas
         val barCount = LiveAudioSpectrum.BAND_COUNT
         val strokeW = barWidth.toPx().coerceAtMost(size.width / (barCount * 1.15f))
         val radius = strokeW * 0.5f
@@ -135,6 +139,36 @@ fun LiveAudioWaveform(
                 )
             }
         }
+    }
+}
+
+/**
+ * High-contrast dark cover veil hosting [LiveAudioWaveform] for track lists that display artwork thumbnails
+ * (Morceaux, Playlists, Artist ranking, Genres, Search, Wisp Deck).
+ */
+@Composable
+fun PlayingCoverVeil(
+    color: Color,
+    isPlaying: Boolean? = null,
+    width: Dp = 26.dp,
+    height: Dp = 20.dp,
+    barWidth: Dp = 2.8.dp,
+    modifier: Modifier = Modifier,
+) {
+    val barTint = remember(color) { lerp(color, Color.White, 0.32f) }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.56f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        LiveAudioWaveform(
+            color = barTint,
+            isPlaying = isPlaying,
+            width = width,
+            height = height,
+            barWidth = barWidth,
+        )
     }
 }
 

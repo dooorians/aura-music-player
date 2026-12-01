@@ -147,12 +147,12 @@ fun ArtistPageContent(
         navController.popBackStack()
     }
 
-    val nowPlayingIdState = remember(playerViewModel) {
-        playerViewModel.uiState.map { it.currentTrack?.id }.distinctUntilChanged()
+    val nowPlayingState = remember(playerViewModel) {
+        playerViewModel.uiState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(
-        initialValue = playerViewModel.uiState.value.currentTrack?.id,
+        initialValue = playerViewModel.uiState.value.let { it.currentTrack?.id to it.isPlaying },
     )
-    val nowPlayingIdProvider: () -> String? = remember(nowPlayingIdState) { { nowPlayingIdState.value } }
+    val nowPlayingProvider: () -> Pair<String?, Boolean> = remember(nowPlayingState) { { nowPlayingState.value } }
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val thumbPx = with(density) { 56.dp.roundToPx().coerceAtLeast(1) }
@@ -542,7 +542,13 @@ fun ArtistPageContent(
                 }
                 itemsIndexed(ranking, key = { _, it -> "ranking_${it.id}" }, contentType = { _, _ -> "track" }) { index, track ->
                     Box(Modifier.then(sideIn).heroRipple(pageKey = rippleKey).heroRise(index, rows = true).arriving(index, loadedAt, beganLoading).then(if (rankingLate) Modifier.softArrival(index) else Modifier).padding(horizontal = 16.dp)) {
-                    val isPlayingTrack by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingIdProvider() == track.id } }
+                    val isPlayingTrack by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingProvider().first == track.id } }
+                    val isPlayingAudio by remember(track.id) {
+                        androidx.compose.runtime.derivedStateOf {
+                            val np = nowPlayingProvider()
+                            np.first == track.id && np.second
+                        }
+                    }
                     // The very row of the library's songs; under the title, the album as the sources name it (a single says so) and its year.
                     // Before it, who else is on the song: its guests on the artist's own, its main artist on someone else's.
                     val credits = com.ikko.aura.ui.components.rememberCredits(track)
@@ -561,7 +567,7 @@ fun ArtistPageContent(
                     com.ikko.aura.ui.screens.library.LibraryListRow(
                         coverUri = track.artworkUri, coverKey = track.albumId.toString(), coverDescription = track.album,
                         title = remember(track.title) { com.ikko.aura.reco.TrackCredits.cleanTitle(track.title) }, subtitle = subtitle, trailingText = null,
-                        playing = isPlayingTrack, accent = rankAccent, compact = false,
+                        playing = isPlayingTrack, isPlayingAudio = isPlayingAudio, accent = rankAccent, compact = false,
                         onClick = { playerViewModel.playQueue(ranking, index) },
                         onLongClick = { menu.show(track) },
                     )

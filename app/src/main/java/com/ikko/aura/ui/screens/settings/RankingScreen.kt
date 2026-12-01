@@ -49,10 +49,10 @@ fun RankingScreen(navController: NavHostController, playerViewModel: PlayerViewM
     val u = designUnit()
     val pageKey = rememberSettingsPageKey()
     val accent = rememberPlayerAccent()
-    val nowPlayingIdState = remember(playerViewModel) {
-        playerViewModel.uiState.map { it.currentTrack?.id }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = playerViewModel.uiState.value.currentTrack?.id)
-    val nowPlayingIdProvider: () -> String? = remember(nowPlayingIdState) { { nowPlayingIdState.value } }
+    val nowPlayingState = remember(playerViewModel) {
+        playerViewModel.uiState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = playerViewModel.uiState.value.let { it.currentTrack?.id to it.isPlaying })
+    val nowPlayingProvider: () -> Pair<String?, Boolean> = remember(nowPlayingState) { { nowPlayingState.value } }
 
     GradientScreenScaffold(applyStatusBarInset = false) {
         MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
@@ -71,11 +71,17 @@ fun RankingScreen(navController: NavHostController, playerViewModel: PlayerViewM
                                 .heroRise(index, rows = true)
                                 .padding(horizontal = u * 40f),
                         ) {
-                            val isPlayingTrack by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingIdProvider() == track.id } }
+                            val isPlayingTrack by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingProvider().first == track.id } }
+                            val isPlayingAudio by remember(track.id) {
+                                androidx.compose.runtime.derivedStateOf {
+                                    val np = nowPlayingProvider()
+                                    np.first == track.id && np.second
+                                }
+                            }
                             LibraryListRow(
                                 coverUri = track.artworkUri, coverKey = track.albumId.toString(), coverDescription = track.album,
                                 title = track.title, subtitle = subtitles[track.id].orEmpty(), trailingText = null,
-                                playing = isPlayingTrack, accent = accent, compact = false,
+                                playing = isPlayingTrack, isPlayingAudio = isPlayingAudio, accent = accent, compact = false,
                                 onClick = { playerViewModel.playQueue(tracks, index) },
                                 onLongClick = { menu.show(track) },
                             )

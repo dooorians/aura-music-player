@@ -449,9 +449,11 @@ fun LibraryScreen(
             LibraryFilter.GENRES to genres.size,
         )
     }
-    val nowPlayingIdState = remember(playerViewModel) {
-        playerViewModel.uiState.map { it.currentTrack?.id }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = null)
+    val nowPlayingState = remember(playerViewModel) {
+        playerViewModel.uiState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = playerViewModel.uiState.value.let { it.currentTrack?.id to it.isPlaying },
+    )
 
     MediaContextHost(
         navController = navController,
@@ -683,14 +685,14 @@ fun LibraryScreen(
                                 { index -> playerViewModel.playQueue(currentTracksState.value, index) }
                             }
                             val onTrackLongPress: (Track) -> Unit = remember(context) { { context.show(it) } }
-                            val nowPlayingIdProvider: () -> String? = remember(nowPlayingIdState) { { nowPlayingIdState.value } }
+                            val nowPlayingProvider: () -> Pair<String?, Boolean> = remember(nowPlayingState) { { nowPlayingState.value } }
                             when (page) {
                                 LibraryFilter.TRACKS -> TrackList(
                                     tracks = shownTracks,
                                     sort = uiState.sort,
                                     layoutMode = uiState.trackLayoutMode,
                                     gridState = tracksGridState,
-                                    nowPlayingIdProvider = nowPlayingIdProvider,
+                                    nowPlayingProvider = nowPlayingProvider,
                                     onTrackClick = onTrackClick,
                                     onTrackLongPress = onTrackLongPress,
                                     onJumped = ::settleHeaderAfterJump,
@@ -896,7 +898,7 @@ private fun TrackList(
     sort: LibrarySort,
     layoutMode: TrackLayoutMode,
     gridState: androidx.compose.foundation.lazy.grid.LazyGridState,
-    nowPlayingIdProvider: () -> String?,
+    nowPlayingProvider: () -> Pair<String?, Boolean>,
     onTrackClick: (Int) -> Unit,
     onTrackLongPress: (Track) -> Unit,
     onJumped: (Boolean) -> Unit,
@@ -932,10 +934,17 @@ private fun TrackList(
                         )
                         .heroRise(index, rows = true),
                 ) {
-                val isPlayingTrack by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingIdProvider() == track.id } }
+                val isCurrentTrack by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingProvider().first == track.id } }
+                val isPlayingAudio by remember(track.id) {
+                    androidx.compose.runtime.derivedStateOf {
+                        val np = nowPlayingProvider()
+                        np.first == track.id && np.second
+                    }
+                }
                 LibraryTrackRow(
                     track = track,
-                    playing = isPlayingTrack,
+                    playing = isCurrentTrack,
+                    isPlayingAudio = isPlayingAudio,
                     compact = columns > 1,
                     onClick = remember(onTrackClick, index) { { onTrackClick(index) } },
                     onLongClick = remember(onTrackLongPress, track) { { onTrackLongPress(track) } },
@@ -982,7 +991,7 @@ internal fun DownloadedMark(modifier: Modifier = Modifier) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryTrackRow(
-    track: Track, playing: Boolean, compact: Boolean,
+    track: Track, playing: Boolean, isPlayingAudio: Boolean, compact: Boolean,
     onClick: () -> Unit, onLongClick: () -> Unit,
 ) {
     // Worked out once per song, not on each composition of its row.
@@ -999,7 +1008,7 @@ private fun LibraryTrackRow(
         coverUri = track.artworkUri, coverKey = coverKey, coverDescription = track.album,
         title = title, subtitle = line,
         trailingText = length,
-        playing = playing, accent = Color.Unspecified, compact = compact,
+        playing = playing, isPlayingAudio = isPlayingAudio, accent = Color.Unspecified, compact = compact,
         onClick = onClick, onLongClick = onLongClick,
         offDevice = LocalOffDevice.current.track(track),
         downloaded = LocalOffDevice.current.trackDownloaded(track),
@@ -1009,7 +1018,7 @@ private fun LibraryTrackRow(
 /**
  * A row of the lists (songs, albums): a rounded cover, the title in bold and the line under it paler, a figure on the right
  * (a song's length, an album's count) and three dots that open the menu; a hairline under it starts where the words do
- * and runs to the margin. A song that is playing has its cover veiled with the three bars of the level in the accent.
+ * and runs to the margin. A song that is playing has its cover veiled with the live 5-band audio waveform in the accent.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1018,6 +1027,8 @@ internal fun LibraryListRow(
     title: String, subtitle: String, trailingText: String?,
     playing: Boolean, accent: Color, compact: Boolean,
     onClick: () -> Unit, onLongClick: () -> Unit,
+    /** Explicit playing state for the cover waveform; when null, follows live audio sink activity. */
+    isPlayingAudio: Boolean? = null,
     /** Shown with the download arrow: the song or album is added to the library but is not on the device. */
     offDevice: Boolean = false,
     /** Shown with the check: the song or album is downloaded. */
@@ -1045,7 +1056,7 @@ internal fun LibraryListRow(
                     modifier = Modifier.fillMaxSize(), targetSizeDp = u * 116f, cacheKey = coverKey,
                 )
                 if (playing) {
-                    PlayingLevelVeil(accent = accent, size = u * 44f)
+                    PlayingLevelVeil(accent = accent, isPlaying = isPlayingAudio, compact = compact)
                 }
             }
             Column(Modifier.weight(1f)) {
@@ -1088,16 +1099,15 @@ internal fun LibraryListRow(
 }
 
 @Composable
-private fun PlayingLevelVeil(accent: Color, size: androidx.compose.ui.unit.Dp) {
+private fun PlayingLevelVeil(accent: Color, isPlaying: Boolean?, compact: Boolean) {
     val barColor = if (accent != Color.Unspecified) accent else com.ikko.aura.ui.components.rememberPlayerAccent()
-    Box(Modifier.fillMaxSize().background(Color(0x8C080E45)), contentAlignment = Alignment.Center) {
-        com.ikko.aura.ui.components.LiveAudioWaveform(
-            color = barColor,
-            width = size * 1.15f,
-            height = size * 0.95f,
-            barWidth = (size * 0.135f).coerceAtLeast(2.2.dp),
-        )
-    }
+    com.ikko.aura.ui.components.PlayingCoverVeil(
+        color = barColor,
+        isPlaying = isPlaying,
+        width = if (compact) 22.dp else 26.dp,
+        height = if (compact) 17.dp else 20.dp,
+        barWidth = if (compact) 2.4.dp else 2.8.dp,
+    )
 }
 
 @Composable

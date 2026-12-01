@@ -31,7 +31,8 @@ class BeatAudioSink(private val sink: AudioSink, private val detector: BeatDetec
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-        LiveSpectrumBridge.markAudioActive(true)
+        val isActiveDetector = BeatGrids.active === detector
+        if (isActiveDetector) LiveSpectrumBridge.markAudioActive(true)
         val wantBeat = BeatGrids.wanted
         val wantSpectrum = LiveSpectrumBridge.wanted
         if (!wantBeat && !wantSpectrum) {
@@ -52,18 +53,18 @@ class BeatAudioSink(private val sink: AudioSink, private val detector: BeatDetec
         } else if (!wantSpectrum) {
             wasSpectrumWanted = false
         }
+        val wallSec = android.os.SystemClock.elapsedRealtimeNanos() / 1e9
         if (buffer !== heard || presentationTimeUs != heardAt) {
             heard = buffer
             heardAt = presentationTimeUs
             if (wantBeat) detector.onBuffer(buffer, presentationTimeUs)
-            if (wantSpectrum) detector.spectrum.onBuffer(buffer, presentationTimeUs)
+            if (wantSpectrum) detector.spectrum.onBuffer(buffer, presentationTimeUs, wallSec)
         }
         val taken = sink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
         if (taken) heard = null
         val audible = sink.getCurrentPositionUs(false)
         if (audible != AudioSink.CURRENT_POSITION_NOT_SET) {
             val audibleSec = audible / 1_000_000.0
-            val wallSec = android.os.SystemClock.elapsedRealtimeNanos() / 1e9
             if (wantBeat) detector.noteAudible(audibleSec, wallSec)
             if (wantSpectrum) detector.spectrum.noteAudible(audibleSec, wallSec)
         }
@@ -71,7 +72,7 @@ class BeatAudioSink(private val sink: AudioSink, private val detector: BeatDetec
     }
 
     override fun pause() {
-        LiveSpectrumBridge.markAudioActive(false)
+        if (BeatGrids.active === detector) LiveSpectrumBridge.markAudioActive(false)
         detector.spectrum.onPaused()
         sink.pause()
     }
