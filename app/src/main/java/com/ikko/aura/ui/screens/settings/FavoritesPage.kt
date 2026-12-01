@@ -154,6 +154,7 @@ internal fun FavoritesPage(
                                 playing = false, isPlayingAudio = false, accent = accent, compact = false,
                                 onClick = { navController.navigate(AuraDestination.PlaylistPattern.route(playlistId.toString())) { launchSingleTop = true } },
                                 onLongClick = {},
+                                chevron = true,
                             )
                         }
                     }

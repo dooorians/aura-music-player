@@ -1029,6 +1029,8 @@ internal fun LibraryListRow(
     offDevice: Boolean = false,
     /** Shown with the check: the song or album is downloaded. */
     downloaded: Boolean = false,
+    /** A chevron in place of the menu's three dots: the row opens a page and has no menu. */
+    chevron: Boolean = false,
 ) {
     val u = com.ikko.aura.ui.components.designUnit()
     // Every album cover has Apple Music's small corners, the same everywhere (the Home's four cards and the mini player aside).
@@ -1084,6 +1086,12 @@ internal fun LibraryListRow(
                         style = TABULAR_STYLE,
                     )
                 }
+                if (chevron) Box(Modifier.size(u * 76f), contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.Icon(
+                        com.ikko.aura.ui.theme.CupertinoIcons.ChevronRight, contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(u * 40f),
+                    )
+                } else
                 // The menu: three dots in a 76 touch area (a long press does the same).
                 Box(Modifier.size(u * 76f).clickable(onClick = onLongClick), contentAlignment = Alignment.Center) {
                     androidx.compose.foundation.Canvas(Modifier.size(width = u * 44f, height = u * 10f)) {
