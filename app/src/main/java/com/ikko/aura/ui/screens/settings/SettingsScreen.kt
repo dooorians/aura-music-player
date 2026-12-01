@@ -9,6 +9,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -147,6 +148,7 @@ internal fun SettingsHeader(
         letterSpacing = designSp(84f * -0.03f),
     )
     val titleInk = com.ikko.aura.ui.theme.rememberListInk().title
+    androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth()) {
     androidx.compose.foundation.layout.Row(
         Modifier
             .fillMaxWidth()
@@ -174,6 +176,17 @@ internal fun SettingsHeader(
             }
         }
         trailing?.invoke(this, TITLE_LINE_U + if (subtitle != null) SUBTITLE_GAP_U + SUBTITLE_LINE_U else 0f)
+    }
+    // Under the buttons, the hairline of the album pages' bar (1.5 units, white at 16 %), between them and what they play.
+    if (trailing != null) {
+        Box(
+            Modifier
+                .padding(start = u * 40f, end = u * 40f, top = u * 6f, bottom = u * 8f)
+                .fillMaxWidth()
+                .height(u * 1.5f)
+                .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.16f)),
+        )
+    }
     }
 }
 
