@@ -207,6 +207,8 @@ fun LibraryScreen(
     val tracksById by libraryViewModel.tracksById.collectAsStateWithLifecycle()
     val homeViewModel: com.ikko.aura.viewmodel.HomeWidgetsViewModel = hiltViewModel()
     val profileUri by homeViewModel.profileImageUri.collectAsStateWithLifecycle()
+    val statsViewModel: com.ikko.aura.viewmodel.ListeningStatsViewModel = hiltViewModel()
+    val statsUi by statsViewModel.uiState.collectAsStateWithLifecycle()
 
     val density = LocalDensity.current
     val statusBarTop = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
@@ -539,13 +541,14 @@ fun LibraryScreen(
                             val stableOpenPage: (LibraryFilter, androidx.compose.ui.geometry.Rect) -> Unit = remember {
                                 { filter, bounds -> latestOpenPage(filter, bounds) }
                             }
-                            val latestOpenFavorites by androidx.compose.runtime.rememberUpdatedState {
-                                navController.navigate(AuraDestination.LibraryPagePattern.route("favorites")) { launchSingleTop = true }
+                            val latestOpenStats by androidx.compose.runtime.rememberUpdatedState {
+                                navController.navigate(AuraDestination.LibraryPagePattern.route("stats")) { launchSingleTop = true }
                             }
-                            val stableOpenFavorites: () -> Unit = remember { { latestOpenFavorites() } }
+                            val stableOpenStats: () -> Unit = remember { { latestOpenStats() } }
                             LibraryFoldersRoot(
                                 counts = counts,
                                 favorites = favorites,
+                                statsWeek = statsUi.week,
                                 playlists = playlists,
                                 customArtworks = customArtworks,
                                 tracksById = tracksById,
@@ -554,7 +557,7 @@ fun LibraryScreen(
                                 albums = uiState.recentlyAdded,
                                 genres = genres,
                                 onOpen = stableOpenPage,
-                                onOpenFavorites = stableOpenFavorites,
+                                onOpenStats = stableOpenStats,
                                 menuAnchors = menuAnchors,
                                 scrollState = rootScrollState,
                             )

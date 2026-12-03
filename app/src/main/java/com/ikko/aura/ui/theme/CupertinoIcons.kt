@@ -59,4 +59,5 @@ object CupertinoIcons {
     val Info: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_cu_info)
     val PlaylistsStackFilled: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_cu_playlists_stack_fill)
     val Photo: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_cu_photo)
+    val ChartBar: ImageVector @Composable get() = ImageVector.vectorResource(R.drawable.ic_cu_chart_bar_fill)
 }

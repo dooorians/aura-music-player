@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <!-- Three ascending rounded bars (SF Symbols chart.bar.fill style) -->
+    <path
+        android:pathData="M72,268 A36,36 0 0,1 144,268 L144,424 A36,36 0 0,1 72,424 Z"
+        android:fillColor="#FF000000"/>
+    <path
+        android:pathData="M220,176 A36,36 0 0,1 292,176 L292,424 A36,36 0 0,1 220,424 Z"
+        android:fillColor="#FF000000"/>
+    <path
+        android:pathData="M368,88 A36,36 0 0,1 440,88 L440,424 A36,36 0 0,1 368,424 Z"
+        android:fillColor="#FF000000"/>
+</vector>

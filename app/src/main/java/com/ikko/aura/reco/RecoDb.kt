@@ -85,6 +85,9 @@ interface RecoDao {
     @Query("SELECT * FROM reco_listens WHERE endedAtMs >= :since ORDER BY endedAtMs DESC LIMIT :limit")
     suspend fun listensSince(since: Long, limit: Int): List<ListenEntity>
 
+    @Query("SELECT * FROM reco_listens ORDER BY endedAtMs DESC LIMIT :limit")
+    fun observeRecentListens(limit: Int = 6_000): Flow<List<ListenEntity>>
+
     @Query("DELETE FROM reco_listens WHERE endedAtMs < (SELECT endedAtMs FROM reco_listens ORDER BY endedAtMs DESC LIMIT 1 OFFSET :keep)")
     suspend fun pruneListens(keep: Int)
 

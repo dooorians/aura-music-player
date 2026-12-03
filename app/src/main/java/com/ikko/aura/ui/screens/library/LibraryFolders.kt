@@ -261,14 +261,15 @@ internal class LibraryMenuAnchors(
 )
 
 /**
- * The library's menu as folders, two by two (see [LibraryStyle.FOLDERS]): Favoris, Playlists, Artistes, Albums, Morceaux and Genres. Each is a back
- * leaf, three of its covers standing in it, and a front of dark frosted glass that blurs them, with its name and its count. Under the finger the covers
+ * The library's menu as folders, two by two (see [LibraryStyle.FOLDERS]): Statistiques, Playlists, Artistes, Albums, Morceaux and Genres. Each is a back
+ * leaf, three cards standing in it, and a front of dark frosted glass that blurs them, with its name and its count. Under the finger the cards
  * rise out of the folder and fan; they stay out as the page opens and settle back on the way back.
  */
 @Composable
 internal fun LibraryFoldersRoot(
     counts: List<Pair<LibraryFilter, Int>>,
     favorites: PlaylistSummary?,
+    statsWeek: com.ikko.aura.viewmodel.PeriodStatsSnapshot,
     playlists: List<PlaylistSummary>,
     customArtworks: Map<Long, String>,
     tracksById: Map<String, Track>,
@@ -277,7 +278,7 @@ internal fun LibraryFoldersRoot(
     albums: List<Album>,
     genres: List<GenreEntry>,
     onOpen: (LibraryFilter, Rect) -> Unit,
-    onOpenFavorites: () -> Unit,
+    onOpenStats: () -> Unit,
     menuAnchors: LibraryMenuAnchors,
     scrollState: androidx.compose.foundation.ScrollState,
 ) {
@@ -287,16 +288,21 @@ internal fun LibraryFoldersRoot(
     val intFormat = remember { java.text.NumberFormat.getIntegerInstance(java.util.Locale.FRANCE) }
 
     // Three of each, the first in the middle and on top.
-    val favoriteTracks = remember(favorites, tracksById) {
-        favorites?.trackIds.orEmpty().asSequence().mapNotNull { tracksById[it] }.distinctBy { it.albumId }.take(3).toList()
+    val statsTracks = remember(statsWeek.topTracks, favorites, tracksById, tracks) {
+        val fromStats = statsWeek.topTracks.asSequence().map { it.track }.distinctBy { it.albumId }.take(2).toList()
+        if (fromStats.size >= 2) fromStats
+        else (fromStats + favorites?.trackIds.orEmpty().asSequence().mapNotNull { tracksById[it] } + tracks.asSequence())
+            .distinctBy { it.albumId }
+            .take(2)
+            .toList()
     }
     val otherPlaylists = remember(playlists) { playlists.filter { !it.isFavorites && it.trackCount > 0 }.take(3) }
     val topArtists = remember(artists) { artists.sortedByDescending { it.trackCount }.take(3) }
     val firstAlbums = remember(albums) { albums.take(3) }
     // The songs added last, of other records than the three the Albums folder shows.
-    val songCovers = remember(tracks, firstAlbums, favoriteTracks) {
+    val songCovers = remember(tracks, firstAlbums, statsTracks) {
         val shown = firstAlbums.mapTo(HashSet()) { it.id }
-        favoriteTracks.forEach { shown.add(it.albumId) }
+        statsTracks.forEach { shown.add(it.albumId) }
         tracks.sortedByDescending { it.addedAtSec }.asSequence().filter { it.albumId !in shown }.distinctBy { it.albumId }.take(3).toList()
     }
     val genreCovers = remember(genres) {
@@ -313,8 +319,20 @@ internal fun LibraryFoldersRoot(
         }
     }
 
-    val favoriteCards = remember(favoriteTracks, u) { buildTrackCards(favoriteTracks, u) }
-    val favoriteCoverSig = remember(favoriteTracks) { LibraryFolderLayerKey.coverSignatureOf(favoriteTracks) }
+    val statsAccent = com.ikko.aura.ui.components.rememberPlayerAccent()
+    val statsValues = remember(statsWeek.buckets) { statsWeek.buckets.map { it.playedMs } }
+    val statsCards = remember(statsValues, statsTracks, statsAccent, u) {
+        val chartCard: @Composable BoxScope.(Dp) -> Unit = { _ ->
+            StatsFolderMiniGraphCard(values = statsValues, accent = statsAccent, corner = u * 24f)
+        }
+        listOf(chartCard) + buildTrackCards(statsTracks, u)
+    }
+    val statsCoverSig = remember(statsValues, statsTracks, statsAccent) {
+        var h = statsValues.hashCode()
+        h = 31 * h + statsAccent.hashCode()
+        h = 31 * h + LibraryFolderLayerKey.coverSignatureOf(statsTracks)
+        h
+    }
 
     val playlistCards = remember(otherPlaylists, tracksById, customArtworks) {
         otherPlaylists.map<PlaylistSummary, @Composable BoxScope.(Dp) -> Unit> { playlist ->
@@ -385,20 +403,22 @@ internal fun LibraryFoldersRoot(
         )
     }
 
-    // Favoris opens like every other folder in the library: the whole menu ripples back from it
-    // without flying text, and the Favoris page rises in its place (coming back the same way). It is there before the first heart too:
-    // the favourite albums are on it.
+    // Statistiques opens like every other folder in the library: the whole menu ripples back from it
+    // without flying text, and the translucent Statistiques page rises in its place.
     val hero = LocalHero.current
-    val favoritesKey = com.ikko.aura.navigation.settingsTripKey("librarypage/favorites")
-    val favoritesAnchor = remember { HeroAnchor() }
-    val favoritesCount = many(favorites?.trackCount ?: 0, "titre", "titres")
-    val openFavorites = remember(favorites, favoritesKey, hero, onOpenFavorites) {
+    val statsKey = com.ikko.aura.navigation.settingsTripKey("librarypage/stats")
+    val statsAnchor = remember { HeroAnchor() }
+    val statsSubtitle = remember(statsWeek.totalMs) {
+        if (statsWeek.totalMs > 0L) "${com.ikko.aura.viewmodel.ListeningStatsCalculator.formatListeningTime(statsWeek.totalMs)} · 7j"
+        else "Tes écoutes"
+    }
+    val openStats = remember(statsKey, hero, onOpenStats) {
         {
             if (hero.begin(
-                    key = favoritesKey, uri = null, cacheKey = null, cover = favoritesAnchor, radiusPx = 0f,
+                    key = statsKey, uri = null, cacheKey = null, cover = statsAnchor, radiusPx = 0f,
                     title = null, sub = null, drawCover = false,
                 )
-            ) onOpenFavorites()
+            ) onOpenStats()
         }
     }
 
@@ -412,11 +432,11 @@ internal fun LibraryFoldersRoot(
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(u * 22f)) {
             Folder(
-                name = "Favoris", subtitle = favoritesCount, icon = CupertinoIcons.StarFilled,
-                cards = favoriteCards, coverSignature = favoriteCoverSig,
-                tripKey = favoritesKey,
-                modifier = Modifier.weight(1f).heroRipple().heroAnchor(favoritesKey, favoritesAnchor),
-                onClick = openFavorites,
+                name = "Statistiques", subtitle = statsSubtitle, icon = CupertinoIcons.ChartBar,
+                cards = statsCards, coverSignature = statsCoverSig,
+                tripKey = statsKey,
+                modifier = Modifier.weight(1f).heroRipple().heroAnchor(statsKey, statsAnchor),
+                onClick = openStats,
             )
             PageFolder(
                 LibraryFilter.PLAYLISTS, Modifier.weight(1f), many(count(LibraryFilter.PLAYLISTS), "playlist", "playlists"), CupertinoIcons.PlaylistMusic,
@@ -441,6 +461,84 @@ internal fun LibraryFoldersRoot(
             PageFolder(
                 LibraryFilter.GENRES, Modifier.weight(1f), many(count(LibraryFilter.GENRES), "genre", "genres"), CupertinoIcons.Headphones,
                 genreCards, genreCoverSig,
+            )
+        }
+    }
+}
+
+/** Mini translucent spline card peeking out of the Statistiques folder in Bibliothèque. */
+@Composable
+private fun StatsFolderMiniGraphCard(
+    values: List<Long>,
+    accent: Color,
+    corner: Dp,
+) {
+    val shape = RoundedCornerShape(corner)
+    val bright = androidx.compose.ui.graphics.lerp(accent, Color.White, 0.35f)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF1A1B26),
+                        Color(0xFF11121A),
+                    ),
+                ),
+            )
+            .border(0.75.dp, Color.White.copy(alpha = 0.16f), shape),
+    ) {
+        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+            val pts = if (values.any { it > 0L } && values.size >= 2) {
+                val maxV = values.maxOf { it }.coerceAtLeast(1L).toFloat()
+                values.map { (it / maxV).coerceIn(0.08f, 1f) }
+            } else {
+                // Tasteful preview wave before the first listens are recorded
+                listOf(0.24f, 0.42f, 0.34f, 0.68f, 0.56f, 0.86f, 0.72f)
+            }
+            val padX = size.width * 0.10f
+            val topY = size.height * 0.24f
+            val baseY = size.height * 0.76f
+            val chartW = size.width - padX * 2f
+            val chartH = baseY - topY
+            val step = chartW / (pts.size - 1).coerceAtLeast(1)
+
+            val path = Path()
+            for (i in pts.indices) {
+                val x = padX + i * step
+                val y = baseY - pts[i] * chartH
+                if (i == 0) {
+                    path.moveTo(x, y)
+                } else {
+                    val prevX = padX + (i - 1) * step
+                    val prevY = baseY - pts[i - 1] * chartH
+                    val midX = (prevX + x) * 0.5f
+                    path.cubicTo(midX, prevY, midX, y, x, y)
+                }
+            }
+            val fill = Path().apply {
+                addPath(path)
+                lineTo(padX + chartW, size.height)
+                lineTo(padX, size.height)
+                close()
+            }
+            drawPath(
+                path = fill,
+                brush = Brush.verticalGradient(
+                    listOf(accent.copy(alpha = 0.48f), Color.Transparent),
+                    startY = topY,
+                    endY = size.height,
+                ),
+            )
+            drawPath(
+                path = path,
+                color = bright,
+                style = Stroke(
+                    width = 2.4.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                ),
             )
         }
     }

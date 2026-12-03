@@ -90,6 +90,9 @@ interface SmartDao {
     @Query("SELECT * FROM track_stats")
     suspend fun allStats(): List<TrackStatsEntity>
 
+    @Query("SELECT * FROM track_stats")
+    fun observeAllStats(): kotlinx.coroutines.flow.Flow<List<TrackStatsEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putStats(stats: TrackStatsEntity)
 
