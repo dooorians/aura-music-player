@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -47,6 +48,7 @@ import com.ikko.aura.ui.components.backdrop.backdrops.layerBackdrop
 import com.ikko.aura.ui.components.backdrop.backdrops.rememberCombinedBackdrop
 import com.ikko.aura.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.ikko.aura.ui.screens.album.rememberAlbumButtonColors
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.floor
@@ -80,12 +82,16 @@ fun GlassSegmentedSwitch(
     val colors = rememberAlbumButtonColors()
     val count = labels.size
     val coroutines = rememberCoroutineScope()
+    val currentSelected by rememberUpdatedState(selected)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+    val currentEnabled by rememberUpdatedState(enabled)
     // Where the pill is, in sides (0 to count - 1); how lifted it is (0 the pill, 1 the lens; under 0 as it lands, the pill bulging); how
     // swollen the capsule is under the finger.
     val x = remember { Animatable(selected.toFloat()) }
     val lift = remember { Animatable(0f) }
     val swell = remember { Animatable(0f) }
     var holding by remember { mutableStateOf(false) }
+    var landJob by remember { mutableStateOf<Job?>(null) }
     LaunchedEffect(selected) { if (!holding) x.animateTo(selected.toFloat(), SEGMENT_TRAVEL) }
     // Where each side is in the capsule, as laid out (read where the pieces are placed, so a change places them again).
     val lefts = remember(count) { Array(count) { mutableFloatStateOf(0f) } }
@@ -135,7 +141,8 @@ fun GlassSegmentedSwitch(
 
     /** Lets the lens down once it has nearly arrived (a tap: it travels lifted), with the bounce of its landing. */
     fun land(to: Int) {
-        coroutines.launch {
+        landJob?.cancel()
+        landJob = coroutines.launch {
             val started = System.currentTimeMillis()
             while (abs(x.value - to) > 0.18f && System.currentTimeMillis() - started < 260L) withFrameNanos { }
             if (!holding) lift.animateTo(0f, SEGMENT_LAND)
@@ -168,7 +175,8 @@ fun GlassSegmentedSwitch(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val pressed = sideAt(down.position.x)
-                    if (!enabled(pressed)) return@awaitEachGesture
+                    if (!currentEnabled(pressed)) return@awaitEachGesture
+                    landJob?.cancel()
                     holding = true
                     coroutines.launch { swell.animateTo(1f, SEGMENT_SWELL) }
                     coroutines.launch { lift.animateTo(1f, SEGMENT_LIFT) }
@@ -198,11 +206,12 @@ fun GlassSegmentedSwitch(
                         }
                     }
                     holding = false
-                    val to = chosen?.takeIf { enabled(it) } ?: selected
+                    val cur = currentSelected
+                    val to = chosen?.takeIf { currentEnabled(it) } ?: cur
                     coroutines.launch { swell.animateTo(0f, SEGMENT_UNSWELL) }
                     coroutines.launch { x.animateTo(to.toFloat(), SEGMENT_TRAVEL) }
                     land(to)
-                    if (to != selected) onSelect(to)
+                    if (to != cur) currentOnSelect(to)
                 }
             },
     ) {
