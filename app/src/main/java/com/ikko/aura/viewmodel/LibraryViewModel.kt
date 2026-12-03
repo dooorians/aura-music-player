@@ -58,6 +58,14 @@ data class LibraryUiState(
     val albumLayoutMode: AlbumLayoutMode = AlbumLayoutMode.GRID_3,
     val trackLayoutMode: TrackLayoutMode = TrackLayoutMode.GRID_2,
     val artistLayoutMode: ArtistLayoutMode = ArtistLayoutMode.GRID_2,
+    val playlistLayoutMode: AlbumLayoutMode = AlbumLayoutMode.GRID_3,
+)
+
+private data class LibraryLayoutModes(
+    val album: AlbumLayoutMode,
+    val track: TrackLayoutMode,
+    val artist: ArtistLayoutMode,
+    val playlist: AlbumLayoutMode,
 )
 
 private data class RepositorySnapshot(
@@ -225,7 +233,8 @@ class LibraryViewModel @Inject constructor(
         settingsStore.albumLayoutMode,
         settingsStore.trackLayoutMode,
         settingsStore.artistLayoutMode,
-    ) { a, t, ar -> Triple(a, t, ar) }
+        settingsStore.playlistLayoutMode,
+    ) { a, t, ar, p -> LibraryLayoutModes(a, t, ar, p) }
 
     // The sort is the one the lists were sorted by, handed over with them: read apart, the new sort arrived a step before the lists in its
     // order, and the page took the sort's change for the lists' (see the library's sort menu).
@@ -234,7 +243,7 @@ class LibraryViewModel @Inject constructor(
         sortedSnapshot,
         originFilter,
         layoutModes,
-    ) { f, sorted, origin, (albumLayout, trackLayout, artistLayout) ->
+    ) { f, sorted, origin, layouts ->
         val snapshot = sorted.snapshot
         val filteredTracks = when (origin) {
             LibraryOriginFilter.ALL -> sorted.tracks
@@ -260,9 +269,10 @@ class LibraryViewModel @Inject constructor(
             recentlyAdded = recentlyAddedOf(snapshot.tracks, snapshot.albums, snapshot.downloadedDates),
             artists = filteredArtists,
             isScanning = snapshot.isScanning,
-            albumLayoutMode = albumLayout,
-            trackLayoutMode = trackLayout,
-            artistLayoutMode = artistLayout,
+            albumLayoutMode = layouts.album,
+            trackLayoutMode = layouts.track,
+            artistLayoutMode = layouts.artist,
+            playlistLayoutMode = layouts.playlist,
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
@@ -305,6 +315,10 @@ class LibraryViewModel @Inject constructor(
 
     fun setArtistLayoutMode(mode: ArtistLayoutMode) {
         viewModelScope.launch { settingsStore.setArtistLayoutMode(mode) }
+    }
+
+    fun setPlaylistLayoutMode(mode: AlbumLayoutMode) {
+        viewModelScope.launch { settingsStore.setPlaylistLayoutMode(mode) }
     }
 
     /**

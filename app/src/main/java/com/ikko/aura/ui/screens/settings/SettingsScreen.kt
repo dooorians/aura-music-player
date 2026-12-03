@@ -424,6 +424,7 @@ private fun LibraryPage(vm: SettingsViewModel) {
     SettingsGroup(title = "Albums") { AlbumLayoutChooser(ui.albumLayoutMode, vm::setAlbumLayoutMode) }
     SettingsGroup(title = "Titres") { TrackLayoutChooser(ui.trackLayoutMode, vm::setTrackLayoutMode) }
     SettingsGroup(title = "Artistes") { ArtistLayoutChooser(ui.artistLayoutMode, vm::setArtistLayoutMode) }
+    SettingsGroup(title = "Playlists") { AlbumLayoutChooser(ui.playlistLayoutMode, vm::setPlaylistLayoutMode) }
     SettingsGroup(title = "Fichiers locaux") {
         SettingsRow(
             title = "Rescanner la bibliothèque",

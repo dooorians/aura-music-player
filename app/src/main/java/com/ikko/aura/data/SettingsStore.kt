@@ -56,6 +56,7 @@ class SettingsStore @Inject constructor(
     private val albumLayoutKey = stringPreferencesKey("library_album_layout")
     private val trackLayoutKey = stringPreferencesKey("library_track_layout")
     private val artistLayoutKey = stringPreferencesKey("library_artist_layout")
+    private val playlistLayoutKey = stringPreferencesKey("library_playlist_layout")
     private val onlineLyricsKey = booleanPreferencesKey("online_lyrics")
     private val automixKey = booleanPreferencesKey("automix")
     private val smoothSkipKey = booleanPreferencesKey("smooth_skip")
@@ -173,8 +174,18 @@ class SettingsStore @Inject constructor(
         } ?: ArtistLayoutMode.GRID_2
     }
 
+    val playlistLayoutMode = setting { prefs ->
+        prefs[playlistLayoutKey]?.let { name ->
+            runCatching { AlbumLayoutMode.valueOf(name) }.getOrNull()
+        } ?: AlbumLayoutMode.GRID_3
+    }
+
     suspend fun setArtistLayoutMode(mode: ArtistLayoutMode) {
         context.settingsDataStore.edit { it[artistLayoutKey] = mode.name }
+    }
+
+    suspend fun setPlaylistLayoutMode(mode: AlbumLayoutMode) {
+        context.settingsDataStore.edit { it[playlistLayoutKey] = mode.name }
     }
 
     /** The library's sort (by name, artist or date added), kept across launches. Read as a name: the enum lives with the library's view model. */

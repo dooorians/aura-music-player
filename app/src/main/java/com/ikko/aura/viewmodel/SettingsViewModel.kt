@@ -30,6 +30,7 @@ data class SettingsUiState(
     val albumLayoutMode: AlbumLayoutMode = AlbumLayoutMode.GRID_3,
     val trackLayoutMode: TrackLayoutMode = TrackLayoutMode.GRID_2,
     val artistLayoutMode: ArtistLayoutMode = ArtistLayoutMode.GRID_2,
+    val playlistLayoutMode: AlbumLayoutMode = AlbumLayoutMode.GRID_3,
     /** Silence at the edges of local tracks is skipped. */
     val trimSilenceEnabled: Boolean = true,
     /** A manual change of track fades out and in (see SmoothSkip), over [smoothSkipSeconds]. */
@@ -73,6 +74,7 @@ class SettingsViewModel @Inject constructor(
         settingsStore.smoothSkipEnabled,
         settingsStore.smoothSkipSeconds,
         settingsStore.artistLayoutMode,
+        settingsStore.playlistLayoutMode,
     ) { values ->
         SettingsUiState(
             isScanning = values[0] as Boolean,
@@ -86,6 +88,7 @@ class SettingsViewModel @Inject constructor(
             smoothSkipEnabled = values[8] as Boolean,
             smoothSkipSeconds = values[9] as Int,
             artistLayoutMode = values[10] as ArtistLayoutMode,
+            playlistLayoutMode = values[11] as AlbumLayoutMode,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
@@ -138,6 +141,10 @@ class SettingsViewModel @Inject constructor(
 
     fun setArtistLayoutMode(mode: ArtistLayoutMode) {
         viewModelScope.launch { settingsStore.setArtistLayoutMode(mode) }
+    }
+
+    fun setPlaylistLayoutMode(mode: AlbumLayoutMode) {
+        viewModelScope.launch { settingsStore.setPlaylistLayoutMode(mode) }
     }
 
     fun setProfileImageUri(uri: String?) {

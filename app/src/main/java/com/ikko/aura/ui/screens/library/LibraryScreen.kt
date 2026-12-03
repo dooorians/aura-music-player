@@ -723,6 +723,7 @@ fun LibraryScreen(
                                 LibraryFilter.PLAYLISTS -> PlaylistsList(
                                     playlists = shownPlaylists,
                                     sort = uiState.sort,
+                                    layoutMode = uiState.playlistLayoutMode,
                                     customArtworks = customArtworks,
                                     tracksById = tracksById,
                                     listState = playlistsListState,
@@ -835,6 +836,7 @@ fun LibraryScreen(
     val currentAlbumLayoutState = androidx.compose.runtime.rememberUpdatedState(uiState.albumLayoutMode)
     val currentTrackLayoutState = androidx.compose.runtime.rememberUpdatedState(uiState.trackLayoutMode)
     val currentArtistLayoutState = androidx.compose.runtime.rememberUpdatedState(uiState.artistLayoutMode)
+    val currentPlaylistLayoutState = androidx.compose.runtime.rememberUpdatedState(uiState.playlistLayoutMode)
 
     com.ikko.aura.ui.components.DesignMenu(
         state = sortMenu,
@@ -988,6 +990,38 @@ fun LibraryScreen(
                                     selected = mode == com.ikko.aura.data.ArtistLayoutMode.GRID_2,
                                     keepOpen = true,
                                     onSelect = { libraryViewModel.setArtistLayoutMode(com.ikko.aura.data.ArtistLayoutMode.GRID_2) },
+                                ),
+                            ),
+                        )
+                        com.ikko.aura.ui.components.DesignMenuDivider()
+                    }
+                    LibraryFilter.PLAYLISTS -> {
+                        val mode = currentPlaylistLayoutState.value
+                        com.ikko.aura.ui.components.DesignMenuTiles(
+                            listOf(
+                                com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord(
+                                    id = "playlist_list",
+                                    label = "Liste",
+                                    icon = "list",
+                                    selected = mode == AlbumLayoutMode.LIST,
+                                    keepOpen = true,
+                                    onSelect = { libraryViewModel.setPlaylistLayoutMode(AlbumLayoutMode.LIST) },
+                                ),
+                                com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord(
+                                    id = "playlist_grid2",
+                                    label = "Grille 2×2",
+                                    icon = "grid",
+                                    selected = mode == AlbumLayoutMode.GRID_2,
+                                    keepOpen = true,
+                                    onSelect = { libraryViewModel.setPlaylistLayoutMode(AlbumLayoutMode.GRID_2) },
+                                ),
+                                com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord(
+                                    id = "playlist_grid3",
+                                    label = "Grille 3×3",
+                                    icon = "grid3",
+                                    selected = mode == AlbumLayoutMode.GRID_3,
+                                    keepOpen = true,
+                                    onSelect = { libraryViewModel.setPlaylistLayoutMode(AlbumLayoutMode.GRID_3) },
                                 ),
                             ),
                         )
@@ -1698,6 +1732,7 @@ private fun ArtistList(
 internal fun PlaylistsList(
     playlists: List<PlaylistSummary>,
     sort: LibrarySort = LibrarySort.DATE_ADDED,
+    layoutMode: AlbumLayoutMode = AlbumLayoutMode.GRID_3,
     customArtworks: Map<Long, String> = emptyMap(),
     tracksById: Map<String, com.ikko.aura.data.model.Track> = emptyMap(),
     listState: androidx.compose.foundation.lazy.grid.LazyGridState,
@@ -1709,6 +1744,12 @@ internal fun PlaylistsList(
     isLoaded: Boolean = true,
 ) {
     val u = com.ikko.aura.ui.components.designUnit()
+    val isList = layoutMode == AlbumLayoutMode.LIST
+    val columns = when (layoutMode) {
+        AlbumLayoutMode.LIST -> 1
+        AlbumLayoutMode.GRID_2 -> 2
+        AlbumLayoutMode.GRID_3 -> 3
+    }
     var newName by remember { mutableStateOf("") }
     val sortedPlaylists = remember(playlists, sort) {
         val (favs, others) = playlists.partition { it.isFavorites }
@@ -1721,32 +1762,35 @@ internal fun PlaylistsList(
         favs + orderedOthers
     }
     val activePageKey = pageKey ?: LocalLibraryPageKey.current
-    val titleFontSize = com.ikko.aura.ui.components.designSp(34f)
-    val titleLineHeight = com.ikko.aura.ui.components.designSp(42f)
-    val titleStyle = remember(titleFontSize, titleLineHeight) {
+    val titleFontSize = com.ikko.aura.ui.components.designSp(if (isList) 40f else 34f)
+    val titleLineHeight = com.ikko.aura.ui.components.designSp(if (isList) 48f else 42f)
+    val titleStyle = remember(titleFontSize, titleLineHeight, isList) {
         androidx.compose.ui.text.TextStyle(
-            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily, fontWeight = FontWeight.ExtraBold,
-            fontSize = titleFontSize, lineHeight = titleLineHeight,
+            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+            fontWeight = if (isList) FontWeight.Bold else FontWeight.ExtraBold,
+            fontSize = titleFontSize,
+            lineHeight = titleLineHeight,
         )
     }
-    val subFontSize = com.ikko.aura.ui.components.designSp(30f)
-    val subLineHeight = com.ikko.aura.ui.components.designSp(38f)
-    val subStyle = remember(subFontSize, subLineHeight) {
+    val subFontSize = com.ikko.aura.ui.components.designSp(if (isList) 32f else 30f)
+    val subLineHeight = com.ikko.aura.ui.components.designSp(if (isList) 40f else 38f)
+    val subStyle = remember(subFontSize, subLineHeight, isList) {
         androidx.compose.ui.text.TextStyle(
-            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily, fontWeight = FontWeight.SemiBold,
-            fontSize = subFontSize, lineHeight = subLineHeight,
+            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+            fontWeight = if (isList) FontWeight.Medium else FontWeight.SemiBold,
+            fontSize = subFontSize,
+            lineHeight = subLineHeight,
         )
     }
 
-    // A grid of three, each playlist its own item (as the albums are): a new sort moves each cover to its new place. Kept as rows of three, keyed
-    // by the three of them, every row was new after a sort, and the page was swapped instead of moved.
+    // One item per playlist (1-col list, 2×2 or 3×3 grid), keyed by id so sort and layout changes animate smoothly.
     LazyVerticalGrid(
         state = listState,
-        columns = GridCells.Fixed(3),
+        columns = GridCells.Fixed(columns),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = u * 40f, end = u * 40f, top = u * 236f, bottom = listBottomPadding() + 12.dp),
         horizontalArrangement = Arrangement.spacedBy(u * 26f),
-        verticalArrangement = Arrangement.spacedBy(u * 32f),
+        verticalArrangement = Arrangement.spacedBy(if (isList) 0.dp else u * 32f),
     ) {
         if (creating) item(key = "create_playlist", contentType = "create_playlist", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
             val accent = com.ikko.aura.ui.components.rememberPlayerAccent()
@@ -1784,7 +1828,7 @@ internal fun PlaylistsList(
             }
         }
 
-        gridItemsIndexed(sortedPlaylists, key = { _, p -> p.id }, contentType = { _, _ -> "playlist_cell" }) { index, playlist ->
+        gridItemsIndexed(sortedPlaylists, key = { _, p -> p.id }, contentType = { _, _ -> if (isList) "playlist_row" else "playlist_cell" }) { index, playlist ->
                     val hero = com.ikko.aura.ui.components.LocalHero.current
                     val heroKey = "playlist:${playlist.id}"
                     val coverAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
@@ -1794,60 +1838,147 @@ internal fun PlaylistsList(
                     val libInk = LibInk
                     val libMuted = LibMuted
                     val countText = "${playlist.trackCount} titre${if (playlist.trackCount > 1) "s" else ""}"
-                    Column(
-                        Modifier
-                            .animateItem(
-                                fadeInSpec = ITEM_FADE_IN_SPEC,
-                                fadeOutSpec = ITEM_FADE_OUT_SPEC,
-                                placementSpec = ITEM_PLACEMENT_SPEC,
-                            )
-                            .heroRise(index / 3, rows = true)
-                            .heroRipple(heroKey, pageKey = activePageKey)
-                            .pressScale()
-                            .clickable {
-                                if (hero.begin(
-                                    key = heroKey,
-                                    uri = null,
-                                    cacheKey = null,
-                                    cover = coverAnchor,
-                                    radiusPx = with(tileDensity) { 8.dp.toPx() },
-                                    title = titleAnchor to com.ikko.aura.ui.components.HeroText(playlist.name, androidx.compose.ui.geometry.Rect.Zero, titleStyle, libInk),
-                                    sub = subAnchor to com.ikko.aura.ui.components.HeroText(countText, androidx.compose.ui.geometry.Rect.Zero, subStyle, libMuted),
-                                    drawCover = false,
-                                )) onOpen(playlist.id)
-                            },
-                    ) {
+                    val openPlaylist = {
+                        if (hero.begin(
+                            key = heroKey,
+                            uri = null,
+                            cacheKey = null,
+                            cover = coverAnchor,
+                            radiusPx = with(tileDensity) { 8.dp.toPx() },
+                            title = titleAnchor to com.ikko.aura.ui.components.HeroText(playlist.name, androidx.compose.ui.geometry.Rect.Zero, titleStyle, libInk),
+                            sub = subAnchor to com.ikko.aura.ui.components.HeroText(countText, androidx.compose.ui.geometry.Rect.Zero, subStyle, libMuted),
+                            drawCover = false,
+                        )) onOpen(playlist.id)
+                    }
+
+                    if (isList) {
                         Box(
                             Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(1f)
-                                .heroAnchor(heroKey, coverAnchor)
-                                .clip(com.ikko.aura.ui.theme.AuraShapes.AlbumCover),
-                            contentAlignment = Alignment.Center,
+                                .height(u * 138f)
+                                .animateItem(
+                                    fadeInSpec = ITEM_FADE_IN_SPEC,
+                                    fadeOutSpec = ITEM_FADE_OUT_SPEC,
+                                    placementSpec = ITEM_PLACEMENT_SPEC,
+                                )
+                                .heroRise(index, rows = true)
+                                .heroRipple(heroKey, pageKey = activePageKey),
                         ) {
-                            com.ikko.aura.ui.components.PlaylistSquareCover(
-                                playlist = playlist,
-                                tracksById = tracksById,
-                                customArtworkUri = customArtworks[playlist.id],
-                                playing = !listState.isScrollInProgress,
+                            Row(
+                                Modifier
+                                    .fillMaxSize()
+                                    .pressScale(
+                                        pressedScale = 0.965f,
+                                        highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                                        highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
+                                        highlightOutset = 8.dp,
+                                        highlightInsetY = 2.dp,
+                                    )
+                                    .clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = openPlaylist,
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(u * 28f),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(u * 116f)
+                                        .heroAnchor(heroKey, coverAnchor)
+                                        .clip(com.ikko.aura.ui.theme.AuraShapes.AlbumCover),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    com.ikko.aura.ui.components.PlaylistSquareCover(
+                                        playlist = playlist,
+                                        tracksById = tracksById,
+                                        customArtworkUri = customArtworks[playlist.id],
+                                        playing = !listState.isScrollInProgress,
+                                    )
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        playlist.name,
+                                        color = com.ikko.aura.ui.theme.vibrantTitle(libInk),
+                                        style = titleStyle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.heroAnchor(heroKey, titleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE),
+                                    )
+                                    Text(
+                                        countText,
+                                        color = com.ikko.aura.ui.theme.vibrantSubtitle(libMuted),
+                                        style = subStyle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.heroAnchor(heroKey, subAnchor, com.ikko.aura.ui.components.HeroState.ROLE_SUB),
+                                    )
+                                }
+                                Box(Modifier.size(u * 76f), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        CupertinoIcons.ChevronRight,
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(u * 40f),
+                                    )
+                                }
+                            }
+                            // Hairline outside pressScale so separators stay stationary on press.
+                            Box(
+                                Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(start = u * (116f + 28f))
+                                    .fillMaxWidth()
+                                    .height(u * 1.5f)
+                                    .background(Color.White.copy(alpha = 0.16f)),
                             )
                         }
-                        Text(
-                            playlist.name, color = LibInk, fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-                            fontWeight = FontWeight.ExtraBold, fontSize = com.ikko.aura.ui.components.designSp(34f),
-                            lineHeight = com.ikko.aura.ui.components.designSp(42f), maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .padding(top = u * 12f)
-                                .heroAnchor(heroKey, titleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE),
-                        )
-                        Text(
-                            countText,
-                            color = LibMuted, fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-                            fontWeight = FontWeight.SemiBold, fontSize = com.ikko.aura.ui.components.designSp(30f),
-                            lineHeight = com.ikko.aura.ui.components.designSp(38f), maxLines = 1,
-                            modifier = Modifier.heroAnchor(heroKey, subAnchor, com.ikko.aura.ui.components.HeroState.ROLE_SUB),
-                        )
+                    } else {
+                        Column(
+                            Modifier
+                                .animateItem(
+                                    fadeInSpec = ITEM_FADE_IN_SPEC,
+                                    fadeOutSpec = ITEM_FADE_OUT_SPEC,
+                                    placementSpec = ITEM_PLACEMENT_SPEC,
+                                )
+                                .heroRise(index / columns, rows = true)
+                                .heroRipple(heroKey, pageKey = activePageKey)
+                                .pressScale()
+                                .clickable(onClick = openPlaylist),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1f)
+                                    .heroAnchor(heroKey, coverAnchor)
+                                    .clip(com.ikko.aura.ui.theme.AuraShapes.AlbumCover),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                com.ikko.aura.ui.components.PlaylistSquareCover(
+                                    playlist = playlist,
+                                    tracksById = tracksById,
+                                    customArtworkUri = customArtworks[playlist.id],
+                                    playing = !listState.isScrollInProgress,
+                                )
+                            }
+                            Text(
+                                playlist.name,
+                                color = libInk,
+                                style = titleStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .padding(top = u * 12f)
+                                    .heroAnchor(heroKey, titleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE),
+                            )
+                            Text(
+                                countText,
+                                color = libMuted,
+                                style = subStyle,
+                                maxLines = 1,
+                                modifier = Modifier.heroAnchor(heroKey, subAnchor, com.ikko.aura.ui.components.HeroState.ROLE_SUB),
+                            )
+                        }
                     }
         }
     }
