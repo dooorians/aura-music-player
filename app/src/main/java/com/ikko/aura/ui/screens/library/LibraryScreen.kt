@@ -1112,6 +1112,8 @@ private fun TrackList(
     val u = com.ikko.aura.ui.components.designUnit()
     // The setting of the Réglages: a list (one column of rows) or two columns of them.
     val columns = if (layoutMode == TrackLayoutMode.LIST) 1 else 2
+    // The way an iPhone's lists move, tried on this one first (see GlideScroll).
+    val glide = com.ikko.aura.ui.components.rememberGlideScroll()
     IndexedList(
         target = rememberScrollTarget(gridState),
         indexKeys = remember(tracks, sort) { tracks.indexKeysFor(sort) { it.title to it.artist } },
@@ -1121,6 +1123,8 @@ private fun TrackList(
             state = gridState,
             columns = GridCells.Fixed(columns),
             modifier = Modifier.fillMaxSize(),
+            flingBehavior = glide.fling,
+            overscrollEffect = glide.edge,
             contentPadding = PaddingValues(
                 start = u * 40f,
                 end = u * 40f,
