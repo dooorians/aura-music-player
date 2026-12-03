@@ -270,6 +270,7 @@ class RecoPipeline(
                     val dId = resolved?.deezerId
                     if (dId != null && dId > 0) {
                         val related = runCatching { deezerClient.getRelatedArtists(dId, limit = 20) }.getOrDefault(emptyList())
+                            .filter { it.nbFan >= MIN_DEEZER_RELATED_FANS && !Eligibility.isJunkArtist(it.name) }
                         k to related.map { it.name }
                     } else {
                         k to emptyList()
@@ -314,7 +315,11 @@ class RecoPipeline(
                         val lfm = if (insight != null) runCatching { insight.similar(deg1Name) }.getOrDefault(emptyList()).orEmpty() else emptyList()
                         val dz = if (deezerClient != null && authority != null) {
                             val dId = authority.resolve(deg1Name, profile.genres.keys)?.deezerId
-                            if (dId != null && dId > 0) runCatching { deezerClient.getRelatedArtists(dId, limit = 12) }.getOrDefault(emptyList()).map { it.name } else emptyList()
+                            if (dId != null && dId > 0) {
+                                runCatching { deezerClient.getRelatedArtists(dId, limit = 12) }.getOrDefault(emptyList())
+                                    .filter { it.nbFan >= MIN_DEEZER_HOP2_FANS && !Eligibility.isJunkArtist(it.name) }
+                                    .map { it.name }
+                            } else emptyList()
                         } else emptyList()
                         Triple(rootSeed, deg1Score, (lfm.take(8) + dz.take(8)).distinct())
                     }
@@ -335,8 +340,15 @@ class RecoPipeline(
         for ((key, s) in topSimilar) {
             val candidateName = names.getValue(key)
             val seedName = seedOf.getValue(key)
+            if (Eligibility.isJunkArtist(candidateName)) continue
             if (authority != null) {
                 val resolved = authority.resolve(candidateName, profile.genres.keys)
+                val identified = resolved != null && (resolved.deezerId != null || !resolved.mbid.isNullOrBlank())
+                if (!identified) continue
+                if (resolved != null && resolved.mbid.isNullOrBlank() && resolved.deezerId != null) {
+                    val dz = authority.deezerArtist(candidateName)
+                    if (dz != null && dz.nbFan < MIN_DEEZER_RELATED_FANS) continue
+                }
                 if (resolved != null && resolved.primaryTags.isNotEmpty() && profile.genres.isNotEmpty()) {
                     val hasMatch = resolved.primaryTags.any { t -> profile.genres.containsKey(t) }
                     if (!hasMatch && (resolved.primaryTags.contains("spoken word") || resolved.primaryTags.contains("comedy") || resolved.primaryTags.contains("religious"))) {
@@ -465,14 +477,37 @@ class RecoPipeline(
         if (c.sourceId == "ytm" && !c.confirmedSong) return false
         if (Eligibility.excluded(c, ctx) != null) return false
 
-        // Discography integrity for the artists we can identify: a track or album outside the official catalogue is a
-        // compilation, a bootleg or a namesake. A stranger no catalogue knows is left to the taste gate and the ranking:
-        // rejecting them outright would shut discovery out, which is the point of the recommendations.
+        // Discography integrity and anti-fake-artist verification:
+        // - For identified artists: verify the track/album belongs to their official catalogue.
+        // - For unknown strangers coming solely from noisy discovery queries (mood, genre, YouTube "up next"):
+        //   require that the artist actually exists in MusicBrainz or has a real Deezer audience (>= MIN_DEEZER_DISCOVERY_FANS),
+        //   keeping AI slop and non-existent uploaders out of recommendations.
         if (authority != null && verifier != null) {
             val primaryArtist = ArtistNames.primary(c.artist, beforeAmpersand = true)
+            val primaryKey = ArtistNames.key(primaryArtist)
             if (primaryArtist.isNotEmpty()) {
                 val resolved = authority.resolve(primaryArtist, ctx.profile.genres.keys)
                 val identified = resolved != null && (resolved.deezerId != null || !resolved.mbid.isNullOrBlank())
+                val isStranger = primaryKey.isNotEmpty() &&
+                    ctx.profile.affinity(primaryKey) <= 0.0 &&
+                    primaryKey !in ctx.profile.knownArtists &&
+                    !ctx.local.hasArtist(primaryKey)
+                val onlyNoisyDiscovery = c.provenance.isNotEmpty() && c.provenance.all {
+                    it.kind == ProvKind.MOOD_QUERY || it.kind == ProvKind.GENRE || it.kind == ProvKind.RELATED_TRACK
+                }
+                if (isStranger && onlyNoisyDiscovery) {
+                    if (!identified) {
+                        log("Excluded unverified stranger from discovery: ${c.artist} - ${c.title}")
+                        return false
+                    }
+                    if (resolved != null && resolved.mbid.isNullOrBlank() && resolved.deezerId != null) {
+                        val dz = authority.deezerArtist(primaryArtist)
+                        if (dz != null && dz.nbFan < MIN_DEEZER_DISCOVERY_FANS) {
+                            log("Excluded low-signal stranger (${dz.nbFan} fans): ${c.artist} - ${c.title}")
+                            return false
+                        }
+                    }
+                }
                 if (resolved != null && identified) {
                     val selfTitledSingle = c.confirmedSong && c.album.isNotBlank() &&
                         !verifier.isKnownCompilationOrPlaylist(c.album) &&
@@ -539,5 +574,9 @@ class RecoPipeline(
         const val MAX_TAG_LOOKUPS = 260
         const val MAX_FEATURE_LOOKUPS = 800
         const val FEATURE_BUDGET_MS = 45_000L
+        /** Minimum Deezer fan count for unverified/non-MBID artists entering discovery or similar-artist expansion. */
+        const val MIN_DEEZER_RELATED_FANS = 500
+        const val MIN_DEEZER_HOP2_FANS = 1_500
+        const val MIN_DEEZER_DISCOVERY_FANS = 500
     }
 }

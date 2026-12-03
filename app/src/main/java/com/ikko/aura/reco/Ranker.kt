@@ -65,15 +65,34 @@ object Eligibility {
 
     private fun videoLike(title: String): Boolean = JUNK_TITLE_VIDEO.containsMatchIn(title) && title.trim().split(WHITESPACE).size >= 3
 
-    /** Channels that publish playlists-in-disguise: cover bands, "workout" and "lofi" compilations, sleep music. */
+    /** Channels that publish playlists-in-disguise: cover bands, "workout" and "lofi" compilations, sleep/AI content farms. */
     private val JUNK_ARTIST = Regex(
-        "\\b(?:karaoke|8[- ]?bit arcade|tribute|cover band|backing tracks?|piano tribute|lullaby renditions?|running music|" +
+        "\\b(?:karaoke|karaoké|8[- ]?bit arcade|tribute|cover band|backing tracks?|piano tribute|lullaby renditions?|running music|" +
             "lo-?fi|meditation|reiki|spa music|nature sounds?|dance hits|hits \\d{4}|\\d{4} hits|" +
-            "music academy|music collective|music experience|sound series|lyrics?|playlist|tiefenentspannung)\\b|" +
+            "music academy|music collective|music experience|sound series|lyrics?|playlist|tiefenentspannung|" +
+            "white noise|binaural beats?|rain sounds?|study beats?|sleep sounds?|baby sleep|music box lullab(?:y|ies)|" +
+            "piano covers?|guitar covers?|acoustic covers?|instrumental hits|orchestra tribute|symphony tribute)\\b|" +
+            // AI/stock music farms and mood-labeled upload factories.
+            "\\b(?:ai|artificial intelligence)\\s+(?:music|band|singer|artist|generated|beats|sounds?|songs?)\\b|" +
+            "\\b(?:beats\\s+to\\s+(?:study|relax|sleep|chill)|music\\s+for\\s+(?:studying|sleeping|relaxing|working|focus))\\b|" +
             // A generic word alone is a band's name ("Sleep Token", "Beats Antique", "The Study"); it is a channel's when it describes its content.
-            "\\b(?:sleep|study|relax(?:ing|ation)?|chill(?:out)?|focus|workout|yoga|spa|lo-?fi)\\s+(?:music|sounds?|beats|playlists?|sessions?|vibes|hits|tunes|radio|channel)\\b",
+            "\\b(?:sleep|study|relax(?:ing|ation)?|chill(?:out)?|focus|workout|yoga|spa|lo-?fi|ambient|background|coffee\\s+shop|healing|zen|deep\\s+sleep)\\s+" +
+            "(?:music|sounds?|beats|playlists?|sessions?|vibes|hits|tunes|radio|channel|project|collective|academy|therapy|frequencies?|lab|factory|vault|station|fm|hub|zone|cafe|café)\\b",
         RegexOption.IGNORE_CASE,
     )
+
+    private val GENERIC_PLACEHOLDER_ARTISTS = setOf(
+        "various artists", "various", "unknown artist", "unknown", "artiste inconnu",
+        "topic", "release", "auto-generated", "soundtrack", "va",
+    )
+
+    /** Whether [artist] looks like a content farm, karaoke/cover factory, AI-slop channel, or placeholder name. */
+    fun isJunkArtist(artist: String): Boolean {
+        val clean = artist.trim()
+        if (clean.isEmpty()) return true
+        if (clean.lowercase() in GENERIC_PLACEHOLDER_ARTISTS) return true
+        return JUNK_ARTIST.containsMatchIn(clean)
+    }
 
     const val MIN_DURATION_MS = 45_000L
     const val MAX_DURATION_MS = 15 * 60_000L
@@ -89,7 +108,7 @@ object Eligibility {
         val key = "${c.title}\u0000${c.artist}\u0000${c.album}\u0000${c.durationMs}"
         junkMemo[key]?.let { return it }
         val junk = c.durationMs in 1 until MIN_DURATION_MS || c.durationMs > MAX_DURATION_MS ||
-            JUNK_TITLE.containsMatchIn(c.title) || videoLike(c.title) || JUNK_ARTIST.containsMatchIn(c.artist) || JUNK_TITLE.containsMatchIn(c.album) ||
+            JUNK_TITLE.containsMatchIn(c.title) || videoLike(c.title) || isJunkArtist(c.artist) || JUNK_TITLE.containsMatchIn(c.album) ||
             com.ikko.aura.reco.authority.CompilationTitles.matches(c.title) || com.ikko.aura.reco.authority.CompilationTitles.matches(c.album)
         if (junkMemo.size > JUNK_MEMO_MAX) junkMemo.clear()
         junkMemo[key] = junk

@@ -326,19 +326,28 @@ class SearchViewModel @Inject constructor(
         }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState())
 
-    val unifiedRemoteState: StateFlow<RemoteSection> = combine(ytmSearch, jioSaavnSearch, remoteSearch) { ytm, jiosaavn, remote ->
-        val allSongs = ytm.results + (jiosaavn?.songs ?: emptyList()) + remote.flatMap { it.songs }
-        val bestSongs = allSongs
-            .groupBy { it.title.lowercase().trim() + "|" + it.artist.lowercase().trim() }
-            .values.map { group -> group.maxByOrNull { it.bitrateKbps }!! }
-            .sortedByDescending { it.bitrateKbps }
+    val unifiedRemoteState: StateFlow<RemoteSection> = combine(
+        query.debounce { if (it.isBlank()) 0L else YTM_DEBOUNCE_MS },
+        ytmSearch,
+        jioSaavnSearch,
+        remoteSearch,
+    ) { q, ytm, jiosaavn, remote ->
+        val bestSongs = com.ikko.aura.catalog.OnlineSearchRanker.mergeSongs(
+            query = q,
+            ytmSongs = ytm.results,
+            jioSaavnSongs = jiosaavn?.songs.orEmpty(),
+            remoteSongs = remote.flatMap { it.songs },
+        )
 
         val allAlbums = ytm.albums + (jiosaavn?.albums ?: emptyList()) + remote.flatMap { it.albums }
         val distinctAlbums = allAlbums.distinctBy { it.title.lowercase().trim() + "|" + it.artist.lowercase().trim() }
         val (remoteSingles, remoteFullAlbums) = distinctAlbums.partition { isRemoteSingleOrEp(it) }
 
-        val allArtists = ytm.artists.map { it.name } + (jiosaavn?.artists ?: emptyList()) + remote.flatMap { it.artists }
-        val bestArtists = allArtists.distinctBy { it.lowercase().trim() }
+        val bestArtists = com.ikko.aura.catalog.OnlineSearchRanker.filterArtists(
+            query = q,
+            ytmArtists = ytm.artists,
+            otherArtists = (jiosaavn?.artists ?: emptyList()) + remote.flatMap { it.artists },
+        )
 
         RemoteSection(
             sourceId = "unified",

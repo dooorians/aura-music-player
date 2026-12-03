@@ -302,11 +302,17 @@ internal suspend fun similarArtistsOf(deezer: com.ikko.aura.data.deezer.DeezerCl
     val key = com.ikko.aura.reco.ArtistNames.primaryKey(name)
     val sheets = runCatching { deezer.searchArtist(name, 8) }.getOrDefault(emptyList())
         .filter { com.ikko.aura.reco.ArtistNames.primaryKey(it.name) == key }
+        // Prefer the most followed exact-name sheet first so an obscure homonym never hijacks similar artists.
+        .sortedByDescending { it.nbFan }
         .take(3)
     for (sheet in sheets) {
-        val close = runCatching { deezer.getRelatedArtists(sheet.id, 20) }.getOrDefault(emptyList())
-            .filter { com.ikko.aura.reco.ArtistNames.primaryKey(it.name) != key }
-        if (close.isNotEmpty()) return close.map { SimilarArtist(it.name, it.pictureXl) }
+        val raw = runCatching { deezer.getRelatedArtists(sheet.id, 20) }.getOrDefault(emptyList())
+            .filter {
+                com.ikko.aura.reco.ArtistNames.primaryKey(it.name) != key &&
+                    !com.ikko.aura.reco.Eligibility.isJunkArtist(it.name)
+            }
+        val established = raw.filter { it.nbFan >= 500 }.ifEmpty { raw }
+        if (established.isNotEmpty()) return established.map { SimilarArtist(it.name, it.pictureXl) }
     }
     return emptyList()
 }

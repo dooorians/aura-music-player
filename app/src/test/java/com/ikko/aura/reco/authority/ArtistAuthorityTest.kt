@@ -171,4 +171,32 @@ class ArtistAuthorityTest {
         assertEquals("GB", resolved!!.country)
         assertTrue(resolved.mbid!!.startsWith("3d254f1e"))
     }
+
+    @Test
+    fun unknownFakeArtistDoesNotInheritUnrelatedMusicBrainzOrDeezerProfile() = runBlocking {
+        val mbClient = MusicBrainzClient(httpGet = {
+            """
+            { "count": 1, "artists": [
+              { "id": "aaaa1111-0000-0000-0000-000000000001", "name": "Daft Punk", "country": "FR", "score": 45, "tags": [], "aliases": [] }
+            ] }
+            """.trimIndent()
+        })
+        val deezerClient = DeezerClient(httpGet = {
+            """
+            { "data": [
+              { "id": 27, "name": "Daft Punk", "nb_fan": 5000000, "picture_xl": "https://daft.jpg" }
+            ] }
+            """.trimIndent()
+        })
+        val authority = ArtistAuthority(
+            mbClient = mbClient,
+            deezerClient = deezerClient,
+            lastFmTagsProvider = { emptyList() },
+            lastFmMbidProvider = { null },
+        )
+        val resolved = authority.resolve("Totally Fake AI Slop 999")
+        assertNotNull(resolved)
+        assertEquals(null, resolved!!.mbid)
+        assertEquals(null, resolved.deezerId)
+    }
 }

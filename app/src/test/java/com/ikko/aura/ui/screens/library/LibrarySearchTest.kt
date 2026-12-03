@@ -14,4 +14,10 @@ class LibrarySearchTest {
     @Test fun anyFieldMatches() { assertTrue(matchesLibraryQuery("punk", "Around the World", "Daft Punk")) }
     @Test fun noMatch() { assertFalse(matchesLibraryQuery("zz", "Daft Punk", "Discovery")) }
     @Test fun trimsQuery() { assertTrue(matchesLibraryQuery(" daft ", "Daft Punk")) }
+    @Test fun toleratesSpellingTypos() {
+        assertTrue(matchesLibraryQuery("daft pnk", "Daft Punk"))
+        assertTrue(matchesLibraryQuery("radihead", "Radiohead"))
+        assertTrue(matchesLibraryQuery("daftpunk", "Daft Punk"))
+        assertFalse(matchesLibraryQuery("metallica", "Daft Punk"))
+    }
 }

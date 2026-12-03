@@ -75,8 +75,15 @@ class ArtistAuthority(
 
         val allContextTags = (lastFmTags + listenerContextTags.map { it.trim().lowercase() }).toSet()
 
-        // 2. Query MusicBrainz candidates
+        // 2. Query MusicBrainz candidates — only keep candidates that actually match the requested artist name/alias or MBID
         val mbCandidates = runCatching { mbClient.searchArtist(clean) }.getOrDefault(emptyList())
+            .filter { cand ->
+                val candKey = ArtistNames.key(cand.name)
+                candKey == key ||
+                    ArtistNames.compatible(candKey, key) ||
+                    cand.aliases.any { ArtistNames.key(it) == key } ||
+                    (!lastFmMbid.isNullOrEmpty() && cand.mbid.equals(lastFmMbid, ignoreCase = true))
+            }
 
         // Score MusicBrainz candidates
         val bestMb = mbCandidates.maxByOrNull { cand ->
@@ -155,9 +162,9 @@ class ArtistAuthority(
             val candKey = ArtistNames.key(it.name)
             candKey == key || ArtistNames.compatible(candKey, key)
         }
-        val pool = matching.ifEmpty { found }
-        val exactAccents = pool.filter { it.name.trim().equals(clean, ignoreCase = true) && !hasAccentMismatch(clean, it.name.trim()) }
-        val candidates = exactAccents.ifEmpty { pool }
+        if (matching.isEmpty()) return null
+        val exactAccents = matching.filter { it.name.trim().equals(clean, ignoreCase = true) && !hasAccentMismatch(clean, it.name.trim()) }
+        val candidates = exactAccents.ifEmpty { matching }
         return candidates.maxByOrNull { it.nbFan }?.also { deezerCache[lookup] = DeezerPick(it) }
     }
 
@@ -183,10 +190,13 @@ class ArtistAuthority(
             val candKey = ArtistNames.key(it.name)
             candKey == key || ArtistNames.compatible(candKey, key)
         }
-        val pool = matching.ifEmpty { found }
+        if (matching.isEmpty()) {
+            if (found.isNotEmpty()) deezerCache[lookup] = DeezerPick(null)
+            return null
+        }
         // Prefer exact accent and exact case/name matches if available
-        val exactAccents = pool.filter { it.name.trim().equals(clean, ignoreCase = true) && !hasAccentMismatch(clean, it.name.trim()) }
-        val candidates = exactAccents.ifEmpty { pool }
+        val exactAccents = matching.filter { it.name.trim().equals(clean, ignoreCase = true) && !hasAccentMismatch(clean, it.name.trim()) }
+        val candidates = exactAccents.ifEmpty { matching }
         val sameName = candidates.filter { ArtistNames.key(it.name) == key }
         val best = if (sameName.size > 1) {
             val wanted = runCatching { lastFmTopTracksProvider?.invoke(clean) }.getOrNull().orEmpty().mapTo(HashSet()) { TrackIdentity.baseKey(it) }

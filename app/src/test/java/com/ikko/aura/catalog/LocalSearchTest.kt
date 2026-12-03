@@ -141,4 +141,27 @@ class LocalSearchTest {
         assertEquals(listOf("ytm:x"), LocalSearch.scan("HYMNE A", tracks, albums, artists, limits).tracks.map { it.id })
         assertTrue(LocalSearch.scan("   ", tracks, albums, artists, limits).isEmpty)
     }
+
+    @Test
+    fun `fuzzy scan tolerates spelling typos, transpositions, missing spaces and ranks exact first`() {
+        // Missing letter / transposition in artist & album names
+        val daftTypo = LocalSearch.scan("daft pnk", tracks, albums, artists, limits)
+        assertEquals(listOf(10L), daftTypo.artists.map { it.id })
+        assertEquals(listOf(100L), daftTypo.albums.map { it.id })
+        assertTrue("1" in daftTypo.tracks.map { it.id })
+
+        val transposition = LocalSearch.scan("edtih piaf", tracks, albums, artists, limits)
+        assertEquals(listOf(30L), transposition.artists.map { it.id })
+
+        // Missing space ("daftpunk" -> "Daft Punk")
+        val merged = LocalSearch.scan("daftpunk", tracks, albums, artists, limits)
+        assertEquals(listOf(10L), merged.artists.map { it.id })
+
+        // Long word with 2 typos ("pharel wiliams" -> "Pharrell Williams")
+        val twoTypos = LocalSearch.scan("pharel wiliams", tracks, albums, artists, limits)
+        assertEquals(listOf(20L), twoTypos.artists.map { it.id })
+
+        // Unrelated garbage must not match
+        assertTrue(LocalSearch.scan("zzzzz", tracks, albums, artists, limits).isEmpty)
+    }
 }

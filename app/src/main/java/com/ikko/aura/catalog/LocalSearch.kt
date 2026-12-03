@@ -109,18 +109,186 @@ object LocalSearch {
     }
 
     /**
-     * The search without the index, for when it cannot answer or finds nothing: a part of a word ("eatles") is then
-     * still found, as it always was, and now with accents and case aside too.
+     * Bounded Optimal String Alignment (Damerau-Levenshtein) distance between [a] and [b].
+     * Counts single-character insertions, deletions, substitutions, and adjacent transpositions as 1 edit.
+     * Returns `maxDistance + 1` early whenever the true distance exceeds [maxDistance].
+     */
+    fun damerauLevenshtein(a: String, b: String, maxDistance: Int): Int {
+        if (a == b) return 0
+        val n = a.length
+        val m = b.length
+        if (kotlin.math.abs(n - m) > maxDistance) return maxDistance + 1
+        if (n == 0) return m
+        if (m == 0) return n
+
+        var prevPrev = IntArray(m + 1)
+        var prev = IntArray(m + 1) { it }
+        var curr = IntArray(m + 1)
+
+        for (i in 1..n) {
+            curr[0] = i
+            var rowMin = curr[0]
+            val ai = a[i - 1]
+            for (j in 1..m) {
+                val bj = b[j - 1]
+                val cost = if (ai == bj) 0 else 1
+                var best = minOf(
+                    prev[j] + 1,
+                    curr[j - 1] + 1,
+                    prev[j - 1] + cost,
+                )
+                if (i > 1 && j > 1 && ai == b[j - 2] && a[i - 2] == bj) {
+                    best = minOf(best, prevPrev[j - 2] + 1)
+                }
+                curr[j] = best
+                if (best < rowMin) rowMin = best
+            }
+            if (rowMin > maxDistance) return maxDistance + 1
+            val tmp = prevPrev
+            prevPrev = prev
+            prev = curr
+            curr = tmp
+        }
+        return prev[m]
+    }
+
+    private fun wordEditDistance(queryTerm: String, targetWord: String): Int {
+        if (targetWord.startsWith(queryTerm)) return 0
+        if (queryTerm.length >= 3 && targetWord.contains(queryTerm)) return 1
+        val maxDist = when {
+            queryTerm.length <= 2 -> return Int.MAX_VALUE
+            queryTerm.length == 3 -> if (targetWord.length >= 4 && targetWord[0] == queryTerm[0]) 1 else return Int.MAX_VALUE
+            queryTerm.length <= 6 -> 1
+            else -> 2
+        }
+        if (queryTerm.length == 4 && targetWord.length == 3 && targetWord[0] != queryTerm[0]) {
+            return Int.MAX_VALUE
+        }
+        var best = damerauLevenshtein(queryTerm, targetWord, maxDist)
+        if (best <= maxDist) return best
+        // Also compare against a prefix of longer target words so mid-word typos still match while typing.
+        if (targetWord.length > queryTerm.length + 1) {
+            val prefixExactLen = damerauLevenshtein(queryTerm, targetWord.substring(0, queryTerm.length), maxDist)
+            if (prefixExactLen < best) best = prefixExactLen
+            val prefixPlusOne = damerauLevenshtein(queryTerm, targetWord.substring(0, queryTerm.length + 1), maxDist)
+            if (prefixPlusOne < best) best = prefixPlusOne
+        }
+        return if (best <= maxDist) best else Int.MAX_VALUE
+    }
+
+    /**
+     * Typo-tolerant match score of [query] against [fields]. Lower is better:
+     * - `0`: exact folded substring or exact compacted-word match (e.g. "daftpunk" -> "Daft Punk")
+     * - `1..N`: fuzzy match (all query words matched within Damerau-Levenshtein threshold)
+     * - `null`: no match.
+     */
+    fun fuzzyScore(query: String, vararg fields: String): Int? {
+        val needle = fold(query.trim())
+        if (needle.isEmpty()) return null
+        val foldedFields = fields.mapNotNull { f -> fold(f).takeIf { it.isNotEmpty() } }
+        if (foldedFields.isEmpty()) return null
+        if (foldedFields.any { it.contains(needle) }) return 0
+
+        // Handle missing-space queries such as "daftpunk" -> "Daft Punk".
+        val compactNeedle = needle.filter { it.isLetterOrDigit() }
+        if (compactNeedle.length >= 5) {
+            for (f in foldedFields) {
+                val compactField = f.filter { it.isLetterOrDigit() }
+                if (compactField.contains(compactNeedle)) return 0
+                val maxCompactDist = if (compactNeedle.length >= 8) 2 else 1
+                if (compactField.length >= compactNeedle.length - maxCompactDist &&
+                    compactField.length <= compactNeedle.length + maxCompactDist &&
+                    damerauLevenshtein(compactNeedle, compactField, maxCompactDist) <= maxCompactDist
+                ) {
+                    return 2
+                }
+            }
+        }
+
+        val queryTerms = terms(needle)
+        if (queryTerms.isEmpty()) return null
+
+        val allWords = ArrayList<String>(8)
+        for (f in foldedFields) {
+            allWords += terms(f)
+        }
+        if (allWords.isEmpty()) return null
+
+        var totalDist = 0
+        for (qt in queryTerms) {
+            var bestForTerm = Int.MAX_VALUE
+            for (w in allWords) {
+                val d = wordEditDistance(qt, w)
+                if (d < bestForTerm) {
+                    bestForTerm = d
+                    if (d == 0) break
+                }
+            }
+            if (bestForTerm == Int.MAX_VALUE) return null
+            totalDist += bestForTerm
+        }
+        return totalDist + 1
+    }
+
+    /** Whether [query] matches any of [fields] directly or with minor spelling typos. */
+    fun fuzzyMatches(query: String, vararg fields: String): Boolean = fuzzyScore(query, *fields) != null
+
+    /**
+     * The search without the index, for when it cannot answer or finds nothing: exact substring matches come first
+     * (accents and case aside), followed by typo-tolerant fuzzy matches when exact hits are sparse or absent.
      */
     fun scan(query: String, tracks: List<Track>, albums: List<Album>, artists: List<Artist>, limits: Limits): Results {
         val needle = fold(query.trim())
         if (needle.isEmpty()) return Results(emptyList(), emptyList(), emptyList())
         fun has(text: String) = fold(text).contains(needle)
-        return Results(
-            tracks = if (limits.tracks == 0) emptyList() else tracks.asSequence().filter { has(it.title) || has(it.artist) }.take(limits.tracks).toList(),
-            albums = if (limits.albums == 0) emptyList() else albums.asSequence().filter { has(it.title) || has(it.artist) }.take(limits.albums).toList(),
-            artists = if (limits.artists == 0) emptyList() else artists.asSequence().filter { has(it.name) }.take(limits.artists).toList(),
-        )
+
+        val exactTracks = if (limits.tracks == 0) emptyList() else tracks.asSequence().filter { has(it.title) || has(it.artist) }.take(limits.tracks).toList()
+        val exactAlbums = if (limits.albums == 0) emptyList() else albums.asSequence().filter { has(it.title) || has(it.artist) }.take(limits.albums).toList()
+        val exactArtists = if (limits.artists == 0) emptyList() else artists.asSequence().filter { has(it.name) }.take(limits.artists).toList()
+
+        val foundTracks = if (limits.tracks == 0 || exactTracks.size >= limits.tracks || exactTracks.size >= 3) {
+            exactTracks
+        } else {
+            val seen = exactTracks.mapTo(HashSet(exactTracks.size)) { it.id }
+            val fuzzy = tracks.asSequence()
+                .filter { it.id !in seen }
+                .mapNotNull { t -> fuzzyScore(query, t.title, t.artist)?.let { score -> t to score } }
+                .sortedBy { it.second }
+                .take(limits.tracks - exactTracks.size)
+                .map { it.first }
+                .toList()
+            exactTracks + fuzzy
+        }
+
+        val foundAlbums = if (limits.albums == 0 || exactAlbums.size >= limits.albums || exactAlbums.size >= 3) {
+            exactAlbums
+        } else {
+            val seen = exactAlbums.mapTo(HashSet(exactAlbums.size)) { it.id }
+            val fuzzy = albums.asSequence()
+                .filter { it.id !in seen }
+                .mapNotNull { a -> fuzzyScore(query, a.title, a.artist)?.let { score -> a to score } }
+                .sortedBy { it.second }
+                .take(limits.albums - exactAlbums.size)
+                .map { it.first }
+                .toList()
+            exactAlbums + fuzzy
+        }
+
+        val foundArtists = if (limits.artists == 0 || exactArtists.size >= limits.artists || exactArtists.size >= 3) {
+            exactArtists
+        } else {
+            val seen = exactArtists.mapTo(HashSet(exactArtists.size)) { it.id }
+            val fuzzy = artists.asSequence()
+                .filter { it.id !in seen }
+                .mapNotNull { a -> fuzzyScore(query, a.name)?.let { score -> a to score } }
+                .sortedBy { it.second }
+                .take(limits.artists - exactArtists.size)
+                .map { it.first }
+                .toList()
+            exactArtists + fuzzy
+        }
+
+        return Results(foundTracks, foundAlbums, foundArtists)
     }
 
     /** How many of each the screen shows; 0 for a kind the filter hides. */

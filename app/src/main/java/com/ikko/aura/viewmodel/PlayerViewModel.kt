@@ -386,14 +386,18 @@ class PlayerViewModel @Inject constructor(
     }
 
     private suspend fun radioCandidates(t: Track): List<Track> {
+        fun clean(list: List<Track>): List<Track> = list.filter { track ->
+            !com.ikko.aura.reco.Eligibility.isJunkArtist(track.artist) &&
+                !com.ikko.aura.reco.authority.CompilationTitles.matches(track.title)
+        }
         if (t.id.startsWith("jiosaavn:")) {
-            return jioSaavnClient.get().recommendationsOrThrow(t.id.substringAfter(':')).map(com.ikko.aura.source.jiosaavn.JioSaavnTracks::trackOf)
+            return clean(jioSaavnClient.get().recommendationsOrThrow(t.id.substringAfter(':')).map(com.ikko.aura.source.jiosaavn.JioSaavnTracks::trackOf))
         }
         if (ytmClient.get().isEnabled()) {
             val videoId = if (t.id.startsWith("ytm:")) t.id.substringAfter(':')
             else ytmClient.get().search("${t.title} ${t.artist}").songs.firstOrNull()?.videoId
             if (videoId != null) {
-                val related = ytmClient.get().related(videoId).map(com.ikko.aura.source.ytm.YtmLibrary::trackOf)
+                val related = clean(ytmClient.get().related(videoId).map(com.ikko.aura.source.ytm.YtmLibrary::trackOf))
                 if (related.isNotEmpty()) return related
             }
         }

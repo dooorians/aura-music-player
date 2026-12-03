@@ -55,10 +55,11 @@ sealed class RecoQuery {
 }
 
 object QueryPlan {
+    // Grounded music styles rather than generic "lofi chill" / "workout" terms that attract AI-slop upload farms on YouTube Music.
     private val MOOD_TERMS = mapOf(
-        Mood.CHILL to listOf("chill", "acoustic chill", "lofi chill", "soft indie", "calm songs"),
-        Mood.NIGHT to listOf("late night", "nocturne", "ambient night", "midnight", "dream pop night"),
-        Mood.ENERGY to listOf("workout", "dance hits", "upbeat", "hype", "party"),
+        Mood.CHILL to listOf("acoustic indie", "downtempo", "soft indie", "dream pop", "neo soul"),
+        Mood.NIGHT to listOf("dream pop", "nocturne", "synthwave", "trip hop", "slowcore"),
+        Mood.ENERGY to listOf("indie dance", "nu disco", "energetic pop", "electronic dance", "funk pop"),
     )
 
     private val GENERIC_GENRES = setOf("music", "other", "unknown", "genre", "misc", "various", "vocal", "soundtrack", "audiobook", "podcast", "pop", "rock")
@@ -91,14 +92,21 @@ object QueryPlan {
             // the source for whatever it ranks first.
             topGenres.take(3).forEach { out += RecoQuery.ByGenre(it, profile.genres[it] ?: 0.2) }
         }
-        val moodCue = mapOf(Mood.CHILL to "chill", Mood.NIGHT to "late night", Mood.ENERGY to "upbeat")
+        val moodCue = mapOf(Mood.CHILL to "acoustic", Mood.NIGHT to "night", Mood.ENERGY to "upbeat")
         for ((mood, kind) in listOf(Mood.CHILL to RecoKind.CHILL, Mood.NIGHT to RecoKind.NIGHT, Mood.ENERGY to RecoKind.ENERGY)) {
             if (kind !in kinds) continue
             val terms = MOOD_TERMS.getValue(mood)
-            repeat(2) { i -> out += RecoQuery.ByMood(terms[((variation + i) % terms.size).toInt().coerceAtLeast(0)], mood) }
             if (topGenres.isNotEmpty()) {
-                val g = topGenres[(variation.toInt().coerceAtLeast(0) + mood.ordinal) % topGenres.size]
-                out += RecoQuery.ByMood("$g ${moodCue.getValue(mood)}", mood)
+                // Anchor mood discovery to the listener's own genres first to avoid generic AI-generated background uploads.
+                val g1 = topGenres[(variation.toInt().coerceAtLeast(0) + mood.ordinal) % topGenres.size]
+                out += RecoQuery.ByMood("$g1 ${moodCue.getValue(mood)}", mood)
+                if (topGenres.size >= 2) {
+                    val g2 = topGenres[(variation.toInt().coerceAtLeast(0) + mood.ordinal + 1) % topGenres.size]
+                    out += RecoQuery.ByMood("$g2 ${terms[(variation.toInt().coerceAtLeast(0)) % terms.size]}", mood)
+                }
+                out += RecoQuery.ByMood(terms[((variation + mood.ordinal) % terms.size).toInt().coerceAtLeast(0)], mood)
+            } else {
+                repeat(2) { i -> out += RecoQuery.ByMood(terms[((variation + i) % terms.size).toInt().coerceAtLeast(0)], mood) }
             }
         }
         return out.distinctBy { it.javaClass to it.text.lowercase() }

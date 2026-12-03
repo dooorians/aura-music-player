@@ -59,7 +59,12 @@ data class YtmAlbumRef(
     val isSingleOrEp: Boolean = false,
 )
 
-data class YtmArtistRef(val name: String, val thumbnailUrl: String?)
+data class YtmArtistRef(
+    val name: String,
+    val thumbnailUrl: String?,
+    val subscriberCount: Long = -1L,
+    val verified: Boolean = false,
+)
 
 /** An album and its songs, in order; every song carries the album's cover and identity. */
 data class YtmAlbum(val ref: YtmAlbumRef, val songs: List<YtmSong>)
@@ -184,7 +189,12 @@ class YtmClient @Inject constructor(
         val extractor = ServiceList.YouTube.getSearchExtractor(query, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_ARTISTS), "")
         extractor.fetchPage()
         return artistMemo.put(query.lowercase(), extractor.initialPage.items.filterIsInstance<ChannelInfoItem>().map { item ->
-            YtmArtistRef(item.name.removeSuffix(" - Topic"), YtmImages.sized(item.thumbnails.maxByOrNull { it.width }?.url))
+            YtmArtistRef(
+                name = item.name.removeSuffix(" - Topic"),
+                thumbnailUrl = YtmImages.sized(item.thumbnails.maxByOrNull { it.width }?.url),
+                subscriberCount = item.subscriberCount,
+                verified = item.isVerified,
+            )
         })
     }
 
@@ -427,9 +437,12 @@ class YtmClient @Inject constructor(
             // that starts with "feat." is a guest, not the artist: it must not stand in for one.
             val titleArtist = parts.getOrNull(0)?.trim().orEmpty()
             val featuringOnly = Regex("^(?:feat|ft|featuring)\\b", RegexOption.IGNORE_CASE).containsMatchIn(titleArtist)
-            val artistFromTitle = if (!topic && dashed && titleArtist.isNotEmpty() && !featuringOnly) titleArtist else null
+            val bogusPrefix = titleArtist.lowercase() in setOf(
+                "official", "music", "audio", "full", "hd", "hq", "lyrics", "lyric", "video", "visualizer", "live", "topic",
+            )
+            val artistFromTitle = if (!topic && dashed && titleArtist.isNotEmpty() && !featuringOnly && !bogusPrefix) titleArtist else null
             val artist = artistFromTitle ?: cleanedUploader
-            if (artist.isEmpty()) return@mapNotNull null
+            if (artist.isEmpty() || com.ikko.aura.reco.Eligibility.isJunkArtist(artist)) return@mapNotNull null
             // "Artist - Song" from the artist's own channel: the song's own name is what follows the dash.
             val dashedSameAsArtist = dashed && parts[0].trim().equals(cleanedUploader, ignoreCase = true)
             val songTitle = if (artistFromTitle != null || dashedSameAsArtist) parts[1].trim() else item.name

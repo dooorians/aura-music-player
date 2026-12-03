@@ -97,4 +97,18 @@ class TasteGateTest {
         val out = runBlocking { TasteGate(fit, p, blockedNames = listOf("Jenifer")).apply(listOf(cand("Patricia Kaas"), cand("Charli XCX"), cand("Zaz"))) }.map { it.artist }
         assertEquals(listOf("Charli XCX"), out)
     }
+
+    @Test fun `untagged unknown stranger from YouTube related tracks is rejected`() {
+        val cat = Fake(
+            tags = mapOf(
+                "Angèle" to listOf("pop", "french"),
+                "Stromae" to listOf("electronic", "french"),
+                "AI Ghost Artist" to emptyList(),
+            ),
+            similar = mapOf("Angèle" to listOf("Ado"), "Stromae" to listOf("Ado")),
+        )
+        val relGhost = cand("AI Ghost Artist").copy(provenance = listOf(Provenance(ProvKind.RELATED_TRACK, "Angèle", 0.9)))
+        val out = runBlocking { TasteGate(cat, profile()).apply(listOf(relGhost)) }
+        assertEquals(emptyList<String>(), out.map { it.artist })
+    }
 }

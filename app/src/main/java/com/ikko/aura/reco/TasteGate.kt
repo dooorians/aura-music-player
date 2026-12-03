@@ -110,7 +110,10 @@ class TasteGate(private val insight: ArtistInsight, private val profile: TastePr
             val theirs = seedTags[sd] ?: return@filter true
             if (similar.isEmpty() && theirs.isEmpty()) return@filter true
             val mine = verdict[fold(a.name)] ?: return@filter true
-            if (mine.isEmpty()) return@filter true
+            if (mine.isEmpty()) {
+                // Catalogue answered with zero tags: reject unknown/AI strangers from YouTube "up next" unless already trusted.
+                return@filter profile.affinity(a.key) > 0.0 || a.key in similarKeys
+            }
             // Close to one artist is not enough: tags cannot tell Angèle's French neighbours from the listener's own taste (they share
             // "indie pop" and "electropop"). A stranger has to be close to several of the artists the listener plays most.
             if (profile.affinity(a.key) < 0.2 && similarCount.isNotEmpty()) {
@@ -178,7 +181,7 @@ class TasteGate(private val insight: ArtistInsight, private val profile: TastePr
         const val MAX_BLOCKED_LOOKED_UP = 15
         const val MAX_SEEDS = 8
         const val LOVED = 0.5
-        const val MAX_JUDGED = 80
+        const val MAX_JUDGED = 200
 
         /** Tags that say nothing about a sound. */
         val NOISE = setOf("seen live", "favorites", "favourites", "favorite", "albums i own", "under 2000 listeners", "all", "male vocalists", "female vocalists")

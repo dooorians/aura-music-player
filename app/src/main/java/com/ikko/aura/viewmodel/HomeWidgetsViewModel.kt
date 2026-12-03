@@ -558,7 +558,11 @@ class HomeWidgetsViewModel @Inject constructor(
             }.awaitAll().flatten()
         }
             .distinctBy { it.id }
-            .filter { com.ikko.aura.reco.ArtistNames.primaryKey(it.name).let { k -> k.isNotEmpty() && k !in known } }
+            .filter {
+                it.nbFan >= MIN_RELATED_FANS &&
+                    !com.ikko.aura.reco.Eligibility.isJunkArtist(it.name) &&
+                    com.ikko.aura.reco.ArtistNames.primaryKey(it.name).let { k -> k.isNotEmpty() && k !in known }
+            }
             .sortedBy { ((it.id * 2_654_435_761L) xor seed).hashCode() }
             .take(RELATED_ARTISTS_ASKED)
         if (related.isNotEmpty()) {
@@ -1596,6 +1600,7 @@ private const val RELATED_ANCHORS = 5
 private const val RELATED_DIVERSE_CAP = 10
 private const val RELATED_FROM = 24
 private const val RELATED_PER_ARTIST = 15
+private const val MIN_RELATED_FANS = 500
 private const val RELATED_ARTISTS_ASKED = 90
 private const val RELATED_ALBUMS = 12
 private const val MAX_CHOSEN_ALBUMS = 1_200
