@@ -182,6 +182,12 @@ class RecommendationEngine @Inject constructor(
     /** What "Ton profil" shows: the profile the recommendations are drawn from, most-loved first. */
     suspend fun profileSummary(): TasteSummary = TasteProfileBuilder.build(store.profileInputs(System.currentTimeMillis())).summary()
 
+    /** The same profile, as the search reads it: who the listener listens to, and who they blocked. */
+    suspend fun searchTaste(): com.ikko.aura.catalog.SearchTaste {
+        val profile = TasteProfileBuilder.build(store.profileInputs(System.currentTimeMillis()))
+        return com.ikko.aura.catalog.SearchTaste(profile.artists, profile.names, store.blockedArtists())
+    }
+
     /** A renewal that goes on in the background (a screen does not wait for it); the settings show it is running. */
     fun refreshInBackground() { scope.launch { runCatching { refreshNow() } } }
 

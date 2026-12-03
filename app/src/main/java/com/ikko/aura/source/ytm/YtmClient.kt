@@ -438,7 +438,7 @@ class YtmClient @Inject constructor(
             val titleArtist = parts.getOrNull(0)?.trim().orEmpty()
             val featuringOnly = Regex("^(?:feat|ft|featuring)\\b", RegexOption.IGNORE_CASE).containsMatchIn(titleArtist)
             val bogusPrefix = titleArtist.lowercase() in setOf(
-                "official", "music", "audio", "full", "hd", "hq", "lyrics", "lyric", "video", "visualizer", "live", "topic",
+                "official", "music", "audio", "full", "hd", "hq", "lyrics", "lyric", "video", "visualizer", "live",
             )
             val artistFromTitle = if (!topic && dashed && titleArtist.isNotEmpty() && !featuringOnly && !bogusPrefix) titleArtist else null
             val artist = artistFromTitle ?: cleanedUploader

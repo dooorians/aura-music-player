@@ -3,6 +3,7 @@ package com.ikko.aura.viewmodel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ikko.aura.catalog.SearchTaste
 import com.ikko.aura.data.MusicRepository
 import com.ikko.aura.util.runCatchingCancellable
 import com.ikko.aura.data.model.Album
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 
 enum class SearchFilter { ALL, TRACKS, ALBUMS, ARTISTS }
@@ -92,8 +94,10 @@ data class RemoteSection(
     val albums: List<YtmAlbumRef> = emptyList(),
     val singles: List<YtmAlbumRef> = emptyList(),
     val artists: List<String> = emptyList(),
+    /** The artists close to the one searched, shown after [artists]. */
+    val closeArtists: List<String> = emptyList(),
 ) {
-    val hasContent: Boolean get() = loading || error || songs.isNotEmpty() || albums.isNotEmpty() || singles.isNotEmpty() || artists.isNotEmpty()
+    val hasContent: Boolean get() = loading || error || songs.isNotEmpty() || albums.isNotEmpty() || singles.isNotEmpty() || artists.isNotEmpty() || closeArtists.isNotEmpty()
 }
 
 @OptIn(FlowPreview::class)
@@ -108,7 +112,22 @@ class SearchViewModel @Inject constructor(
     private val jioSaavnClient: com.ikko.aura.source.jiosaavn.JioSaavnClient,
     private val searchIndex: com.ikko.aura.catalog.TrackSearchIndex,
     order: com.ikko.aura.source.SourceOrder,
+    private val engine: com.ikko.aura.reco.RecommendationEngine,
+    private val deezer: com.ikko.aura.data.deezer.DeezerClient,
 ) : ViewModel() {
+
+    /** Who the listener listens to. Read from what is on the device when a search begins, and again when that reading is old. */
+    private val taste = MutableStateFlow(SearchTaste.None)
+    private var tasteReadAtMs = 0L
+
+    private suspend fun readTaste() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (tasteReadAtMs != 0L && now - tasteReadAtMs < TASTE_TTL_MS) return
+        tasteReadAtMs = now
+        runCatchingCancellable { withContext(Dispatchers.Default) { engine.searchTaste() } }
+            .onSuccess { taste.value = it }
+            .onFailure { tasteReadAtMs = 0L }
+    }
 
     /** The sources in the priority the user gave them. */
     val sourceOrder: StateFlow<List<String>> = order.order
@@ -141,6 +160,9 @@ class SearchViewModel @Inject constructor(
     private val ytmSideJobs = mutableListOf<Job>()
 
     init {
+        viewModelScope.launch {
+            query.map { it.isNotBlank() }.distinctUntilChanged().collect { typing -> if (typing) readTaste() }
+        }
         viewModelScope.launch {
             query.debounce { if (it.isBlank()) 0L else YTM_DEBOUNCE_MS }
                 .distinctUntilChanged()
@@ -326,30 +348,38 @@ class SearchViewModel @Inject constructor(
         }
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState())
 
-    val unifiedRemoteState: StateFlow<RemoteSection> = combine(
+    /** The results of every source put together, and the artist they are about; the artists close to that one are still to come. */
+    private class Found(val query: String, val taste: SearchTaste, val intent: SearchTaste.Intent?, val section: RemoteSection)
+
+    private val found: kotlinx.coroutines.flow.SharedFlow<Found> = combine(
         query.debounce { if (it.isBlank()) 0L else YTM_DEBOUNCE_MS },
         ytmSearch,
         jioSaavnSearch,
         remoteSearch,
-    ) { q, ytm, jiosaavn, remote ->
+        taste,
+    ) { q, ytm, jiosaavn, remote, taste ->
+        val bestArtists = com.ikko.aura.catalog.OnlineSearchRanker.filterArtists(
+            query = q,
+            ytmArtists = ytm.artists,
+            otherArtists = (jiosaavn?.artists ?: emptyList()) + remote.flatMap { it.artists },
+            taste = taste,
+        )
+        // Nothing is looked for online under two letters: no artist is meant either.
+        val intent = if (q.trim().length < 2) null else taste.intentOf(q, bestArtists)
         val bestSongs = com.ikko.aura.catalog.OnlineSearchRanker.mergeSongs(
             query = q,
             ytmSongs = ytm.results,
             jioSaavnSongs = jiosaavn?.songs.orEmpty(),
             remoteSongs = remote.flatMap { it.songs },
+            taste = taste,
+            intent = intent,
         )
 
         val allAlbums = ytm.albums + (jiosaavn?.albums ?: emptyList()) + remote.flatMap { it.albums }
-        val distinctAlbums = allAlbums.distinctBy { it.title.lowercase().trim() + "|" + it.artist.lowercase().trim() }
+        val distinctAlbums = taste.arrangeAlbums(q, intent, allAlbums.distinctBy { it.title.lowercase().trim() + "|" + it.artist.lowercase().trim() })
         val (remoteSingles, remoteFullAlbums) = distinctAlbums.partition { isRemoteSingleOrEp(it) }
 
-        val bestArtists = com.ikko.aura.catalog.OnlineSearchRanker.filterArtists(
-            query = q,
-            ytmArtists = ytm.artists,
-            otherArtists = (jiosaavn?.artists ?: emptyList()) + remote.flatMap { it.artists },
-        )
-
-        RemoteSection(
+        Found(q, taste, intent, RemoteSection(
             sourceId = "unified",
             name = "Meilleurs Résultats",
             loading = ytm.loading || (jiosaavn?.loading == true) || remote.any { it.loading },
@@ -366,7 +396,32 @@ class SearchViewModel @Inject constructor(
             albums = remoteFullAlbums,
             singles = remoteSingles,
             artists = bestArtists
-        )
+        ))
+    }.flowOn(Dispatchers.Default).shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
+    private val closeMemo = android.util.LruCache<String, List<String>>(64)
+
+    /** The artists close to the one searched, with that one's key: null while they are looked for, empty when there are none. */
+    private val closeArtists: kotlinx.coroutines.flow.Flow<Pair<String?, List<String>?>> = found
+        .map { f -> f.intent?.let { it.key to it.name } }
+        .distinctUntilChanged { a, b -> a?.first == b?.first }
+        .flatMapLatest { intent ->
+            if (intent == null) return@flatMapLatest flowOf<Pair<String?, List<String>?>>(null to null)
+            val (key, name) = intent
+            flow<Pair<String?, List<String>?>> {
+                closeMemo.get(key)?.let { emit(key to it); return@flow }
+                emit(key to null)
+                val close = kotlinx.coroutines.withTimeoutOrNull(CLOSE_TIMEOUT_MS) {
+                    withContext(Dispatchers.IO) { similarArtistsOf(deezer, name).map { it.name } }
+                }.orEmpty()
+                if (close.isNotEmpty()) closeMemo.put(key, close)
+                emit(key to close)
+            }
+        }
+
+    val unifiedRemoteState: StateFlow<RemoteSection> = combine(found, closeArtists) { f, (key, close) ->
+        val artists = f.taste.arrangeArtists(f.query, f.intent, f.section.artists, close.takeIf { key == f.intent?.key })
+        f.section.copy(artists = artists.matching, closeArtists = artists.close)
     }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RemoteSection("unified", "Meilleurs Résultats"))
 
     val unifiedHasMore = ytmSearch.map { it.hasMore }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -426,6 +481,9 @@ class SearchViewModel @Inject constructor(
         const val FILTER_DEBOUNCE_MS = 120L
         const val YTM_DEBOUNCE_MS = 300L
         const val YTM_SOURCE_ID = "ytm"
+        const val TASTE_TTL_MS = 10 * 60_000L
+        /** Past this the other results are shown in the place of the close artists. */
+        const val CLOSE_TIMEOUT_MS = 5_000L
         val SMALL_RELEASE_TITLE = Regex("(?i)[\\s(\\[–—-]\\s*(single|ep)\\s*[)\\]]?$")
 
         fun isLocalSingleOrEp(album: Album): Boolean =

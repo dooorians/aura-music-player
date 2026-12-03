@@ -16,6 +16,9 @@ object OnlineSearchRanker {
     /** Minimum subscribers for an unverified YouTube Music artist channel when stronger artists exist. */
     const val MIN_UNVERIFIED_SUBSCRIBERS = 1_000L
 
+    /** What an artist the listener loves adds to a result: under the gap between a good match and a worse one, so the words typed still decide. */
+    private const val TASTE_BONUS = 16.0
+
     private enum class SourceKind(val tierBonus: Double) {
         REMOTE_SERVER(6.0),
         YOUTUBE_MUSIC(4.0),
@@ -34,6 +37,8 @@ object OnlineSearchRanker {
         ytmSongs: List<Track>,
         jioSaavnSongs: List<Track>,
         remoteSongs: List<Track>,
+        taste: SearchTaste = SearchTaste.None,
+        intent: SearchTaste.Intent? = null,
     ): List<Track> {
         val trimmedQuery = query.trim()
         val tagged = ArrayList<RankedTrack>(ytmSongs.size + jioSaavnSongs.size + remoteSongs.size)
@@ -44,7 +49,7 @@ object OnlineSearchRanker {
                     track = track,
                     source = kind,
                     sourcePos = idx,
-                    score = songScore(trimmedQuery, track, kind, idx),
+                    score = songScore(trimmedQuery, track, kind, idx) + TASTE_BONUS * taste.weight(track.artist),
                 )
             }
         }
@@ -58,7 +63,7 @@ object OnlineSearchRanker {
         // Filter out obvious content-farm / karaoke / slowed spam unless the user explicitly asked for it.
         val queryIsJunk = trimmedQuery.isNotBlank() && Eligibility.isJunkArtist(trimmedQuery)
         val cleaned = tagged.filter { entry ->
-            val junkArtist = !queryIsJunk && Eligibility.isJunkArtist(entry.track.artist)
+            val junkArtist = !queryIsJunk && taste.weight(entry.track.artist) <= 0.0 && Eligibility.isJunkArtist(entry.track.artist)
             val junkTitle = CompilationTitles.matches(entry.track.title, trimmedQuery)
             !junkArtist && !junkTitle
         }.ifEmpty { tagged }
@@ -75,12 +80,13 @@ object OnlineSearchRanker {
                 )
             }
 
-        return deduped
+        val ranked = deduped
             .sortedWith(
                 compareByDescending<RankedTrack> { it.score }
                     .thenBy { it.sourcePos },
             )
             .map { it.track }
+        return taste.arrangeSongs(trimmedQuery, intent, ranked)
     }
 
     private fun songScore(query: String, track: Track, source: SourceKind, pos: Int): Double {
@@ -112,6 +118,7 @@ object OnlineSearchRanker {
         query: String,
         ytmArtists: List<YtmArtistRef>,
         otherArtists: List<String>,
+        taste: SearchTaste = SearchTaste.None,
     ): List<String> {
         val trimmedQuery = query.trim()
         val queryIsJunk = trimmedQuery.isNotBlank() && Eligibility.isJunkArtist(trimmedQuery)
@@ -124,6 +131,7 @@ object OnlineSearchRanker {
         val keptYtm = ytmArtists.filter { ref ->
             val name = ref.name.trim()
             if (name.isEmpty()) return@filter false
+            if (taste.weight(name) > 0.0) return@filter true
             if (!queryIsJunk && Eligibility.isJunkArtist(name)) return@filter false
             val lowSubsUnverified = !ref.verified && ref.subscriberCount in 0L until MIN_UNVERIFIED_SUBSCRIBERS
             if (!lowSubsUnverified) return@filter true
@@ -137,7 +145,7 @@ object OnlineSearchRanker {
             val authorityBonus = (if (ref.verified) 16.0 else 0.0) +
                 if (ref.subscriberCount > 0L) kotlin.math.ln(ref.subscriberCount.toDouble() + 1.0) * 1.5 else 4.0
             val posBonus = 18.0 / (1.0 + idx * 0.25)
-            scored += ref.name.trim() to (matchScore + authorityBonus + posBonus)
+            scored += ref.name.trim() to (matchScore + authorityBonus + posBonus + TASTE_BONUS * taste.weight(ref.name))
         }
         otherArtists.forEachIndexed { idx, name ->
             val clean = name.trim()
@@ -145,7 +153,7 @@ object OnlineSearchRanker {
             if (!queryIsJunk && Eligibility.isJunkArtist(clean)) return@forEachIndexed
             val matchScore = artistQueryScore(trimmedQuery, clean)
             val posBonus = 14.0 / (1.0 + idx * 0.25)
-            scored += clean to (matchScore + 6.0 + posBonus)
+            scored += clean to (matchScore + 6.0 + posBonus + TASTE_BONUS * taste.weight(clean))
         }
 
         return scored

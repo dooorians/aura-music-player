@@ -83,7 +83,8 @@ object Eligibility {
 
     private val GENERIC_PLACEHOLDER_ARTISTS = setOf(
         "various artists", "various", "unknown artist", "unknown", "artiste inconnu",
-        "topic", "release", "auto-generated", "soundtrack", "va",
+        // Not "topic", "release" nor "va": Topic is an artist ("Breaking Me"), and a channel's " - Topic" is taken off its name before this.
+        "auto-generated", "soundtrack",
     )
 
     /** Whether [artist] looks like a content farm, karaoke/cover factory, AI-slop channel, or placeholder name. */

@@ -156,9 +156,9 @@ private sealed interface SearchArtistCardItem {
     }
 
     @Immutable
-    data class Remote(val sourceId: String, override val name: String) : SearchArtistCardItem {
+    data class Remote(val sourceId: String, override val name: String, /** Close to the artist searched, not named by the search. */ val close: Boolean = false) : SearchArtistCardItem {
         override val key: String get() = "rs_artist_${sourceId}_$name"
-        override val subtitle: String get() = "En ligne"
+        override val subtitle: String get() = if (close) "Similaire" else "En ligne"
     }
 }
 
@@ -705,14 +705,15 @@ fun SearchPanel(
                             val localTracks = if (showLocal) uiState.tracks else emptyList()
                             val online = unifiedRemote
                             val onlineArtists = if (showOnline) online.artists else emptyList()
+                            val closeArtists = if (showOnline) online.closeArtists else emptyList()
                             val onlineAlbums = if (showOnline) online.albums else emptyList()
                             val onlineSingles = if (showOnline) online.singles else emptyList()
                             val onlineSongs = if (showOnline) online.songs else emptyList()
                             val onlineLoading = showOnline && online.loading
                             val onlineError = showOnline && online.error
 
-                            val artistCards = remember(localArtists, onlineArtists, online.sourceId) {
-                                buildList(localArtists.size + onlineArtists.size) {
+                            val artistCards = remember(localArtists, onlineArtists, closeArtists, online.sourceId) {
+                                buildList(localArtists.size + onlineArtists.size + closeArtists.size) {
                                     val seen = HashSet<String>(localArtists.size)
                                     localArtists.forEach { a ->
                                         seen.add(a.name.lowercase().trim())
@@ -721,6 +722,11 @@ fun SearchPanel(
                                     onlineArtists.forEach { name ->
                                         if (seen.add(name.lowercase().trim())) {
                                             add(SearchArtistCardItem.Remote(online.sourceId, name))
+                                        }
+                                    }
+                                    closeArtists.forEach { name ->
+                                        if (seen.add(name.lowercase().trim())) {
+                                            add(SearchArtistCardItem.Remote(online.sourceId, name, close = true))
                                         }
                                     }
                                 }
