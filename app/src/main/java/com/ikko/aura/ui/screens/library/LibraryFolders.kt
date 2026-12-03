@@ -466,7 +466,7 @@ internal fun LibraryFoldersRoot(
     }
 }
 
-/** Mini translucent spline card peeking out of the Statistiques folder in Bibliothèque. */
+/** Mini translucent vertical bar chart card peeking out of the Statistiques folder in Bibliothèque. */
 @Composable
 private fun StatsFolderMiniGraphCard(
     values: List<Long>,
@@ -492,54 +492,34 @@ private fun StatsFolderMiniGraphCard(
         androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
             val pts = if (values.any { it > 0L } && values.size >= 2) {
                 val maxV = values.maxOf { it }.coerceAtLeast(1L).toFloat()
-                values.map { (it / maxV).coerceIn(0.08f, 1f) }
+                values.takeLast(7).map { (it / maxV).coerceIn(0.14f, 1f) }
             } else {
-                // Tasteful preview wave before the first listens are recorded
-                listOf(0.24f, 0.42f, 0.34f, 0.68f, 0.56f, 0.86f, 0.72f)
+                listOf(0.32f, 0.56f, 0.42f, 0.88f, 0.64f, 0.78f, 0.50f)
             }
-            val padX = size.width * 0.10f
-            val topY = size.height * 0.24f
-            val baseY = size.height * 0.76f
+            val padX = size.width * 0.13f
+            val topY = size.height * 0.22f
+            val baseY = size.height * 0.82f
             val chartW = size.width - padX * 2f
             val chartH = baseY - topY
-            val step = chartW / (pts.size - 1).coerceAtLeast(1)
+            val slotW = chartW / pts.size
+            val barW = slotW * 0.62f
+            val r = androidx.compose.ui.geometry.CornerRadius(barW * 0.45f, barW * 0.45f)
+            val peakIdx = pts.indices.maxByOrNull { pts[it] } ?: -1
 
-            val path = Path()
-            for (i in pts.indices) {
-                val x = padX + i * step
-                val y = baseY - pts[i] * chartH
-                if (i == 0) {
-                    path.moveTo(x, y)
-                } else {
-                    val prevX = padX + (i - 1) * step
-                    val prevY = baseY - pts[i - 1] * chartH
-                    val midX = (prevX + x) * 0.5f
-                    path.cubicTo(midX, prevY, midX, y, x, y)
-                }
+            pts.forEachIndexed { i, frac ->
+                val left = padX + i * slotW + (slotW - barW) * 0.5f
+                val h = chartH * frac
+                val top = baseY - h
+                val isPeak = i == peakIdx
+                val topCol = if (isPeak) bright.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.42f)
+                val botCol = if (isPeak) accent.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.10f)
+                drawRoundRect(
+                    brush = Brush.verticalGradient(listOf(topCol, botCol), startY = top, endY = baseY),
+                    topLeft = Offset(left, top),
+                    size = Size(barW, h),
+                    cornerRadius = r,
+                )
             }
-            val fill = Path().apply {
-                addPath(path)
-                lineTo(padX + chartW, size.height)
-                lineTo(padX, size.height)
-                close()
-            }
-            drawPath(
-                path = fill,
-                brush = Brush.verticalGradient(
-                    listOf(accent.copy(alpha = 0.48f), Color.Transparent),
-                    startY = topY,
-                    endY = size.height,
-                ),
-            )
-            drawPath(
-                path = path,
-                color = bright,
-                style = Stroke(
-                    width = 2.4.dp.toPx(),
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                ),
-            )
         }
     }
 }

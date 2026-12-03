@@ -79,6 +79,9 @@ interface TrackMetaDao {
     @Query("SELECT * FROM track_tags")
     suspend fun allTags(): List<TrackTagsEntity>
 
+    @Query("SELECT * FROM track_tags")
+    fun observeAllTags(): kotlinx.coroutines.flow.Flow<List<TrackTagsEntity>>
+
     @Query("SELECT trackId, readVersion FROM track_tags")
     suspend fun marks(): List<TagMark>
 
@@ -91,11 +94,17 @@ interface TrackMetaDao {
     @Query("SELECT * FROM artist_identity WHERE artistKey = :key")
     suspend fun identity(key: String): ArtistIdentityEntity?
 
+    @Query("SELECT * FROM artist_identity")
+    fun observeAllIdentities(): kotlinx.coroutines.flow.Flow<List<ArtistIdentityEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putIdentity(row: ArtistIdentityEntity)
 
     @Query("SELECT * FROM song_features WHERE identity IN (:ids)")
     suspend fun songFeatures(ids: List<String>): List<SongFeaturesEntity>
+
+    @Query("SELECT * FROM song_features")
+    fun observeAllSongFeatures(): kotlinx.coroutines.flow.Flow<List<SongFeaturesEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putSongFeatures(rows: List<SongFeaturesEntity>)
