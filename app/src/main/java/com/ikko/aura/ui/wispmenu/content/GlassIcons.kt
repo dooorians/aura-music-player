@@ -15,11 +15,36 @@ internal object GlassIcons {
         addRoundRect(RectF(x, y, x + 7f, y + 7f), 1.8f, 1.8f, Path.Direction.CW)
       }
     }
+    "grid3" -> Path().apply {
+      for (x in listOf(3f, 9.75f, 16.5f)) for (y in listOf(3f, 9.75f, 16.5f)) {
+        addRoundRect(RectF(x, y, x + 4.5f, y + 4.5f), 1.1f, 1.1f, Path.Direction.CW)
+      }
+    }
+    "columns2" -> Path().apply {
+      for (x in listOf(3.5f, 13.5f)) {
+        addRoundRect(RectF(x, 4f, x + 7f, 10.5f), 1.6f, 1.6f, Path.Direction.CW)
+        addRoundRect(RectF(x, 13.5f, x + 7f, 20f), 1.6f, 1.6f, Path.Direction.CW)
+      }
+    }
     "list" -> Path().apply {
       for (y in listOf(6f, 12f, 18f)) {
         moveTo(8.5f, y); lineTo(21f, y)
-        addCircle(3.9f, y, .35f, Path.Direction.CW)
+        addCircle(3.9f, y, .45f, Path.Direction.CW)
       }
+    }
+    "chevron_right" -> Path().apply {
+      moveTo(9f, 6f); lineTo(15f, 12f); lineTo(9f, 18f)
+    }
+    "chevron_left" -> Path().apply {
+      moveTo(15f, 6f); lineTo(9f, 12f); lineTo(15f, 18f)
+    }
+    "sliders" -> Path().apply {
+      moveTo(3.5f, 6.5f); lineTo(20.5f, 6.5f)
+      moveTo(3.5f, 12f); lineTo(20.5f, 12f)
+      moveTo(3.5f, 17.5f); lineTo(20.5f, 17.5f)
+      addCircle(9f, 6.5f, 1.8f, Path.Direction.CW)
+      addCircle(15f, 12f, 1.8f, Path.Direction.CW)
+      addCircle(10.5f, 17.5f, 1.8f, Path.Direction.CW)
     }
     "plus" -> Path().apply { moveTo(12f, 4f); lineTo(12f, 20f); moveTo(4f, 12f); lineTo(20f, 12f) }
     "filter" -> Path().apply {

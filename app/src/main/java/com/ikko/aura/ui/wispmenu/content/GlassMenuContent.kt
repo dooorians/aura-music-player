@@ -12,11 +12,12 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextPaint
 import android.text.TextUtils
-import androidx.core.graphics.PathParser
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.PathParser
 import com.ikko.aura.R
 import com.ikko.aura.ui.wispmenu.records.GlassMenuItemRecord
 import kotlin.math.ceil
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -24,9 +25,14 @@ private object Metrics {
   const val MinimumWidth = 250f
   const val ContentInsetY = 10f
   const val PlateInsetX = 8f
-  const val RowHeight = 42f
-  const val SubtitleExtra = 16f
-  const val SeparatorBlock = 21f
+  const val RowHeight = 44f
+  const val SubtitleExtra = 18f
+  const val TileStripHeight = 76f
+  const val TileGap = 4f
+  const val TileCorner = 24f
+  const val TileIconSize = 23f
+  const val TileLabelSize = 13.5f
+  const val SeparatorBlock = 18f
   const val SeparatorInset = 24f
   const val HeadingHeight = 30f
   const val CheckCenter = 28f
@@ -37,16 +43,20 @@ private object Metrics {
   const val IconCenterPlain = 40f
   const val TextAfterIconPlain = 64f
   const val TrailingInset = 24f
+  const val ChevronCenterInset = 24f
+  const val ChevronExtraInset = 24f
   const val TitleSize = 17f
-  const val SubtitleSize = 13f
-  const val IconSize = 19.5f
+  const val SubtitleSize = 13.5f
+  const val IconSize = 20f
 }
+
 internal class GlassMenuContent(
   private val context: Context,
   private val density: Float,
 ) {
   private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
   private val subtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+  private val tileLabelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
   private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.STROKE
     strokeCap = Paint.Cap.ROUND
@@ -67,29 +77,75 @@ internal class GlassMenuContent(
 
   fun setItems(items: List<GlassMenuItemRecord>, requestedWidth: Float?, maximumWidth: Float, fontFamily: String?) {
     val typeface = resolveTypeface(fontFamily)
+    val boldFace = Typeface.create(typeface, Typeface.BOLD)
     val fontScale = min(context.resources.configuration.fontScale, 1.35f)
     titlePaint.typeface = typeface
     subtitlePaint.typeface = typeface
+    tileLabelPaint.typeface = boldFace
     titlePaint.textSize = Metrics.TitleSize * density * fontScale * FontFit
     subtitlePaint.textSize = Metrics.SubtitleSize * density * fontScale * FontFit
+    tileLabelPaint.textSize = Metrics.TileLabelSize * density * fontScale * FontFit
     titlePaint.letterSpacing = TitleTracking
     subtitlePaint.letterSpacing = 0f
+    tileLabelPaint.letterSpacing = -.01f
+    tileLabelPaint.textAlign = Paint.Align.CENTER
     reservesCheck = items.any { it.checked != null }
-    val built = items.mapIndexed { index, item -> GlassRow(item, index) }
 
+    val built = ArrayList<GlassRow>(items.size + 3)
+    var rowIndex = 0
     var widest = Metrics.MinimumWidth * density
-    for (row in built) {
-      if (row.isSeparator) continue
-      val paint = titlePaint
-      val text = paint.measureText(row.item.title)
-      val needed = leading(row.item) * density + text + Metrics.TrailingInset * density
-      widest = max(widest, needed)
+    for (item in items) {
+      val tiles = item.tiles
+      if (!tiles.isNullOrEmpty()) {
+        val neededTilesW = tiles.size * 92f * density + Metrics.PlateInsetX * 2f * density
+        widest = max(widest, neededTilesW)
+        for (tile in tiles) {
+          val synthetic = GlassMenuItemRecord(
+            id = tile.id,
+            title = tile.label,
+            icon = tile.icon,
+            keepOpen = tile.keepOpen,
+            onSelect = tile.onSelect,
+          )
+          built.add(GlassRow(synthetic, rowIndex++, tile = tile))
+        }
+      } else {
+        val row = GlassRow(item, rowIndex++)
+        built.add(row)
+        if (!row.isSeparator) {
+          val text = titlePaint.measureText(item.title)
+          val rightPad = (Metrics.TrailingInset + if (item.chevron) Metrics.ChevronExtraInset else 0f) * density
+          val needed = leading(item) * density + text + rightPad
+          widest = max(widest, needed)
+        }
+      }
     }
     width = min(requestedWidth?.times(density) ?: ceil(widest), maximumWidth)
 
     var y = Metrics.ContentInsetY * density
     val rowScale = max(fontScale, 1f)
-    for (row in built) {
+    var i = 0
+    while (i < built.size) {
+      val row = built[i]
+      if (row.isTile) {
+        var end = i + 1
+        while (end < built.size && built[end].isTile) end++
+        val count = end - i
+        val insetX = Metrics.PlateInsetX * density
+        val gap = Metrics.TileGap * density
+        val tileH = Metrics.TileStripHeight * rowScale * density
+        val tileW = (width - insetX * 2f - gap * (count - 1)) / count
+        for (k in 0 until count) {
+          val tileRow = built[i + k]
+          val left = insetX + k * (tileW + gap)
+          tileRow.rect.set(left, y, left + tileW, y + tileH)
+          tileRow.title = TextUtils.ellipsize(tileRow.tile!!.label, tileLabelPaint, tileW - 10f * density, TextUtils.TruncateAt.END)
+        }
+        y += tileH
+        i = end
+        continue
+      }
+
       val rowHeight = when {
         row.isSeparator -> Metrics.SeparatorBlock
         row.isHeading -> Metrics.HeadingHeight * rowScale
@@ -99,10 +155,12 @@ internal class GlassMenuContent(
       row.rect.set(Metrics.PlateInsetX * density, y, width - Metrics.PlateInsetX * density, y + rowHeight)
       y += rowHeight
       if (!row.isSeparator) {
-        val available = width - leading(row.item) * density - Metrics.TrailingInset * density
+        val rightPad = (Metrics.TrailingInset + if (row.item.chevron) Metrics.ChevronExtraInset else 0f) * density
+        val available = (width - leading(row.item) * density - rightPad).coerceAtLeast(24f * density)
         row.title = TextUtils.ellipsize(row.item.title, titlePaint, available, TextUtils.TruncateAt.END)
         row.subtitle = row.item.subtitle?.let { TextUtils.ellipsize(it, subtitlePaint, available, TextUtils.TruncateAt.END) }
       }
+      i++
     }
     height = y + Metrics.ContentInsetY * density
     rows = built
@@ -116,12 +174,14 @@ internal class GlassMenuContent(
 
   private fun hasIcon(item: GlassMenuItemRecord) = item.icon != null || item.iconPath != null || item.iconShape != null
 
-  /** The app's own typeface (the repository bundles Inter Regular: the same weight, in the app's face). */
   private fun resolveTypeface(@Suppress("UNUSED_PARAMETER") family: String?): Typeface =
     runCatching { ResourcesCompat.getFont(context, R.font.plus_jakarta_sans) }.getOrNull() ?: Typeface.DEFAULT
 
   fun rowAt(x: Float, y: Float): GlassRow? =
-    rows.firstOrNull { it.selectable && y >= it.rect.top && y < it.rect.bottom && x >= 0f && x <= width }
+    rows.firstOrNull { row ->
+      row.selectable && y >= row.rect.top && y < row.rect.bottom &&
+        if (row.isTile) (x >= row.rect.left && x < row.rect.right) else (x >= 0f && x <= width)
+    }
 
   fun nearestRow(x: Float, y: Float, slack: Float): GlassRow? {
     if (x < -slack || x > width + slack || y < -slack || y > height + slack) return null
@@ -129,11 +189,17 @@ internal class GlassMenuContent(
     var distance = Float.MAX_VALUE
     for (row in rows) {
       if (!row.selectable) continue
-      val gap = when {
+      val dy = when {
         y < row.rect.top -> row.rect.top - y
         y > row.rect.bottom -> y - row.rect.bottom
         else -> 0f
       }
+      val dx = if (!row.isTile) 0f else when {
+        x < row.rect.left -> row.rect.left - x
+        x > row.rect.right -> x - row.rect.right
+        else -> 0f
+      }
+      val gap = hypot(dx, dy)
       if (gap < distance) {
         distance = gap
         best = row
@@ -142,17 +208,17 @@ internal class GlassMenuContent(
     return best
   }
 
-  fun drawPlate(canvas: Canvas, plate: RectF, alpha: Float, lightX: Float, strength: Float, shine: Float) {
+  fun drawPlate(canvas: Canvas, plate: RectF, alpha: Float, lightX: Float, strength: Float, shine: Float, isTile: Boolean = false) {
     if (alpha <= .001f) return
     val base = if (dark) PlateDark else PlateLight
     val edge = (base * alpha * strength).coerceIn(0f, 1f)
     val center = ((base + (if (dark) PlateShine else 0f) * shine) * alpha * strength).coerceIn(0f, 1f)
     val tone = if (dark) 235 else 60
     fun shade(opacity: Float) = Color.argb((opacity * 255f).toInt(), tone, tone, if (dark) 245 else 67)
-    val radius = plate.height() / 2f
+    val radius = if (isTile) min(Metrics.TileCorner * density, min(plate.width(), plate.height()) / 2f) else plate.height() / 2f
     fillPaint.color = Color.BLACK
     fillPaint.shader = RadialGradient(
-      lightX.coerceIn(plate.left, plate.right), plate.centerY(), plate.width() * .62f,
+      lightX.coerceIn(plate.left, plate.right), plate.centerY(), max(plate.width(), plate.height()) * .62f,
       shade(center), shade(edge), Shader.TileMode.CLAMP,
     )
     canvas.drawRoundRect(plate, radius, radius, fillPaint)
@@ -167,10 +233,26 @@ internal class GlassMenuContent(
     canvas.translate(0f, -scroll)
     for (row in rows) {
       if (row.isSeparator) {
-        fillPaint.color = if (dark) Color.argb(17, 255, 255, 255) else Color.argb(26, 0, 0, 0)
+        fillPaint.color = if (dark) Color.argb(24, 255, 255, 255) else Color.argb(26, 0, 0, 0)
         val y = row.rect.centerY()
         val half = density / 2f
         canvas.drawRect(Metrics.SeparatorInset * density, y - half, width - Metrics.SeparatorInset * density, y + half, fillPaint)
+        continue
+      }
+      if (row.isTile) {
+        val tile = row.tile!!
+        val r = min(Metrics.TileCorner * density, min(row.rect.width(), row.rect.height()) / 2f)
+        if (tile.selected) {
+          fillPaint.color = if (dark) Color.argb(46, 255, 255, 255) else Color.argb(28, 0, 0, 0)
+          canvas.drawRoundRect(row.rect, r, r, fillPaint)
+        }
+        val tileColor = if (tile.selected) foreground else withAlpha(foreground, 0.88f)
+        val cx = row.rect.centerX()
+        val iconY = row.rect.top + row.rect.height() * 0.36f
+        drawIcon(canvas, tile.icon, null, cx, iconY, Metrics.TileIconSize, tileColor, 1.7f)
+        tileLabelPaint.color = tileColor
+        val labelY = row.rect.bottom - 14f * density
+        canvas.drawText(row.title, 0, row.title.length, cx, labelY, tileLabelPaint)
         continue
       }
       val alpha = if (row.item.disabled) .38f else 1f
@@ -189,7 +271,11 @@ internal class GlassMenuContent(
       }
       if (hasIcon(row.item)) {
         val center = (if (reservesCheck) Metrics.IconCenterWithCheck else Metrics.IconCenterPlain) * density
-        drawIcon(canvas, row.item.icon, row.item.iconPath, center, centerY, Metrics.IconSize, color, 1.45f, row.item.iconShape)
+        drawIcon(canvas, row.item.icon, row.item.iconPath, center, centerY, Metrics.IconSize, color, 1.65f, row.item.iconShape)
+      }
+      if (row.item.chevron) {
+        val chevronX = width - Metrics.ChevronCenterInset * density
+        drawIcon(canvas, "chevron_right", null, chevronX, centerY, 15.5f, withAlpha(foreground, 0.72f * alpha), 1.95f)
       }
       titlePaint.color = color
       val metrics = titlePaint.fontMetrics
@@ -200,7 +286,7 @@ internal class GlassMenuContent(
       } else {
         canvas.drawText(row.title, 0, row.title.length, left, centerY - 2f * density, titlePaint)
         subtitlePaint.color = withAlpha(muted, alpha)
-        canvas.drawText(subtitle, 0, subtitle.length, left, centerY + 16f * density, subtitlePaint)
+        canvas.drawText(subtitle, 0, subtitle.length, left, centerY + 17f * density, subtitlePaint)
       }
     }
     canvas.restore()

@@ -47,6 +47,8 @@ internal class GlassMenuSession(
   private val captureBounds = RectF()
   private var lockedFieldStep = 0f
 
+  private val plateLeft = GlassSpring(.25f, 8f)
+  private val plateWidth = GlassSpring(.25f, 8f)
   private val plateTop = GlassSpring(.25f, 8f)
   private val plateHeight = GlassSpring(.25f, 8f)
   private val plateAlpha = GlassSpring(.004f, .05f)
@@ -99,7 +101,7 @@ internal class GlassMenuSession(
 
   val needsFrame: Boolean
     get() = animating || !plateAlpha.isSettled || !plateTop.isSettled || !plateHeight.isSettled ||
-      !jelly.isSettled
+      !plateLeft.isSettled || !plateWidth.isSettled || !jelly.isSettled
 
   init {
     val margin = 16f * density
@@ -135,6 +137,8 @@ internal class GlassMenuSession(
       GlassMorphTuning(anchor.triggerConfig.shrink, anchor.triggerConfig.absorb))
     motion.retarget(true)
     plateAlpha.reset(0f)
+    plateLeft.reset(0f)
+    plateWidth.reset(0f)
     plateTop.reset(0f)
     plateHeight.reset(0f)
   }
@@ -189,6 +193,8 @@ internal class GlassMenuSession(
   fun tick(seconds: Float): Boolean {
     val settled = if (animating) motion.advanceBy(seconds) else true
     if (settled) animating = false
+    plateLeft.advance(seconds)
+    plateWidth.advance(seconds)
     plateTop.advance(seconds)
     plateHeight.advance(seconds)
     plateAlpha.advance(seconds)
@@ -385,22 +391,24 @@ internal class GlassMenuSession(
     val key = plateKey
     val changed = !plateRecorded || key[0] != plateTop.value || key[1] != plateHeight.value || key[2] != plateAlpha.value ||
       key[3] != scroll || key[4] != light || key[5] != width.toFloat() || key[6] != height.toFloat() ||
-      key[7] != config.highlightOpacity || key[8] != config.shine
+      key[7] != config.highlightOpacity || key[8] != config.shine || key[9] != plateLeft.value || key[10] != plateWidth.value
     if (!changed) return node
     key[0] = plateTop.value; key[1] = plateHeight.value; key[2] = plateAlpha.value; key[3] = scroll; key[4] = light
     key[5] = width.toFloat(); key[6] = height.toFloat(); key[7] = config.highlightOpacity; key[8] = config.shine
+    key[9] = plateLeft.value; key[10] = plateWidth.value
     plateRecorded = true
     node.setPosition(0, 0, width, height)
     val recording = node.beginRecording(width, height)
     updatePlateRect()
-    content.drawPlate(recording, plateRect, plateAlpha.value, light, config.highlightOpacity, config.shine)
+    content.drawPlate(recording, plateRect, plateAlpha.value, light, config.highlightOpacity, config.shine, isTile = activeRow?.isTile == true)
     node.endRecording()
     return node
   }
 
   private fun updatePlateRect() {
     val top = plateTop.value - scroll
-    plateRect.set(PlateInset * density, top, target.width() - PlateInset * density, top + plateHeight.value)
+    val left = plateLeft.value
+    plateRect.set(left, top, left + plateWidth.value, top + plateHeight.value)
   }
 
   fun drawFallback(canvas: Canvas) {
@@ -483,9 +491,13 @@ internal class GlassMenuSession(
       plateAlpha.target(0f, PlateFade)
     } else {
       if (!plateVisible && !hadRow) {
+        plateLeft.reset(row.rect.left)
+        plateWidth.reset(row.rect.width())
         plateTop.reset(row.rect.top)
         plateHeight.reset(row.rect.height())
       } else {
+        plateLeft.target(row.rect.left, PlateSlide)
+        plateWidth.target(row.rect.width(), PlateSlide)
         plateTop.target(row.rect.top, PlateSlide)
         plateHeight.target(row.rect.height(), PlateSlide)
         overlay.hapticTick()
@@ -537,7 +549,7 @@ internal class GlassMenuSession(
     const val MenuRimLift = .12f
     const val CrossfadeSeconds = .07f
     const val ButtonShareSpeed = 2.6f
-    const val PlateKeySize = 9
+    const val PlateKeySize = 11
     val PlateSlide = GlassSpringSpec(.85f, .13f)
     val PlateFade = GlassSpringSpec(1f, .14f)
   }

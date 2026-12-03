@@ -38,23 +38,48 @@ fun DesignMenu(
     WispMenuRows(state, width, alignStart, content)
 }
 
-/** A row of a [DesignMenu]: an icon (or the room for one), the label, and a check at the end when [selected] is not null. */
+/** A row of a [DesignMenu]: an icon (or the room for one), the label, a check at the end when [selected] is not null, and an optional trailing chevron. */
 @Composable
 fun DesignMenuRow(
     label: String,
     onClick: () -> Unit,
     icon: ImageVector? = null,
+    iconName: String? = null,
     subtitle: String? = null,
     danger: Boolean = false,
     selected: Boolean? = null,
+    chevron: Boolean = false,
     @Suppress("UNUSED_PARAMETER") accent: Color = Color.White,
     /** The menu stays open when the row is chosen: for a row that changes the menu's own rows (a second page). */
     keepOpen: Boolean = false,
 ) {
     val shape = rememberRowShape(icon)
     MenuRowMarker(
-        remember(label, onClick, shape, subtitle, danger, selected, keepOpen) {
-            GlassMenuItemRecord(id = label, title = label, subtitle = subtitle, iconShape = shape, checked = selected, destructive = danger, keepOpen = keepOpen, onSelect = onClick)
+        remember(label, onClick, shape, iconName, subtitle, danger, selected, chevron, keepOpen) {
+            GlassMenuItemRecord(
+                id = label,
+                title = label,
+                subtitle = subtitle,
+                icon = iconName,
+                iconShape = shape,
+                checked = selected,
+                chevron = chevron,
+                destructive = danger,
+                keepOpen = keepOpen,
+                onSelect = onClick,
+            )
+        },
+    )
+}
+
+/** Horizontal strip of equal-width visual tiles (e.g. Liste / Grille 2×2 / Grille 3×3) at the top of a [DesignMenu]. */
+@Composable
+fun DesignMenuTiles(
+    tiles: List<com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord>,
+) {
+    MenuRowMarker(
+        remember(tiles) {
+            GlassMenuItemRecord(id = "tiles:${tiles.joinToString(",") { it.id }}", tiles = tiles)
         },
     )
 }

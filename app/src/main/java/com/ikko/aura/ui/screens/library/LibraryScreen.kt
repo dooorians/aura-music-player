@@ -827,34 +827,207 @@ fun LibraryScreen(
         libraryViewModel.setSort(target)
         sortMenu.close()
     }
+    var menuSubPage by remember { mutableStateOf(0) } // 0 = root, 1 = sort, 2 = filter
+    androidx.compose.runtime.LaunchedEffect(sortMenu.isOpen) { if (!sortMenu.isOpen) menuSubPage = 0 }
     val currentSortState = androidx.compose.runtime.rememberUpdatedState(uiState.sort)
     val currentPageState = androidx.compose.runtime.rememberUpdatedState(page)
+    val currentOriginState = androidx.compose.runtime.rememberUpdatedState(uiState.originFilter)
+    val currentAlbumLayoutState = androidx.compose.runtime.rememberUpdatedState(uiState.albumLayoutMode)
+    val currentTrackLayoutState = androidx.compose.runtime.rememberUpdatedState(uiState.trackLayoutMode)
+    val currentArtistLayoutState = androidx.compose.runtime.rememberUpdatedState(uiState.artistLayoutMode)
+
     com.ikko.aura.ui.components.DesignMenu(
         state = sortMenu,
-        width = 240.dp,
+        width = 286.dp,
         shade = 0.16f,
         closeIcon = CupertinoIcons.Check,
     ) {
         val currentSort = currentSortState.value
         val currentPage = currentPageState.value
+        val currentOrigin = currentOriginState.value
         val hasArtistSort = currentPage == LibraryFilter.TRACKS || currentPage == LibraryFilter.ALBUMS
-        com.ikko.aura.ui.components.DesignMenuRow(
-            "Nom",
-            { pickSort(LibrarySort.NAME) },
-            selected = if (hasArtistSort) currentSort == LibrarySort.NAME else currentSort != LibrarySort.DATE_ADDED,
-        )
-        if (hasArtistSort) {
-            com.ikko.aura.ui.components.DesignMenuRow(
-                "Artiste",
-                { pickSort(LibrarySort.ARTIST) },
-                selected = currentSort == LibrarySort.ARTIST,
-            )
+        val hasOriginFilter = currentPage == LibraryFilter.TRACKS || currentPage == LibraryFilter.ALBUMS || currentPage == LibraryFilter.ARTISTS
+
+        val sortLabel = when {
+            currentSort == LibrarySort.DATE_ADDED -> "Ajoutés récemment"
+            hasArtistSort && currentSort == LibrarySort.ARTIST -> "Artiste"
+            else -> "Nom"
         }
-        com.ikko.aura.ui.components.DesignMenuRow(
-            "Date d'ajout",
-            { pickSort(LibrarySort.DATE_ADDED) },
-            selected = currentSort == LibrarySort.DATE_ADDED,
-        )
+        val originLabel = when (currentOrigin) {
+            com.ikko.aura.viewmodel.LibraryOriginFilter.ALL -> null
+            com.ikko.aura.viewmodel.LibraryOriginFilter.ON_DEVICE -> "Sur l'appareil"
+            com.ikko.aura.viewmodel.LibraryOriginFilter.ONLINE -> "En ligne"
+        }
+
+        when (menuSubPage) {
+            1 -> {
+                com.ikko.aura.ui.components.DesignMenuRow(
+                    label = "Trier par",
+                    iconName = "chevron_left",
+                    keepOpen = true,
+                    onClick = { menuSubPage = 0 },
+                )
+                com.ikko.aura.ui.components.DesignMenuDivider()
+                com.ikko.aura.ui.components.DesignMenuRow(
+                    label = "Nom",
+                    onClick = { pickSort(LibrarySort.NAME) },
+                    selected = if (hasArtistSort) currentSort == LibrarySort.NAME else currentSort != LibrarySort.DATE_ADDED,
+                )
+                if (hasArtistSort) {
+                    com.ikko.aura.ui.components.DesignMenuRow(
+                        label = "Artiste",
+                        onClick = { pickSort(LibrarySort.ARTIST) },
+                        selected = currentSort == LibrarySort.ARTIST,
+                    )
+                }
+                com.ikko.aura.ui.components.DesignMenuRow(
+                    label = "Ajoutés récemment",
+                    onClick = { pickSort(LibrarySort.DATE_ADDED) },
+                    selected = currentSort == LibrarySort.DATE_ADDED,
+                )
+            }
+            2 -> {
+                com.ikko.aura.ui.components.DesignMenuRow(
+                    label = "Filtrer par",
+                    iconName = "chevron_left",
+                    keepOpen = true,
+                    onClick = { menuSubPage = 0 },
+                )
+                com.ikko.aura.ui.components.DesignMenuDivider()
+                com.ikko.aura.ui.components.DesignMenuRow(
+                    label = "Tous",
+                    onClick = { libraryViewModel.setOriginFilter(com.ikko.aura.viewmodel.LibraryOriginFilter.ALL); sortMenu.close() },
+                    selected = currentOrigin == com.ikko.aura.viewmodel.LibraryOriginFilter.ALL,
+                )
+                com.ikko.aura.ui.components.DesignMenuRow(
+                    label = "Sur l'appareil",
+                    onClick = { libraryViewModel.setOriginFilter(com.ikko.aura.viewmodel.LibraryOriginFilter.ON_DEVICE); sortMenu.close() },
+                    selected = currentOrigin == com.ikko.aura.viewmodel.LibraryOriginFilter.ON_DEVICE,
+                )
+                com.ikko.aura.ui.components.DesignMenuRow(
+                    label = "En ligne",
+                    onClick = { libraryViewModel.setOriginFilter(com.ikko.aura.viewmodel.LibraryOriginFilter.ONLINE); sortMenu.close() },
+                    selected = currentOrigin == com.ikko.aura.viewmodel.LibraryOriginFilter.ONLINE,
+                )
+            }
+            else -> {
+                // Visual layout strip at the top (Liste / Grille 2×2 / Grille 3×3 or Liste / 2 colonnes).
+                when (currentPage) {
+                    LibraryFilter.ALBUMS -> {
+                        val mode = currentAlbumLayoutState.value
+                        com.ikko.aura.ui.components.DesignMenuTiles(
+                            listOf(
+                                com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord(
+                                    id = "album_list",
+                                    label = "Liste",
+                                    icon = "list",
+                                    selected = mode == AlbumLayoutMode.LIST,
+                                    keepOpen = true,
+                                    onSelect = { libraryViewModel.setAlbumLayoutMode(AlbumLayoutMode.LIST) },
+                                ),
+                                com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord(
+                                    id = "album_grid2",
+                                    label = "Grille 2×2",
+                                    icon = "grid",
+                                    selected = mode == AlbumLayoutMode.GRID_2,
+                                    keepOpen = true,
+                                    onSelect = { libraryViewModel.setAlbumLayoutMode(AlbumLayoutMode.GRID_2) },
+                                ),
+                                com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord(
+                                    id = "album_grid3",
+                                    label = "Grille 3×3",
+                                    icon = "grid3",
+                                    selected = mode == AlbumLayoutMode.GRID_3,
+                                    keepOpen = true,
+                                    onSelect = { libraryViewModel.setAlbumLayoutMode(AlbumLayoutMode.GRID_3) },
+                                ),
+                            ),
+                        )
+                        com.ikko.aura.ui.components.DesignMenuDivider()
+                    }
+                    LibraryFilter.TRACKS -> {
+                        val mode = currentTrackLayoutState.value
+                        com.ikko.aura.ui.components.DesignMenuTiles(
+                            listOf(
+                                com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord(
+                                    id = "track_list",
+                                    label = "Liste",
+                                    icon = "list",
+                                    selected = mode == TrackLayoutMode.LIST,
+                                    keepOpen = true,
+                                    onSelect = { libraryViewModel.setTrackLayoutMode(TrackLayoutMode.LIST) },
+                                ),
+                                com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord(
+                                    id = "track_grid2",
+                                    label = "2 colonnes",
+                                    icon = "columns2",
+                                    selected = mode == TrackLayoutMode.GRID_2,
+                                    keepOpen = true,
+                                    onSelect = { libraryViewModel.setTrackLayoutMode(TrackLayoutMode.GRID_2) },
+                                ),
+                            ),
+                        )
+                        com.ikko.aura.ui.components.DesignMenuDivider()
+                    }
+                    LibraryFilter.ARTISTS -> {
+                        val mode = currentArtistLayoutState.value
+                        com.ikko.aura.ui.components.DesignMenuTiles(
+                            listOf(
+                                com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord(
+                                    id = "artist_list",
+                                    label = "Liste",
+                                    icon = "list",
+                                    selected = mode == com.ikko.aura.data.ArtistLayoutMode.LIST,
+                                    keepOpen = true,
+                                    onSelect = { libraryViewModel.setArtistLayoutMode(com.ikko.aura.data.ArtistLayoutMode.LIST) },
+                                ),
+                                com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord(
+                                    id = "artist_grid2",
+                                    label = "2 colonnes",
+                                    icon = "columns2",
+                                    selected = mode == com.ikko.aura.data.ArtistLayoutMode.GRID_2,
+                                    keepOpen = true,
+                                    onSelect = { libraryViewModel.setArtistLayoutMode(com.ikko.aura.data.ArtistLayoutMode.GRID_2) },
+                                ),
+                            ),
+                        )
+                        com.ikko.aura.ui.components.DesignMenuDivider()
+                    }
+                    else -> Unit
+                }
+
+                com.ikko.aura.ui.components.DesignMenuRow(
+                    label = "Trier par",
+                    subtitle = sortLabel,
+                    iconName = "sort",
+                    chevron = true,
+                    keepOpen = true,
+                    onClick = { menuSubPage = 1 },
+                )
+
+                if (hasOriginFilter) {
+                    com.ikko.aura.ui.components.DesignMenuRow(
+                        label = "Filtrer par",
+                        subtitle = originLabel,
+                        iconName = "filter",
+                        chevron = true,
+                        keepOpen = true,
+                        onClick = { menuSubPage = 2 },
+                    )
+                    if (currentOrigin != com.ikko.aura.viewmodel.LibraryOriginFilter.ALL) {
+                        com.ikko.aura.ui.components.DesignMenuDivider()
+                        com.ikko.aura.ui.components.DesignMenuRow(
+                            label = "Réinitialiser les filtres",
+                            iconName = "sliders",
+                            onClick = {
+                                libraryViewModel.setOriginFilter(com.ikko.aura.viewmodel.LibraryOriginFilter.ALL)
+                                sortMenu.close()
+                            },
+                        )
+                    }
+                }
+            }
+        }
     }
     }
     }

@@ -85,8 +85,13 @@ class GlassMenuState internal constructor(private val context: Context) {
         val same = rows.size == items.size && rows.indices.all { i ->
             val a = rows[i]
             val b = items[i]
-            a.title == b.title && a.subtitle == b.subtitle && a.checked == b.checked && a.disabled == b.disabled &&
-                a.destructive == b.destructive && a.separator == b.separator && a.heading == b.heading && a.iconShape === b.iconShape
+            a.title == b.title && a.subtitle == b.subtitle && a.checked == b.checked && a.chevron == b.chevron && a.disabled == b.disabled &&
+                a.destructive == b.destructive && a.separator == b.separator && a.heading == b.heading && a.icon == b.icon && a.iconShape === b.iconShape &&
+                a.tiles?.size == b.tiles?.size &&
+                (a.tiles == null || a.tiles.indices.all { k ->
+                    val ta = a.tiles[k]; val tb = b.tiles!![k]
+                    ta.id == tb.id && ta.label == tb.label && ta.icon == tb.icon && ta.selected == tb.selected && ta.keepOpen == tb.keepOpen
+                })
         }
         items = rows
         if (!same) wisp?.takeIf { visible }?.items = rows

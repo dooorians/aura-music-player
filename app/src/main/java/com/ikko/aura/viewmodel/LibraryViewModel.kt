@@ -35,6 +35,7 @@ enum class LibraryFilter { PLAYLISTS, ALBUMS, ARTISTS, TRACKS, RECENT, GENRES }
 @Immutable
 data class GenreEntry(val name: String, val tracks: List<Track>)
 enum class LibrarySort { NAME, DATE_ADDED, ARTIST }
+enum class LibraryOriginFilter { ALL, ON_DEVICE, ONLINE }
 
 /**
  * `List<T>` fields make the Compose compiler infer a class as unstable by default — the
@@ -47,6 +48,7 @@ enum class LibrarySort { NAME, DATE_ADDED, ARTIST }
 data class LibraryUiState(
     val filter: LibraryFilter = LibraryFilter.TRACKS,
     val sort: LibrarySort = LibrarySort.NAME,
+    val originFilter: LibraryOriginFilter = LibraryOriginFilter.ALL,
     val tracks: List<Track> = emptyList(),
     val albums: List<Album> = emptyList(),
     /** The albums whose newest song arrived last, newest first (the library menu's "Ajoutés récemment"). */
@@ -176,6 +178,7 @@ class LibraryViewModel @Inject constructor(
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val filter = selection.filter
+    private val originFilter = kotlinx.coroutines.flow.MutableStateFlow(LibraryOriginFilter.ALL)
     // Kept in the settings, so the library opens sorted as it was left.
     private val sort = settingsStore.librarySortName.map { name ->
         name?.let { runCatching { LibrarySort.valueOf(it) }.getOrNull() } ?: LibrarySort.NAME
@@ -218,26 +221,44 @@ class LibraryViewModel @Inject constructor(
         )
     }.flowOn(Dispatchers.Default)
 
+    private val layoutModes = combine(
+        settingsStore.albumLayoutMode,
+        settingsStore.trackLayoutMode,
+        settingsStore.artistLayoutMode,
+    ) { a, t, ar -> Triple(a, t, ar) }
+
     // The sort is the one the lists were sorted by, handed over with them: read apart, the new sort arrived a step before the lists in its
     // order, and the page took the sort's change for the lists' (see the library's sort menu).
     val uiState: StateFlow<LibraryUiState> = combine(
         filter,
         sortedSnapshot,
-        settingsStore.albumLayoutMode,
-        settingsStore.trackLayoutMode,
-        settingsStore.artistLayoutMode,
-    ) { f, sorted, albumLayout, trackLayout, artistLayout ->
+        originFilter,
+        layoutModes,
+    ) { f, sorted, origin, (albumLayout, trackLayout, artistLayout) ->
         val snapshot = sorted.snapshot
-        val sortedTracks = sorted.tracks
-        val sortedAlbums = sorted.albums
-        val sortedArtists = sorted.artists
+        val filteredTracks = when (origin) {
+            LibraryOriginFilter.ALL -> sorted.tracks
+            LibraryOriginFilter.ON_DEVICE -> ytmLibrary.withFiles(sorted.tracks)
+            LibraryOriginFilter.ONLINE -> sorted.tracks.filter { com.ikko.aura.source.ytm.YtmLibrary.isStreamed(it) }
+        }
+        val filteredAlbums = when (origin) {
+            LibraryOriginFilter.ALL -> sorted.albums
+            LibraryOriginFilter.ON_DEVICE -> sorted.albums.filter { it.remoteId == null || it.id in snapshot.downloadedDates }
+            LibraryOriginFilter.ONLINE -> sorted.albums.filter { it.remoteId != null }
+        }
+        val filteredArtists = when (origin) {
+            LibraryOriginFilter.ALL -> sorted.artists
+            LibraryOriginFilter.ON_DEVICE -> sorted.artists.filter { it.id > 0L }
+            LibraryOriginFilter.ONLINE -> sorted.artists.filter { it.id < 0L }
+        }
         LibraryUiState(
             filter = f,
             sort = sorted.sort,
-            tracks = sortedTracks,
-            albums = sortedAlbums,
+            originFilter = origin,
+            tracks = filteredTracks,
+            albums = filteredAlbums,
             recentlyAdded = recentlyAddedOf(snapshot.tracks, snapshot.albums, snapshot.downloadedDates),
-            artists = sortedArtists,
+            artists = filteredArtists,
             isScanning = snapshot.isScanning,
             albumLayoutMode = albumLayout,
             trackLayoutMode = trackLayout,
@@ -268,6 +289,22 @@ class LibraryViewModel @Inject constructor(
 
     fun setSort(newSort: LibrarySort) {
         viewModelScope.launch { settingsStore.setLibrarySortName(newSort.name) }
+    }
+
+    fun setOriginFilter(newOrigin: LibraryOriginFilter) {
+        originFilter.value = newOrigin
+    }
+
+    fun setAlbumLayoutMode(mode: AlbumLayoutMode) {
+        viewModelScope.launch { settingsStore.setAlbumLayoutMode(mode) }
+    }
+
+    fun setTrackLayoutMode(mode: TrackLayoutMode) {
+        viewModelScope.launch { settingsStore.setTrackLayoutMode(mode) }
+    }
+
+    fun setArtistLayoutMode(mode: ArtistLayoutMode) {
+        viewModelScope.launch { settingsStore.setArtistLayoutMode(mode) }
     }
 
     /**

@@ -509,9 +509,9 @@ internal fun LibraryPageHeader(
                 com.ikko.aura.ui.components.GroupButton(onClick = onCreate) {
                     Icon(CupertinoIcons.Add, contentDescription = "Nouvelle playlist", tint = Color.White, modifier = Modifier.size(u * 50f))
                 }
-                // Sort button (sort icon only, anchor for sortMenu)
+                // Options button (3 dots, anchor for sort/layout/filter menu)
                 com.ikko.aura.ui.components.GroupButton(onClick = sortMenu::open, modifier = Modifier.glassMenuAnchor(sortMenu)) {
-                    Icon(CupertinoIcons.Sort, contentDescription = "Trier", tint = Color.White, modifier = Modifier.size(u * 46f))
+                    Icon(CupertinoIcons.MoreVertical, contentDescription = "Options", tint = Color.White, modifier = Modifier.size(u * 46f))
                 }
             } else {
                 // Shuffle button
@@ -519,9 +519,9 @@ internal fun LibraryPageHeader(
                     Icon(CupertinoIcons.Shuffle, contentDescription = "Lecture aléatoire", tint = Color.White, modifier = Modifier.size(u * 48f))
                 }
 
-                // Sort button (sort icon only, anchor for sortMenu)
+                // Options button (3 dots, anchor for sort/layout/filter menu)
                 com.ikko.aura.ui.components.GroupButton(onClick = sortMenu::open, modifier = Modifier.glassMenuAnchor(sortMenu)) {
-                    Icon(CupertinoIcons.Sort, contentDescription = "Trier", tint = Color.White, modifier = Modifier.size(u * 46f))
+                    Icon(CupertinoIcons.MoreVertical, contentDescription = "Options", tint = Color.White, modifier = Modifier.size(u * 46f))
                 }
             }
         }
