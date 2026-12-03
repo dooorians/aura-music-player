@@ -289,11 +289,11 @@ internal fun LibraryFoldersRoot(
 
     // Three of each, the first in the middle and on top.
     val statsTracks = remember(statsWeek.topTracks, favorites, tracksById, tracks) {
-        val fromStats = statsWeek.topTracks.asSequence().map { it.track }.distinctBy { it.albumId }.take(2).toList()
-        if (fromStats.size >= 2) fromStats
+        val fromStats = statsWeek.topTracks.asSequence().map { it.track }.distinctBy { it.albumId }.take(3).toList()
+        if (fromStats.size >= 3) fromStats
         else (fromStats + favorites?.trackIds.orEmpty().asSequence().mapNotNull { tracksById[it] } + tracks.asSequence())
             .distinctBy { it.albumId }
-            .take(2)
+            .take(3)
             .toList()
     }
     val otherPlaylists = remember(playlists) { playlists.filter { !it.isFavorites && it.trackCount > 0 }.take(3) }
@@ -319,20 +319,8 @@ internal fun LibraryFoldersRoot(
         }
     }
 
-    val statsAccent = com.ikko.aura.ui.components.rememberPlayerAccent()
-    val statsValues = remember(statsWeek.buckets) { statsWeek.buckets.map { it.playedMs } }
-    val statsCards = remember(statsValues, statsTracks, statsAccent, u) {
-        val chartCard: @Composable BoxScope.(Dp) -> Unit = { _ ->
-            StatsFolderMiniGraphCard(values = statsValues, accent = statsAccent, corner = u * 24f)
-        }
-        listOf(chartCard) + buildTrackCards(statsTracks, u)
-    }
-    val statsCoverSig = remember(statsValues, statsTracks, statsAccent) {
-        var h = statsValues.hashCode()
-        h = 31 * h + statsAccent.hashCode()
-        h = 31 * h + LibraryFolderLayerKey.coverSignatureOf(statsTracks)
-        h
-    }
+    val statsCards = remember(statsTracks, u) { buildTrackCards(statsTracks, u) }
+    val statsCoverSig = remember(statsTracks) { LibraryFolderLayerKey.coverSignatureOf(statsTracks) }
 
     val playlistCards = remember(otherPlaylists, tracksById, customArtworks) {
         otherPlaylists.map<PlaylistSummary, @Composable BoxScope.(Dp) -> Unit> { playlist ->
@@ -462,64 +450,6 @@ internal fun LibraryFoldersRoot(
                 LibraryFilter.GENRES, Modifier.weight(1f), many(count(LibraryFilter.GENRES), "genre", "genres"), CupertinoIcons.Headphones,
                 genreCards, genreCoverSig,
             )
-        }
-    }
-}
-
-/** Mini translucent vertical bar chart card peeking out of the Statistiques folder in Bibliothèque. */
-@Composable
-private fun StatsFolderMiniGraphCard(
-    values: List<Long>,
-    accent: Color,
-    corner: Dp,
-) {
-    val shape = RoundedCornerShape(corner)
-    val bright = androidx.compose.ui.graphics.lerp(accent, Color.White, 0.35f)
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xFF1A1B26),
-                        Color(0xFF11121A),
-                    ),
-                ),
-            )
-            .border(0.75.dp, Color.White.copy(alpha = 0.16f), shape),
-    ) {
-        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-            val pts = if (values.any { it > 0L } && values.size >= 2) {
-                val maxV = values.maxOf { it }.coerceAtLeast(1L).toFloat()
-                values.takeLast(7).map { (it / maxV).coerceIn(0.14f, 1f) }
-            } else {
-                listOf(0.32f, 0.56f, 0.42f, 0.88f, 0.64f, 0.78f, 0.50f)
-            }
-            val padX = size.width * 0.13f
-            val topY = size.height * 0.22f
-            val baseY = size.height * 0.82f
-            val chartW = size.width - padX * 2f
-            val chartH = baseY - topY
-            val slotW = chartW / pts.size
-            val barW = slotW * 0.62f
-            val r = androidx.compose.ui.geometry.CornerRadius(barW * 0.45f, barW * 0.45f)
-            val peakIdx = pts.indices.maxByOrNull { pts[it] } ?: -1
-
-            pts.forEachIndexed { i, frac ->
-                val left = padX + i * slotW + (slotW - barW) * 0.5f
-                val h = chartH * frac
-                val top = baseY - h
-                val isPeak = i == peakIdx
-                val topCol = if (isPeak) bright.copy(alpha = 0.80f) else Color.White.copy(alpha = 0.42f)
-                val botCol = if (isPeak) accent.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.10f)
-                drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(topCol, botCol), startY = top, endY = baseY),
-                    topLeft = Offset(left, top),
-                    size = Size(barW, h),
-                    cornerRadius = r,
-                )
-            }
         }
     }
 }

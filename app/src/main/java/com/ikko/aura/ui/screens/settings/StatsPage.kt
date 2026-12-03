@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -40,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,7 +59,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +81,8 @@ import com.ikko.aura.ui.components.GlassSegmentedSwitch
 import com.ikko.aura.ui.components.GradientScreenScaffold
 import com.ikko.aura.ui.components.HeroAnchor
 import com.ikko.aura.ui.components.HeroPhase
+import com.ikko.aura.ui.components.HeroState
+import com.ikko.aura.ui.components.HeroText
 import com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA
 import com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS
 import com.ikko.aura.ui.components.LibraryContextTarget
@@ -172,9 +179,12 @@ internal fun StatsPage(
         else -> "${snap.listenCount} écoute${if (snap.listenCount > 1) "s" else ""} · ${snap.uniqueArtists} artiste${if (snap.uniqueArtists > 1) "s" else ""}"
     }
 
+    val listState = rememberLazyListState()
+
     GradientScreenScaffold(applyStatusBarInset = false) {
         MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize().settingsPageBody(),
                 contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + u * 64f),
             ) {
@@ -191,6 +201,7 @@ internal fun StatsPage(
                     Box(
                         Modifier
                             .fillMaxWidth()
+                            .heroRipple(pageKey = pageKey)
                             .padding(horizontal = u * 40f)
                             .padding(bottom = u * 22f)
                             .heroRise(1),
@@ -211,6 +222,7 @@ internal fun StatsPage(
                     Box(
                         Modifier
                             .fillMaxWidth()
+                            .heroRipple(pageKey = pageKey)
                             .padding(horizontal = u * 40f)
                             .heroRise(2),
                     ) {
@@ -220,6 +232,7 @@ internal fun StatsPage(
                             onChartMode = { chartMode = it },
                             accent = accent,
                             chartHeight = heroChartHeight,
+                            isPageScrolling = listState.isScrollInProgress,
                             glassBackdrop = glassBackdrop,
                         )
                     }
@@ -236,6 +249,7 @@ internal fun StatsPage(
                             lineHeight = designSp(46f),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heroRipple(pageKey = pageKey)
                                 .padding(horizontal = u * 40f, vertical = u * 36f)
                                 .heroRise(3),
                         )
@@ -249,6 +263,7 @@ internal fun StatsPage(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heroRipple(pageKey = pageKey)
                                 .padding(horizontal = u * 40f)
                                 .padding(top = u * 54f, bottom = u * 24f)
                                 .heroRise(3),
@@ -314,6 +329,7 @@ internal fun StatsPage(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heroRipple(pageKey = pageKey)
                                 .padding(horizontal = u * 40f)
                                 .padding(top = u * 54f)
                                 .heroRise(4),
@@ -403,6 +419,7 @@ internal fun StatsPage(
                             topCountries = snap.topCountries,
                             topGenres = snap.topGenres,
                             accent = accent,
+                            pageKey = pageKey,
                             glassBackdrop = glassBackdrop,
                             animationKey = "${snap.period.name}:${snap.totalMs}",
                         )
@@ -485,12 +502,16 @@ private fun HeroTranslucentBarSection(
     onChartMode: (Int) -> Unit,
     accent: Color,
     chartHeight: Dp,
+    isPageScrolling: Boolean,
     glassBackdrop: Backdrop,
 ) {
     val u = designUnit()
     val ink = rememberListInk()
     val buckets = if (chartMode == 0) snap.buckets else snap.hourlyBuckets
     var scrubIndex by remember(snap.period, chartMode) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(isPageScrolling) {
+        if (isPageScrolling && scrubIndex != null) scrubIndex = null
+    }
 
     val activeBucket = scrubIndex?.let { buckets.getOrNull(it) }
     val headline = ListeningStatsCalculator.formatListeningTime(activeBucket?.playedMs ?: snap.totalMs)
@@ -610,6 +631,8 @@ private fun TranslucentAnimatedBarChart(
     }
 
     val brightAccent = remember(accent) { lerp(accent, Color.White, 0.34f) }
+    val currentScrub by rememberUpdatedState(scrubIndex)
+    val currentOnScrub by rememberUpdatedState(onScrub)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Box(
@@ -624,39 +647,59 @@ private fun TranslucentAnimatedBarChart(
                         var dx = 0f
                         var dy = 0f
                         var scrubbing = false
+                        var cancelledByScroll = false
                         var lastIdx = -1
 
-                        fun updateAt(xPx: Float) {
+                        fun indexAt(xPx: Float): Int {
                             val w = size.width.coerceAtLeast(1).toFloat()
-                            val idx = ((xPx / w) * buckets.size).toInt().coerceIn(0, buckets.lastIndex)
+                            return ((xPx / w) * buckets.size).toInt().coerceIn(0, buckets.lastIndex)
+                        }
+
+                        fun updateAt(xPx: Float) {
+                            val idx = indexAt(xPx)
                             if (idx != lastIdx) {
                                 lastIdx = idx
-                                onScrub(idx)
+                                currentOnScrub(idx)
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                         }
 
-                        updateAt(down.position.x)
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Main)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) break
+                            if (change.isConsumed) {
+                                cancelledByScroll = true
+                                break
+                            }
                             val d = change.positionChange()
                             dx += d.x
                             dy += d.y
-                            if (!scrubbing && (abs(dx) > slop || abs(dy) > slop)) {
-                                if (abs(dx) >= abs(dy)) {
-                                    scrubbing = true
-                                } else {
+                            if (!scrubbing) {
+                                if (abs(dy) > slop && abs(dy) >= abs(dx) * 0.85f) {
+                                    // Vertical page scroll: bail immediately with zero chart reaction.
+                                    cancelledByScroll = true
                                     break
                                 }
-                            }
-                            if (scrubbing) {
+                                if (abs(dx) > slop && abs(dx) > abs(dy) * 1.25f) {
+                                    scrubbing = true
+                                    change.consume()
+                                    updateAt(change.position.x)
+                                }
+                            } else {
                                 change.consume()
                                 updateAt(change.position.x)
                             }
                         }
-                        onScrub(null)
+
+                        if (scrubbing) {
+                            currentOnScrub(null)
+                        } else if (!cancelledByScroll && abs(dx) <= slop && abs(dy) <= slop) {
+                            // Clean deliberate tap on a bar toggles its readout without interfering with scroll.
+                            val tapped = indexAt(down.position.x)
+                            currentOnScrub(if (currentScrub == tapped) null else tapped)
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
                     }
                 },
         ) {
@@ -787,24 +830,42 @@ private fun BarChartAxisLabels(
             }
         }
     }
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        indices.forEach { idx ->
-            val highlighted = scrubIndex == idx || (scrubIndex == null && idx == peakIdx)
-            Text(
-                text = buckets[idx].shortLabel,
-                color = if (highlighted) accent else Color.White.copy(alpha = 0.56f),
-                style = TextStyle(
-                    fontFamily = AuraFontFamily,
-                    fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.SemiBold,
-                    fontSize = designSp(30f),
-                    lineHeight = designSp(36f),
-                    fontFeatureSettings = TABULAR_NUMBERS,
-                ),
-                maxLines = 1,
-            )
+    // Place each tick label dead-center beneath bar idx's exact center ((idx + 0.5) / count * width).
+    val totalCount = buckets.size
+    Layout(
+        content = {
+            indices.forEach { idx ->
+                val highlighted = scrubIndex == idx || (scrubIndex == null && idx == peakIdx)
+                Text(
+                    text = buckets[idx].shortLabel,
+                    color = if (highlighted) accent else Color.White.copy(alpha = 0.56f),
+                    style = TextStyle(
+                        fontFamily = AuraFontFamily,
+                        fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        fontSize = designSp(30f),
+                        lineHeight = designSp(36f),
+                        fontFeatureSettings = TABULAR_NUMBERS,
+                    ),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val placeables = measurables.map { it.measure(loose) }
+        val h = placeables.maxOfOrNull { it.height } ?: 0
+        val w = constraints.maxWidth
+        layout(w, h) {
+            val slotW = w.toFloat() / totalCount.coerceAtLeast(1)
+            placeables.forEachIndexed { pos, p ->
+                val idx = indices[pos]
+                val barCenterX = (idx + 0.5f) * slotW
+                val maxX = (w - p.width).coerceAtLeast(0)
+                val x = (barCenterX - p.width * 0.5f).roundToInt().coerceIn(0, maxX)
+                p.placeRelative(x, (h - p.height) / 2)
+            }
         }
     }
 }
@@ -819,6 +880,7 @@ private fun OriginsAndSoundSection(
     topCountries: List<CountryStat>,
     topGenres: List<GenreStat>,
     accent: Color,
+    pageKey: String?,
     glassBackdrop: Backdrop,
     animationKey: String,
 ) {
@@ -835,6 +897,7 @@ private fun OriginsAndSoundSection(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heroRipple(pageKey = pageKey)
             .padding(horizontal = u * 40f)
             .padding(top = u * 54f)
             .heroRise(5),
@@ -1227,15 +1290,22 @@ private fun TranslucentHorizontalMeter(
 private fun TopArtistsRow(
     artists: List<RankedArtistStat>,
     pageKey: String?,
-    hero: com.ikko.aura.ui.components.HeroState,
+    hero: HeroState,
     navController: NavHostController,
 ) {
     val u = designUnit()
     val ink = rememberListInk()
+    val density = LocalDensity.current
     if (artists.isEmpty()) {
         EmptyTopNote("Aucun artiste sur cette période")
         return
     }
+    val nameStyle = TextStyle(
+        fontFamily = AuraFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = designSp(34f),
+        lineHeight = designSp(42f),
+    )
     LazyRow(
         contentPadding = PaddingValues(horizontal = u * 40f),
         horizontalArrangement = Arrangement.spacedBy(u * 28f),
@@ -1243,18 +1313,34 @@ private fun TopArtistsRow(
         itemsIndexed(artists, key = { _, a -> "artist:${a.name}" }, contentType = { _, _ -> "artist_card" }) { _, artist ->
             val photo = rememberArtistImage(artist.name)
             val avatarSize = u * 184f
-            val anchor = remember { HeroAnchor() }
+            val isLocal = artist.localArtistId != null && artist.localArtistId > 0L
+            val heroKey = if (isLocal) "artist:${artist.localArtistId}" else "artist:${artist.name}"
+            val coverAnchor = remember(heroKey) { HeroAnchor() }
+            val titleAnchor = remember(heroKey) { HeroAnchor() }
             Column(
                 modifier = Modifier
                     .width(avatarSize)
-                    .heroRipple(pageKey = pageKey)
+                    .heroRipple(heroKey, pageKey = pageKey)
                     .pressScale()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                     ) {
-                        if (hero.phase != HeroPhase.Closing) {
-                            navController.navigate(AuraDestination.YtmArtistPattern.route(artist.name))
+                        if (hero.begin(
+                                key = heroKey,
+                                uri = null,
+                                cacheKey = null,
+                                cover = coverAnchor,
+                                radiusPx = with(density) { (avatarSize / 2f).toPx() },
+                                title = titleAnchor to HeroText(artist.name, Rect.Zero, nameStyle, ink.title),
+                                sub = null,
+                                drawCover = false,
+                                anyOfKind = !isLocal,
+                            )
+                        ) {
+                            val route = if (isLocal) AuraDestination.ArtistPattern.route(artist.localArtistId.toString())
+                            else AuraDestination.YtmArtistPattern.route(artist.name)
+                            navController.navigate(route)
                         }
                     },
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1262,7 +1348,7 @@ private fun TopArtistsRow(
                 Box(
                     modifier = Modifier
                         .size(avatarSize)
-                        .heroAnchor("stats-artist:${artist.name}", anchor)
+                        .heroAnchor(heroKey, coverAnchor)
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center,
@@ -1289,13 +1375,11 @@ private fun TopArtistsRow(
                 Text(
                     text = artist.name,
                     color = ink.title,
-                    fontFamily = AuraFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = designSp(34f),
-                    lineHeight = designSp(42f),
+                    style = nameStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
+                    modifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
                 )
                 Text(
                     text = ListeningStatsCalculator.formatListeningTime(artist.playedMs),
