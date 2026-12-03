@@ -99,12 +99,20 @@ fun YtmAlbumScreen(
                 uiState.copy(loading = state.loading, coverUri = tripCover ?: uiState.coverUri)
             }
             val heroCover = hero.uri
+            val heroCoverKey = hero.cacheKey ?: heroCover?.toString()
             val fallbackTheme by androidx.compose.runtime.produceState<com.ikko.aura.ui.components.AlbumTheme?>(
-                if (heroCover == null) com.ikko.aura.ui.components.AlbumTheme.Neutral else null, heroCover,
+                when {
+                    page != null -> page!!.theme
+                    heroCover == null -> com.ikko.aura.ui.components.AlbumTheme.Neutral
+                    else -> com.ikko.aura.ui.components.ArtistThemes.peek(heroCover)
+                },
+                heroCover,
+                page != null,
             ) {
-                if (heroCover != null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    com.ikko.aura.ui.components.AlbumArtCache.load(context, heroCover, 192, heroCover.toString())
-                        ?.let { com.ikko.aura.ui.components.albumThemeFromBitmap(it, heroCover.toString().hashCode()) }
+                if (page != null || heroCover == null || value != null) return@produceState
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    com.ikko.aura.ui.components.AlbumArtCache.load(context, heroCover, 192, heroCoverKey)
+                        ?.let { com.ikko.aura.ui.components.PictureThemes.of(it, heroCover.toString().hashCode()) }
                         ?: com.ikko.aura.ui.components.AlbumTheme.Neutral
                 }
             }
@@ -205,12 +213,20 @@ fun RemoteAlbumScreen(
                 uiState.copy(loading = state.loading, coverUri = tripCover ?: uiState.coverUri)
             }
             val heroCover = hero.uri
+            val heroCoverKey = hero.cacheKey ?: heroCover?.toString()
             val fallbackTheme by androidx.compose.runtime.produceState<com.ikko.aura.ui.components.AlbumTheme?>(
-                if (heroCover == null) com.ikko.aura.ui.components.AlbumTheme.Neutral else null, heroCover,
+                when {
+                    page != null -> page!!.theme
+                    heroCover == null -> com.ikko.aura.ui.components.AlbumTheme.Neutral
+                    else -> com.ikko.aura.ui.components.ArtistThemes.peek(heroCover)
+                },
+                heroCover,
+                page != null,
             ) {
-                if (heroCover != null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                    com.ikko.aura.ui.components.AlbumArtCache.load(context, heroCover, 192, heroCover.toString())
-                        ?.let { com.ikko.aura.ui.components.albumThemeFromBitmap(it, heroCover.toString().hashCode()) }
+                if (page != null || heroCover == null || value != null) return@produceState
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    com.ikko.aura.ui.components.AlbumArtCache.load(context, heroCover, 192, heroCoverKey)
+                        ?.let { com.ikko.aura.ui.components.PictureThemes.of(it, heroCover.toString().hashCode()) }
                         ?: com.ikko.aura.ui.components.AlbumTheme.Neutral
                 }
             }

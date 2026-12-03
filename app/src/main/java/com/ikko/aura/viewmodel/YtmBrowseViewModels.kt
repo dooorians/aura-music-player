@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -168,9 +169,9 @@ class YtmAlbumViewModel @Inject constructor(
     init {
         load()
         // The "Local" side opens as soon as a song of this album is on the device (downloaded), and closes when the last one goes:
-        // it is not worked out once, when the page opens.
+        // it is not worked out once, when the page opens. Drop the initial emission since load() already runs refreshLocal().
         viewModelScope.launch {
-            library.observeDoneKeys().collect { refreshLocal() }
+            library.observeDoneKeys().drop(1).collect { refreshLocal() }
         }
     }
 

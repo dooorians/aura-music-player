@@ -1317,15 +1317,21 @@ fun MainLayout() {
                 fadeMs = meshFadeMs,
                 snapshot = meshSnapshot,
                 drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes,
-                pauseDrift = { pageMotion.inTransit },
+                pauseDrift = {
+                    pageMotion.inTransit ||
+                        hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening ||
+                        hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
+                },
             )
         }
         val pillBackdropAllowed = rememberUpdatedState(miniPlayerGlass && showPill && !playerOpen)
-        val pillBackdropEnabledProvider = remember(sheetCard, pageMotion) {
+        val pillBackdropEnabledProvider = remember(sheetCard, pageMotion, hero) {
             {
-                // Never freeze pillBackdrop while swiping between Home and Library so the header and mini-player
-                // always refract live moving content instead of appearing flat/frozen mid-swipe.
-                pillBackdropAllowed.value && sheetCard.owner == null && !sheetCard.frozen &&
+                // Freeze pillBackdrop during hero open/close trips (keep live refraction when Idle/Settled and during Home<->Library swipe)
+                // so the full-screen FBO + glass blur is not re-recorded on every animation frame.
+                val heroInTransit = hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening ||
+                    hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
+                pillBackdropAllowed.value && sheetCard.owner == null && !sheetCard.frozen && !heroInTransit &&
                     (pageMotion.inTransit || !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen())
             }
         }

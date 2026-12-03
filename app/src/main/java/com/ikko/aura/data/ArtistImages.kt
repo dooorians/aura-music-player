@@ -63,6 +63,7 @@ class ArtistImages(
     private val prefs = prefsOverride ?: context!!.getSharedPreferences("artist_images", Context.MODE_PRIVATE)
     private val dir = (dirOverride ?: File(context!!.filesDir, "artist_photos")).apply { mkdirs() }
     private val memo = ConcurrentHashMap<String, String>() // the file's address; "" = none
+    @Volatile private var memoWarmed = false
     private val refreshing = ConcurrentHashMap.newKeySet<String>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -74,6 +75,21 @@ class ArtistImages(
                 dir.listFiles()?.forEach { it.delete() }
                 prefs.edit().clear().putInt(RULES_KEY, PHOTO_RULES).apply()
             }
+        }
+        // Pre-warm the in-memory photo index off the main thread so ArtistImages.peek() never hits File.exists() on the UI thread.
+        scope.launch {
+            runCatching {
+                val files = dir.list()?.toHashSet().orEmpty()
+                for ((k, v) in prefs.all) {
+                    if (k == RULES_KEY) continue
+                    val raw = v as? String ?: continue
+                    val parts = raw.split('\t')
+                    if (parts.size == 3 && parts[2].isNotEmpty() && parts[2] in files) {
+                        memo.putIfAbsent(k, fileUri(File(dir, parts[2])))
+                    }
+                }
+            }
+            memoWarmed = true
         }
     }
 
@@ -90,6 +106,7 @@ class ArtistImages(
         val key = keyOf(name)
         if (key.isEmpty()) return null
         memo[key]?.let { return it.ifEmpty { null } }
+        if (memoWarmed) return null
         val parts = prefs.getString(key, null)?.split('\t')
         if (parts != null && parts.size == 3 && parts[2].isNotEmpty()) {
             val file = File(dir, parts[2])

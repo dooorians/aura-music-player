@@ -202,7 +202,6 @@ fun ArtistPageContent(
         applyStatusBarInset = false,
         modifier = Modifier.suppressEdgeBackRipple(),
     ) {
-      val tracksOf = com.ikko.aura.viewmodel.rememberAlbumTracks()
       MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
         Box(Modifier.fillMaxSize()) {
         // The whole page steps back when an album opens from it, and returns from the touched card outwards, as a Home card does;
@@ -341,7 +340,8 @@ fun ArtistPageContent(
             return albumName + kind + (year?.let { " · $it" } ?: "")
         }
         // The header on the first frame, the sections on the next ones, before any of them shows.
-        val rowsBuilt by com.ikko.aura.ui.components.rememberRowsBuilt()
+        // Held as State<Int> and read strictly inside LazyColumn so staging frames never recompose the outer page body.
+        val rowsBuiltState = com.ikko.aura.ui.components.rememberRowsBuilt()
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -350,6 +350,7 @@ fun ArtistPageContent(
             contentPadding = PaddingValues(top = statusBarTop, bottom = LocalPlayerPillHeight.current + 12.dp),
             flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
         ) {
+            val rowsBuilt = rowsBuiltState.value
             // Read here only, so that each step builds its row and nothing else of the page is gone over again.
             val afterRanking = rowsBuilt > (if (hasRanking) ranking.size else if (showRankingSkeleton) 5 else 0)
             item(key = "artist_header", contentType = "artist_header") {
@@ -431,7 +432,7 @@ fun ArtistPageContent(
                     // The real row of actions stands there while the page loads (the switch, the buttons): they are the same on every
                     // artist, so grey shapes in their place only had to be swapped for them a moment later.
                     run {
-                        val localId = links.localIdOf(routeState.name)
+                        val localId = remember(routeState.name) { links.localIdOf(routeState.name) }
                         val toast = androidx.compose.ui.platform.LocalContext.current
                         com.ikko.aura.ui.components.ActionBar(
                             online = showOnline,
@@ -630,7 +631,7 @@ fun ArtistPageContent(
                                     val ref = album.remoteId
                                     menu.show(
                                         if (ref != null) com.ikko.aura.ui.components.LibraryContextTarget.RemoteAlbumTarget(ref, album.title, album.artist, album.artworkUri?.toString())
-                                        else com.ikko.aura.ui.components.LibraryContextTarget.AlbumTarget(album, tracksOf(album.id)),
+                                        else com.ikko.aura.ui.components.LibraryContextTarget.AlbumTarget(album, links.tracksOfAlbum(album.id)),
                                     )
                                 },
                                 arrival = Modifier.arriving(index, loadedAt, beganLoading),
@@ -662,7 +663,7 @@ fun ArtistPageContent(
                                     val ref = album.remoteId
                                     menu.show(
                                         if (ref != null) com.ikko.aura.ui.components.LibraryContextTarget.RemoteAlbumTarget(ref, album.title, album.artist, album.artworkUri?.toString())
-                                        else com.ikko.aura.ui.components.LibraryContextTarget.AlbumTarget(album, tracksOf(album.id)),
+                                        else com.ikko.aura.ui.components.LibraryContextTarget.AlbumTarget(album, links.tracksOfAlbum(album.id)),
                                     )
                                 },
                             )
@@ -696,7 +697,7 @@ fun ArtistPageContent(
                                     val ref = album.remoteId
                                     menu.show(
                                         if (ref != null) com.ikko.aura.ui.components.LibraryContextTarget.RemoteAlbumTarget(ref, album.title, album.artist, album.artworkUri?.toString())
-                                        else com.ikko.aura.ui.components.LibraryContextTarget.AlbumTarget(album, tracksOf(album.id)),
+                                        else com.ikko.aura.ui.components.LibraryContextTarget.AlbumTarget(album, links.tracksOfAlbum(album.id)),
                                     )
                                 },
                                 subtitle = album.artist,

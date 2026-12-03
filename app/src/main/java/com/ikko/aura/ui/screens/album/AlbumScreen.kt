@@ -347,7 +347,8 @@ fun AlbumPageContent(
             ) {
                 val groundArrival = com.ikko.aura.ui.components.rememberHeroGround()
                 // The header on the first frame, the rows on the next ones, before any of them shows.
-                val rowsBuilt by com.ikko.aura.ui.components.rememberRowsBuilt()
+                // Held as State<Int> and read only inside LazyColumn so each staging frame does not recompose the outer Box/AlbumGround.
+                val rowsBuiltState = com.ikko.aura.ui.components.rememberRowsBuilt()
                 AlbumGround(ground = theme.solid, listState = listState, arrival = groundArrival)
                 run {
 
@@ -360,6 +361,7 @@ fun AlbumPageContent(
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                     flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                 ) {
+                    val rowsBuilt = rowsBuiltState.value
                     item(key = "header", contentType = "header") {
                         val firstTrack = uiState.tracks.firstOrNull()
                         val streamedArtist = firstTrack != null && com.ikko.aura.source.ytm.YtmLibrary.isStreamed(firstTrack)
@@ -770,6 +772,7 @@ private fun AlbumHeader(
             val inkSub = com.ikko.aura.ui.theme.vibrantSubtitle(androidx.compose.ui.graphics.lerp(accentInk, Color.White, 0.55f))
             val inkMeta = com.ikko.aura.ui.theme.vibrantMeta(Color.White.copy(alpha = 0.78f))
             val artistColor = inkSub
+            val hero = com.ikko.aura.ui.components.LocalHero.current
             AlbumArt(
                 uri = if (keepTripCover) uiState.coverUri else uiState.tracks.firstOrNull()?.artworkUri ?: uiState.coverUri,
                 contentDescription = uiState.title,
@@ -778,7 +781,11 @@ private fun AlbumHeader(
                     .heroTarget(heroKey, radiusPx = with(heroDensity) { 8.dp.toPx() })
                     .size(u * 240f),
                 targetSizeDp = u * 240f,
-                cacheKey = if (keepTripCover) null else uiState.tracks.firstOrNull()?.albumId?.toString(),
+                cacheKey = if (keepTripCover) {
+                    hero.cacheKey?.takeIf { hero.uri == uiState.coverUri }
+                } else {
+                    uiState.tracks.firstOrNull()?.albumId?.toString()
+                },
             )
             Spacer(Modifier.width(u * 40f))
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(u * 6f)) {

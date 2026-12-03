@@ -154,9 +154,26 @@ object AlbumArtCache {
     fun peek(cacheKey: String?, targetSizePx: Int, derive: Boolean = false): Bitmap? {
         if (cacheKey == null) return null
         cache.get(key(cacheKey, targetSizePx))?.let { return it }
-        // A cover already decoded at a bigger size is scaled down on the spot: a millisecond or two,
-        // against a frame of placeholder followed by the picture appearing.
-        return if (derive) downscaledFromLarger(cacheKey, targetSizePx)?.let { store(cacheKey, targetSizePx, it) } else null
+        if (!derive) return null
+        // For hero covers (>= 200 px), a slightly larger cached copy (e.g. 316 px Home card -> 240 px Album header)
+        // is returned directly so GPU hardware bilinear filtering draws it with 0 ms CPU scaling on the Main thread.
+        val sizes = heldSizes[cacheKey] ?: return null
+        val larger = sizes.ceiling(targetSizePx) ?: return null
+        val source = cache.get(key(cacheKey, larger)) ?: return null
+        val longest = maxOf(source.width, source.height)
+        if (longest in targetSizePx..(targetSizePx * 2)) return source
+        return downscaledFromLarger(cacheKey, targetSizePx)?.let { store(cacheKey, targetSizePx, it) }
+    }
+
+    /**
+     * Largest *smaller* cached copy already in RAM for [cacheKey] (e.g. 116 px Search row or 96 px Home circle
+     * when opening a 240 px hero cover), used as an instant frame-1 placeholder while the full size loads.
+     */
+    fun peekSmaller(cacheKey: String?, targetSizePx: Int): Bitmap? {
+        if (cacheKey == null) return null
+        val sizes = heldSizes[cacheKey] ?: return null
+        val smaller = sizes.lower(targetSizePx) ?: return null
+        return cache.get(key(cacheKey, smaller))
     }
 
     suspend fun load(
@@ -527,23 +544,27 @@ fun AlbumArt(
     // right here if need be; small thumbnails in a scrolling grid are not, so a fling never pays for it.
     val derive = targetSizePx >= DERIVE_FROM_PX
     val seeded = remember(effectiveKey, targetSizePx) { AlbumArtCache.peek(effectiveKey, targetSizePx, derive) }
-    var bitmap by remember(effectiveKey, targetSizePx) { mutableStateOf(seeded) }
+    val previewSeed = remember(effectiveKey, targetSizePx, seeded) {
+        if (seeded != null) null else AlbumArtCache.peekSmaller(effectiveKey, targetSizePx)
+    }
+    var bitmap by remember(effectiveKey, targetSizePx) { mutableStateOf(seeded ?: previewSeed) }
     var settled by remember(effectiveKey, targetSizePx) { mutableStateOf(seeded != null) }
     // A picture that arrives after the first frame fades in over the plain ground rather than
-    // popping in; one that was there from the start needs no Animatable or LaunchedEffect coroutine at all.
-    val reveal = remember(effectiveKey, targetSizePx) { if (seeded != null) null else Animatable(0f) }
+    // popping in; one seeded (exact or smaller RAM preview) needs no reveal fade-in.
+    val reveal = remember(effectiveKey, targetSizePx) { if (seeded != null || previewSeed != null) null else Animatable(0f) }
 
     val folderTracker = LocalFolderLayerTracker.current
     if (seeded == null) {
         LaunchedEffect(effectiveKey, targetSizePx) {
-            if (bitmap == null) {
-                bitmap = if (keepLoading) {
+            if (!settled) {
+                val loaded = if (keepLoading) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
                         AlbumArtCache.load(context, uri, targetSizePx, effectiveKey, shrink = true)
                     }
                 } else {
                     AlbumArtCache.load(context, uri, targetSizePx, effectiveKey, shrink = true)
                 }
+                if (loaded != null) bitmap = loaded
                 settled = true
             }
             if (bitmap != null) {

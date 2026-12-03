@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -101,7 +102,8 @@ class RemoteAlbumViewModel @Inject constructor(
     init {
         load()
         // Downloads finishing or going change what is on the device and whether it is all there, while the page is open.
-        viewModelScope.launch { library.observeDoneKeys().collect { refreshLocal() } }
+        // Drop the initial emission since load() already calls refreshLocal().
+        viewModelScope.launch { library.observeDoneKeys().drop(1).collect { refreshLocal() } }
     }
 
     fun toggleFavorite() {

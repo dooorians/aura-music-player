@@ -91,12 +91,28 @@ class ArtistLinksViewModel @Inject constructor(
 
     private var onlinePage: OnlineArtistPage? = null
     private var onlineName: String? = null
+    private var localIdArtistsRef: List<com.ikko.aura.data.model.Artist>? = null
+    private val localIdCache = HashMap<String, Long?>()
 
     fun localIdOf(name: String): Long? {
+        val current = repository.artists.value
+        if (current !== localIdArtistsRef) {
+            localIdArtistsRef = current
+            localIdCache.clear()
+        }
         val key = ArtistNames.primaryKey(ArtistNames.askName(name))
         if (key.isEmpty()) return null
-        return repository.artists.value.firstOrNull { ArtistNames.primaryKey(it.name) == key }?.id
+        if (localIdCache.containsKey(key)) return localIdCache[key]
+        val id = current.firstOrNull { ArtistNames.primaryKey(it.name) == key }?.id
+        localIdCache[key] = id
+        return id
     }
+
+    /** Tracks of one album, computed lazily on long-press without instantiating a full-library grouping ViewModel. */
+    fun tracksOfAlbum(albumId: Long): List<com.ikko.aura.data.model.Track> =
+        repository.tracks.value
+            .filter { it.albumId == albumId }
+            .sortedWith(compareBy<com.ikko.aura.data.model.Track>({ it.discNumber }, { it.trackNumber }))
 
     /** The artist's page on the sources, loaded once when first asked for. */
     fun online(name: String): StateFlow<YtmArtistState> {

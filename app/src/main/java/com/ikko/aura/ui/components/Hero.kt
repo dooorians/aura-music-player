@@ -1456,12 +1456,13 @@ fun HeroOverlay(hero: HeroState = LocalHero.current, reduceMotion: Boolean = fal
             }
             HeroPhase.Closing -> {
                 // The page the trip returns to is composed from scratch in the first frame or two (a navigation entry that is not on
-                // screen is not kept): a long frame, measured at over 100 ms for the library's pages. Clocks started before it took it
-                // for time that had passed, and the whole return was over by the time the page could be seen: a cut, not a return.
-                // They start after it. Only where there is such a page: Home's return is not delayed.
-                if (!hero.fromPlayer && hero.hasParentTrip) {
+                // screen is not kept): a long frame for Home/Library and sub-pages alike. Starting the clocks before that frame made
+                // the 140 ms contentOut fade look like a hard cut. Yield 1 frame for Home/Library, 2 frames for nested parent trips.
+                if (!hero.fromPlayer) {
                     androidx.compose.runtime.withFrameNanos { }
-                    androidx.compose.runtime.withFrameNanos { }
+                    if (hero.hasParentTrip) {
+                        androidx.compose.runtime.withFrameNanos { }
+                    }
                 }
                 hero.waitFade.snapTo(0f)
                 hero.returnClock.snapTo(0f)

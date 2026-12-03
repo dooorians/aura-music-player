@@ -10,6 +10,8 @@ import com.ikko.aura.data.model.Track
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -69,17 +71,27 @@ class ArtistViewModel @Inject constructor(
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            val index = com.ikko.aura.reco.StatsIndex(runCatching { smartDao.allStats() }.getOrDefault(emptyList()))
-            plays.value = repository.tracks.value.filter { it.artistId == artistId }
-                .associate { it.id to (index.of(it.id)?.playCount ?: 0) }
-        }
-        viewModelScope.launch(Dispatchers.IO) {
             val name = repository.tracks.value.firstOrNull { it.artistId == artistId }?.artist
                 ?: repository.albums.value.firstOrNull { it.artistId == artistId }?.artist
-            if (name.isNullOrBlank()) return@launch
-            val d = runCatching { discographies.of(name) }.getOrNull()
-            discography.value = d
-            appearances.value = runCatching { discographies.appearances(name) }.getOrNull()
+            // Run plays and discography in parallel so local artist opening emits once instead of 3 staggered full-library scans.
+            coroutineScope {
+                val playsJob = async {
+                    val index = com.ikko.aura.reco.StatsIndex(runCatching { smartDao.allStats() }.getOrDefault(emptyList()))
+                    repository.tracks.value.filter { it.artistId == artistId }
+                        .associate { it.id to (index.of(it.id)?.playCount ?: 0) }
+                }
+                val discoJob = async {
+                    if (name.isNullOrBlank()) null else runCatching { discographies.of(name) }.getOrNull()
+                }
+                val appJob = async {
+                    if (name.isNullOrBlank()) null else runCatching { discographies.appearances(name) }.getOrNull()
+                }
+                plays.value = playsJob.await()
+                val d = discoJob.await()
+                val app = appJob.await()
+                if (d != null) discography.value = d
+                if (app != null) appearances.value = app
+            }
         }
     }
 
