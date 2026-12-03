@@ -490,9 +490,9 @@ class HeroState {
     private fun returnMs(): Float = if (returnRunning) returnClock.value else 0f
 
     /**
-     * Synchronized entrance for a header element ([rows] = false) or list row ([rows] = true) driven by the single
-     * shared [openClock]. Decouples opacity (settles cleanly in ~190ms) from spatial motion (long velvety iOS-style
-     * deceleration tail over 360-380ms) so the page lands with physical weight instead of popping dryly into place.
+     * Synchronized unified entrance wave for header blocks ([rows] = false) and list rows ([rows] = true)
+     * driven by the single shared [openClock]. Uses one continuous stagger (header 0 @ 35ms, actions 1 @ 55ms,
+     * rows @ 75ms + index * 14ms) and identical velvety physics so the top and track list read as one cohesive page.
      * Returns `(alpha, motion)` both in `0f..1f`.
      */
     internal fun riseAlphaAndMotion(myTripId: Int, index: Int, rows: Boolean): Pair<Float, Float> {
@@ -501,9 +501,9 @@ class HeroState {
             return if (phase == HeroPhase.Opening) 0f to 0f else 1f to 1f
         }
         val t = openClock.value
-        val delayMs = if (rows) 105f + index.coerceIn(0, 7) * 14f else 35f + index.coerceIn(0, 9) * 22f
-        val alphaDurMs = if (rows) 200f else 190f
-        val motionDurMs = if (rows) 360f else 380f
+        val delayMs = if (rows) 75f + index.coerceIn(0, 7) * 14f else 35f + index.coerceIn(0, 9) * 20f
+        val alphaDurMs = 190f
+        val motionDurMs = 370f
         if (t <= delayMs) return 0f to 0f
         val elapsed = t - delayMs
         val a = if (elapsed >= alphaDurMs) 1f else EaseOut.transform(elapsed / alphaDurMs)
@@ -1311,11 +1311,10 @@ private class HeroRiseNode(
                     // Track rows have flat non-overlapping children: ModulateAlpha skips 8-10 offscreen FBO render-pass
                     // switches per frame on mobile tile GPUs (~4-6ms RenderThread Issue saved every frame).
                     compositingStrategy = if (rows) androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha else fadingStrategy(alpha)
-                    // Decoupled motion tail: element is legible early while gliding smoothly into place with physical weight.
-                    translationY = (if (rows) 18f else 22f) * unitPx * (1f - mv) + 16f * unitPx * out
-                    if (!rows && mv < 1f) {
-                        val baseScale = if (index == 0) 0.945f else 0.968f
-                        val s = baseScale + (1f - baseScale) * mv
+                    // Unified motion tail across header, actions, and rows: identical 20u rise and subtle 0.972 -> 1.0 depth scale.
+                    translationY = 20f * unitPx * (1f - mv) + 16f * unitPx * out
+                    if (mv < 1f) {
+                        val s = 0.972f + 0.028f * mv
                         scaleX = s
                         scaleY = s
                     }

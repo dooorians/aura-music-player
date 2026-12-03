@@ -848,7 +848,7 @@ private fun AlbumHeader(
                         ),
                 )
                 if (uiState.loading) {
-                    Box(Modifier.height(u * 40f).heroRise(0), contentAlignment = Alignment.CenterStart) { com.ikko.aura.ui.components.SkeletonBar(Modifier.fillMaxWidth(0.3f).height(u * 24f)) }
+                    Box(Modifier.height(u * 40f), contentAlignment = Alignment.CenterStart) { com.ikko.aura.ui.components.SkeletonBar(Modifier.fillMaxWidth(0.3f).height(u * 24f)) }
                 } else Text(
                     text = meta.ifEmpty { "${uiState.tracks.size} titre${if (uiState.tracks.size > 1) "s" else ""}" },
                     fontWeight = FontWeight.SemiBold,
@@ -856,7 +856,7 @@ private fun AlbumHeader(
                     lineHeight = com.ikko.aura.ui.components.designSp(40f),
                     color = inkMeta,
                     maxLines = 1,
-                    modifier = Modifier.heroRise(0).arrivesAfterLoading(0, loadedAt, beganLoading),
+                    modifier = Modifier.arrivesAfterLoading(0, loadedAt, beganLoading),
                 )
               }
             }
@@ -871,7 +871,7 @@ private fun AlbumHeader(
             localAvailable = localAvailable,
             onShuffle = onShuffle,
             onPlay = onPlayAll,
-            modifier = Modifier.heroRise(0, rows = true),
+            modifier = Modifier.heroRise(1),
             favorite = uiState.isFavorite,
             onFavorite = onFavorite,
             check = checkSlot,
