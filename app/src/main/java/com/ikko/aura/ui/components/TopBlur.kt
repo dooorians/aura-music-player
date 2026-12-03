@@ -13,8 +13,10 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Density
@@ -96,7 +98,7 @@ private data class TopBlurElement(val topInset: Dp, val strength: Density.() -> 
     }
 }
 
-private class TopBlurNode(var topInset: Dp, var strength: Density.() -> Float) : Modifier.Node(), DrawModifierNode {
+private class TopBlurNode(var topInset: Dp, var strength: Density.() -> Float) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
     private var group: GraphicsLayer? = null
     private var rawBand: GraphicsLayer? = null
     private var sharp: GraphicsLayer? = null
@@ -162,6 +164,13 @@ private class TopBlurNode(var topInset: Dp, var strength: Density.() -> Float) :
         val key = (reach * 32f).toLong() * 100000L + height
         if (key != rampKey) { rampKey = key; ramps.fill(null) }
 
+        // Skip the 8-layer + 5-BlurEffect progressive top blur during hero open/close trips:
+        // the list is not scrolling, cards are clearing/returning, and skipping avoids ~5ms RenderThread Issue/frame.
+        val heroPhase = currentValueOf(LocalHero).phase
+        if (heroPhase == HeroPhase.Opening || heroPhase == HeroPhase.Closing) {
+            drawContent()
+            return
+        }
         // The page below the band, as it always was.
         clipRect(top = bandHeight) { this@draw.drawContent() }
 

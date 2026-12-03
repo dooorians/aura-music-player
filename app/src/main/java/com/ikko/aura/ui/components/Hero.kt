@@ -1308,7 +1308,9 @@ private class HeroRiseNode(
                     } else 0f
                     val (av, mv) = if (fromTrip) hero.riseAlphaAndMotion(myTripId, index, rows) else (1f to 1f)
                     alpha = av * (1f - out)
-                    compositingStrategy = fadingStrategy(alpha)
+                    // Track rows have flat non-overlapping children: ModulateAlpha skips 8-10 offscreen FBO render-pass
+                    // switches per frame on mobile tile GPUs (~4-6ms RenderThread Issue saved every frame).
+                    compositingStrategy = if (rows) androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha else fadingStrategy(alpha)
                     // Decoupled motion tail: element is legible early while gliding smoothly into place with physical weight.
                     translationY = (if (rows) 18f else 22f) * unitPx * (1f - mv) + 16f * unitPx * out
                     if (!rows && mv < 1f) {

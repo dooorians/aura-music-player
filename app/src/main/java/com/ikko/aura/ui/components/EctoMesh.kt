@@ -133,7 +133,9 @@ private object MeshClock {
 
 private const val MESH_PERIOD_S = 70f
 
-internal const val MESH_DOWN = 4
+// 1/6 linear scale (1/36 pixel count) is visually identical for soft Gaussian aurora blobs with bilinear upscaling
+// and cuts AGSL fragment shader work by >2.2x on mobile tile GPUs.
+internal const val MESH_DOWN = 6
 
 /**
  * The animated background (reconstructed from the reference recordings): a dark mesh of five colours drawn from the
@@ -307,8 +309,8 @@ uniform float2 RES;
 uniform float T;
 uniform half4 GROUND;
 uniform half4 C[5];
-uniform float4 P[5];
-uniform float4 M[5];
+// Precomputed per frame on CPU: (centerX, centerY, invRadiusSquared, unused) — eliminates 15 sin/cos + 5 divisions per pixel.
+uniform float4 ORBIT[5];
 
 float hash(float2 p) { return fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453); }
 
@@ -316,7 +318,6 @@ half4 main(float2 fc) {
     float w = RES.x;
     float2 p = fc / w;
     const float TAU = 6.2831853;
-    float u = TAU * T / 70.0;
     float a = TAU * T / 10.0;
     float b = TAU * T / 7.0;
     // The field is warped twice: its edges ripple and stream rather than ring round discs.
@@ -325,12 +326,9 @@ half4 main(float2 fc) {
     half3 col = GROUND.rgb * 0.2;
     float sum = 0.2;
     for (int i = 0; i < 5; i++) {
-        float4 pp = P[i];
-        float4 mm = M[i];
-        float2 c = pp.xy + float2(pp.w * sin(u * mm.x + mm.z), mm.w * cos(u * mm.y + mm.z * 1.3));
-        float2 d = p - c;
-        float r = pp.z * (1.0 + 0.12 * sin(b * 2.0 + mm.z));
-        float k = exp(-dot(d, d) / (r * r));
+        float4 o = ORBIT[i];
+        float2 d = p - o.xy;
+        float k = exp(-dot(d, d) * o.z);
         col += C[i].rgb * half(k);
         sum += k;
     }
@@ -346,20 +344,25 @@ private class MeshShader {
     private val shader = android.graphics.RuntimeShader(MESH_SHADER)
     val brush = androidx.compose.ui.graphics.ShaderBrush(shader)
     private val cols = FloatArray(20)
-    private val pts = FloatArray(20)
-    private val mov = FloatArray(20)
-
-    init {
-        MeshPoints.forEachIndexed { i, p ->
-            pts[i * 4] = p[0]; pts[i * 4 + 1] = p[1]; pts[i * 4 + 2] = p[2]; pts[i * 4 + 3] = p[3]
-            mov[i * 4] = p[5]; mov[i * 4 + 1] = p[6]; mov[i * 4 + 2] = p[7]; mov[i * 4 + 3] = p[4]
-        }
-        shader.setFloatUniform("P", pts)
-        shader.setFloatUniform("M", mov)
-    }
+    private val orbits = FloatArray(20)
 
     fun update(w: Float, h: Float, t: Float, ground: Color, c0: Color, c1: Color, c2: Color, c3: Color, c4: Color) {
         shader.setFloatUniform("RES", w, h)
+        val tau = 6.283185307179586
+        val u = tau * t / 70.0
+        val b = tau * t / 7.0
+        for (i in 0 until 5) {
+            val p = MeshPoints[i]
+            val cx = p[0] + p[3] * kotlin.math.sin(u * p[5] + p[7]).toFloat()
+            val cy = p[1] + p[4] * kotlin.math.cos(u * p[6] + p[7] * 1.3).toFloat()
+            val r = p[2] * (1.0f + 0.12f * kotlin.math.sin(b * 2.0 + p[7]).toFloat())
+            val o = i * 4
+            orbits[o] = cx
+            orbits[o + 1] = cy
+            orbits[o + 2] = 1.0f / (r * r)
+            orbits[o + 3] = 0f
+        }
+        shader.setFloatUniform("ORBIT", orbits)
         shader.setFloatUniform("T", t)
         shader.setFloatUniform("GROUND", ground.red, ground.green, ground.blue, 1f)
         put(0, c0); put(1, c1); put(2, c2); put(3, c3); put(4, c4)
