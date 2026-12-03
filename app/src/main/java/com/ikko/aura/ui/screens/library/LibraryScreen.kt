@@ -1042,23 +1042,24 @@ internal fun LibraryListRow(
     Box(
         Modifier
             .fillMaxWidth()
-            .height(u * 138f)
-            .pressScale(
-                pressedScale = 0.965f,
-                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
-                highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
-                highlightOutset = if (compact) 6.dp else 8.dp,
-                highlightInsetY = 2.dp,
-            )
-            .combinedClickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-                onLongClick = onLongClick,
-            ),
+            .height(u * 138f),
     ) {
         Row(
-            Modifier.fillMaxSize(),
+            Modifier
+                .fillMaxSize()
+                .pressScale(
+                    pressedScale = 0.965f,
+                    highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                    highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
+                    highlightOutset = if (compact) 6.dp else 8.dp,
+                    highlightInsetY = 2.dp,
+                )
+                .combinedClickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(u * 28f),
         ) {

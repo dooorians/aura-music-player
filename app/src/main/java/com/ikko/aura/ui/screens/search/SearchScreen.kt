@@ -309,17 +309,35 @@ fun SearchPanel(
     }
 
     val tracksOf = rememberAlbumTracks()
-    // Reuse the shared mesh backdrop for ScopeSwitch instead of recording a second nested full-screen GPU layer.
-    val switchBackdrop = LocalMeshBackdrop.current ?: LocalWispBackdrop.current ?: LocalAuraBackdrop.current
+
+    // Smooth content transition when switching Local / En ligne / Tout without interrupting ScopeSwitch's lens.
+    var prevScope by remember { mutableStateOf(scope) }
+    val scopeReveal = remember { Animatable(1f) }
+    LaunchedEffect(scope) {
+        if (scope != prevScope) {
+            prevScope = scope
+            scopeReveal.snapTo(0f)
+            scopeReveal.animateTo(1f, spring(dampingRatio = 0.84f, stiffness = 380f))
+        }
+    }
+    val scopeSlideMod = Modifier.graphicsLayer {
+        val p = scopeReveal.value
+        if (p < 0.999f) {
+            alpha = p
+            translationY = (1f - p) * 16.dp.toPx()
+        }
+    }
 
     MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
         val ground = rememberLayerBackdrop()
+        // Static EctoMesh recorded on its own so ScopeSwitch gets real live glass & tint (cannot read ground from inside ground).
+        val meshGround = rememberLayerBackdrop()
         val listTop = u * (PageHeader.BAR_TOP + PageHeader.BAR_HEIGHT + 24f)
         val scopeSwitch: @Composable () -> Unit = {
             ScopeSwitch(
                 scope = scope,
                 onScope = { scope = it },
-                backdrop = switchBackdrop,
+                backdrop = meshGround,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = u * 40f)
@@ -330,7 +348,9 @@ fun SearchPanel(
 
         Box(modifier = modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().layerBackdrop(ground)) {
-                EctoMesh(LocalEctoPalette.current, drifting = false)
+                Box(Modifier.fillMaxSize().layerBackdrop(meshGround)) {
+                    EctoMesh(LocalEctoPalette.current, drifting = false)
+                }
 
                 val localHas = showLocal && uiState.hasResults
                 val onlineHas = showOnline && unifiedRemote.hasContent
@@ -729,9 +749,10 @@ fun SearchPanel(
                                 // Artistes: slightly larger horizontal carousel to save vertical space.
                                 if (artistCards.isNotEmpty()) {
                                     item(key = "section_artists", contentType = "group_label") {
-                                        GroupLabel("Artistes")
+                                        GroupLabel("Artistes", scopeSlideMod)
                                     }
                                     item(key = "carousel_artists", contentType = "artist_carousel") {
+                                        Box(scopeSlideMod) {
                                         SearchArtistsCarousel(
                                             items = artistCards,
                                             query = query,
@@ -767,15 +788,17 @@ fun SearchPanel(
                                                 )
                                             },
                                         )
+                                        }
                                     }
                                 }
 
                                 // Albums: slightly larger horizontal carousel.
                                 if (albumCards.isNotEmpty()) {
                                     item(key = "section_albums", contentType = "group_label") {
-                                        GroupLabel("Albums")
+                                        GroupLabel("Albums", scopeSlideMod)
                                     }
                                     item(key = "carousel_albums", contentType = "release_carousel") {
+                                        Box(scopeSlideMod) {
                                         SearchReleasesCarousel(
                                             items = albumCards,
                                             query = query,
@@ -817,15 +840,17 @@ fun SearchPanel(
                                                 menu.show(LibraryContextTarget.RemoteAlbumTarget(album.id, album.title, album.artist, album.thumbnailUrl))
                                             },
                                         )
+                                        }
                                     }
                                 }
 
                                 // Singles & EP: dedicated slightly larger horizontal carousel matching ArtistScreen.
                                 if (singleCards.isNotEmpty()) {
                                     item(key = "section_singles", contentType = "group_label") {
-                                        GroupLabel("Singles & EP")
+                                        GroupLabel("Singles & EP", scopeSlideMod)
                                     }
                                     item(key = "carousel_singles", contentType = "release_carousel") {
+                                        Box(scopeSlideMod) {
                                         SearchReleasesCarousel(
                                             items = singleCards,
                                             query = query,
@@ -867,12 +892,13 @@ fun SearchPanel(
                                                 menu.show(LibraryContextTarget.RemoteAlbumTarget(album.id, album.title, album.artist, album.thumbnailUrl))
                                             },
                                         )
+                                        }
                                     }
                                 }
 
                                 if (localTracks.isNotEmpty() || onlineSongs.isNotEmpty() || onlineLoading || onlineError) {
                                     item(key = "section_tracks", contentType = "group_label") {
-                                        GroupLabel("Titres")
+                                        GroupLabel("Titres", scopeSlideMod)
                                     }
                                     itemsIndexed(
                                         items = localTracks,
@@ -889,6 +915,7 @@ fun SearchPanel(
                                             }
                                         }
                                         SearchRow(
+                                            modifier = scopeSlideMod,
                                             title = track.title,
                                             subtitle = track.artist,
                                             query = query,
@@ -937,6 +964,7 @@ fun SearchPanel(
                                             }
                                         }
                                         SearchRow(
+                                            modifier = scopeSlideMod,
                                             title = track.title,
                                             subtitle = "${track.artist} · $sourceLabel",
                                             query = query,
@@ -1309,21 +1337,22 @@ private fun SearchRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = u * 40f)
-            .height(u * 138f)
-            .pressScale(
-                pressedScale = 0.965f,
-                highlightAlpha = LIST_ROW_PRESS_ALPHA,
-                highlightRadius = LIST_ROW_PRESS_RADIUS,
-                highlightOutset = 8.dp,
-                highlightInsetY = 2.dp,
-            )
-            .then(
-                if (onLongClick == null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
-                else Modifier.combinedClickableCompat(interaction, onClick, onLongClick),
-            ),
+            .height(u * 138f),
     ) {
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .pressScale(
+                    pressedScale = 0.965f,
+                    highlightAlpha = LIST_ROW_PRESS_ALPHA,
+                    highlightRadius = LIST_ROW_PRESS_RADIUS,
+                    highlightOutset = 8.dp,
+                    highlightInsetY = 2.dp,
+                )
+                .then(
+                    if (onLongClick == null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                    else Modifier.combinedClickableCompat(interaction, onClick, onLongClick),
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(u * 28f),
         ) {

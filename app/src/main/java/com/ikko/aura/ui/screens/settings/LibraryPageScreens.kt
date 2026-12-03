@@ -203,21 +203,26 @@ private fun GenreRow(name: String, count: Int, onClick: () -> Unit) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(u * 138f)
-            .pressScale(
-                pressedScale = 0.965f,
-                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
-                highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
-                highlightOutset = 8.dp,
-                highlightInsetY = 2.dp,
-            )
-            .combinedClickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            ),
+            .height(u * 138f),
     ) {
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(u * 28f)) {
+        Row(
+            Modifier
+                .fillMaxSize()
+                .pressScale(
+                    pressedScale = 0.965f,
+                    highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                    highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
+                    highlightOutset = 8.dp,
+                    highlightInsetY = 2.dp,
+                )
+                .combinedClickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(u * 28f),
+        ) {
             Text(
                 name, color = ink.title, fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
                 fontSize = designSp(46f), lineHeight = designSp(54f), maxLines = 1, overflow = TextOverflow.Ellipsis,

@@ -1,5 +1,6 @@
 package com.ikko.aura.ui.screens.home
 
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -292,29 +293,61 @@ fun HomeScreen(
                 ) { rowIdx, pair ->
                     if (rowIdx > 0) Spacer(Modifier.height(u * 32f))
                     // Three by three, as the library's grid: tiles of 316 with 26 between them.
-                    Row(Modifier.padding(horizontal = u * 40f), horizontalArrangement = Arrangement.spacedBy(u * 26f)) {
-                        pair.forEach { item ->
-                            SectionTile(
-                                item = item,
-                                section = section,
-                                modifier = Modifier.weight(1f),
-                                navController = navController,
-                                playerViewModel = playerViewModel,
-                                resolveRef = resolveRef,
-                                onLongPress = onMenuLongPress,
-                                tracksOf = tracksOf,
-                                onBlockArtist = viewModel::blockArtist,
-                                prepareRef = prepareRef,
-                                resolveSong = resolveSong,
-                                onUnopenable = viewModel::markUnopenable,
-                                sharedScope = scope,
-                                sharedListInk = listInk,
-                                sharedTitleStyle = titleStyle,
-                                sharedSubStyle = subStyle,
-                                sharedOpeningState = openingState,
+                    Row(
+                        Modifier
+                            .animateItem(
+                                fadeInSpec = androidx.compose.animation.core.tween(220),
+                                fadeOutSpec = androidx.compose.animation.core.tween(180),
+                                placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.84f, stiffness = 380f),
                             )
+                            .padding(horizontal = u * 40f),
+                        horizontalArrangement = Arrangement.spacedBy(u * 26f),
+                    ) {
+                        for (slot in 0 until com.ikko.aura.data.home.HomeSections.PER_ROW) {
+                            val slotItem = pair.getOrNull(slot)
+                            androidx.compose.animation.AnimatedContent(
+                                targetState = slotItem,
+                                contentKey = { it?.key ?: "empty_${section.id}_${rowIdx}_$slot" },
+                                transitionSpec = {
+                                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240, delayMillis = 60)) +
+                                        androidx.compose.animation.scaleIn(
+                                            androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 420f),
+                                            initialScale = 0.88f,
+                                        )) togetherWith
+                                        (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(170)) +
+                                            androidx.compose.animation.scaleOut(
+                                                androidx.compose.animation.core.tween(170),
+                                                targetScale = 0.84f,
+                                            ))
+                                },
+                                modifier = Modifier.weight(1f),
+                                label = "home-tile-slot",
+                            ) { item ->
+                                if (item != null) {
+                                    SectionTile(
+                                        item = item,
+                                        section = section,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        navController = navController,
+                                        playerViewModel = playerViewModel,
+                                        resolveRef = resolveRef,
+                                        onLongPress = onMenuLongPress,
+                                        tracksOf = tracksOf,
+                                        onBlockArtist = viewModel::blockArtist,
+                                        prepareRef = prepareRef,
+                                        resolveSong = resolveSong,
+                                        onUnopenable = viewModel::markUnopenable,
+                                        sharedScope = scope,
+                                        sharedListInk = listInk,
+                                        sharedTitleStyle = titleStyle,
+                                        sharedSubStyle = subStyle,
+                                        sharedOpeningState = openingState,
+                                    )
+                                } else {
+                                    Spacer(Modifier.fillMaxWidth())
+                                }
+                            }
                         }
-                        repeat(com.ikko.aura.data.home.HomeSections.PER_ROW - pair.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }

@@ -534,9 +534,19 @@ private fun Folder(
         frost.colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.5f) })
         true
     }
+    val pressDepth = animateFloatAsState(
+        targetValue = if (pressed) 0.955f else 1f,
+        animationSpec = if (pressed) spring(dampingRatio = 1f, stiffness = 1200f) else spring(dampingRatio = 0.50f, stiffness = 420f),
+        label = "folder-press-depth",
+    )
     Box(
         modifier
             .height(u * FOLDER_HEIGHT)
+            .graphicsLayer {
+                val s = pressDepth.value
+                scaleX = s
+                scaleY = s
+            }
             .clickable(interactionSource = source, indication = null) { opened = true; onClick() }
             // Kept as one cached GraphicsLayer picture, re-recorded only when something inside actually changes.
             // Eliminates 6 per-frame saveLayer FBO switches + Bézier clipPaths + text/icon redraws during swipes.
