@@ -2240,7 +2240,9 @@ private fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.drawGlassRim
 private fun Modifier.androidx_shadow(elevation: Dp, shape: androidx.compose.ui.graphics.Shape): Modifier =
     this.shadow(elevation, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
 
-/** The title's two actions: a menu (the like, Automix) and the favourite, each on the dark glass of the pages' round buttons. */
+private enum class PlayerMoreMenuPage { ROOT, OUTPUTS, SLEEP_TIMER }
+
+/** The title's two actions: a menu (the like, Automix, sleep timer) and the favourite, each on the dark glass of the pages' round buttons. */
 @Composable
 private fun PlayerToolbar(
     automixEnabled: Boolean,
@@ -2260,9 +2262,17 @@ private fun PlayerToolbar(
     val u = designUnit()
     val accent = rememberPlayerInk()
     val moreMenu = rememberGlassMenuState()
-    // The menu's second page: the outputs, in the menu itself. Back on the first page every time the menu is closed.
-    var showOutputs by remember { mutableStateOf(false) }
-    LaunchedEffect(moreMenu.isOpen) { if (!moreMenu.isOpen) showOutputs = false }
+    val sleepVm: com.ikko.aura.viewmodel.SleepTimerViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+    val sleepStatus by sleepVm.status.collectAsStateWithLifecycle()
+    val sleepActive = sleepStatus !is com.ikko.aura.viewmodel.SleepTimerViewModel.Status.Off
+    val sleepSubtitle = when (val s = sleepStatus) {
+        com.ikko.aura.viewmodel.SleepTimerViewModel.Status.Off -> null
+        com.ikko.aura.viewmodel.SleepTimerViewModel.Status.EndOfTrack -> "Fin du titre"
+        is com.ikko.aura.viewmodel.SleepTimerViewModel.Status.Minutes -> "Dans ${s.left} min"
+    }
+    // Sub-pages right inside the morphing glass menu; resets to root whenever closed.
+    var menuPage by remember { mutableStateOf(PlayerMoreMenuPage.ROOT) }
+    LaunchedEffect(moreMenu.isOpen) { if (!moreMenu.isOpen) menuPage = PlayerMoreMenuPage.ROOT }
     Row(
         modifier = modifier.height(u * 112f),
         verticalAlignment = Alignment.CenterVertically,
@@ -2290,54 +2300,91 @@ private fun PlayerToolbar(
     }
     DesignMenu(state = moreMenu, width = 250.dp, shade = 0.24f) {
         val go: (() -> Unit) -> () -> Unit = { action -> { moreMenu.close(); action() } }
-        if (showOutputs) {
-            // The way back is the first row, as it is on the pages of the settings.
-            DesignMenuRow(label = "Sortie audio", icon = CupertinoIcons.ChevronLeft, keepOpen = true, onClick = { showOutputs = false })
-            DesignMenuDivider()
-            DesignMenuRow(
-                label = "Automatique",
-                subtitle = audioOutput.deviceName.takeIf { audioOutput.selectedDeviceId == null },
-                icon = CupertinoIcons.Headphones,
-                selected = audioOutput.selectedDeviceId == null,
-                accent = accent,
-                onClick = go { onSelectAudioOutput(null) },
-            )
-            audioOutput.available.forEach { output ->
+        when (menuPage) {
+            PlayerMoreMenuPage.OUTPUTS -> {
+                DesignMenuRow(label = "Sortie audio", icon = CupertinoIcons.ChevronLeft, keepOpen = true, onClick = { menuPage = PlayerMoreMenuPage.ROOT })
+                DesignMenuDivider()
                 DesignMenuRow(
-                    label = output.name,
-                    subtitle = if (output.supportsHiRes) "Haute résolution" else null,
-                    icon = if (output.type == AudioOutputType.USB_DAC) CupertinoIcons.MusicNote else CupertinoIcons.Headphones,
-                    selected = output.deviceId == audioOutput.selectedDeviceId,
+                    label = "Automatique",
+                    subtitle = audioOutput.deviceName.takeIf { audioOutput.selectedDeviceId == null },
+                    icon = CupertinoIcons.Headphones,
+                    selected = audioOutput.selectedDeviceId == null,
                     accent = accent,
-                    onClick = go { onSelectAudioOutput(output.deviceId) },
+                    onClick = go { onSelectAudioOutput(null) },
                 )
+                audioOutput.available.forEach { output ->
+                    DesignMenuRow(
+                        label = output.name,
+                        subtitle = if (output.supportsHiRes) "Haute résolution" else null,
+                        icon = if (output.type == AudioOutputType.USB_DAC) CupertinoIcons.MusicNote else CupertinoIcons.Headphones,
+                        selected = output.deviceId == audioOutput.selectedDeviceId,
+                        accent = accent,
+                        onClick = go { onSelectAudioOutput(output.deviceId) },
+                    )
+                }
             }
-        } else {
-            // The like tells the recommendations "more of this" (kept on the device); it is not the favourite, which is a playlist.
-            DesignMenuRow(
-                label = if (isLiked) "Je n'aime plus" else "J'aime bien",
-                icon = if (isLiked) CupertinoIcons.HeartFilled else CupertinoIcons.Heart,
-                selected = isLiked, accent = accent, onClick = go(onLikeToggle),
-            )
-            DesignMenuRow(
-                label = "Automix", subtitle = if (automixEnabled) "Activé" else "Désactivé",
-                icon = CupertinoIcons.AutoAwesome, selected = automixEnabled, accent = accent, onClick = go(onAutomixToggle),
-            )
-            DesignMenuDivider()
-            // The queue and where the sound goes used to be two buttons above the cover; they are here now, and the queue also opens by a pull up.
-            DesignMenuRow(
-                label = if (queueOpen) "Masquer la file" else "File d'attente",
-                icon = CupertinoIcons.Queue, onClick = go(onQueueToggle),
-            )
-            DesignMenuRow(label = "Paroles", icon = CupertinoIcons.MusicNote, onClick = go(onShowLyrics))
-            DesignMenuRow(
-                label = "Sortie audio",
-                subtitle = audioOutput.deviceName ?: audioOutput.type.label(),
-                icon = CupertinoIcons.Headphones, keepOpen = true, onClick = { showOutputs = true },
-            )
-            DesignMenuDivider()
-            // The song goes on, and is never proposed again: it counts against it in what the recommendations learn.
-            DesignMenuRow(label = "Je n'aime pas", subtitle = "Passe au suivant", icon = CupertinoIcons.Close, onClick = go(onDislike))
+            PlayerMoreMenuPage.SLEEP_TIMER -> {
+                DesignMenuRow(label = "Minuteur de veille", icon = CupertinoIcons.ChevronLeft, keepOpen = true, onClick = { menuPage = PlayerMoreMenuPage.ROOT })
+                DesignMenuDivider()
+                listOf(15 to "15 minutes", 30 to "30 minutes", 45 to "45 minutes", 60 to "1 heure").forEach { (mins, label) ->
+                    DesignMenuRow(
+                        label = label,
+                        icon = CupertinoIcons.ClockFilled,
+                        selected = (sleepStatus as? com.ikko.aura.viewmodel.SleepTimerViewModel.Status.Minutes)?.left == mins,
+                        accent = accent,
+                        onClick = go { sleepVm.startMinutes(mins) },
+                    )
+                }
+                DesignMenuRow(
+                    label = "Fin du titre",
+                    icon = CupertinoIcons.MusicNote,
+                    selected = sleepStatus is com.ikko.aura.viewmodel.SleepTimerViewModel.Status.EndOfTrack,
+                    accent = accent,
+                    onClick = go { sleepVm.startEndOfTrack() },
+                )
+                if (sleepActive) {
+                    DesignMenuDivider()
+                    DesignMenuRow(
+                        label = "Désactiver",
+                        subtitle = sleepSubtitle,
+                        icon = CupertinoIcons.Close,
+                        onClick = go { sleepVm.cancel() },
+                    )
+                }
+            }
+            PlayerMoreMenuPage.ROOT -> {
+                DesignMenuRow(
+                    label = if (isLiked) "Je n'aime plus" else "J'aime bien",
+                    icon = if (isLiked) CupertinoIcons.HeartFilled else CupertinoIcons.Heart,
+                    selected = isLiked, accent = accent, onClick = go(onLikeToggle),
+                )
+                DesignMenuRow(
+                    label = "Automix", subtitle = if (automixEnabled) "Activé" else "Désactivé",
+                    icon = CupertinoIcons.AutoAwesome, selected = automixEnabled, accent = accent, onClick = go(onAutomixToggle),
+                )
+                DesignMenuDivider()
+                DesignMenuRow(
+                    label = if (queueOpen) "Masquer la file" else "File d'attente",
+                    icon = CupertinoIcons.Queue, onClick = go(onQueueToggle),
+                )
+                DesignMenuRow(label = "Paroles", icon = CupertinoIcons.MusicNote, onClick = go(onShowLyrics))
+                DesignMenuRow(
+                    label = "Minuteur de veille",
+                    subtitle = sleepSubtitle,
+                    icon = CupertinoIcons.ClockFilled,
+                    selected = sleepActive,
+                    accent = accent,
+                    keepOpen = true,
+                    onClick = { menuPage = PlayerMoreMenuPage.SLEEP_TIMER },
+                )
+                DesignMenuRow(
+                    label = "Sortie audio",
+                    subtitle = audioOutput.deviceName ?: audioOutput.type.label(),
+                    icon = CupertinoIcons.Headphones, keepOpen = true, onClick = { menuPage = PlayerMoreMenuPage.OUTPUTS },
+                )
+                DesignMenuDivider()
+                DesignMenuRow(label = "Je n'aime pas", subtitle = "Passe au suivant", icon = CupertinoIcons.Close, onClick = go(onDislike))
+            }
         }
     }
 }
