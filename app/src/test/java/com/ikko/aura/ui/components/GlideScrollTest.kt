@@ -50,4 +50,33 @@ class GlideScrollTest {
         assertEquals(300f, GlidePhysics.flick(300f, last = 5000f, sinceMs = 120, max = 24_000f), 0f)
         assertEquals(-24_000f, GlidePhysics.flick(-23_000f, last = -20_000f, sinceMs = 50, max = 24_000f), 0f)
     }
+
+    @Test fun `a light flick turns the page, a slow release goes to the nearest`() {
+        assertEquals(1, GlidePhysics.pageAfter(0.1f, 0.8f, 2))
+        assertEquals(0, GlidePhysics.pageAfter(0.9f, -0.8f, 2))
+        assertEquals(0, GlidePhysics.pageAfter(0.4f, 0.1f, 2))
+        assertEquals(1, GlidePhysics.pageAfter(0.6f, -0.1f, 2))
+        // Pulled past an end, whichever way it is let go.
+        assertEquals(0, GlidePhysics.pageAfter(-0.1f, -3f, 2))
+        assertEquals(0, GlidePhysics.pageAfter(-0.1f, 3f, 2))
+        assertEquals(1, GlidePhysics.pageAfter(1.1f, 3f, 2))
+        assertEquals(1, GlidePhysics.pageAfter(1.1f, -3f, 2))
+    }
+
+    @Test fun `a page lands without going past, however fast it was thrown`() {
+        for (v in listOf(0f, 2f, 8f, 60f)) {
+            val away = -0.8f
+            val back = GlidePhysics.Back(away, GlidePhysics.pageSpeed(v, away), GlidePhysics.PAGE)
+            var last = away
+            for (ms in 1..900) {
+                val x = back.at(ms / 1000f)
+                assertTrue("v=$v at $ms: $x", x in last..0f)
+                last = x
+            }
+            assertTrue(abs(last) < 0.001f)
+        }
+        // Thrown past an end: it goes on a little, never far, whatever the speed.
+        val over = GlidePhysics.Back(-0.1f, GlidePhysics.pageSpeed(-60f, -0.1f), GlidePhysics.PAGE)
+        assertTrue((0..900).minOf { over.at(it / 1000f) } in -0.2f..-0.1f)
+    }
 }

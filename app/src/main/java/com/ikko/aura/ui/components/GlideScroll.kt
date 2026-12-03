@@ -30,7 +30,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlinx.coroutines.CancellationException
 
@@ -101,12 +104,36 @@ internal object GlidePhysics {
         return (if (more) v + last * FLICK_KEEPS else v).coerceIn(-max, max)
     }
 
-    /** The edge on its way back, from [x0] at speed [v0]: a spring just strong enough not to swing. */
-    class Back(private val x0: Float, private val v0: Float) {
-        private val c = v0 + BACK * x0
-        fun at(t: Float): Float = (x0 + c * t) * exp(-BACK * t)
-        fun speedAt(t: Float): Float = (v0 - BACK * c * t) * exp(-BACK * t)
+    /** On its way back to 0, from [x0] at speed [v0]: a spring of rate [rate], just strong enough not to swing. */
+    class Back(private val x0: Float, private val v0: Float, private val rate: Float = BACK) {
+        private val c = v0 + rate * x0
+        fun at(t: Float): Float = (x0 + c * t) * exp(-rate * t)
+        fun speedAt(t: Float): Float = (v0 - rate * c * t) * exp(-rate * t)
     }
+
+    // The pages side by side (Accueil and Bibliothèque), in pages and pages per second.
+
+    /** How fast a page comes to rest (the rate of a spring that does not swing). Higher is quicker. */
+    const val PAGE = 13f
+    /** From this speed the page turns the way the finger went, however little it had moved. */
+    const val PAGE_FLICK = 0.45f
+
+    /** The page a finger letting go at [p], moving at [v], leaves on screen. */
+    fun pageAfter(p: Float, v: Float, count: Int): Int = when {
+        v > PAGE_FLICK -> ceil(p).toInt()
+        v < -PAGE_FLICK -> floor(p).toInt()
+        else -> p.roundToInt()
+    }.coerceIn(0, count - 1)
+
+    /**
+     * The speed a page [away] from its place (signed) starts back with: no more than lets it land without going past, and when it was
+     * thrown past an end, no more than carries it on by [PAGE_OVER].
+     */
+    fun pageSpeed(v: Float, away: Float): Float {
+        val max = if (v * away < 0f) abs(away) * PAGE else PAGE_OVER * PAGE * Math.E.toFloat()
+        return v.coerceIn(-max, max)
+    }
+    private const val PAGE_OVER = 0.05f
 }
 
 private class GlideFling(private val decay: DecayAnimationSpec<Float>, private val maxSpeed: Float) : FlingBehavior {
@@ -118,11 +145,12 @@ private class GlideFling(private val decay: DecayAnimationSpec<Float>, private v
         val from = GlidePhysics.flick(initialVelocity, cutSpeed, SystemClock.uptimeMillis() - cutAtMs, maxSpeed)
         cutSpeed = 0f
         if (abs(from) < 1f) return initialVelocity
-        val glide = AnimationState(initialValue = 0f, initialVelocity = from)
+        // As if it had begun a frame ago: from a fresh start its first frame would not move, and the list stood still for one as the finger left.
+        val glide = AnimationState(initialValue = 0f, initialVelocity = from, lastFrameTimeNanos = System.nanoTime() - ONE_FRAME_NS)
         var last = 0f
         var blocked = false
         try {
-            glide.animateDecay(decay) {
+            glide.animateDecay(decay, sequentialAnimation = true) {
                 val step = value - last
                 last = value
                 val taken = scrollBy(step)
@@ -142,7 +170,8 @@ private class GlideFling(private val decay: DecayAnimationSpec<Float>, private v
     }
 }
 
-private const val ONE_FRAME_NS = 10_000_000L
+/** One frame of the iKKO's screen, about. */
+internal const val ONE_FRAME_NS = 10_000_000L
 
 /** One list's edge. A list moves one way only: which one is learnt from its first movement. */
 private class GlideEdge : OverscrollEffect {

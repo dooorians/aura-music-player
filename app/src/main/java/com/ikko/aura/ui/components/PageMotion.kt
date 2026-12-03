@@ -3,7 +3,6 @@ package com.ikko.aura.ui.components
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.FlingBehavior
@@ -31,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -62,35 +62,10 @@ import kotlinx.coroutines.launch
  * Lengths are in dp, times in seconds unless the name says milliseconds.
  */
 object PageMotionSpec {
-    // --- Pages ---
-    /**
-     * The settle after a release. A very light bounce: one overshoot of about 0.6% of the way travelled
-     * (~7 px over a whole page), where 0.75 gave ~2.8% (~30 px) and read as bouncy.
-     */
-    // The board's spring (mass 1, k 300, c 31): a damping ratio of 31 / (2·√300) ≈ 0.895.
-    const val PAGE_DAMPING = 0.895f
-    const val PAGE_STIFFNESS = 300f
-
-    /** The target page is the nearest to where the page would be this long after release. */
-    const val FLING_LOOKAHEAD_S = 0.16f
-
-    /** Past either end the pages follow the finger at this fraction of its travel (the board's 0.28). */
-    const val EDGE_FOLLOW = 0.28f
+    // The pages' own motion is the lists': see [GlidePhysics].
 
     /** How close to its page, in pages, the settle runs before it is finished: well under a pixel. */
     const val PAGE_REST_THRESHOLD = 0.0002f
-
-    /**
-     * Past either end the pages are pulled like a rubber band: they follow the finger at first (a little over a third of it, the
-     * slope at the edge) and follow it less and less, tending towards [EDGE_OVERSHOOT_PAGES] — about a fifteenth of a page —
-     * without ever reaching it. It was a straight 35 % of the finger up to a fixed stop: the pages went on giving,
-     * then hit a wall, and let go they bounced back across the edge. See [PageMotionState.dragBy].
-     */
-    const val EDGE_OVERSHOOT_PAGES = 0.065f
-    const val EDGE_RESISTANCE = 0.38f
-
-    /** The return from past an end: critically damped, and slow enough to be read as the pages settling, not snapping. */
-    const val EDGE_RETURN_STIFFNESS = 48f
 
     // --- Tab capsule ---
     const val CAPSULE_HEIGHT_DP = 52f
@@ -173,46 +148,31 @@ class PageMotionState(val pageCount: Int, val reduceMotion: Boolean) {
     /** Where the finger has taken the pages, without the resistance past the ends: what the drag adds up to. */
     private var fingerPosition = 0f
 
-    private fun rubber(x: Float): Float {
-        val d = PageMotionSpec.EDGE_OVERSHOOT_PAGES
-        return d * (1f - 1f / (PageMotionSpec.EDGE_RESISTANCE * x / d + 1f))
-    }
-
-    /** What [rubber] was given to come to [y] (a distance past an end, in pages). */
-    private fun unrubber(y: Float): Float {
-        val d = PageMotionSpec.EDGE_OVERSHOOT_PAGES
-        val c = y.coerceIn(0f, d * 0.999f)
-        return d / PageMotionSpec.EDGE_RESISTANCE * (c / (d - c))
-    }
-
     fun dragBy(pages: Float) {
-        
         val last = (pageCount - 1).toFloat()
         if (!dragging) {
             // A new drag starts from where the pages are — which may be past an end, settling back.
             fingerPosition = when {
-                p < 0f -> p / PageMotionSpec.EDGE_FOLLOW
-                p > last -> last + (p - last) / PageMotionSpec.EDGE_FOLLOW
+                p < 0f -> GlidePhysics.pullOf(p, 1f)
+                p > last -> last + GlidePhysics.pullOf(p - last, 1f)
                 else -> p
             }
         }
         stop()
         dragging = true
         fingerPosition += pages
-        // Past an end the pages follow the finger at a fraction of its travel (the background is under them, not black).
+        // Past an end the pages follow the finger less and less, as the lists do (the background is under them, not black).
         position.floatValue = when {
-            fingerPosition < 0f -> fingerPosition * PageMotionSpec.EDGE_FOLLOW
-            fingerPosition > last -> last + (fingerPosition - last) * PageMotionSpec.EDGE_FOLLOW
+            fingerPosition < 0f -> GlidePhysics.resisted(fingerPosition, 1f)
+            fingerPosition > last -> last + GlidePhysics.resisted(fingerPosition - last, 1f)
             else -> fingerPosition
         }
     }
 
-    /** Lets go: settles on the nearest page, decided by where the pages are headed. [pagesPerSecond] is the drag's velocity in p. */
+    /** Lets go: a flick turns the page its way, a slow release settles on the nearest. [pagesPerSecond] is the drag's velocity in p. */
     fun release(scope: kotlinx.coroutines.CoroutineScope, pagesPerSecond: Float) {
         dragging = false
-        val target = (p + pagesPerSecond * PageMotionSpec.FLING_LOOKAHEAD_S)
-            .roundToInt().coerceIn(0, pageCount - 1)
-        goTo(scope, target, pagesPerSecond)
+        goTo(scope, GlidePhysics.pageAfter(p, pagesPerSecond, pageCount), pagesPerSecond)
     }
 
     /**
@@ -228,12 +188,18 @@ class PageMotionState(val pageCount: Int, val reduceMotion: Boolean) {
                 position.floatValue = page.toFloat()
                 speed.floatValue = 0f
             } else {
-                animate(
-                    initialValue = p,
-                    targetValue = page.toFloat(),
-                    initialVelocity = initialVelocity,
-                    animationSpec = spring(PageMotionSpec.PAGE_DAMPING, PageMotionSpec.PAGE_STIFFNESS, PageMotionSpec.PAGE_REST_THRESHOLD),
-                ) { value, _ -> position.floatValue = value }
+                val away = p - page
+                val back = GlidePhysics.Back(away, GlidePhysics.pageSpeed(initialVelocity, away), GlidePhysics.PAGE)
+                // As if it had begun a frame ago: the pages never stand still for one between the finger and the glide.
+                val start = withFrameNanos { it } - ONE_FRAME_NS
+                var t = ONE_FRAME_NS / 1e9f
+                while (true) {
+                    val x = back.at(t)
+                    if (abs(x) < PageMotionSpec.PAGE_REST_THRESHOLD && abs(back.speedAt(t)) < 0.02f) break
+                    position.floatValue = page + x
+                    t = (withFrameNanos { it } - start) / 1e9f
+                }
+                position.floatValue = page.toFloat()
             }
         }
     }
