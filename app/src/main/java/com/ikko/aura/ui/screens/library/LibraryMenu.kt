@@ -192,11 +192,11 @@ internal fun LibraryRoot(
         Modifier
             .fillMaxSize()
             .padding(top = barFoot, bottom = playerTop)
-            .then(if (shared) Modifier else Modifier.verticalScroll(scrollState))
+            .then(if (shared) Modifier else Modifier.verticalScroll(scrollState, flingBehavior = com.ikko.aura.ui.components.rememberGlideFling()))
     } else {
         Modifier
             .fillMaxSize()
-            .verticalScroll(scrollState)
+            .verticalScroll(scrollState, flingBehavior = com.ikko.aura.ui.components.rememberGlideFling())
             .padding(top = u * 212f, bottom = com.ikko.aura.ui.theme.LocalPlayerPillHeight.current + u * 24f)
     }
     Column(frame) {

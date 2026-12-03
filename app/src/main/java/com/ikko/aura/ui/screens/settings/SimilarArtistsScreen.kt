@@ -58,6 +58,7 @@ fun SimilarArtistsScreen(navController: NavHostController) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().settingsPageBody(),
             contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + u * 60f),
+            flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
         ) {
             item(key = "similar_header", contentType = "header") {
                 SettingsHeader("Artistes similaires") {}

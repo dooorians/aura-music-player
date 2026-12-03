@@ -270,6 +270,7 @@ fun PlaylistScreen(
                 modifier = Modifier.fillMaxSize().heroPageOut(),
                 contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + 12.dp),
                 verticalArrangement = Arrangement.spacedBy(0.dp),
+                flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
             ) {
                 item(key = "header", contentType = "header") {
                     val u = com.ikko.aura.ui.components.designUnit()

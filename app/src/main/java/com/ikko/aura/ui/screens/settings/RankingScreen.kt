@@ -60,6 +60,7 @@ fun RankingScreen(navController: NavHostController, playerViewModel: PlayerViewM
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().settingsPageBody(),
                     contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + u * 60f),
+                    flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                 ) {
                     item(key = "ranking_header", contentType = "header") {
                         SettingsHeader("Classement des morceaux") {}

@@ -105,6 +105,7 @@ internal fun FavoritesPage(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().settingsPageBody(),
                     contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + u * 60f),
+                    flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                 ) {
                     item(key = "favorites_header", contentType = "header") {
                         val count = remember(albums.size, songs.size) { favoritesCount(albums.size, songs.size) }
@@ -133,6 +134,7 @@ internal fun FavoritesPage(
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = u * 40f),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                             ) {
                                 itemsIndexed(albums, key = { _, it -> it.id }, contentType = { _, _ -> "album_card" }) { index, album ->
                                     ArtistAlbumCard(
@@ -225,6 +227,7 @@ internal fun FavoriteAlbumsPage(
                     contentPadding = PaddingValues(start = u * 40f, end = u * 40f, bottom = LocalPlayerPillHeight.current + u * 60f),
                     horizontalArrangement = Arrangement.spacedBy(u * 26f),
                     verticalArrangement = Arrangement.spacedBy(u * 32f),
+                    flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                 ) {
                     item(key = "favorite_albums_header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                         Box(Modifier.takeBackPadding(u * 40f)) {

@@ -130,7 +130,7 @@ internal fun SettingsPageScaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .settingsPageBody()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState(), flingBehavior = com.ikko.aura.ui.components.rememberGlideFling()),
         ) {
             SettingsHeader(title = title, subtitle = subtitle, onBack = onBack)
             content()
@@ -511,7 +511,7 @@ internal fun SettingsGlassDialog(
                 }
 
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    modifier = Modifier.verticalScroll(rememberScrollState(), flingBehavior = com.ikko.aura.ui.components.rememberGlideFling()),
                     verticalArrangement = Arrangement.spacedBy(u * 18f),
                     content = content,
                 )

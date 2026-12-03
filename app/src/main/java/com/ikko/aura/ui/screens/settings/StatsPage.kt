@@ -187,6 +187,7 @@ internal fun StatsPage(
                 state = listState,
                 modifier = Modifier.fillMaxSize().settingsPageBody(),
                 contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + u * 64f),
+                flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
             ) {
                 item(key = "stats_header", contentType = "header") {
                     SettingsHeader(
@@ -1309,6 +1310,7 @@ private fun TopArtistsRow(
     LazyRow(
         contentPadding = PaddingValues(horizontal = u * 40f),
         horizontalArrangement = Arrangement.spacedBy(u * 28f),
+        flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
     ) {
         itemsIndexed(artists, key = { _, a -> "artist:${a.name}" }, contentType = { _, _ -> "artist_card" }) { _, artist ->
             val photo = rememberArtistImage(artist.name)
@@ -1414,6 +1416,7 @@ private fun TopAlbumsRow(
     LazyRow(
         contentPadding = PaddingValues(horizontal = u * 40f),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
+        flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
     ) {
         itemsIndexed(albums, key = { _, a -> "album:${a.album.id}" }, contentType = { _, _ -> "album_card" }) { index, item ->
             ArtistAlbumCard(

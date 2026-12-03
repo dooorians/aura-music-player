@@ -1112,8 +1112,6 @@ private fun TrackList(
     val u = com.ikko.aura.ui.components.designUnit()
     // The setting of the Réglages: a list (one column of rows) or two columns of them.
     val columns = if (layoutMode == TrackLayoutMode.LIST) 1 else 2
-    // The way an iPhone's lists move, tried on this one first (see GlideScroll).
-    val glide = com.ikko.aura.ui.components.rememberGlideScroll()
     IndexedList(
         target = rememberScrollTarget(gridState),
         indexKeys = remember(tracks, sort) { tracks.indexKeysFor(sort) { it.title to it.artist } },
@@ -1123,8 +1121,7 @@ private fun TrackList(
             state = gridState,
             columns = GridCells.Fixed(columns),
             modifier = Modifier.fillMaxSize(),
-            flingBehavior = glide.fling,
-            overscrollEffect = glide.edge,
+            flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
             contentPadding = PaddingValues(
                 start = u * 40f,
                 end = u * 40f,
@@ -1418,6 +1415,7 @@ private fun AlbumGrid(
             ),
             horizontalArrangement = Arrangement.spacedBy(u * 26f),
             verticalArrangement = Arrangement.spacedBy(u * 32f),
+            flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
         ) {
             itemsIndexed(albums, key = { _, album -> album.id }, contentType = { _, _ -> if (isList) "album_row" else "album_cell" }) { albumIndex, album ->
                 Box(
@@ -1641,6 +1639,7 @@ private fun ArtistList(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = u * 40f, end = u * 40f, top = u * 236f, bottom = listBottomPadding() + 12.dp),
         horizontalArrangement = Arrangement.spacedBy(u * 40f),
+        flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
     ) {
         gridItemsIndexed(artists, key = { _, a -> a.id }, contentType = { _, _ -> "artist" }) { index, artist ->
                     val hero = com.ikko.aura.ui.components.LocalHero.current
@@ -1795,6 +1794,7 @@ internal fun PlaylistsList(
         contentPadding = PaddingValues(start = u * 40f, end = u * 40f, top = u * 236f, bottom = listBottomPadding() + 12.dp),
         horizontalArrangement = Arrangement.spacedBy(u * 26f),
         verticalArrangement = Arrangement.spacedBy(if (isList) 0.dp else u * 32f),
+        flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
     ) {
         if (creating) item(key = "create_playlist", contentType = "create_playlist", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
             val accent = com.ikko.aura.ui.components.rememberPlayerAccent()

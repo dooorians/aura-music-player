@@ -6,8 +6,8 @@ import androidx.compose.animation.core.DecayAnimationSpec
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.OverscrollEffect
+import androidx.compose.foundation.OverscrollFactory
 import androidx.compose.foundation.gestures.FlingBehavior
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,6 +26,7 @@ import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
@@ -37,22 +38,24 @@ import kotlinx.coroutines.CancellationException
  * The way a list moves, as on an iPhone: once let go it keeps the finger's speed and loses the same share of it every moment, so it slows down
  * for long and softly; quick flicks add up; and past its end it follows the finger less and less, then comes back.
  *
- * Every number of it is in [GlidePhysics]. A list takes both parts:
- * `LazyColumn(flingBehavior = glide.fling, overscrollEffect = glide.edge)`.
+ * Every number of it is in [GlidePhysics]. The edge is every list's and row's already ([GlideEdges], given to the whole app by its theme); the glide is
+ * asked for where a list is made: `LazyColumn(flingBehavior = rememberGlideFling())`, `verticalScroll(state, flingBehavior = rememberGlideFling())`.
  */
-class GlideScroll internal constructor(val fling: FlingBehavior, val edge: OverscrollEffect)
-
 @Composable
-fun rememberGlideScroll(orientation: Orientation = Orientation.Vertical): GlideScroll {
+fun rememberGlideFling(): FlingBehavior {
     val density = LocalDensity.current
-    return remember(density, orientation) {
+    return remember(density) {
         with(density) {
-            GlideScroll(
-                GlideFling(exponentialDecay(GlidePhysics.FRICTION / 4.2f, GlidePhysics.STOP_DP.dp.toPx()), GlidePhysics.MAX_DP.dp.toPx()),
-                GlideEdge(orientation),
-            )
+            GlideFling(exponentialDecay(GlidePhysics.FRICTION / 4.2f, GlidePhysics.STOP_DP.dp.toPx()), GlidePhysics.MAX_DP.dp.toPx())
         }
     }
+}
+
+/** Gives every list and row of the app the edge that follows the finger and comes back, in the place of Android's stretch. */
+object GlideEdges : OverscrollFactory {
+    override fun createOverscrollEffect(): OverscrollEffect = GlideEdge()
+    override fun equals(other: Any?): Boolean = other === this
+    override fun hashCode(): Int = System.identityHashCode(this)
 }
 
 internal object GlidePhysics {
@@ -141,21 +144,25 @@ private class GlideFling(private val decay: DecayAnimationSpec<Float>, private v
 
 private const val ONE_FRAME_NS = 10_000_000L
 
-private class GlideEdge(private val orientation: Orientation) : OverscrollEffect {
+/** One list's edge. A list moves one way only: which one is learnt from its first movement. */
+private class GlideEdge : OverscrollEffect {
+    private var vertical by mutableStateOf(true)
     /** How far past its end the list is shown. Read where the layer is placed, so a pull composes and measures nothing. */
     private var shown by mutableFloatStateOf(0f)
     private var returning by mutableStateOf(false)
     private var run = 0
-    private var size = 0f
+    private var measured = IntSize.Zero
+    private val size: Float get() = (if (vertical) measured.height else measured.width).toFloat()
 
-    private fun Offset.main() = if (orientation == Orientation.Vertical) y else x
-    private fun Velocity.main() = if (orientation == Orientation.Vertical) y else x
-    private fun offset(main: Float, from: Offset) = if (orientation == Orientation.Vertical) Offset(from.x, main) else Offset(main, from.y)
-    private fun velocity(main: Float, from: Velocity) = if (orientation == Orientation.Vertical) Velocity(from.x, main) else Velocity(main, from.y)
+    private fun Offset.main() = if (vertical) y else x
+    private fun Velocity.main() = if (vertical) y else x
+    private fun offset(main: Float, from: Offset) = if (vertical) Offset(from.x, main) else Offset(main, from.y)
+    private fun velocity(main: Float, from: Velocity) = if (vertical) Velocity(from.x, main) else Velocity(main, from.y)
 
     override val isInProgress: Boolean get() = shown != 0f || returning
 
     override fun applyToScroll(delta: Offset, source: NestedScrollSource, performScroll: (Offset) -> Offset): Offset {
+        if (shown == 0f && delta != Offset.Zero) vertical = abs(delta.y) >= abs(delta.x)
         // Only a finger pulls the edge; a glide that reaches it hands over its speed (below).
         if (source != NestedScrollSource.UserInput || size <= 0f) return performScroll(delta)
         if (returning) {
@@ -227,10 +234,10 @@ private class GlideEdge(private val orientation: Orientation) : OverscrollEffect
     override val node: DelegatableNode = object : Modifier.Node(), LayoutModifierNode {
         override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
             val placeable = measurable.measure(constraints)
-            size = (if (orientation == Orientation.Vertical) placeable.height else placeable.width).toFloat()
+            measured = IntSize(placeable.width, placeable.height)
             return layout(placeable.width, placeable.height) {
                 placeable.placeWithLayer(0, 0) {
-                    if (orientation == Orientation.Vertical) translationY = shown else translationX = shown
+                    if (vertical) translationY = shown else translationX = shown
                 }
             }
         }

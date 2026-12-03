@@ -67,7 +67,7 @@ fun HomeOrganizer(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            LazyColumn(Modifier.fillMaxWidth().height((slots.size * 64).coerceAtMost(420).dp)) {
+            LazyColumn(Modifier.fillMaxWidth().height((slots.size * 64).coerceAtMost(420).dp), flingBehavior = com.ikko.aura.ui.components.rememberGlideFling()) {
                 items(slots, key = { it.id }, contentType = { "slot" }) { slot ->
                     val index = slots.indexOf(slot)
                     Row(

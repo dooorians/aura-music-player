@@ -413,7 +413,7 @@ internal fun LibraryFoldersRoot(
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(scrollState, enabled = scrolls)
+            .verticalScroll(scrollState, enabled = scrolls, flingBehavior = com.ikko.aura.ui.components.rememberGlideFling())
             .padding(top = u * GRID_TOP, bottom = com.ikko.aura.ui.theme.LocalMiniPlayerTop.current + u * 22f)
             .padding(horizontal = u * PageHeader.MARGIN),
         verticalArrangement = Arrangement.spacedBy(u * FOLDER_GAP),

@@ -120,7 +120,7 @@ internal fun LibraryTilesRoot(
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(scrollState, enabled = scrolls)
+            .verticalScroll(scrollState, enabled = scrolls, flingBehavior = com.ikko.aura.ui.components.rememberGlideFling())
             .padding(top = u * GRID_TOP, bottom = com.ikko.aura.ui.theme.LocalMiniPlayerTop.current + u * 24f)
             .padding(horizontal = u * PageHeader.MARGIN),
     ) {

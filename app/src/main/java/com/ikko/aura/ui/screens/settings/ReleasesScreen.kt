@@ -72,6 +72,7 @@ fun ReleasesScreen(
                     contentPadding = PaddingValues(start = u * 40f, end = u * 40f, bottom = LocalPlayerPillHeight.current + u * 60f),
                     horizontalArrangement = Arrangement.spacedBy(u * 26f),
                     verticalArrangement = Arrangement.spacedBy(u * 32f),
+                    flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                 ) {
                     item(key = "releases_header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                         // The header's own margins are the page's: the grid's padding is taken back.

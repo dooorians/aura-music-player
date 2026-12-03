@@ -84,6 +84,7 @@ fun SourceOrderScreen(viewModel: SourceOrderViewModel = hiltViewModel()) {
             state = listState,
             modifier = Modifier.fillMaxSize().settingsPageBody(),
             contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + u * 64f),
+            flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
         ) {
             item(key = "source_order_header", contentType = "header") {
                 SettingsHeader(

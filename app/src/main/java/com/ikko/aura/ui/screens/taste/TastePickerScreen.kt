@@ -103,6 +103,7 @@ internal fun TastePickerContent(state: TastePickerUiState, onToggle: (PickerArti
                 contentPadding = PaddingValues(start = u * 40f, end = u * 40f, bottom = navBottom + barHeight),
                 horizontalArrangement = Arrangement.spacedBy(u * 26f),
                 verticalArrangement = Arrangement.spacedBy(u * 34f),
+                flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
             ) {
                 item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }, key = "header", contentType = "header") {
                     val ink = com.ikko.aura.ui.theme.rememberListInk()

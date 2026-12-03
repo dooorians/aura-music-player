@@ -512,6 +512,7 @@ private fun LyricsList(
                 start = QUEUE_ROW_INSET,
                 end = QUEUE_ROW_INSET,
             ),
+            flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
         ) {
             itemsIndexed(lines, key = { index, _ -> index }, contentType = { _, line -> if (line.isWordSynced) "line_words" else "line" }) { index, line ->
                 val isActive by remember(index) { derivedStateOf { sungIndex.intValue == index } }

@@ -66,6 +66,7 @@ fun AlbumListScreen(
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = LocalPlayerPillHeight.current + 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
+                flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
             ) {
                 items(uiState.albums, key = { it.id }, contentType = { "album" }) { album ->
                     val hero = com.ikko.aura.ui.components.LocalHero.current

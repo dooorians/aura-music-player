@@ -346,6 +346,7 @@ fun ArtistPageContent(
                 .fillMaxWidth()
                 .heroPageOut(),
             contentPadding = PaddingValues(top = statusBarTop, bottom = LocalPlayerPillHeight.current + 12.dp),
+            flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
         ) {
             item(key = "artist_header", contentType = "artist_header") {
                 Column(modifier = Modifier.heroRipple(pageKey = rippleKey).padding(horizontal = 16.dp, vertical = 20.dp)) {
@@ -588,6 +589,7 @@ fun ArtistPageContent(
                         modifier = Modifier.then(sideIn).arriving(0, loadedAt, beganLoading),
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                     ) {
                         if (loading) {
                             items(4, key = { "loading$it" }, contentType = { "album_card_loading" }) { index ->
@@ -644,6 +646,7 @@ fun ArtistPageContent(
                         modifier = Modifier.then(sideIn).arriving(0, loadedAt, beganLoading),
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                     ) {
                         itemsIndexed(uiState.singles, key = { _, it -> "single${it.id}" }, contentType = { _, _ -> "album_card" }) { index, album ->
                             ArtistAlbumCard(
@@ -677,6 +680,7 @@ fun ArtistPageContent(
                         modifier = Modifier.then(sideIn).then(if (appearsLate) Modifier.softArrival(1) else Modifier.arriving(0, loadedAt, beganLoading)),
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                     ) {
                         itemsIndexed(uiState.appearsOn, key = { _, it -> "appears${it.id}" }, contentType = { _, _ -> "album_card" }) { index, album ->
                             ArtistAlbumCard(

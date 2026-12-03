@@ -553,7 +553,7 @@ private fun NoteCard(text: String, tags: List<String>) {
 @Composable
 private fun Tags(tags: List<String>) {
     val u = designUnit()
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(u * 14f)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState(), flingBehavior = com.ikko.aura.ui.components.rememberGlideFling()), horizontalArrangement = Arrangement.spacedBy(u * 14f)) {
         tags.forEach { tag ->
             Box(Modifier.height(u * 60f).clip(CircleShape).background(Color.White.copy(alpha = 0.10f)).padding(horizontal = u * 26f), contentAlignment = Alignment.Center) {
                 Text(tag, color = Color.White.copy(alpha = 0.7f), fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = designSp(28f), lineHeight = designSp(34f), maxLines = 1)
@@ -588,7 +588,7 @@ private fun ColumnScope.ResultCard(state: AiPlaylistUiState, onPlayFrom: (Int) -
                 )
             }
         }
-        LazyColumn(Modifier.weight(1f).padding(horizontal = u * 20f), contentPadding = PaddingValues(bottom = u * 16f)) {
+        LazyColumn(Modifier.weight(1f).padding(horizontal = u * 20f), contentPadding = PaddingValues(bottom = u * 16f), flingBehavior = com.ikko.aura.ui.components.rememberGlideFling()) {
             itemsIndexed(state.tracks, key = { _, t -> t.id }) { index, track ->
                 TrackListItem(track = track, onClick = { onPlayFrom(index) }, compact = true)
             }

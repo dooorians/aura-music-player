@@ -399,6 +399,7 @@ fun SearchPanel(
                                 state = recentsListState,
                                 modifier = Modifier.fillMaxSize().listTopBlur(recentsListState),
                                 contentPadding = PaddingValues(top = listTop, bottom = LocalPlayerPillHeight.current + u * 40f),
+                                flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                             ) {
                                 item(key = "recents_scope", contentType = "scope") { scopeSwitch() }
                                 item(key = "recents_header", contentType = "recents_header") {
@@ -749,6 +750,7 @@ fun SearchPanel(
                                 state = resultsState,
                                 modifier = Modifier.fillMaxSize().listTopBlur(resultsState),
                                 contentPadding = PaddingValues(top = listTop, bottom = LocalPlayerPillHeight.current + u * 40f),
+                                flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                             ) {
                                 item(key = "scope", contentType = "scope") { scopeSwitch() }
 
@@ -1112,6 +1114,7 @@ private fun SearchArtistsCarousel(
         contentPadding = PaddingValues(horizontal = u * 40f),
         horizontalArrangement = Arrangement.spacedBy(u * 28f),
         modifier = Modifier.fillMaxWidth().padding(bottom = u * 20f),
+        flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
     ) {
         itemsIndexed(items, key = { _, it -> it.key }, contentType = { _, _ -> "search_artist_card" }) { _, item ->
             val heroKey = when (item) {
@@ -1185,6 +1188,7 @@ private fun SearchReleasesCarousel(
         contentPadding = PaddingValues(horizontal = u * 40f),
         horizontalArrangement = Arrangement.spacedBy(u * 26f),
         modifier = Modifier.fillMaxWidth().padding(bottom = u * 20f),
+        flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
     ) {
         itemsIndexed(items, key = { _, it -> it.key }, contentType = { _, _ -> "search_release_card" }) { _, item ->
             val heroKey = when (item) {

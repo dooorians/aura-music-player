@@ -255,6 +255,7 @@ fun HomeScreen(
             state = homeListState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = u * HOME_TOP, bottom = LocalPlayerPillHeight.current + u * 24f),
+            flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
         ) {
             // The four albums played last, two by two.
             itemsIndexed(recentPairs, key = { _, pair -> "recent_${pair.joinToString("_") { it.id.toString() }}" }, contentType = { _, _ -> "recent_pair" }) { row, pair ->

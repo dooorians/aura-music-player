@@ -82,7 +82,11 @@ fun AuraTheme(
     content: @Composable () -> Unit,
 ) {
     val unit = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / 1080f).dp
-    CompositionLocalProvider(com.ikko.aura.ui.components.LocalDesignUnit provides unit) {
+    CompositionLocalProvider(
+        com.ikko.aura.ui.components.LocalDesignUnit provides unit,
+        // Every list and row gives at its ends as on an iPhone (see GlideScroll).
+        androidx.compose.foundation.LocalOverscrollFactory provides com.ikko.aura.ui.components.GlideEdges,
+    ) {
         MaterialTheme(
             colorScheme = AuraDarkColorScheme,
             typography = AuraTypography,

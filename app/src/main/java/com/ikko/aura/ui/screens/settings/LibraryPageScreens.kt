@@ -125,6 +125,7 @@ private fun RecentPage(
                     contentPadding = PaddingValues(start = u * 40f, end = u * 40f, bottom = LocalPlayerPillHeight.current + u * 60f),
                     horizontalArrangement = Arrangement.spacedBy(u * 26f),
                     verticalArrangement = Arrangement.spacedBy(u * 32f),
+                    flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                 ) {
                     item(key = "recent_header", span = { GridItemSpan(maxLineSpan) }, contentType = "header") {
                         Box(Modifier.takeBackPadding(u * 40f)) { SettingsHeader("Ajoutés récemment") {} }
@@ -166,6 +167,7 @@ private fun GenresPage(navController: NavHostController, playerViewModel: Player
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().settingsPageBody(),
                     contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + u * 60f),
+                    flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                 ) {
                     item(key = "genres_header", contentType = "header") { SettingsHeader("Genres") {} }
                     itemsIndexed(genres, key = { _, it -> it.name }, contentType = { _, _ -> "genre" }) { index, genre ->
@@ -260,6 +262,7 @@ private fun GenrePage(name: String, navController: NavHostController, playerView
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().settingsPageBody(),
                     contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + u * 60f),
+                    flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                 ) {
                     item(key = "genre_header", contentType = "header") { SettingsHeader(name) {} }
                     item(key = "genre_actions", contentType = "actions") {

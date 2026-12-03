@@ -78,7 +78,7 @@ fun EqualizerScreen(
 
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalSettingsRise provides rise) {
-            Column(Modifier.fillMaxSize().settingsPageBody().verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxSize().settingsPageBody().verticalScroll(rememberScrollState(), flingBehavior = com.ikko.aura.ui.components.rememberGlideFling())) {
                 SettingsHeader("Égaliseur", subtitle = "DSP 32 bits · AutoEq & R128", onBack = { navController.popBackStack() })
 
                 SettingsGroup {

@@ -159,6 +159,7 @@ fun AddToPlaylistDialog(
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                    flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                 ) {
                     if (recent.isNotEmpty()) {
                         item(key = "h-recent", contentType = "section_title") { SectionTitle("Récentes") }
@@ -193,7 +194,7 @@ fun AddToPlaylistDialog(
             onDismissRequest = { creating = false },
             title = { Text("Nouvelle playlist") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                Column(Modifier.verticalScroll(rememberScrollState(), flingBehavior = com.ikko.aura.ui.components.rememberGlideFling())) {
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it },

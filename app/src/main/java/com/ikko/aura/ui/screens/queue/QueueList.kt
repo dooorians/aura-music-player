@@ -168,6 +168,7 @@ fun QueueList(
         modifier = modifier.fillMaxWidth(),
         contentPadding = contentPadding,
         userScrollEnabled = userScrollEnabled,
+        flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
     ) {
         // 1. History section ("DÉJÀ ÉCOUTÉS") above "EN LECTURE"
         if (currentIndex > 0) {
