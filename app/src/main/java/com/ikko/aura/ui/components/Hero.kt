@@ -490,20 +490,25 @@ class HeroState {
     private fun returnMs(): Float = if (returnRunning) returnClock.value else 0f
 
     /**
-     * Synchronized 0..1 entrance progress for a header element ([rows] = false) or list row ([rows] = true)
-     * driven by the single shared [openClock] with an iOS-style snappy deceleration curve.
+     * Synchronized entrance for a header element ([rows] = false) or list row ([rows] = true) driven by the single
+     * shared [openClock]. Decouples opacity (settles cleanly in ~190ms) from spatial motion (long velvety iOS-style
+     * deceleration tail over 360-380ms) so the page lands with physical weight instead of popping dryly into place.
+     * Returns `(alpha, motion)` both in `0f..1f`.
      */
-    internal fun riseProgress(myTripId: Int, index: Int, rows: Boolean): Float {
-        if (tripId != myTripId) return 1f
+    internal fun riseAlphaAndMotion(myTripId: Int, index: Int, rows: Boolean): Pair<Float, Float> {
+        if (tripId != myTripId) return 1f to 1f
         if (!openRunning || openClockTripId != myTripId) {
-            return if (phase == HeroPhase.Opening) 0f else 1f
+            return if (phase == HeroPhase.Opening) 0f to 0f else 1f to 1f
         }
         val t = openClock.value
-        val delayMs = if (rows) 88f + index.coerceIn(0, 7) * 10f else 45f + index.coerceIn(0, 9) * 14f
-        val durMs = if (rows) 280f else 260f
-        if (t <= delayMs) return 0f
-        if (t >= delayMs + durMs) return 1f
-        return OPEN_RISE_EASING.transform((t - delayMs) / durMs)
+        val delayMs = if (rows) 105f + index.coerceIn(0, 7) * 14f else 35f + index.coerceIn(0, 9) * 22f
+        val alphaDurMs = if (rows) 200f else 190f
+        val motionDurMs = if (rows) 360f else 380f
+        if (t <= delayMs) return 0f to 0f
+        val elapsed = t - delayMs
+        val a = if (elapsed >= alphaDurMs) 1f else EaseOut.transform(elapsed / alphaDurMs)
+        val m = if (elapsed >= motionDurMs) 1f else OPEN_MOTION_EASING.transform(elapsed / motionDurMs)
+        return a to m
     }
     internal fun tp(): Float = if (running) textP.value else 0f
     internal fun bp(): Float = if (clearRunning || running) buttonAlpha.value else 1f
@@ -1287,8 +1292,8 @@ private class HeroRiseNode(
             // page that has left back for the frames it is still kept: only a new trip does, or its own, resting again.
             else if (phase == HeroPhase.Opening || (phase == HeroPhase.Settled && hero.tripId == myTripId)) left = false
 
-            val pvNow = if (fromTrip) hero.riseProgress(myTripId, index, rows) else 1f
-            val rising = fromTrip && pvNow < 1f
+            val (aNow, mNow) = if (fromTrip) hero.riseAlphaAndMotion(myTripId, index, rows) else (1f to 1f)
+            val rising = fromTrip && (aNow < 1f || mNow < 1f)
             if (!rising && !isClosingMine && !left) {
                 placeable.place(0, 0)
             } else {
@@ -1301,13 +1306,14 @@ private class HeroRiseNode(
                     val out = if (closingNow || left) {
                         EaseIn.transform(if (closingNow) (if (hero.returnRunning) hero.contentOut.value else 0f) else 1f)
                     } else 0f
-                    val pv = if (fromTrip) hero.riseProgress(myTripId, index, rows) else 1f
-                    alpha = pv * (1f - out)
+                    val (av, mv) = if (fromTrip) hero.riseAlphaAndMotion(myTripId, index, rows) else (1f to 1f)
+                    alpha = av * (1f - out)
                     compositingStrategy = fadingStrategy(alpha)
-                    // Tight, responsive rise (12u rows, 18u header) + micro depth scale (0.968 -> 1.0) on header blocks.
-                    translationY = (if (rows) 12f else 18f) * unitPx * (1f - pv) + 16f * unitPx * out
-                    if (!rows && pv < 1f) {
-                        val s = 0.968f + 0.032f * pv
+                    // Decoupled motion tail: element is legible early while gliding smoothly into place with physical weight.
+                    translationY = (if (rows) 18f else 22f) * unitPx * (1f - mv) + 16f * unitPx * out
+                    if (!rows && mv < 1f) {
+                        val baseScale = if (index == 0) 0.945f else 0.968f
+                        val s = baseScale + (1f - baseScale) * mv
                         scaleX = s
                         scaleY = s
                     }
@@ -1317,16 +1323,17 @@ private class HeroRiseNode(
     }
 }
 
-private const val OPEN_CLOCK_END_MS = 480f
-private val OPEN_RISE_EASING = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+private const val OPEN_CLOCK_END_MS = 580f
+/** Long velvety deceleration tail (iOS-like ease-out): immediate velocity, silky cushioned settle. */
+private val OPEN_MOTION_EASING = CubicBezierEasing(0.19f, 1f, 0.22f, 1f)
 
 /**
- * A cover's own arrival and return when covers do not fly: uses the same smooth symmetrical [heroRise]
- * motion (+14u rise over 300 ms on entry, +16u fade-down over 140 ms on exit) as Library pages.
+ * A cover's own arrival and return when covers do not fly: leads the header wave (index 0, rows = false)
+ * with subtle depth scale (0.945 -> 1.0) and velvety deceleration tail.
  */
 @Composable
 fun Modifier.coverArrival(@Suppress("UNUSED_PARAMETER") key: String, hero: HeroState = LocalHero.current): Modifier =
-    if (hero.drawCover) this else this.heroRise(0, hero = hero, rows = true)
+    if (hero.drawCover) this else this.heroRise(0, hero = hero, rows = false)
 
 /**
  * The body of a page a trip ends on (its list): on the way back it leaves as a whole in 140 ms, wherever it was scrolled
