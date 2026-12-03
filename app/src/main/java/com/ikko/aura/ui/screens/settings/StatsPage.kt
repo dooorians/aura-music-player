@@ -17,6 +17,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +56,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -81,7 +84,7 @@ import com.ikko.aura.ui.components.LocalHero
 import com.ikko.aura.ui.components.LocalMeshBackdrop
 import com.ikko.aura.ui.components.LocalWispBackdrop
 import com.ikko.aura.ui.components.MediaContextHost
-import com.ikko.aura.ui.components.PageHeader
+import com.ikko.aura.ui.components.backdrop.Backdrop
 import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.components.heroAnchor
@@ -89,19 +92,25 @@ import com.ikko.aura.ui.components.heroRipple
 import com.ikko.aura.ui.components.heroRise
 import com.ikko.aura.ui.components.pressScale
 import com.ikko.aura.ui.components.rememberPlayerAccent
+import com.ikko.aura.ui.components.wispGlass
 import com.ikko.aura.ui.screens.artist.ArtistAlbumCard
 import com.ikko.aura.ui.screens.library.LibraryListRow
 import com.ikko.aura.ui.theme.AuraFontFamily
 import com.ikko.aura.ui.theme.AuraShapes
+import com.ikko.aura.ui.theme.LocalMiniPlayerTop
 import com.ikko.aura.ui.theme.LocalPlayerPillHeight
 import com.ikko.aura.ui.theme.TABULAR_NUMBERS
 import com.ikko.aura.ui.theme.rememberListInk
-import com.ikko.aura.viewmodel.DecadeStat
+import com.ikko.aura.viewmodel.CountryStat
+import com.ikko.aura.viewmodel.GenreStat
 import com.ikko.aura.viewmodel.ListeningStatsCalculator
 import com.ikko.aura.viewmodel.ListeningStatsViewModel
 import com.ikko.aura.viewmodel.PeriodStatsSnapshot
 import com.ikko.aura.viewmodel.PlayerViewModel
+import com.ikko.aura.viewmodel.RankedAlbumStat
 import com.ikko.aura.viewmodel.RankedArtistStat
+import com.ikko.aura.viewmodel.RankedTrackStat
+import com.ikko.aura.viewmodel.SoundProfileStat
 import com.ikko.aura.viewmodel.StatsBucket
 import com.ikko.aura.viewmodel.StatsPeriod
 import com.ikko.aura.viewmodel.rememberAlbumTracks
@@ -118,9 +127,10 @@ private val CHART_MODE_LABELS = listOf("Activité", "24h")
 private val TOPS_TAB_LABELS = listOf("Artistes", "Albums", "Titres")
 
 /**
- * Statistiques screen built strictly from Aura Ink's own components:
- * [SettingsHeader], [GlassSegmentedSwitch], bare typography over EctoMesh, sculpted translucent
- * animated bar charts, native [ArtistAlbumCard] / [LibraryListRow], and [SettingsGroup] editorial rows.
+ * Statistiques screen built strictly in Aura Ink's native design system:
+ * [SettingsHeader], [GlassSegmentedSwitch], Home-scale editorial typography over EctoMesh,
+ * an above-the-fold translucent animated bar chart, native [ArtistAlbumCard] / [LibraryListRow],
+ * and luminous light-frosted [wispGlass] cards.
  */
 @Composable
 internal fun StatsPage(
@@ -143,6 +153,11 @@ internal fun StatsPage(
     val ink = rememberListInk()
     val tracksOf = rememberAlbumTracks()
     val glassBackdrop = LocalMeshBackdrop.current ?: LocalWispBackdrop.current ?: LocalAuraBackdrop.current
+
+    // Dynamically fit the entire hero chart (including x-axis labels) above the floating mini-player on entry.
+    val screenH = LocalConfiguration.current.screenHeightDp.dp
+    val reservedBottom = maxOf(LocalPlayerPillHeight.current, LocalMiniPlayerTop.current)
+    val heroChartHeight = (screenH - reservedBottom - u * 635f).coerceIn(u * 290f, u * 420f)
 
     val nowPlayingState = remember(playerViewModel) {
         playerViewModel.uiState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
@@ -171,27 +186,27 @@ internal fun StatsPage(
                     )
                 }
 
-                // Native iOS-26 liquid glass period switch (same control as Search's ScopeSwitch).
+                // Native liquid-glass period switch.
                 item(key = "stats_period", contentType = "switch") {
                     Box(
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = u * 40f)
-                            .padding(top = u * 16f, bottom = u * 32f)
+                            .padding(bottom = u * 22f)
                             .heroRise(1),
                     ) {
                         GlassSegmentedSwitch(
                             labels = PERIOD_LABELS,
                             selected = periodIndex,
                             onSelect = { periodIndex = it },
-                            height = u * PageHeader.BAR_HEIGHT,
+                            height = u * 102f,
                             backdrop = glassBackdrop,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
 
-                // Hero translucent animated bar chart sitting directly on the EctoMesh canvas.
+                // Above-the-fold translucent animated bar chart sitting directly on the EctoMesh canvas.
                 item(key = "stats_hero_bars", contentType = "hero_bars") {
                     Box(
                         Modifier
@@ -204,6 +219,7 @@ internal fun StatsPage(
                             chartMode = chartMode,
                             onChartMode = { chartMode = it },
                             accent = accent,
+                            chartHeight = heroChartHeight,
                             glassBackdrop = glassBackdrop,
                         )
                     }
@@ -216,8 +232,8 @@ internal fun StatsPage(
                             color = ink.secondary,
                             fontFamily = AuraFontFamily,
                             fontWeight = FontWeight.Medium,
-                            fontSize = designSp(32f),
-                            lineHeight = designSp(44f),
+                            fontSize = designSp(34f),
+                            lineHeight = designSp(46f),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = u * 40f, vertical = u * 36f)
@@ -226,7 +242,7 @@ internal fun StatsPage(
                     }
                 }
 
-                // Tops section (Artistes / Albums / Titres) switched by native GlassSegmentedSwitch.
+                // Tops section (Artistes / Albums / Titres) with Home-scale section title.
                 val hasAnyTop = snap.topArtists.isNotEmpty() || snap.topAlbums.isNotEmpty() || snap.topTracks.isNotEmpty()
                 if (hasAnyTop) {
                     item(key = "stats_tops_header", contentType = "section_header") {
@@ -234,23 +250,16 @@ internal fun StatsPage(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = u * 40f)
-                                .padding(top = u * 48f, bottom = u * 24f)
+                                .padding(top = u * 54f, bottom = u * 24f)
                                 .heroRise(3),
                             verticalArrangement = Arrangement.spacedBy(u * 20f),
                         ) {
-                            Text(
-                                text = "Les plus écoutés",
-                                color = ink.title,
-                                fontFamily = AuraFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = designSp(44f),
-                                lineHeight = designSp(52f),
-                            )
+                            StatsSectionTitle(title = "Les plus écoutés")
                             GlassSegmentedSwitch(
                                 labels = TOPS_TAB_LABELS,
                                 selected = topsTab,
                                 onSelect = { topsTab = it },
-                                height = u * 96f,
+                                height = u * 98f,
                                 backdrop = glassBackdrop,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -292,7 +301,7 @@ internal fun StatsPage(
                     }
                 }
 
-                // Editorial highlights in Aura Ink's native SettingsGroup (Discovery, Obsession, Record Day, Streak, Completion).
+                // Habits card in luminous light frosted glass (no heavy smoked black).
                 val hasHighlights = snap.obsession != null ||
                     snap.discovery != null ||
                     snap.recordDay != null ||
@@ -302,137 +311,101 @@ internal fun StatsPage(
 
                 if (hasHighlights) {
                     item(key = "stats_highlights", contentType = "highlights") {
-                        Spacer(Modifier.height(u * 12f))
-                        SettingsGroup(title = "Habitudes") {
-                            var first = true
-                            @Composable fun sep() {
-                                if (!first) SettingsDivider()
-                                first = false
-                            }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = u * 40f)
+                                .padding(top = u * 54f)
+                                .heroRise(4),
+                            verticalArrangement = Arrangement.spacedBy(u * 20f),
+                        ) {
+                            StatsSectionTitle(title = "Habitudes")
+                            StatsGlassCard(backdrop = glassBackdrop) {
+                                var first = true
+                                @Composable fun sep() {
+                                    if (!first) StatsGlassDivider()
+                                    first = false
+                                }
 
-                            snap.obsession?.let { obs ->
-                                sep()
-                                ObsessionRow(
-                                    track = obs.track,
-                                    detail = if (obs.replays > 0) {
-                                        "En boucle · ${obs.listens} écoutes (${obs.replays} relance${if (obs.replays > 1) "s" else ""})"
-                                    } else {
-                                        "En boucle · ${obs.listens} écoutes"
-                                    },
-                                    onClick = { playerViewModel.playQueue(listOf(obs.track), 0) },
-                                    onLongClick = { menu.show(obs.track) },
-                                )
-                            }
+                                snap.obsession?.let { obs ->
+                                    sep()
+                                    ObsessionRow(
+                                        track = obs.track,
+                                        detail = if (obs.replays > 0) {
+                                            "En boucle · ${obs.listens} écoutes (${obs.replays} relance${if (obs.replays > 1) "s" else ""})"
+                                        } else {
+                                            "En boucle · ${obs.listens} écoutes"
+                                        },
+                                        onClick = { playerViewModel.playQueue(listOf(obs.track), 0) },
+                                        onLongClick = { menu.show(obs.track) },
+                                    )
+                                }
 
-                            snap.discovery?.let { disc ->
-                                sep()
-                                StatEditorialRow(
-                                    label = "Découvertes",
-                                    value = "${disc.discoveryPercent} %",
-                                    detail = buildString {
-                                        append("${disc.newTracks} nouveau${if (disc.newTracks > 1) "x" else ""} titre${if (disc.newTracks > 1) "s" else ""}")
-                                        if (disc.newArtists > 0) {
-                                            append(" · ${disc.newArtists} nouvel${if (disc.newArtists > 1) "s" else ""} artiste${if (disc.newArtists > 1) "s" else ""}")
-                                        }
-                                    },
-                                )
-                            }
+                                snap.discovery?.let { disc ->
+                                    sep()
+                                    StatEditorialRow(
+                                        label = "Découvertes",
+                                        value = "${disc.discoveryPercent} %",
+                                        detail = buildString {
+                                            append("${disc.newTracks} nouveau${if (disc.newTracks > 1) "x" else ""} titre${if (disc.newTracks > 1) "s" else ""}")
+                                            if (disc.newArtists > 0) {
+                                                append(" · ${disc.newArtists} nouvel${if (disc.newArtists > 1) "s" else ""} artiste${if (disc.newArtists > 1) "s" else ""}")
+                                            }
+                                        },
+                                    )
+                                }
 
-                            snap.recordDay?.let { rec ->
-                                sep()
-                                StatEditorialRow(
-                                    label = "Jour record",
-                                    value = ListeningStatsCalculator.formatListeningTime(rec.playedMs),
-                                    detail = "${rec.detailLabel} · ${rec.listens} écoute${if (rec.listens > 1) "s" else ""}",
-                                )
-                            }
+                                snap.recordDay?.let { rec ->
+                                    sep()
+                                    StatEditorialRow(
+                                        label = "Jour record",
+                                        value = ListeningStatsCalculator.formatListeningTime(rec.playedMs),
+                                        detail = "${rec.detailLabel} · ${rec.listens} écoute${if (rec.listens > 1) "s" else ""}",
+                                    )
+                                }
 
-                            if (snap.streakDays > 0 || snap.longestStreakDays > 0) {
-                                sep()
-                                val streakValue = if (snap.streakDays > 0) "${snap.streakDays} j" else "0 j"
-                                val streakDetail = if (snap.longestStreakDays > snap.streakDays) {
-                                    "Record personnel : ${snap.longestStreakDays} jours d'affilée"
-                                } else if (snap.streakDays > 0) {
-                                    "Meilleure série en cours"
-                                } else null
-                                StatEditorialRow(
-                                    label = "Série d'écoute",
-                                    value = streakValue,
-                                    detail = streakDetail,
-                                )
-                            }
+                                if (snap.streakDays > 0 || snap.longestStreakDays > 0) {
+                                    sep()
+                                    val streakValue = if (snap.streakDays > 0) "${snap.streakDays} j" else "0 j"
+                                    val streakDetail = if (snap.longestStreakDays > snap.streakDays) {
+                                        "Record personnel : ${snap.longestStreakDays} jours d'affilée"
+                                    } else if (snap.streakDays > 0) {
+                                        "Meilleure série en cours"
+                                    } else null
+                                    StatEditorialRow(
+                                        label = "Série d'écoute",
+                                        value = streakValue,
+                                        detail = streakDetail,
+                                    )
+                                }
 
-                            snap.completionPercent?.let { pct ->
-                                sep()
-                                StatEditorialRow(
-                                    label = "Écoutés en entier",
-                                    value = "$pct %",
-                                    detail = if (snap.peakHourLabel.isNotEmpty()) "Pic d'écoute autour de ${snap.peakHourLabel}" else null,
-                                )
+                                snap.completionPercent?.let { pct ->
+                                    sep()
+                                    StatEditorialRow(
+                                        label = "Écoutés en entier",
+                                        value = "$pct %",
+                                        detail = if (snap.peakHourLabel.isNotEmpty()) "Pic d'écoute autour de ${snap.peakHourLabel}" else null,
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                // ListenBrainz Era + Wrapped average release year: compact translucent decade bar chart.
-                if (snap.decades.size >= 2) {
-                    item(key = "stats_decades", contentType = "decades") {
-                        DecadesTranslucentBarSection(
-                            decades = snap.decades,
-                            averageYear = snap.averageYear,
-                            accent = accent,
-                        )
-                    }
-                }
-
-                // ListenBrainz Artist Origins + Genres + Wrapped Sound Profile in native SettingsGroup.
-                val hasOriginOrSound = snap.topCountries.isNotEmpty() || snap.topGenres.isNotEmpty() || snap.soundProfile != null
+                // Revamped Origines & Son section: visual, airy, luminous frosted glass cards.
+                val hasOriginOrSound = snap.soundProfile != null ||
+                    snap.topCountries.isNotEmpty() ||
+                    snap.topGenres.isNotEmpty()
                 if (hasOriginOrSound) {
-                    item(key = "stats_profile_group", contentType = "profile_group") {
-                        Spacer(Modifier.height(u * 12f))
-                        SettingsGroup(title = "Origines & Son") {
-                            var first = true
-                            @Composable fun sep() {
-                                if (!first) SettingsDivider()
-                                first = false
-                            }
-
-                            if (snap.topCountries.isNotEmpty()) {
-                                sep()
-                                val primary = snap.topCountries.first()
-                                val others = snap.topCountries.drop(1).joinToString(" · ") { "${it.name} ${it.percent} %" }
-                                StatEditorialRow(
-                                    label = "Pays d'origine",
-                                    value = "${primary.name} · ${primary.percent} %",
-                                    detail = others.ifEmpty { null },
-                                )
-                            }
-
-                            if (snap.topGenres.isNotEmpty()) {
-                                sep()
-                                val primary = snap.topGenres.first()
-                                val others = snap.topGenres.drop(1).joinToString(" · ") { "${it.name} ${it.percent} %" }
-                                StatEditorialRow(
-                                    label = "Styles",
-                                    value = "${primary.name} · ${primary.percent} %",
-                                    detail = others.ifEmpty { null },
-                                )
-                            }
-
-                            snap.soundProfile?.let { sp ->
-                                sep()
-                                val mainVal = sp.avgBpm?.let { "$it BPM" } ?: sp.moodLabel.orEmpty()
-                                val subVal = buildList {
-                                    if (sp.avgBpm != null && sp.moodLabel != null) add(sp.moodLabel)
-                                    sp.energyPercent?.let { add("Énergie $it %") }
-                                }.joinToString(" · ").ifEmpty { null }
-                                StatEditorialRow(
-                                    label = "Profil sonore",
-                                    value = mainVal,
-                                    detail = subVal,
-                                )
-                            }
-                        }
+                    item(key = "stats_origins_sound", contentType = "origins_sound") {
+                        OriginsAndSoundSection(
+                            soundProfile = snap.soundProfile,
+                            topCountries = snap.topCountries,
+                            topGenres = snap.topGenres,
+                            accent = accent,
+                            glassBackdrop = glassBackdrop,
+                            animationKey = "${snap.period.name}:${snap.totalMs}",
+                        )
                     }
                 }
             }
@@ -440,8 +413,69 @@ internal fun StatsPage(
     }
 }
 
+/** Section heading matching HomeScreen's HomeSectionHeader typography verbatim. */
+@Composable
+private fun StatsSectionTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    val ink = rememberListInk()
+    Text(
+        text = title,
+        color = ink.title,
+        style = TextStyle(
+            fontFamily = AuraFontFamily,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = designSp(46f),
+            lineHeight = designSp(54f),
+            letterSpacing = designSp(46f * -0.02f),
+        ),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
+}
+
 /**
- * Bare editorial headline + compact mode switch (Activité / 24h) + large translucent animated bar chart.
+ * Luminous light-frosted Aura Ink glass container using real [wispGlass] refraction and [pillEdge],
+ * gently lifted with a soft white veil instead of heavy smoked black.
+ */
+@Composable
+private fun StatsGlassCard(
+    backdrop: Backdrop,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val u = designUnit()
+    val shape = remember(u) { RoundedCornerShape(u * 38f) }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .wispGlass(
+                shape = shape,
+                backdrop = backdrop,
+                tint = Color.White,
+                tintAlpha = 0.085f,
+            )
+            .clip(shape),
+        content = content,
+    )
+}
+
+@Composable
+private fun StatsGlassDivider() {
+    val u = designUnit()
+    Box(
+        Modifier
+            .padding(horizontal = u * 28f)
+            .fillMaxWidth()
+            .height(u * 1.5f)
+            .background(Color.White.copy(alpha = 0.14f)),
+    )
+}
+
+/**
+ * Bare editorial headline + compact mode switch (Activité / 24h) + above-the-fold translucent animated bar chart.
  * Each bar rises with a staggered spring and responds to finger scrubbing with haptic ticks.
  */
 @Composable
@@ -450,7 +484,8 @@ private fun HeroTranslucentBarSection(
     chartMode: Int,
     onChartMode: (Int) -> Unit,
     accent: Color,
-    glassBackdrop: com.ikko.aura.ui.components.backdrop.Backdrop,
+    chartHeight: Dp,
+    glassBackdrop: Backdrop,
 ) {
     val u = designUnit()
     val ink = rememberListInk()
@@ -462,7 +497,7 @@ private fun HeroTranslucentBarSection(
     val subtitle = if (activeBucket != null) {
         "${activeBucket.detailLabel} · ${activeBucket.listens} écoute${if (activeBucket.listens > 1) "s" else ""}"
     } else if (chartMode == 1 && snap.peakHourLabel.isNotEmpty()) {
-        "Pic autour de ${snap.peakHourLabel} · glisse sur les barres"
+        "Pic autour de ${snap.peakHourLabel}"
     } else {
         "${snap.listenCount} écoute${if (snap.listenCount > 1) "s" else ""} · ${snap.uniqueTracks} titre${if (snap.uniqueTracks > 1) "s" else ""}"
     }
@@ -480,8 +515,8 @@ private fun HeroTranslucentBarSection(
                     style = TextStyle(
                         fontFamily = AuraFontFamily,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = designSp(76f),
-                        lineHeight = designSp(82f),
+                        fontSize = designSp(70f),
+                        lineHeight = designSp(76f),
                         fontFeatureSettings = TABULAR_NUMBERS,
                     ),
                     maxLines = 1,
@@ -493,8 +528,8 @@ private fun HeroTranslucentBarSection(
                     style = TextStyle(
                         fontFamily = AuraFontFamily,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = designSp(30f),
-                        lineHeight = designSp(38f),
+                        fontSize = designSp(34f),
+                        lineHeight = designSp(42f),
                         fontFeatureSettings = TABULAR_NUMBERS,
                     ),
                     maxLines = 1,
@@ -506,13 +541,13 @@ private fun HeroTranslucentBarSection(
                 labels = CHART_MODE_LABELS,
                 selected = chartMode,
                 onSelect = onChartMode,
-                height = u * 84f,
+                height = u * 90f,
                 equalWidths = false,
                 backdrop = glassBackdrop,
             )
         }
 
-        Spacer(Modifier.height(u * 28f))
+        Spacer(Modifier.height(u * 18f))
 
         TranslucentAnimatedBarChart(
             buckets = buckets,
@@ -521,7 +556,7 @@ private fun HeroTranslucentBarSection(
             accent = accent,
             scrubIndex = scrubIndex,
             onScrub = { scrubIndex = it },
-            height = 204.dp,
+            height = chartHeight,
             animationKey = "${snap.period.name}:$chartMode:${snap.totalMs}",
         )
     }
@@ -542,6 +577,7 @@ private fun TranslucentAnimatedBarChart(
     height: Dp,
     animationKey: String,
 ) {
+    val u = designUnit()
     val haptics = LocalHapticFeedback.current
     val count = buckets.size
     val maxMs = remember(buckets) { (buckets.maxOfOrNull { it.playedMs } ?: 0L).coerceAtLeast(60_000L) }
@@ -550,7 +586,6 @@ private fun TranslucentAnimatedBarChart(
         if (!hasAny) -1 else buckets.indices.maxByOrNull { buckets[it].playedMs } ?: -1
     }
 
-    // Per-bar Animatable so bars rise in a staggered organic spring wave on open and period switches.
     val barProgress = remember(count) { List(count) { Animatable(0f) } }
     LaunchedEffect(animationKey, count) {
         barProgress.forEach { it.snapTo(0f) }
@@ -627,14 +662,13 @@ private fun TranslucentAnimatedBarChart(
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 if (count == 0) return@Canvas
-                val topPad = 6.dp.toPx()
+                val topPad = 4.dp.toPx()
                 val bottomPad = 4.dp.toPx()
                 val chartH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
                 val baselineY = topPad + chartH
 
-                // Delicate hairline baseline only (keeps the chart airy and uncluttered).
                 drawLine(
-                    color = Color.White.copy(alpha = 0.12f),
+                    color = Color.White.copy(alpha = 0.14f),
                     start = Offset(0f, baselineY),
                     end = Offset(size.width, baselineY),
                     strokeWidth = 1.dp.toPx(),
@@ -660,10 +694,9 @@ private fun TranslucentAnimatedBarChart(
                     val isPeak = scrubIndex == null && i == peakIdx && hasAny
                     val dimmed = scrubIndex != null && !isSelected
 
-                    // Subtle empty-day glass track behind each bar so the rhythm stays legible.
                     if (count <= 14) {
                         drawRoundRect(
-                            color = Color.White.copy(alpha = if (dimmed) 0.025f else 0.045f),
+                            color = Color.White.copy(alpha = if (dimmed) 0.03f else 0.055f),
                             topLeft = Offset(left, topPad),
                             size = Size(barW, chartH),
                             cornerRadius = CornerRadius(radiusPx, radiusPx),
@@ -676,19 +709,18 @@ private fun TranslucentAnimatedBarChart(
                     val alphaMult = if (dimmed) 0.34f else 1f
 
                     val topColor = when {
-                        isSelected -> brightAccent.copy(alpha = 0.78f * alphaMult)
-                        isPeak -> brightAccent.copy(alpha = 0.62f * alphaMult)
-                        targetFrac <= 0f -> Color.White.copy(alpha = 0.10f * alphaMult)
-                        else -> lerp(Color.White, accent, 0.38f).copy(alpha = 0.38f * alphaMult)
+                        isSelected -> brightAccent.copy(alpha = 0.80f * alphaMult)
+                        isPeak -> brightAccent.copy(alpha = 0.64f * alphaMult)
+                        targetFrac <= 0f -> Color.White.copy(alpha = 0.12f * alphaMult)
+                        else -> lerp(Color.White, accent, 0.36f).copy(alpha = 0.42f * alphaMult)
                     }
                     val bottomColor = when {
-                        isSelected -> accent.copy(alpha = 0.34f * alphaMult)
-                        isPeak -> accent.copy(alpha = 0.24f * alphaMult)
-                        targetFrac <= 0f -> Color.White.copy(alpha = 0.04f * alphaMult)
-                        else -> Color.White.copy(alpha = 0.09f * alphaMult)
+                        isSelected -> accent.copy(alpha = 0.36f * alphaMult)
+                        isPeak -> accent.copy(alpha = 0.26f * alphaMult)
+                        targetFrac <= 0f -> Color.White.copy(alpha = 0.05f * alphaMult)
+                        else -> Color.White.copy(alpha = 0.11f * alphaMult)
                     }
 
-                    // Translucent vertical glass fill
                     drawRoundRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(topColor, bottomColor),
@@ -700,10 +732,9 @@ private fun TranslucentAnimatedBarChart(
                         cornerRadius = CornerRadius(radiusPx, radiusPx),
                     )
 
-                    // Crisp specular glass rim (matching Aura Ink's frosted edge light)
                     if (targetFrac > 0f || isSelected) {
-                        val rimTop = if (isSelected || isPeak) Color.White.copy(alpha = 0.52f * alphaMult) else Color.White.copy(alpha = 0.24f * alphaMult)
-                        val rimBottom = Color.White.copy(alpha = 0.04f * alphaMult)
+                        val rimTop = if (isSelected || isPeak) Color.White.copy(alpha = 0.54f * alphaMult) else Color.White.copy(alpha = 0.28f * alphaMult)
+                        val rimBottom = Color.White.copy(alpha = 0.05f * alphaMult)
                         drawRoundRect(
                             brush = Brush.verticalGradient(
                                 colors = listOf(rimTop, rimBottom),
@@ -720,7 +751,7 @@ private fun TranslucentAnimatedBarChart(
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(u * 12f))
         BarChartAxisLabels(
             buckets = buckets,
             period = period,
@@ -764,11 +795,12 @@ private fun BarChartAxisLabels(
             val highlighted = scrubIndex == idx || (scrubIndex == null && idx == peakIdx)
             Text(
                 text = buckets[idx].shortLabel,
-                color = if (highlighted) accent else Color.White.copy(alpha = 0.48f),
+                color = if (highlighted) accent else Color.White.copy(alpha = 0.56f),
                 style = TextStyle(
                     fontFamily = AuraFontFamily,
                     fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.SemiBold,
-                    fontSize = designSp(26f),
+                    fontSize = designSp(30f),
+                    lineHeight = designSp(36f),
                     fontFeatureSettings = TABULAR_NUMBERS,
                 ),
                 maxLines = 1,
@@ -777,76 +809,417 @@ private fun BarChartAxisLabels(
     }
 }
 
-/** Compact translucent bar chart for ListenBrainz Eras / Decades + Wrapped average year. */
+/**
+ * Revamped Origines & Son section: three airy, visual, luminous light-frosted glass cards
+ * (Sound Signature + Energy gauge, Artist Origins with animated translucent bars, and Genres ribbon).
+ */
 @Composable
-private fun DecadesTranslucentBarSection(
-    decades: List<DecadeStat>,
-    averageYear: Int?,
+private fun OriginsAndSoundSection(
+    soundProfile: SoundProfileStat?,
+    topCountries: List<CountryStat>,
+    topGenres: List<GenreStat>,
     accent: Color,
+    glassBackdrop: Backdrop,
+    animationKey: String,
 ) {
     val u = designUnit()
-    val ink = rememberListInk()
-    var scrubIndex by remember(decades) { mutableStateOf<Int?>(null) }
-    val buckets = remember(decades) {
-        decades.map { d ->
-            StatsBucket(
-                shortLabel = d.label,
-                detailLabel = "Années ${d.label} · ${d.percent} %",
-                playedMs = d.playedMs,
-                listens = d.percent,
-            )
-        }
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(animationKey) {
+        reveal.snapTo(0f)
+        reveal.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = 260f, visibilityThreshold = 0.002f),
+        )
     }
-    val active = scrubIndex?.let { decades.getOrNull(it) }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = u * 40f)
-            .padding(top = u * 46f),
+            .padding(top = u * 54f)
+            .heroRise(5),
+        verticalArrangement = Arrangement.spacedBy(u * 24f),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        StatsSectionTitle(title = "Origines & Son")
+
+        if (soundProfile != null) {
+            SoundSignatureCard(
+                profile = soundProfile,
+                accent = accent,
+                progress = reveal.value,
+                backdrop = glassBackdrop,
+            )
+        }
+
+        if (topCountries.isNotEmpty()) {
+            OriginsBarsCard(
+                countries = topCountries,
+                accent = accent,
+                progress = reveal.value,
+                backdrop = glassBackdrop,
+            )
+        }
+
+        if (topGenres.isNotEmpty()) {
+            GenresRibbonCard(
+                genres = topGenres,
+                accent = accent,
+                progress = reveal.value,
+                backdrop = glassBackdrop,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SoundSignatureCard(
+    profile: SoundProfileStat,
+    accent: Color,
+    progress: Float,
+    backdrop: Backdrop,
+) {
+    val u = designUnit()
+    val ink = rememberListInk()
+    val brightAccent = remember(accent) { lerp(accent, Color.White, 0.34f) }
+
+    StatsGlassCard(backdrop = backdrop) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = u * 30f, vertical = u * 28f),
+            verticalArrangement = Arrangement.spacedBy(u * 22f),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Profil sonore",
+                        color = ink.secondary,
+                        fontFamily = AuraFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = designSp(32f),
+                        lineHeight = designSp(40f),
+                    )
+                    Spacer(Modifier.height(u * 4f))
+                    Text(
+                        text = profile.moodLabel ?: "Tempo moyen",
+                        color = ink.title,
+                        fontFamily = AuraFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = designSp(42f),
+                        lineHeight = designSp(50f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                profile.avgBpm?.let { bpm ->
+                    Spacer(Modifier.width(u * 16f))
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = "$bpm",
+                            color = brightAccent,
+                            style = TextStyle(
+                                fontFamily = AuraFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = designSp(64f),
+                                lineHeight = designSp(66f),
+                                fontFeatureSettings = TABULAR_NUMBERS,
+                            ),
+                            maxLines = 1,
+                        )
+                        Spacer(Modifier.width(u * 8f))
+                        Text(
+                            text = "BPM",
+                            color = ink.secondary,
+                            fontFamily = AuraFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = designSp(30f),
+                            lineHeight = designSp(38f),
+                            modifier = Modifier.padding(bottom = u * 6f),
+                        )
+                    }
+                }
+            }
+
+            profile.energyPercent?.let { energy ->
+                Column(verticalArrangement = Arrangement.spacedBy(u * 10f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Énergie moyenne",
+                            color = ink.secondary,
+                            fontFamily = AuraFontFamily,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = designSp(32f),
+                            lineHeight = designSp(40f),
+                        )
+                        Text(
+                            text = "$energy %",
+                            color = ink.title,
+                            style = TextStyle(
+                                fontFamily = AuraFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = designSp(34f),
+                                lineHeight = designSp(40f),
+                                fontFeatureSettings = TABULAR_NUMBERS,
+                            ),
+                        )
+                    }
+                    TranslucentHorizontalMeter(
+                        fraction = (energy / 100f).coerceIn(0f, 1f) * progress,
+                        accent = accent,
+                        height = u * 18f,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OriginsBarsCard(
+    countries: List<CountryStat>,
+    accent: Color,
+    progress: Float,
+    backdrop: Backdrop,
+) {
+    val u = designUnit()
+    val ink = rememberListInk()
+    val maxPct = remember(countries) { (countries.maxOfOrNull { it.percent } ?: 1).coerceAtLeast(1) }
+
+    StatsGlassCard(backdrop = backdrop) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = u * 30f, vertical = u * 28f),
+            verticalArrangement = Arrangement.spacedBy(u * 22f),
         ) {
             Text(
-                text = "Époques",
+                text = "Pays d'origine",
                 color = ink.title,
                 fontFamily = AuraFontFamily,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = designSp(44f),
-                lineHeight = designSp(52f),
+                fontSize = designSp(40f),
+                lineHeight = designSp(48f),
             )
-            val rightText = when {
-                active != null -> "${active.label} · ${active.percent} %"
-                averageYear != null -> "Moyenne · $averageYear"
-                else -> ""
-            }
-            if (rightText.isNotEmpty()) {
-                Text(
-                    text = rightText,
-                    color = ink.secondary,
-                    style = TextStyle(
-                        fontFamily = AuraFontFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = designSp(30f),
-                        fontFeatureSettings = TABULAR_NUMBERS,
-                    ),
-                )
+
+            countries.forEachIndexed { idx, country ->
+                val relFrac = (country.percent.toFloat() / maxPct.toFloat()).coerceIn(0.08f, 1f) * progress
+                Column(verticalArrangement = Arrangement.spacedBy(u * 10f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = country.name,
+                            color = ink.title,
+                            fontFamily = AuraFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = designSp(36f),
+                            lineHeight = designSp(44f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(u * 16f))
+                        Text(
+                            text = "${country.percent} %",
+                            color = if (idx == 0) lerp(accent, Color.White, 0.34f) else ink.secondary,
+                            style = TextStyle(
+                                fontFamily = AuraFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = designSp(34f),
+                                lineHeight = designSp(42f),
+                                fontFeatureSettings = TABULAR_NUMBERS,
+                            ),
+                        )
+                    }
+                    TranslucentHorizontalMeter(
+                        fraction = relFrac,
+                        accent = accent,
+                        height = u * 16f,
+                        prominent = idx == 0,
+                    )
+                }
             }
         }
-        Spacer(Modifier.height(u * 22f))
-        TranslucentAnimatedBarChart(
-            buckets = buckets,
-            period = StatsPeriod.ALL,
-            isHourly = false,
-            accent = accent,
-            scrubIndex = scrubIndex,
-            onScrub = { scrubIndex = it },
-            height = 128.dp,
-            animationKey = "decades:${decades.hashCode()}",
+    }
+}
+
+@Composable
+private fun GenresRibbonCard(
+    genres: List<GenreStat>,
+    accent: Color,
+    progress: Float,
+    backdrop: Backdrop,
+) {
+    val u = designUnit()
+    val ink = rememberListInk()
+    val brightAccent = remember(accent) { lerp(accent, Color.White, 0.34f) }
+    val segmentColors = remember(accent, brightAccent) {
+        listOf(
+            brightAccent.copy(alpha = 0.76f),
+            lerp(accent, Color.White, 0.56f).copy(alpha = 0.58f),
+            Color.White.copy(alpha = 0.42f),
+            Color.White.copy(alpha = 0.28f),
+            Color.White.copy(alpha = 0.18f),
         )
+    }
+
+    StatsGlassCard(backdrop = backdrop) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = u * 30f, vertical = u * 28f),
+            verticalArrangement = Arrangement.spacedBy(u * 22f),
+        ) {
+            Text(
+                text = "Styles",
+                color = ink.title,
+                fontFamily = AuraFontFamily,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = designSp(40f),
+                lineHeight = designSp(48f),
+            )
+
+            // Proportional translucent ribbon splitting the width across top genres.
+            val totalWeight = remember(genres) { genres.sumOf { it.percent.coerceAtLeast(1) }.toFloat().coerceAtLeast(1f) }
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(u * 26f),
+            ) {
+                val gapPx = 4.dp.toPx()
+                val radiusPx = size.height * 0.5f
+                val rimStroke = Stroke(width = 0.85.dp.toPx())
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.08f),
+                    size = size,
+                    cornerRadius = CornerRadius(radiusPx, radiusPx),
+                )
+                val totalGap = gapPx * (genres.size - 1).coerceAtLeast(0)
+                val availW = ((size.width - totalGap).coerceAtLeast(0f)) * progress.coerceIn(0f, 1f)
+                var x = 0f
+                genres.forEachIndexed { idx, genre ->
+                    val segW = (availW * (genre.percent.coerceAtLeast(1) / totalWeight)).coerceAtLeast(0f)
+                    if (segW > 1f) {
+                        val c = segmentColors[idx % segmentColors.size]
+                        val segRadius = (segW * 0.45f).coerceAtMost(radiusPx)
+                        drawRoundRect(
+                            color = c,
+                            topLeft = Offset(x, 0f),
+                            size = Size(segW, size.height),
+                            cornerRadius = CornerRadius(segRadius, segRadius),
+                        )
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = if (idx == 0) 0.42f else 0.20f),
+                            topLeft = Offset(x, 0f),
+                            size = Size(segW, size.height),
+                            cornerRadius = CornerRadius(segRadius, segRadius),
+                            style = rimStroke,
+                        )
+                    }
+                    x += segW + gapPx
+                }
+            }
+
+            // Clean readable legend rows with Home-scale typography.
+            Column(verticalArrangement = Arrangement.spacedBy(u * 14f)) {
+                genres.forEachIndexed { idx, genre ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(u * 16f),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(u * 18f)
+                                    .clip(CircleShape)
+                                    .background(segmentColors[idx % segmentColors.size]),
+                            )
+                            Text(
+                                text = genre.name,
+                                color = ink.title,
+                                fontFamily = AuraFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = designSp(36f),
+                                lineHeight = designSp(44f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(u * 16f))
+                        Text(
+                            text = "${genre.percent} %",
+                            color = if (idx == 0) brightAccent else ink.secondary,
+                            style = TextStyle(
+                                fontFamily = AuraFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = designSp(34f),
+                                lineHeight = designSp(42f),
+                                fontFeatureSettings = TABULAR_NUMBERS,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TranslucentHorizontalMeter(
+    fraction: Float,
+    accent: Color,
+    height: Dp,
+    prominent: Boolean = true,
+) {
+    val brightAccent = remember(accent) { lerp(accent, Color.White, 0.34f) }
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(height),
+    ) {
+        val radiusPx = size.height * 0.5f
+        val rimStroke = Stroke(width = 0.85.dp.toPx())
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.09f),
+            size = size,
+            cornerRadius = CornerRadius(radiusPx, radiusPx),
+        )
+        val fillW = (size.width * fraction.coerceIn(0f, 1f)).coerceAtLeast(0f)
+        if (fillW > 1f) {
+            val fillStart = if (prominent) accent.copy(alpha = 0.42f) else Color.White.copy(alpha = 0.16f)
+            val fillEnd = if (prominent) brightAccent.copy(alpha = 0.82f) else lerp(Color.White, accent, 0.32f).copy(alpha = 0.50f)
+            val fillRadius = (fillW * 0.5f).coerceAtMost(radiusPx)
+            drawRoundRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(fillStart, fillEnd),
+                    startX = 0f,
+                    endX = fillW,
+                ),
+                size = Size(fillW, size.height),
+                cornerRadius = CornerRadius(fillRadius, fillRadius),
+            )
+            drawRoundRect(
+                color = Color.White.copy(alpha = if (prominent) 0.44f else 0.24f),
+                size = Size(fillW, size.height),
+                cornerRadius = CornerRadius(fillRadius, fillRadius),
+                style = rimStroke,
+            )
+        }
     }
 }
 
@@ -859,7 +1232,6 @@ private fun TopArtistsRow(
 ) {
     val u = designUnit()
     val ink = rememberListInk()
-    val avatarSize = u * 184f
     if (artists.isEmpty()) {
         EmptyTopNote("Aucun artiste sur cette période")
         return
@@ -870,38 +1242,34 @@ private fun TopArtistsRow(
     ) {
         itemsIndexed(artists, key = { _, a -> "artist:${a.name}" }, contentType = { _, _ -> "artist_card" }) { _, artist ->
             val photo = rememberArtistImage(artist.name)
-            val anchor = remember(artist.name) { HeroAnchor() }
-            val heroKey = "artist:${artist.localArtistId ?: artist.name}"
+            val avatarSize = u * 184f
+            val anchor = remember { HeroAnchor() }
             Column(
                 modifier = Modifier
-                    .width(avatarSize + u * 16f)
+                    .width(avatarSize)
                     .heroRipple(pageKey = pageKey)
-                    .heroAnchor(heroKey, anchor)
-                    .pressScale(0.955f)
+                    .pressScale()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                     ) {
-                        if (hero.phase == HeroPhase.Closing) return@clickable
-                        val route = if (artist.localArtistId != null) {
-                            AuraDestination.ArtistPattern.route(artist.localArtistId.toString())
-                        } else {
-                            AuraDestination.YtmArtistPattern.route(artist.name)
+                        if (hero.phase != HeroPhase.Closing) {
+                            navController.navigate(AuraDestination.YtmArtistPattern.route(artist.name))
                         }
-                        navController.navigate(route)
                     },
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
                     modifier = Modifier
                         .size(avatarSize)
+                        .heroAnchor("stats-artist:${artist.name}", anchor)
                         .clip(CircleShape)
-                        .background(Color(0xFF1F1F27)),
+                        .background(Color.White.copy(alpha = 0.12f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = artist.name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
-                        color = Color(0xFFC4C4CD),
+                        color = Color(0xFFD6D6DF),
                         fontFamily = AuraFontFamily,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = designSp(56f),
@@ -923,8 +1291,8 @@ private fun TopArtistsRow(
                     color = ink.title,
                     fontFamily = AuraFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = designSp(32f),
-                    lineHeight = designSp(38f),
+                    fontSize = designSp(34f),
+                    lineHeight = designSp(42f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
@@ -935,8 +1303,8 @@ private fun TopArtistsRow(
                     style = TextStyle(
                         fontFamily = AuraFontFamily,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = designSp(26f),
-                        lineHeight = designSp(32f),
+                        fontSize = designSp(30f),
+                        lineHeight = designSp(38f),
                         fontFeatureSettings = TABULAR_NUMBERS,
                     ),
                     maxLines = 1,
@@ -948,7 +1316,7 @@ private fun TopArtistsRow(
 
 @Composable
 private fun TopAlbumsRow(
-    albums: List<com.ikko.aura.viewmodel.RankedAlbumStat>,
+    albums: List<RankedAlbumStat>,
     pageKey: String?,
     navController: NavHostController,
     tracksOf: (Long) -> List<Track>,
@@ -978,7 +1346,7 @@ private fun TopAlbumsRow(
 
 @Composable
 private fun TopTracksColumn(
-    tracks: List<com.ikko.aura.viewmodel.RankedTrackStat>,
+    tracks: List<RankedTrackStat>,
     allTopTracks: List<Track>,
     nowPlayingProvider: () -> Pair<String?, Boolean>,
     accent: Color,
@@ -1037,12 +1405,13 @@ private fun EmptyTopNote(text: String) {
         color = ink.secondary,
         fontFamily = AuraFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = designSp(32f),
+        fontSize = designSp(34f),
+        lineHeight = designSp(44f),
         modifier = Modifier.padding(horizontal = u * 40f, vertical = u * 16f),
     )
 }
 
-/** Native SettingsGroup editorial row: label on left, tabular value on right, optional quiet detail below. */
+/** Editorial row matching SettingsRow typography (42u title, 32u subtitle). */
 @Composable
 private fun StatEditorialRow(
     label: String,
@@ -1054,7 +1423,7 @@ private fun StatEditorialRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = u * 28f, vertical = u * 24f),
+            .padding(horizontal = u * 30f, vertical = u * 26f),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1066,8 +1435,8 @@ private fun StatEditorialRow(
                 color = ink.title,
                 fontFamily = AuraFontFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = designSp(36f),
-                lineHeight = designSp(44f),
+                fontSize = designSp(42f),
+                lineHeight = designSp(50f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -1079,22 +1448,22 @@ private fun StatEditorialRow(
                 style = TextStyle(
                     fontFamily = AuraFontFamily,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = designSp(36f),
-                    lineHeight = designSp(44f),
+                    fontSize = designSp(40f),
+                    lineHeight = designSp(48f),
                     fontFeatureSettings = TABULAR_NUMBERS,
                 ),
                 maxLines = 1,
             )
         }
         if (!detail.isNullOrBlank()) {
-            Spacer(Modifier.height(u * 4f))
+            Spacer(Modifier.height(u * 6f))
             Text(
                 text = detail,
                 color = ink.secondary,
                 fontFamily = AuraFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = designSp(29f),
-                lineHeight = designSp(38f),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = designSp(32f),
+                lineHeight = designSp(40f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1102,7 +1471,7 @@ private fun StatEditorialRow(
     }
 }
 
-/** Clickable native row for the "En boucle" obsession track inside SettingsGroup. */
+/** Clickable native row for the "En boucle" obsession track inside StatsGlassCard. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ObsessionRow(
@@ -1129,11 +1498,11 @@ private fun ObsessionRow(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = u * 28f, vertical = u * 22f),
+            .padding(horizontal = u * 30f, vertical = u * 24f),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(u * 24f),
     ) {
-        val coverSize = u * 100f
+        val coverSize = u * 108f
         AlbumArt(
             uri = track.artworkUri,
             contentDescription = track.album,
@@ -1148,19 +1517,20 @@ private fun ObsessionRow(
                 color = ink.title,
                 fontFamily = AuraFontFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = designSp(36f),
-                lineHeight = designSp(44f),
+                fontSize = designSp(40f),
+                lineHeight = designSp(48f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(u * 4f))
             Text(
                 text = "${track.artist} · $detail",
                 color = ink.secondary,
                 fontFamily = AuraFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = designSp(29f),
-                lineHeight = designSp(38f),
-                maxLines = 1,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = designSp(32f),
+                lineHeight = designSp(40f),
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
