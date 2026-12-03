@@ -155,12 +155,14 @@ fun EctoMesh(
     pauseDrift: () -> Boolean = { false },
 ) {
     val fade = tween<Color>(fadeMs)
-    val ground by animateColorAsState(palette.ground, fade, label = "mesh-ground")
-    val m0 by animateColorAsState(palette.mesh[0], fade, label = "mesh-0")
-    val m1 by animateColorAsState(palette.mesh[1], fade, label = "mesh-1")
-    val m2 by animateColorAsState(palette.mesh[2], fade, label = "mesh-2")
-    val m3 by animateColorAsState(palette.mesh[3], fade, label = "mesh-3")
-    val m4 by animateColorAsState(palette.mesh[4], fade, label = "mesh-4")
+    // Held as State<Color> and read only in drawBehind / takePicture / snapshotFlow so the 450ms open and 150ms close
+    // colour fades never recompose EctoMesh on every animation frame.
+    val groundState = animateColorAsState(palette.ground, fade, label = "mesh-ground")
+    val m0State = animateColorAsState(palette.mesh[0], fade, label = "mesh-0")
+    val m1State = animateColorAsState(palette.mesh[1], fade, label = "mesh-1")
+    val m2State = animateColorAsState(palette.mesh[2], fade, label = "mesh-2")
+    val m3State = animateColorAsState(palette.mesh[3], fade, label = "mesh-3")
+    val m4State = animateColorAsState(palette.mesh[4], fade, label = "mesh-4")
     val density = androidx.compose.ui.platform.LocalDensity.current
     val screen = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     // Its own shader: the one that draws the live background is set again at every frame.
@@ -173,7 +175,7 @@ fun EctoMesh(
     val takePicture = { coloursMove: Boolean ->
         val px = screen.value
         if (snapshot != null && pictureShader != null && px.width > 0 && px.height > 0) {
-            val colours = listOf(ground, m0, m1, m2, m3, m4)
+            val colours = listOf(groundState.value, m0State.value, m1State.value, m2State.value, m3State.value, m4State.value)
             val t = if (coloursMove && snapshot.lastMs != 0L) snapshot.phase else MeshClock.seconds.floatValue
             snapshot.phase = t
             snapshot.graphicsLayer.record(
@@ -225,7 +227,9 @@ fun EctoMesh(
         androidx.compose.runtime.LaunchedEffect(snapshot) {
             // The picture is taken when the colours change (the glass looks through it, and a lens over a picture that moved thirty times a second is
             // a shader run again that often): not at every step of the drift.
-            androidx.compose.runtime.snapshotFlow { listOf(ground, m0, m1, m2, m3, m4) }.collectLatest { seen ->
+            androidx.compose.runtime.snapshotFlow {
+                listOf(groundState.value, m0State.value, m1State.value, m2State.value, m3State.value, m4State.value)
+            }.collectLatest { seen ->
                 if (seen == snapshot.shownColours) return@collectLatest
                 // The colours are on the move (or are not yet shown): a picture every few frames, and the last one is always taken. It was dropped
                 // when it fell inside that interval, and nothing took it again once the colours had stopped: the glass kept looking through a colour
@@ -264,14 +268,20 @@ fun EctoMesh(
                 scaleY = MESH_DOWN.toFloat()
             }
             .drawBehind {
+                val g = groundState.value
+                val c0 = m0State.value
+                val c1 = m1State.value
+                val c2 = m2State.value
+                val c3 = m3State.value
+                val c4 = m4State.value
                 if (shader != null && android.os.Build.VERSION.SDK_INT >= 33) {
                     // Redrawn on every frame of the drift: the colours go in one by one (unboxed), so a frame allocates nothing.
-                    shader.update(size.width, size.height, MeshClock.seconds.floatValue, ground, m0, m1, m2, m3, m4)
+                    shader.update(size.width, size.height, MeshClock.seconds.floatValue, g, c0, c1, c2, c3, c4)
                     drawRect(shader.brush)
                 } else {
                     // Before Android 13: the five colours as soft pools on the ground, still.
-                    val cols = arrayOf(m0, m1, m2, m3, m4)
-                    drawRect(ground)
+                    val cols = arrayOf(c0, c1, c2, c3, c4)
+                    drawRect(g)
                     val w = size.width
                     MeshPoints.forEachIndexed { i, p ->
                         val c = Offset(p[0] * w, p[1] * w)

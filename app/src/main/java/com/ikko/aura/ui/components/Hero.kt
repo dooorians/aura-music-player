@@ -1455,14 +1455,11 @@ fun HeroOverlay(hero: HeroState = LocalHero.current, reduceMotion: Boolean = fal
                 }
             }
             HeroPhase.Closing -> {
-                // The page the trip returns to is composed from scratch in the first frame or two (a navigation entry that is not on
-                // screen is not kept): a long frame for Home/Library and sub-pages alike. Starting the clocks before that frame made
-                // the 140 ms contentOut fade look like a hard cut. Yield 1 frame for Home/Library, 2 frames for nested parent trips.
-                if (!hero.fromPlayer) {
+                // Nested parent trips (e.g., Album -> Artist -> back to Album) rebuild the parent nav entry on frame 1;
+                // TabPager (Home/Library) is now kept alive persistently behind NavHost so returning to Home/Library needs no deferral.
+                if (!hero.fromPlayer && hero.hasParentTrip) {
                     androidx.compose.runtime.withFrameNanos { }
-                    if (hero.hasParentTrip) {
-                        androidx.compose.runtime.withFrameNanos { }
-                    }
+                    androidx.compose.runtime.withFrameNanos { }
                 }
                 hero.waitFade.snapTo(0f)
                 hero.returnClock.snapTo(0f)

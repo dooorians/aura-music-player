@@ -423,7 +423,8 @@ fun LibraryScreen(
         sharedHeaderOffset?.floatValue = next
     }
     // The player opened over the page owns the back; a page of the library is closed by it otherwise.
-    com.ikko.aura.PageBackHandler(enabled = shown != null, sideways = false) {
+    val tabsActive = com.ikko.aura.LocalTabsActive.current
+    com.ikko.aura.PageBackHandler(enabled = shown != null && tabsActive, sideways = false) {
         closePage()
     }
     // The common header (search, profile) gives way to the page's own while it is up.

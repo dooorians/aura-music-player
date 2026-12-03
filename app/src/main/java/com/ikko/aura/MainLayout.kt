@@ -1216,7 +1216,11 @@ fun MainLayout() {
                 meshPalette,
                 drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes,
                 fadeMs = meshFadeMs,
-                pauseDrift = { pageMotion.inTransit },
+                pauseDrift = {
+                    pageMotion.inTransit ||
+                        hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening ||
+                        hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
+                },
             )
         }
         if (amoledBackgroundEnabled && scrimAboveZero) {
@@ -1231,7 +1235,9 @@ fun MainLayout() {
         val routeTrail = remember { object { var last: String? = null; var before: String? = null } }
         if (currentRoute != routeTrail.last) { routeTrail.before = routeTrail.last; routeTrail.last = currentRoute }
         val fadingRoute = currentRoute != null && HERO_PAGE_PREFIXES.any { currentRoute.startsWith(it) }
-        val washFade by androidx.compose.animation.core.animateFloatAsState(
+        // Held as State<Float> and read strictly inside graphicsLayer/drawWithContent so opening/closing an Album or Artist
+        // never recomposes the 1,500-line MainLayout root body 25-30 times in a row during the 300ms transition.
+        val washFadeState = androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (fadingRoute) 0f else 1f,
             animationSpec = tween(LYRICS_WASH_FADE_MS, easing = LinearEasing),
             label = "lyrics-wash-fade",
@@ -1246,12 +1252,13 @@ fun MainLayout() {
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    val wf = washFadeState.value
                     val comingBack = sheetCard.passing
                     val onOwnScreen = (onPlayerScreen && currentRoute != AuraDestination.NowPlaying.route) || comingBack
-                    alpha = if (onOwnScreen) washFade else (if (sheetCard.waitingToShow) 0.01f else sheetCard.cardAlpha) * washFade
+                    alpha = if (onOwnScreen) wf else (if (sheetCard.waitingToShow) 0.01f else sheetCard.cardAlpha) * wf
                 }
                 .drawWithContent {
-                    val isFadingRoute = fadingRoute && washFade > 0f
+                    val isFadingRoute = fadingRoute && washFadeState.value > 0f
                     if (sheetCard.owner == null && !onPlayerScreen && !isFadingRoute) return@drawWithContent
                     val comingBack = sheetCard.passing
                     // The player's card carries its own opaque ground (PlayerCoverGround) over every pixel this would
@@ -1392,12 +1399,27 @@ fun MainLayout() {
             fun isUnderPlayer(entry: NavBackStackEntry): Boolean =
                 playerOpen && playerHostEntryId != null && entry.id == playerHostEntryId
 
-            NavHost(
-                navController = navController,
-                startDestination = AuraDestination.Tabs.route,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
+            ) {
+            // Keep TabPager (Home + Library) alive in memory behind NavHost (unplaced when Tabs is not in visibleEntries)
+            // so closing any Album/Artist/Settings page returns to Home/Library in ~1ms instead of rebuilding from scratch (60-140ms hitch).
+            PersistentTabsHost(
+                navController = navController,
+                playerViewModel = playerViewModel,
+                pageMotion = pageMotion,
+                ectoPaletteState = ectoPaletteState,
+                tabsActive = currentRoute == AuraDestination.Tabs.route,
+            ) { content ->
+                UnderSheet { content() }
+            }
+
+            NavHost(
+                navController = navController,
+                startDestination = AuraDestination.Tabs.route,
+                modifier = Modifier.fillMaxSize(),
                 enterTransition = {
                     val base: EnterTransition = when {
                         isSheet(targetState) -> { sheetFlags.opening = true; sheetFlags.away = false; AuraMotion.sheetEnter }
@@ -1461,7 +1483,8 @@ fun MainLayout() {
                         if (fromArtist || albumToArtist || settingsToSettings) {
                             fadeOut(tween(110, easing = androidx.compose.animation.core.FastOutLinearInEasing))
                         } else {
-                            androidx.compose.animation.scaleOut(tween(HERO_KEEP_ALIVE_MS, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
+                            // clearClock completes in 310ms; unplace Tabs shortly after instead of keeping both screens alive for 820ms.
+                            androidx.compose.animation.scaleOut(tween(380, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
                         }
                     } else base
                 },
@@ -1537,7 +1560,8 @@ fun MainLayout() {
                     } else if (matchesClosing && hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing &&
                         toHeroList
                     ) {
-                        androidx.compose.animation.scaleOut(tween(HERO_KEEP_ALIVE_MS, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
+                        // contentOut fades the leaving page in 140ms (260ms lyrics); 320ms keeps it alive through fade-out without holding it 820ms.
+                        androidx.compose.animation.scaleOut(tween(320, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
                     } else base
                 },
             ) {
@@ -1553,11 +1577,8 @@ fun MainLayout() {
                     }
                 }
                 composable(AuraDestination.Tabs.route) {
-                    UnderSheet {
-                        Box(Modifier.fillMaxSize()) {
-                            TabPager(navController = navController, playerViewModel = playerViewModel, motion = pageMotion, palette = ectoPaletteState.value)
-                        }
-                    }
+                    // TabPager is hosted persistently behind NavHost via PersistentTabsHost so Back from Album/Artist is instant.
+                    Box(Modifier.fillMaxSize())
                 }
                 composable(AuraDestination.Equalizer.route) {
                     CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
@@ -1732,6 +1753,7 @@ fun MainLayout() {
                     }
                 }
             }
+            }
         }
                 }
 }
@@ -1745,7 +1767,7 @@ fun MainLayout() {
                     playerOpen && !playerClosingToPill && (!playerFullyBack || sheetCard.edge <= 0.0005f)
                 }
             }
-            val headerHostAlpha by androidx.compose.animation.core.animateFloatAsState(
+            val headerHostAlphaState = androidx.compose.animation.core.animateFloatAsState(
                 targetValue = if (currentRoute == AuraDestination.Tabs.route && !headerUnderPlayer) 1f else 0f,
                 animationSpec = tween(160),
                 label = "header-host",
@@ -1762,7 +1784,7 @@ fun MainLayout() {
             // it over the other's, and the header (the search bar, the profile picture) was replaced by the buttons.
             val headerRecede: (androidx.compose.ui.graphics.layer.GraphicsLayer) -> Modifier = { headerLayer -> Modifier
                 .graphicsLayer {
-                    alpha = headerHostAlpha
+                    alpha = headerHostAlphaState.value
                     val t = if (!PAGE_RECEDES_UNDER_PLAYER || sheetCard.leavingSideways) 0f else sheetCard.openProgress
                     if (t > 0.001f) {
                         val s = 1f - 0.055f * t
@@ -1956,7 +1978,7 @@ fun MainLayout() {
             LaunchedEffect(backdropHasTrack) {
                 if (backdropHasTrack) arrival.capsuleTo(true) else arrival.capsuleTo(false, windUp = false)
             }
-            val capsuleBottomDp by androidx.compose.animation.core.animateDpAsState(
+            val capsuleBottomDpState = androidx.compose.animation.core.animateDpAsState(
                 targetValue = capsuleBottom(reservedPillHeight, navigationBarHeight, hasPill),
                 animationSpec = androidx.compose.animation.core.spring(
                     PageMotionSpec.CAPSULE_SHOW_DAMPING, PageMotionSpec.CAPSULE_SHOW_STIFFNESS,
@@ -1992,7 +2014,7 @@ fun MainLayout() {
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(horizontal = 12.dp)
-                            .offset { IntOffset(0, -capsuleBottomDp.roundToPx()) }
+                            .offset { IntOffset(0, -capsuleBottomDpState.value.roundToPx()) }
                             .graphicsLayer {
                                 val targetAlpha = capsuleAlpha()
                                 if (targetAlpha <= 0f) {
@@ -2352,6 +2374,52 @@ val LocalButtonsSlot = androidx.compose.runtime.staticCompositionLocalOf<android
 
 /** Shared jelly physics between CommonHeader's search bar and SearchScreen's SearchField so the tap bounce never cuts off on handoff. */
 val LocalSearchBarJelly = androidx.compose.runtime.staticCompositionLocalOf<com.ikko.aura.ui.components.WispJelly?> { null }
+
+/** Whether the root Tabs route (Home / Library) is currently the top route (used to guard BackHandlers while TabPager stays alive). */
+internal val LocalTabsActive = androidx.compose.runtime.compositionLocalOf { true }
+
+/**
+ * Keeps TabPager (Home + Library) alive in composition behind NavHost and unplaces it when covered by a settled
+ * Album/Artist/Settings page, eliminating the 60-140ms full-rebuild hitch on Back and preventing Album theme changes
+ * from recomposing Home/Library while covered.
+ */
+@Composable
+private fun PersistentTabsHost(
+    navController: NavHostController,
+    playerViewModel: PlayerViewModel,
+    pageMotion: PageMotionState,
+    ectoPaletteState: androidx.compose.runtime.State<com.ikko.aura.ui.components.EctoPalette>,
+    tabsActive: Boolean,
+    underSheet: @Composable (@Composable () -> Unit) -> Unit,
+) {
+    val visibleEntries by navController.visibleEntries.collectAsStateWithLifecycle()
+    val tabsVisible = tabsActive || visibleEntries.any { it.destination.route == AuraDestination.Tabs.route }
+    val heldPalette = remember { mutableStateOf(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { ectoPaletteState.value }) }
+    if (tabsActive) heldPalette.value = ectoPaletteState.value
+    Box(
+        Modifier
+            .fillMaxSize()
+            .layout { measurable, constraints ->
+                if (!tabsVisible) {
+                    layout(0, 0) {}
+                } else {
+                    val p = measurable.measure(constraints)
+                    layout(p.width, p.height) { p.place(0, 0) }
+                }
+            },
+    ) {
+        CompositionLocalProvider(LocalTabsActive provides tabsActive) {
+            underSheet {
+                TabPager(
+                    navController = navController,
+                    playerViewModel = playerViewModel,
+                    motion = pageMotion,
+                    palette = heldPalette.value,
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun TabPager(
