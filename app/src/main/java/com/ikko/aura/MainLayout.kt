@@ -1216,11 +1216,7 @@ fun MainLayout() {
                 meshPalette,
                 drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes,
                 fadeMs = meshFadeMs,
-                pauseDrift = {
-                    pageMotion.inTransit ||
-                        hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening ||
-                        hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
-                },
+                pauseDrift = { pageMotion.inTransit },
             )
         }
         if (amoledBackgroundEnabled && scrimAboveZero) {
@@ -1324,21 +1320,15 @@ fun MainLayout() {
                 fadeMs = meshFadeMs,
                 snapshot = meshSnapshot,
                 drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes,
-                pauseDrift = {
-                    pageMotion.inTransit ||
-                        hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening ||
-                        hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
-                },
+                pauseDrift = { pageMotion.inTransit },
             )
         }
         val pillBackdropAllowed = rememberUpdatedState(miniPlayerGlass && showPill && !playerOpen)
-        val pillBackdropEnabledProvider = remember(sheetCard, pageMotion, hero) {
+        val pillBackdropEnabledProvider = remember(sheetCard, pageMotion) {
             {
-                // Freeze pillBackdrop during hero open/close trips (keep live refraction when Idle/Settled and during Home<->Library swipe)
-                // so the full-screen FBO + glass blur is not re-recorded on every animation frame.
-                val heroInTransit = hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening ||
-                    hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
-                pillBackdropAllowed.value && sheetCard.owner == null && !sheetCard.frozen && !heroInTransit &&
+                // Keep live glass refraction during Home<->Library swipes and hero open/close trips
+                // so the background and glass stay fluid and alive throughout transitions.
+                pillBackdropAllowed.value && sheetCard.owner == null && !sheetCard.frozen &&
                     (pageMotion.inTransit || !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen())
             }
         }
