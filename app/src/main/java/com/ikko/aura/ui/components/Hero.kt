@@ -244,8 +244,9 @@ class HeroState {
     val textP = Animatable(0f)
     /** The card's play button, drawn on the copy while it leaves (1 = there). */
     val buttonAlpha = Animatable(1f)
-    /** Milliseconds since the list started to clear (out) or to come back (back). */
+    /** Milliseconds since the list started to clear (out), the page started to open (in), or the list to come back (back). */
     val clearClock = Animatable(0f)
+    val openClock = Animatable(0f)
     val returnClock = Animatable(0f)
     /** 0 while what the page brought is in place, 1 once it has gone (140 ms on the way back). */
     val contentOut = Animatable(0f)
@@ -445,6 +446,8 @@ class HeroState {
      * read against that for a frame would blink out (going) or in (coming back).
      */
     internal var clearRunning by mutableStateOf(false)
+    internal var openRunning by mutableStateOf(false)
+    internal var openClockTripId = 0
     /** Counts the trips: an item knows which trip it was composed during, if any. */
     internal var tripId = 0
         private set
@@ -485,6 +488,23 @@ class HeroState {
     internal var returnRunning by mutableStateOf(false)
     private fun clearMs(): Float = if (clearRunning) clearClock.value else 0f
     private fun returnMs(): Float = if (returnRunning) returnClock.value else 0f
+
+    /**
+     * Synchronized 0..1 entrance progress for a header element ([rows] = false) or list row ([rows] = true)
+     * driven by the single shared [openClock] with an iOS-style snappy deceleration curve.
+     */
+    internal fun riseProgress(myTripId: Int, index: Int, rows: Boolean): Float {
+        if (tripId != myTripId) return 1f
+        if (!openRunning || openClockTripId != myTripId) {
+            return if (phase == HeroPhase.Opening) 0f else 1f
+        }
+        val t = openClock.value
+        val delayMs = if (rows) 88f + index.coerceIn(0, 7) * 10f else 45f + index.coerceIn(0, 9) * 14f
+        val durMs = if (rows) 280f else 260f
+        if (t <= delayMs) return 0f
+        if (t >= delayMs + durMs) return 1f
+        return OPEN_RISE_EASING.transform((t - delayMs) / durMs)
+    }
     internal fun tp(): Float = if (running) textP.value else 0f
     internal fun bp(): Float = if (clearRunning || running) buttonAlpha.value else 1f
 
@@ -682,6 +702,7 @@ class HeroState {
         tripStartNanos = System.nanoTime()
         running = false
         clearRunning = false
+        openRunning = false
         returnRunning = false
         phase = HeroPhase.Opening
     }
@@ -1185,9 +1206,8 @@ fun Modifier.heroTarget(
 }
 
 /**
- * What a page brings with it (the line under the title, the actions, the rows): when it comes with a trip it rises
- * 28 design px and appears, 280 ms for the header and 300 ms for the rows, [index] steps of 18/12 ms from 90/170 ms; it
- * leaves in 140 ms, 16 px down, on the way back. Outside a trip it is simply there.
+ * What a page brings with it (header blocks, actions, rows): synchronized on the single shared [HeroState.openClock]
+ * (zero per-row Animatable or LaunchedEffect allocations) with snappy iOS-style deceleration and micro depth scale on header blocks.
  */
 @Composable
 fun Modifier.heroRise(index: Int, hero: HeroState = LocalHero.current, rows: Boolean = false): Modifier {
@@ -1200,41 +1220,15 @@ fun Modifier.heroRise(index: Int, hero: HeroState = LocalHero.current, rows: Boo
         }
     }
     // Outside any active hero trip (Idle / no trip), heroRise is a mathematical no-op:
-    // skip Animatable, LaunchedEffect and GraphicsLayer allocations completely.
+    // skip GraphicsLayer and modifier node allocations completely.
     if (!fromTrip && myTripId == -1) return this
 
     val unitPx = with(LocalDensity.current) { designUnit().toPx() }
-    if (!fromTrip) {
-        // Rows composed after Opening has settled (e.g. scrolling a 7,000-track list) never run an
-        // entrance animation: skip Animatable and only attach a layer if/when this page starts closing.
-        return this then HeroRiseElement(
-            hero = hero,
-            myTripId = myTripId,
-            riseAnim = null,
-            riseDone = null,
-            rows = rows,
-            unitPx = unitPx,
-        )
-    }
-
-    // A list's rows (and the actions above them) only fade in, in place and all but together, once the words of the trip
-    // have gone over where they stand: before, the flying title crossed them and neither could be read.
-    val p = remember { Animatable(0f) }
-    val riseDone = remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        val elapsed = (System.nanoTime() - hero.tripStartNanos) / 1_000_000L
-        // Tight, so the page reads as arriving in one gesture: the words, the actions and the rows are still a beat
-        // apart (the wave), but no group waits its turn visibly.
-        val wait = if (rows) 170L + index.coerceIn(0, 7) * 12L else 90L + index.coerceIn(0, 9) * 18L
-        delay((wait - elapsed).coerceAtLeast(0L))
-        p.animateTo(1f, tween(if (rows) 300 else 280, easing = if (rows) FastOutSlowInEasing else EaseOut))
-        riseDone.value = true
-    }
     return this then HeroRiseElement(
         hero = hero,
         myTripId = myTripId,
-        riseAnim = p,
-        riseDone = riseDone,
+        fromTrip = fromTrip,
+        index = index,
         rows = rows,
         unitPx = unitPx,
     )
@@ -1243,18 +1237,18 @@ fun Modifier.heroRise(index: Int, hero: HeroState = LocalHero.current, rows: Boo
 private data class HeroRiseElement(
     val hero: HeroState,
     val myTripId: Int,
-    val riseAnim: Animatable<Float, *>?,
-    val riseDone: State<Boolean>?,
+    val fromTrip: Boolean,
+    val index: Int,
     val rows: Boolean,
     val unitPx: Float,
 ) : androidx.compose.ui.node.ModifierNodeElement<HeroRiseNode>() {
-    override fun create(): HeroRiseNode = HeroRiseNode(hero, myTripId, riseAnim, riseDone, rows, unitPx)
+    override fun create(): HeroRiseNode = HeroRiseNode(hero, myTripId, fromTrip, index, rows, unitPx)
 
     override fun update(node: HeroRiseNode) {
         node.hero = hero
         node.myTripId = myTripId
-        node.riseAnim = riseAnim
-        node.riseDone = riseDone
+        node.fromTrip = fromTrip
+        node.index = index
         node.rows = rows
         node.unitPx = unitPx
     }
@@ -1262,6 +1256,7 @@ private data class HeroRiseElement(
     override fun androidx.compose.ui.platform.InspectorInfo.inspectableProperties() {
         name = "heroRise"
         properties["myTripId"] = myTripId
+        properties["index"] = index
         properties["rows"] = rows
     }
 }
@@ -1269,8 +1264,8 @@ private data class HeroRiseElement(
 private class HeroRiseNode(
     var hero: HeroState,
     var myTripId: Int,
-    var riseAnim: Animatable<Float, *>?,
-    var riseDone: State<Boolean>?,
+    var fromTrip: Boolean,
+    var index: Int,
     var rows: Boolean,
     var unitPx: Float,
 ) : androidx.compose.ui.node.LayoutModifierNode, Modifier.Node() {
@@ -1292,7 +1287,8 @@ private class HeroRiseNode(
             // page that has left back for the frames it is still kept: only a new trip does, or its own, resting again.
             else if (phase == HeroPhase.Opening || (phase == HeroPhase.Settled && hero.tripId == myTripId)) left = false
 
-            val rising = riseAnim != null && riseDone?.value != true
+            val pvNow = if (fromTrip) hero.riseProgress(myTripId, index, rows) else 1f
+            val rising = fromTrip && pvNow < 1f
             if (!rising && !isClosingMine && !left) {
                 placeable.place(0, 0)
             } else {
@@ -1305,17 +1301,24 @@ private class HeroRiseNode(
                     val out = if (closingNow || left) {
                         EaseIn.transform(if (closingNow) (if (hero.returnRunning) hero.contentOut.value else 0f) else 1f)
                     } else 0f
-                    val pv = riseAnim?.value ?: 1f
+                    val pv = if (fromTrip) hero.riseProgress(myTripId, index, rows) else 1f
                     alpha = pv * (1f - out)
                     compositingStrategy = fadingStrategy(alpha)
-                    // Rows rise less than the page's other parts (14 against 28 design px): enough to read as arriving, not enough to
-                    // cross the title in flight.
-                    translationY = (if (rows) 14f else 28f) * unitPx * (1f - pv) + 16f * unitPx * out
+                    // Tight, responsive rise (12u rows, 18u header) + micro depth scale (0.968 -> 1.0) on header blocks.
+                    translationY = (if (rows) 12f else 18f) * unitPx * (1f - pv) + 16f * unitPx * out
+                    if (!rows && pv < 1f) {
+                        val s = 0.968f + 0.032f * pv
+                        scaleX = s
+                        scaleY = s
+                    }
                 }
             }
         }
     }
 }
+
+private const val OPEN_CLOCK_END_MS = 480f
+private val OPEN_RISE_EASING = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
 /**
  * A cover's own arrival and return when covers do not fly: uses the same smooth symmetrical [heroRise]
@@ -1428,6 +1431,27 @@ fun HeroOverlay(hero: HeroState = LocalHero.current, reduceMotion: Boolean = fal
     val textsReady = (hero.srcTitle == null || hero.tgtTitle != null) && (hero.srcSub == null || hero.tgtSub != null)
     var waitedForTexts by remember(phase, hero.key) { mutableStateOf(false) }
 
+    // Shared opening wave clock: keyed on tripId (not phase) so hero.settle() at 300ms does not cut off the tail of the row wave.
+    LaunchedEffect(hero.tripId) {
+        val id = hero.tripId
+        if (id <= 0 || hero.phase != HeroPhase.Opening) return@LaunchedEffect
+        hero.openClockTripId = id
+        hero.openClock.snapTo(0f)
+        hero.openRunning = true
+        kotlinx.coroutines.withTimeoutOrNull(ms(130).toLong()) {
+            androidx.compose.runtime.snapshotFlow {
+                val coverTrip = hero.drawCover && hero.srcCover != null
+                val textTrip = hero.srcTitle != null || hero.srcSub != null
+                (!hero.drawCover || hero.uri == null || imageReadyKey == pictureKey) && when {
+                    coverTrip -> hero.tgtCover != null
+                    textTrip -> hero.tgtTitle != null || hero.tgtSub != null
+                    else -> true
+                }
+            }.first { it }
+        }
+        hero.openClock.animateTo(OPEN_CLOCK_END_MS, tween(ms(OPEN_CLOCK_END_MS.toInt()), easing = LinearEasing))
+    }
+
     // The list clears from the first frame of the trip, whether or not the page has said where things go yet.
     LaunchedEffect(phase, hero.tripId) {
         when (phase) {
@@ -1455,6 +1479,7 @@ fun HeroOverlay(hero: HeroState = LocalHero.current, reduceMotion: Boolean = fal
                 }
             }
             HeroPhase.Closing -> {
+                hero.openClock.snapTo(OPEN_CLOCK_END_MS)
                 // Nested parent trips (e.g., Album -> Artist -> back to Album) rebuild the parent nav entry on frame 1;
                 // TabPager (Home/Library) is now kept alive persistently behind NavHost so returning to Home/Library needs no deferral.
                 if (!hero.fromPlayer && hero.hasParentTrip) {
