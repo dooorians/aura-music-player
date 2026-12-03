@@ -71,6 +71,9 @@ class GlassSettle {
     /** Read while drawing, so setting it redraws the glass once — which is how the resting picture is taken. */
     var offset: Offset by androidx.compose.runtime.mutableStateOf(Offset.Zero)
     var frozen: Boolean by androidx.compose.runtime.mutableStateOf(false)
+    /** Independent freeze flag for Hero open/close transitions so it never conflicts with SheetCard's [frozen]. */
+    var heroFrozen: Boolean by androidx.compose.runtime.mutableStateOf(false)
+    val isFrozen: Boolean get() = frozen || heroFrozen
     var isClosing: Boolean = false
 
     /**
@@ -374,7 +377,7 @@ private class DrawBackdropNode(
         onDrawBackdrop {
             // Sampled as if the screen were already at rest, while it is travelling — see [GlassSettle].
             val glassSettle = currentValueOf(LocalGlassSettle)
-            val settle = if (glassSettle != null && (glassSettle.frozen || glassSettle.offset != Offset.Zero)) {
+            val settle = if (glassSettle != null && (glassSettle.isFrozen || glassSettle.offset != Offset.Zero)) {
                 glassSettle.restShift(layoutCoordinates) ?: glassSettle.offset
             } else {
                 Offset.Zero
@@ -408,7 +411,12 @@ private class DrawBackdropNode(
             // changed since the last record, allow one single record even while frozen so glass buttons
             // (⋮ / ☆) immediately wear the new track's tint instead of flipping after the opening animation ends.
             val contentChanged = version != BackdropRecording.UNKNOWN && version != lastRecordedVersion
-            val frozen = settle?.frozen == true && hasRecordedLayer && !contentChanged
+            // During Hero open/close (heroFrozen), ignore intermediate meshSnapshot colour-fade version bumps
+            // so glass buttons do not re-record their full shader+blur chain 6-7 times mid-flight.
+            val frozen = hasRecordedLayer && (
+                settle?.heroFrozen == true ||
+                    (settle?.frozen == true && !contentChanged)
+                )
 
             if (!frozen) {
                 // Detect ancestor graphicsLayer translations (e.g. PagedContainer sliding Home from -width to 0)
@@ -496,7 +504,7 @@ private class DrawBackdropNode(
                 // Held still while the whole screen travels: the picture it has is the one it will rest with,
                 // so working it out again, every frame, would cost a great deal to change nothing.
                 val settle = currentValueOf(LocalGlassSettle)
-                val frozen = settle?.frozen == true
+                val frozen = settle?.isFrozen == true
                 if (!(frozen && layoutCoordinates != null)) {
                     val disableCache = settle != null && settle.isClosing
                     if (disableCache) {

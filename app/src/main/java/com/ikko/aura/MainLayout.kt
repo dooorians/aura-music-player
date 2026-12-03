@@ -1324,11 +1324,17 @@ fun MainLayout() {
             )
         }
         val pillBackdropAllowed = rememberUpdatedState(miniPlayerGlass && showPill && !playerOpen)
-        val pillBackdropEnabledProvider = remember(sheetCard, pageMotion) {
+        LaunchedEffect(hero.phase) {
+            val inHeroTransit = hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening ||
+                hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
+            pagesGlassSettle.heroFrozen = inHeroTransit
+            pillGlassSettle.heroFrozen = inHeroTransit
+        }
+        val pillBackdropEnabledProvider = remember(sheetCard, pageMotion, pillGlassSettle) {
             {
-                // Keep live glass refraction during Home<->Library swipes and hero open/close trips
-                // so the background and glass stay fluid and alive throughout transitions.
-                pillBackdropAllowed.value && sheetCard.owner == null && !sheetCard.frozen &&
+                // Keep TrackMesh (aurora background) 100% live, but skip duplicate full-screen pillBackdrop recording
+                // while glass surfaces are settled via heroFrozen during hero open/close trips.
+                pillBackdropAllowed.value && sheetCard.owner == null && !sheetCard.frozen && !pillGlassSettle.heroFrozen &&
                     (pageMotion.inTransit || !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen())
             }
         }
@@ -2389,14 +2395,9 @@ private fun PersistentTabsHost(
     Box(
         Modifier
             .fillMaxSize()
-            .layout { measurable, constraints ->
-                if (!tabsVisible) {
-                    layout(0, 0) {}
-                } else {
-                    val p = measurable.measure(constraints)
-                    layout(p.width, p.height) { p.place(0, 0) }
-                }
-            },
+            // Keep TabPager placed so HWUI RenderNode DisplayLists stay warm in memory (unplacing discarded them and
+            // caused a 21ms Record View#draw() spike on frame 1 of Back), while skipping draw when fully covered.
+            .drawWithContent { if (tabsVisible) drawContent() },
     ) {
         CompositionLocalProvider(LocalTabsActive provides tabsActive) {
             underSheet {

@@ -18,9 +18,9 @@ class MeshSnapshotTest {
         assertTrue(MeshSnapshot.due(nowMs = 5_100L, lastMs = 5_000L, coloursChanged = true))
     }
 
-    @Test fun `the picture is a quarter of the screen, as the background is drawn`() {
-        assertEquals(270, MeshSnapshot.sizeOf(1080))
-        assertEquals(310, MeshSnapshot.sizeOf(1240))
+    @Test fun `the picture matches MESH_DOWN scale, as the background is drawn`() {
+        assertEquals(1080 / MESH_DOWN, MeshSnapshot.sizeOf(1080))
+        assertEquals(1240 / MESH_DOWN, MeshSnapshot.sizeOf(1240))
         assertEquals(1, MeshSnapshot.sizeOf(2))
     }
 }
