@@ -598,6 +598,8 @@ internal fun AlbumGround(ground: Color, listState: LazyListState, arrival: andro
             .graphicsLayer {
                 // Arrives in 460 ms after a trip, leaves in 380 on the way back; always there otherwise.
                 alpha = arrival?.value ?: 1f
+                // One fill and nothing over it: its opacity goes straight into it, with no layer the size of the screen at every frame.
+                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
             }
             .drawWithCache {
                 // One gradient over the whole page, from the clear aurora under the header to the record's shade at the

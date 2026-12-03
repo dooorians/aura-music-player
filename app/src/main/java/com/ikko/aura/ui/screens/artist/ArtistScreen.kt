@@ -812,6 +812,7 @@ private fun Modifier.arriving(index: Int, loadedAt: LongArray, beganLoading: Boo
     val rise = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() }
     return graphicsLayer {
         alpha = p.value
+        compositingStrategy = com.ikko.aura.ui.components.fadingStrategy(alpha)
         translationY = (1f - p.value) * rise
     }
 }

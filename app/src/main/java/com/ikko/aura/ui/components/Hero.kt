@@ -1078,6 +1078,18 @@ fun Modifier.heroRipple(
 ): Modifier {
     val center = remember { floatArrayOf(Float.NaN, Float.NaN) }
     val unitPx = with(LocalDensity.current) { designUnit().toPx() }
+    // Not placed yet (composed during the trip): treated as being at the touched item, so it never shows at full strength for a frame.
+    fun ripple(): Pair<Float, Float> {
+        val at = if (center[0].isNaN()) hero.srcCover?.center ?: Offset.Zero else Offset(center[0], center[1])
+        return hero.rippleOf(at, key != null && hero.matchesSource(key), unitPx, fast, withFirst)
+    }
+    // Cleared, it is not drawn at all: at no opacity its own layers (the glass of a tile, redrawn with the background behind it) were still
+    // rendered at every frame of the trip. Derived, so that it is asked at each frame but redraws only as it goes or comes back.
+    val cleared = remember(hero, key, pageKey, fast, withFirst) {
+        androidx.compose.runtime.derivedStateOf {
+            hero.phase != HeroPhase.Idle && !(pageKey != null && hero.matchesTarget(pageKey)) && ripple().first <= 0f
+        }
+    }
     return this
         .onGloballyPositioned {
             if (hero.phase == HeroPhase.Idle) return@onGloballyPositioned
@@ -1096,15 +1108,24 @@ fun Modifier.heroRipple(
             alpha = base
             if (hero.phase == HeroPhase.Idle) return@graphicsLayer
             if (pageKey != null && hero.matchesTarget(pageKey)) return@graphicsLayer
-            // Not placed yet (composed during the trip): treated as being at the touched item, so it never shows at full
-            // strength for a frame, and this block still reads the trip's clocks, so it is redrawn with them.
-            val at = if (center[0].isNaN()) hero.srcCover?.center ?: Offset.Zero else Offset(center[0], center[1])
-            val (a, s) = hero.rippleOf(at, key != null && hero.matchesSource(key), unitPx, fast, withFirst)
+            // This block reads the trip's clocks, so it is redrawn with them.
+            val (a, s) = ripple()
             alpha = a * base
             scaleX = s
             scaleY = s
+            if (blend == null) compositingStrategy = fadingStrategy(alpha)
         }
+        .drawWithContent { if (!cleared.value) drawContent() }
 }
+
+/**
+ * How something is drawn while it fades: in a layer of its own that is kept from frame to frame. What fades does not change, only its opacity does;
+ * left to itself each fading item is drawn anew, at every frame, into a layer that is thrown away, and as many times as there are panes of glass
+ * looking through the page (up to 150 of those layers a frame while a list cleared).
+ */
+internal fun fadingStrategy(alpha: Float): androidx.compose.ui.graphics.CompositingStrategy =
+    if (alpha > 0f && alpha < 1f) androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+    else androidx.compose.ui.graphics.CompositingStrategy.Auto
 
 /** The third line of a card of a list the hero leaves (see [HeroState.sideLineAlpha]). */
 @Composable
@@ -1286,6 +1307,7 @@ private class HeroRiseNode(
                     } else 0f
                     val pv = riseAnim?.value ?: 1f
                     alpha = pv * (1f - out)
+                    compositingStrategy = fadingStrategy(alpha)
                     // Rows rise less than the page's other parts (14 against 28 design px): enough to read as arriving, not enough to
                     // cross the title in flight.
                     translationY = (if (rows) 14f else 28f) * unitPx * (1f - pv) + 16f * unitPx * out

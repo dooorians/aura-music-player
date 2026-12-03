@@ -330,6 +330,7 @@ fun PagedContainer(
         }
     }
 
+    val hero = LocalHero.current
     // Back from an album or an artist, only the page in sight is built with the trip; the one beside it once that is over, or as soon as a
     // finger goes for it.
     val firstShown = remember { state.p.roundToInt() }
@@ -353,13 +354,18 @@ fun PagedContainer(
                 ),
         ) {
             pages.forEachIndexed { index, content ->
+                // While a trip is on, the page out of sight beside this one is not drawn: its tiles cleared with the others', layer by layer.
+                val drawn = remember(hero) {
+                    androidx.compose.runtime.derivedStateOf { hero.phase == HeroPhase.Idle || abs(index - state.p) < 0.999f }
+                }
                 Box(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer {
                             translationX = (index - state.p) * state.widthPx
                             clip = true
-                        },
+                        }
+                        .drawWithContent { if (drawn.value) drawContent() },
                 ) { if (everBuilt[0] || index == firstShown) content() }
             }
         }

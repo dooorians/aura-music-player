@@ -42,6 +42,7 @@ fun Modifier.softArrival(index: Int = 0): Modifier {
     val rise = with(LocalDensity.current) { 10.dp.toPx() }
     return this.graphicsLayer {
         alpha = p.value
+        compositingStrategy = fadingStrategy(alpha)
         translationY = (1f - p.value) * rise
     }
 }
