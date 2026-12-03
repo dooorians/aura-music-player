@@ -1,50 +1,39 @@
 package com.ikko.aura.ui.screens.search
 
-import android.os.SystemClock
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import com.ikko.aura.ui.components.wispGlass
-import com.ikko.aura.ui.components.backdrop.backdrops.layerBackdrop
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -52,12 +41,12 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
-import com.ikko.aura.ui.components.pressScale
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -67,67 +56,79 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import androidx.compose.ui.input.pointer.pointerInput
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.ikko.aura.data.RecentSearchItem
+import com.ikko.aura.data.model.Album
+import com.ikko.aura.data.model.Artist
 import com.ikko.aura.data.model.Track
+import com.ikko.aura.data.rememberArtistImage
 import com.ikko.aura.navigation.AuraDestination
 import com.ikko.aura.navigation.streamedAlbumRoute
 import com.ikko.aura.source.ytm.YtmAlbumRef
 import com.ikko.aura.source.ytm.YtmLibrary
 import com.ikko.aura.ui.components.AlbumArt
+import com.ikko.aura.ui.components.EctoMesh
+import com.ikko.aura.ui.components.GlassSegmentedSwitch
 import com.ikko.aura.ui.components.HeroAnchor
+import com.ikko.aura.ui.components.HeroState
 import com.ikko.aura.ui.components.HeroText
+import com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA
+import com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS
 import com.ikko.aura.ui.components.LibraryContextTarget
+import com.ikko.aura.ui.components.LocalAuraBackdrop
+import com.ikko.aura.ui.components.LocalEctoPalette
 import com.ikko.aura.ui.components.LocalHero
+import com.ikko.aura.ui.components.LocalMeshBackdrop
+import com.ikko.aura.ui.components.LocalWispBackdrop
 import com.ikko.aura.ui.components.MediaContextHost
+import com.ikko.aura.ui.components.PageHeader
 import com.ikko.aura.ui.components.PlayingCoverVeil
+import com.ikko.aura.ui.components.WispJelly
+import com.ikko.aura.ui.components.backdrop.Backdrop
+import com.ikko.aura.ui.components.backdrop.backdrops.layerBackdrop
+import com.ikko.aura.ui.components.backdrop.backdrops.rememberLayerBackdrop
 import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.listTopBlur
+import com.ikko.aura.ui.components.pressScale
 import com.ikko.aura.ui.components.rememberPlayerAccent
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import com.ikko.aura.ui.components.rememberPlayerAccentState
+import com.ikko.aura.ui.components.wispGlass
 import com.ikko.aura.ui.theme.AuraColors
 import com.ikko.aura.ui.theme.AuraFontFamily
+import com.ikko.aura.ui.theme.AuraShapes
 import com.ikko.aura.ui.theme.CupertinoIcons
 import com.ikko.aura.ui.theme.LocalPlayerPillHeight
 import com.ikko.aura.viewmodel.PlayerViewModel
-import com.ikko.aura.viewmodel.RemoteSection
 import com.ikko.aura.viewmodel.SearchFilter
 import com.ikko.aura.viewmodel.SearchScope
 import com.ikko.aura.viewmodel.SearchSource
 import com.ikko.aura.viewmodel.SearchViewModel
-import kotlin.math.roundToInt
+import com.ikko.aura.viewmodel.rememberAlbumTracks
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
-private val Morph = CubicBezierEasing(0.2f, 0.9f, 0.2f, 1f)
 private val EaseOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 private val EaseIn = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
 
@@ -139,6 +140,53 @@ private class SearchTimeline(private val clock: Animatable<Float, *>, val closin
     /** 0..1 over [dur] ms from [delay] ms, eased by [ease]. */
     fun t(delay: Float, dur: Float, ease: androidx.compose.animation.core.Easing = LinearEasing): Float =
         ease.transform(((clock.value - delay) / dur).coerceIn(0f, 1f))
+}
+
+@Immutable
+private sealed interface SearchArtistCardItem {
+    val key: String
+    val name: String
+    val subtitle: String
+
+    @Immutable
+    data class Local(val artist: Artist) : SearchArtistCardItem {
+        override val key: String get() = "artist_${artist.id}"
+        override val name: String get() = artist.name
+        override val subtitle: String get() = "Bibliothèque"
+    }
+
+    @Immutable
+    data class Remote(val sourceId: String, override val name: String) : SearchArtistCardItem {
+        override val key: String get() = "rs_artist_${sourceId}_$name"
+        override val subtitle: String get() = "En ligne"
+    }
+}
+
+@Immutable
+private sealed interface SearchReleaseCardItem {
+    val key: String
+    val title: String
+    val artist: String
+    val coverUri: Uri?
+    val cacheKey: String
+
+    @Immutable
+    data class Local(val album: Album) : SearchReleaseCardItem {
+        override val key: String get() = "album_${album.id}"
+        override val title: String get() = album.title
+        override val artist: String get() = album.artist
+        override val coverUri: Uri? get() = album.artworkUri
+        override val cacheKey: String get() = album.id.toString()
+    }
+
+    @Immutable
+    data class Remote(val album: YtmAlbumRef) : SearchReleaseCardItem {
+        override val key: String get() = "rs_album_${album.id}"
+        override val title: String get() = album.title
+        override val artist: String get() = album.artist
+        override val coverUri: Uri? get() = album.thumbnailUrl?.let(Uri::parse)
+        override val cacheKey: String get() = "ytmalbum:${album.id}"
+    }
 }
 
 @Composable
@@ -155,29 +203,31 @@ fun SearchPanel(
     /** How far the field has travelled, 0..1 (440 ms out, 380 back, on the board's curve). */
     progressProvider: () -> Float = { 1f },
     /** Shared jelly state from CommonHeader so the bar's elastic rebound continues unbroken into SearchField. */
-    searchBarJelly: com.ikko.aura.ui.components.WispJelly? = null,
+    searchBarJelly: WispJelly? = null,
     searchViewModel: SearchViewModel = hiltViewModel(),
 ) {
     val uiState by searchViewModel.uiState.collectAsStateWithLifecycle()
-    val ytm by searchViewModel.ytmState.collectAsStateWithLifecycle()
-    val remote by searchViewModel.remoteState.collectAsStateWithLifecycle()
     val unifiedRemote by searchViewModel.unifiedRemoteState.collectAsStateWithLifecycle()
     val unifiedHasMore by searchViewModel.unifiedHasMore.collectAsStateWithLifecycle()
     val unifiedLoadingMore by searchViewModel.unifiedLoadingMore.collectAsStateWithLifecycle()
     val sources by searchViewModel.sources.collectAsStateWithLifecycle()
     val recents by searchViewModel.recents.collectAsStateWithLifecycle()
+    val savedTrackIdsState = searchViewModel.savedTrackIds.collectAsStateWithLifecycle()
+    val isSavedProvider: (String) -> Boolean = remember(savedTrackIdsState) { { id -> id in savedTrackIdsState.value } }
+
     val nowPlayingState = remember(playerViewModel) {
         playerViewModel.uiState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(
         initialValue = playerViewModel.uiState.value.let { it.currentTrack?.id to it.isPlaying },
     )
     val nowPlayingProvider: () -> Pair<String?, Boolean> = remember(nowPlayingState) { { nowPlayingState.value } }
+
     var query by rememberSaveable { mutableStateOf("") }
     var scope by rememberSaveable { mutableStateOf(SearchScope.ALL) }
-    // The results are no longer filtered by kind (they file themselves under it): a filter left from before is let go.
     LaunchedEffect(Unit) { searchViewModel.setFilter(SearchFilter.ALL) }
+
     val focusRequester = remember { FocusRequester() }
-    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val focusManager = LocalFocusManager.current
     var autoFocused by remember { mutableStateOf(false) }
     LaunchedEffect(closing, covered) {
         if (closing || covered) {
@@ -187,10 +237,11 @@ fun SearchPanel(
             focusRequester.requestFocus()
         }
     }
+
     val u = designUnit()
     val density = LocalDensity.current
     val hero = LocalHero.current
-    val accent = com.ikko.aura.ui.components.rememberPlayerAccentState()
+    val accent = rememberPlayerAccentState()
 
     val clock = remember { Animatable(0f) }
     LaunchedEffect(closing) {
@@ -202,19 +253,20 @@ fun SearchPanel(
     val showLocal = scope != SearchScope.ONLINE
     val showOnline = scope != SearchScope.LOCAL
 
-    // Remembers the exact item the listener tapped (album, artist, track) and keeps Search parked
-    // underneath the pushed page so pressing Back smoothly returns right to Search.
-    val openItem: (RecentSearchItem) -> Unit = { item ->
-        searchViewModel.rememberRecent(item)
-        onOpenPage()
+    val openItem: (RecentSearchItem) -> Unit = remember(searchViewModel, onOpenPage) {
+        { item ->
+            searchViewModel.rememberRecent(item)
+            onOpenPage()
+        }
     }
 
-    val titleHeroStyle = TextStyle(
-        fontFamily = AuraFontFamily,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = designSp(40f),
-        lineHeight = designSp(48f),
-    )
+    val titleHeroStyle = remember(u) {
+        TextStyle(
+            fontFamily = AuraFontFamily,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = TextStyle.Default.fontSize,
+        )
+    }.copy(fontSize = designSp(40f), lineHeight = designSp(48f))
     val subHeroStyle = TextStyle(
         fontFamily = AuraFontFamily,
         fontWeight = FontWeight.SemiBold,
@@ -222,14 +274,16 @@ fun SearchPanel(
         lineHeight = designSp(40f),
     )
     val albumCornerPx = with(density) { (u * 24f).toPx() }
-    val artistCornerPx = with(density) { (u * 54f).toPx() }
+    val rowArtistCornerPx = with(density) { (u * 58f).toPx() }
+    val carouselArtistCornerPx = with(density) { (u * 118f).toPx() }
 
     fun openHeroDestination(
         item: RecentSearchItem,
         heroKey: String,
-        coverUri: android.net.Uri?,
+        coverUri: Uri?,
         cacheKey: String?,
         coverAnchor: HeroAnchor,
+        titleAnchor: HeroAnchor = coverAnchor,
         radiusPx: Float,
         title: String,
         subtitle: String?,
@@ -242,9 +296,9 @@ fun SearchPanel(
                 cacheKey = cacheKey,
                 cover = coverAnchor,
                 radiusPx = radiusPx,
-                title = coverAnchor to HeroText(title, androidx.compose.ui.geometry.Rect.Zero, titleHeroStyle, Color.White),
+                title = titleAnchor to HeroText(title, Rect.Zero, titleHeroStyle, Color.White),
                 sub = subtitle?.takeIf { it.isNotBlank() }?.let {
-                    coverAnchor to HeroText(it, androidx.compose.ui.geometry.Rect.Zero, subHeroStyle, Color(0xFF8B8B95))
+                    titleAnchor to HeroText(it, Rect.Zero, subHeroStyle, Color(0xFF8B8B95))
                 },
                 drawCover = false,
                 anyOfKind = anyOfKind,
@@ -254,132 +308,123 @@ fun SearchPanel(
         navController.navigate(route)
     }
 
-    // What the results do when they arrive: a new set (the first letters typed, a change of scope) comes in one item
-    // after the other, 55 ms apart, after 180 ms (100 for a change of scope); a set that is scrolled is just there.
-    var resultsEpoch by remember { mutableIntStateOf(0) }
-    var resultsEpochAt by remember { mutableStateOf(0L) }
-    var resultsBaseDelay by remember { mutableIntStateOf(180) }
-    fun newResults(delay: Int) {
-        resultsBaseDelay = delay
-        resultsEpochAt = SystemClock.uptimeMillis()
-        resultsEpoch++
-    }
-    val resultsOn = query.isNotBlank()
-    LaunchedEffect(resultsOn) { if (resultsOn) newResults(180) }
-    var lastScope by remember { mutableStateOf(scope) }
-    LaunchedEffect(scope) {
-        if (scope != lastScope) {
-            lastScope = scope
-            if (resultsOn) newResults(100)
-        }
-    }
+    val tracksOf = rememberAlbumTracks()
+    // Reuse the shared mesh backdrop for ScopeSwitch instead of recording a second nested full-screen GPU layer.
+    val switchBackdrop = LocalMeshBackdrop.current ?: LocalWispBackdrop.current ?: LocalAuraBackdrop.current
 
-    val tracksOf = com.ikko.aura.viewmodel.rememberAlbumTracks()
     MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
-        // What the search draws (the app's ground and what scrolls on it) is recorded: the bar, fixed above it, reads it through its
-        // glass as the results pass under it.
-        val ground = com.ikko.aura.ui.components.backdrop.backdrops.rememberLayerBackdrop()
-        // The app's ground alone, recorded apart: the switch, which scrolls inside the recording above, reads its glass from this one (what
-        // is under it is only the ground: the results start below it).
-        val meshGround = com.ikko.aura.ui.components.backdrop.backdrops.rememberLayerBackdrop()
-        // Where what scrolls starts: under the bar, with the gap the bar keeps from what follows it.
-        val listTop = u * (com.ikko.aura.ui.components.PageHeader.BAR_TOP + com.ikko.aura.ui.components.PageHeader.BAR_HEIGHT + 24f)
-        // Where to look: the album page's switch, at the bar's height. It is the first thing of what scrolls, and goes up with it.
+        val ground = rememberLayerBackdrop()
+        val listTop = u * (PageHeader.BAR_TOP + PageHeader.BAR_HEIGHT + 24f)
         val scopeSwitch: @Composable () -> Unit = {
             ScopeSwitch(
                 scope = scope,
                 onScope = { scope = it },
-                backdrop = meshGround,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = u * 24f).settle(timeline, 0),
+                backdrop = switchBackdrop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = u * 40f)
+                    .padding(bottom = u * 24f)
+                    .settle(timeline, 0),
             )
         }
+
         Box(modifier = modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().layerBackdrop(ground)) {
-            Box(Modifier.fillMaxSize().layerBackdrop(meshGround)) {
-                com.ikko.aura.ui.components.EctoMesh(com.ikko.aura.ui.components.LocalEctoPalette.current, drifting = false)
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = u * 40f - 8.dp),
-            ) {
+                EctoMesh(LocalEctoPalette.current, drifting = false)
 
                 val localHas = showLocal && uiState.hasResults
-                val onlineHas = showOnline && (ytm.active || remote.any { it.hasContent } || unifiedRemote.hasContent)
+                val onlineHas = showOnline && unifiedRemote.hasContent
                 val searchState = when {
                     query.isBlank() -> SearchContent.PROMPT
                     !localHas && !onlineHas -> SearchContent.NO_RESULTS
                     else -> SearchContent.RESULTS
                 }
 
-                // The recent searches leave in 140 ms (accelerating) at the first letter; what comes has its own entrance.
                 AnimatedContent(
                     targetState = searchState,
                     transitionSpec = { fadeIn(tween(1)) togetherWith fadeOut(tween(140, easing = EaseIn)) },
                     label = "search-state",
+                    modifier = Modifier.fillMaxSize(),
                 ) { state ->
                     when (state) {
                         SearchContent.PROMPT -> if (recents.isEmpty()) {
                             Column(Modifier.fillMaxSize().padding(top = listTop)) {
-                            scopeSwitch()
-                            Column(
-                                modifier = Modifier.fillMaxSize().settle(timeline, 2),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(
-                                    CupertinoIcons.Search, null,
-                                    modifier = Modifier.size(u * 120f).padding(bottom = u * 32f),
-                                    tint = AuraColors.TextSecondary,
-                                )
-                                Text(
-                                    text = "Qu'est-ce qu'on écoute ?",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = AuraColors.TextPrimary,
-                                )
-                                Text(
-                                    text = "Recherche dans ta bibliothèque et en ligne",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = AuraColors.TextSecondary,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                            }
+                                scopeSwitch()
+                                Column(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = u * 40f).settle(timeline, 2),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Icon(
+                                        CupertinoIcons.Search, null,
+                                        modifier = Modifier.size(u * 120f).padding(bottom = u * 32f),
+                                        tint = AuraColors.TextSecondary,
+                                    )
+                                    Text(
+                                        text = "Qu'est-ce qu'on écoute ?",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = AuraColors.TextPrimary,
+                                    )
+                                    Text(
+                                        text = "Recherche dans ta bibliothèque et en ligne",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = AuraColors.TextSecondary,
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
+                                }
                             }
                         } else {
-                            // Scrolls: with the keyboard up there is room for a few entries; extra bottom padding clears the mini player.
-                            Column(
-                                Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(top = listTop, bottom = LocalPlayerPillHeight.current + 16.dp),
+                            val recentsListState = rememberLazyListState()
+                            LazyColumn(
+                                state = recentsListState,
+                                modifier = Modifier.fillMaxSize().listTopBlur(recentsListState),
+                                contentPadding = PaddingValues(top = listTop, bottom = LocalPlayerPillHeight.current + u * 40f),
                             ) {
-                                scopeSwitch()
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = u * 8f, bottom = u * 12f).settle(timeline, 2),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        "Recherches récentes", color = Color(0xFF7F7F89), fontFamily = AuraFontFamily,
-                                        fontWeight = FontWeight.Bold, fontSize = designSp(32f), lineHeight = designSp(40f),
-                                    )
-                                    ClearRecentsText { searchViewModel.clearRecents() }
+                                item(key = "recents_scope", contentType = "scope") { scopeSwitch() }
+                                item(key = "recents_header", contentType = "recents_header") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = u * 40f)
+                                            .padding(top = u * 12f, bottom = u * 18f)
+                                            .settle(timeline, 2),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = "Recherches récentes",
+                                            color = Color.White.copy(alpha = 0.90f),
+                                            fontFamily = AuraFontFamily,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = designSp(42f),
+                                            lineHeight = designSp(50f),
+                                        )
+                                        ClearRecentsText { searchViewModel.clearRecents() }
+                                    }
                                 }
-                                recents.forEachIndexed { idx, recent ->
-                                    val settleMod = Modifier.settle(timeline, 3 + idx)
+                                itemsIndexed(
+                                    items = recents,
+                                    key = { idx, item -> "recent_${item.dedupKey}_$idx" },
+                                    contentType = { _, item -> item::class.simpleName },
+                                ) { idx, recent ->
+                                    val settleMod = Modifier.settle(timeline, 3 + idx.coerceAtMost(8))
                                     val chevron: @Composable () -> Unit = {
-                                        Icon(CupertinoIcons.ChevronRight, null, tint = Color(0xFF7F7F89), modifier = Modifier.size(u * 40f))
+                                        Icon(CupertinoIcons.ChevronRight, null, tint = Color.White.copy(alpha = 0.52f), modifier = Modifier.size(u * 40f))
                                     }
                                     when (recent) {
                                         is RecentSearchItem.LocalArtist -> {
                                             val heroKey = "artist:${recent.artistId}"
-                                            val anchor = remember(heroKey) { HeroAnchor() }
+                                            val coverAnchor = remember(heroKey) { HeroAnchor() }
+                                            val titleAnchor = remember(heroKey) { HeroAnchor() }
                                             SearchRow(
-                                                modifier = settleMod.heroAnchor(heroKey, anchor),
+                                                modifier = settleMod,
                                                 title = recent.name,
                                                 subtitle = "Artiste · Dans ta bibliothèque",
                                                 query = "",
                                                 accent = accent,
-                                                cover = { InitialCover(recent.name) },
+                                                coverModifier = Modifier.heroAnchor(heroKey, coverAnchor),
+                                                titleModifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
+                                                cover = { InitialCover(recent.name, sizeDp = u * 116f) },
                                                 trailing = chevron,
                                                 onClick = {
                                                     openHeroDestination(
@@ -387,8 +432,9 @@ fun SearchPanel(
                                                         heroKey = heroKey,
                                                         coverUri = null,
                                                         cacheKey = null,
-                                                        coverAnchor = anchor,
-                                                        radiusPx = artistCornerPx,
+                                                        coverAnchor = coverAnchor,
+                                                        titleAnchor = titleAnchor,
+                                                        radiusPx = rowArtistCornerPx,
                                                         title = recent.name,
                                                         subtitle = null,
                                                         anyOfKind = false,
@@ -399,14 +445,17 @@ fun SearchPanel(
                                         }
                                         is RecentSearchItem.RemoteArtist -> {
                                             val heroKey = "artist:${recent.name}"
-                                            val anchor = remember(heroKey) { HeroAnchor() }
+                                            val coverAnchor = remember(heroKey) { HeroAnchor() }
+                                            val titleAnchor = remember(heroKey) { HeroAnchor() }
                                             SearchRow(
-                                                modifier = settleMod.heroAnchor(heroKey, anchor),
+                                                modifier = settleMod,
                                                 title = recent.name,
                                                 subtitle = "Artiste · En ligne",
                                                 query = "",
                                                 accent = accent,
-                                                cover = { InitialCover(recent.name) },
+                                                coverModifier = Modifier.heroAnchor(heroKey, coverAnchor),
+                                                titleModifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
+                                                cover = { InitialCover(recent.name, sizeDp = u * 116f) },
                                                 trailing = chevron,
                                                 onClick = {
                                                     openHeroDestination(
@@ -414,8 +463,9 @@ fun SearchPanel(
                                                         heroKey = heroKey,
                                                         coverUri = null,
                                                         cacheKey = null,
-                                                        coverAnchor = anchor,
-                                                        radiusPx = artistCornerPx,
+                                                        coverAnchor = coverAnchor,
+                                                        titleAnchor = titleAnchor,
+                                                        radiusPx = rowArtistCornerPx,
                                                         title = recent.name,
                                                         subtitle = null,
                                                         anyOfKind = true,
@@ -426,14 +476,17 @@ fun SearchPanel(
                                         }
                                         is RecentSearchItem.LocalAlbum -> {
                                             val heroKey = "album:${recent.albumId}"
-                                            val anchor = remember(heroKey) { HeroAnchor() }
-                                            val coverUri = recent.artworkUri?.let(android.net.Uri::parse)
+                                            val coverAnchor = remember(heroKey) { HeroAnchor() }
+                                            val titleAnchor = remember(heroKey) { HeroAnchor() }
+                                            val coverUri = remember(recent.artworkUri) { recent.artworkUri?.let(Uri::parse) }
                                             SearchRow(
-                                                modifier = settleMod.heroAnchor(heroKey, anchor),
+                                                modifier = settleMod,
                                                 title = recent.title,
                                                 subtitle = if (recent.artist.isNotBlank()) "Album · ${recent.artist}" else "Album",
                                                 query = "",
                                                 accent = accent,
+                                                coverModifier = Modifier.heroAnchor(heroKey, coverAnchor),
+                                                titleModifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
                                                 cover = { RowCover(coverUri, recent.albumId.toString()) },
                                                 trailing = chevron,
                                                 onClick = {
@@ -442,7 +495,8 @@ fun SearchPanel(
                                                         heroKey = heroKey,
                                                         coverUri = coverUri,
                                                         cacheKey = recent.albumId.toString(),
-                                                        coverAnchor = anchor,
+                                                        coverAnchor = coverAnchor,
+                                                        titleAnchor = titleAnchor,
                                                         radiusPx = albumCornerPx,
                                                         title = recent.title,
                                                         subtitle = recent.artist,
@@ -459,14 +513,17 @@ fun SearchPanel(
                                         }
                                         is RecentSearchItem.RemoteAlbum -> {
                                             val heroKey = "album:${recent.remoteId}"
-                                            val anchor = remember(heroKey) { HeroAnchor() }
-                                            val coverUri = recent.thumbnailUrl?.let(android.net.Uri::parse)
+                                            val coverAnchor = remember(heroKey) { HeroAnchor() }
+                                            val titleAnchor = remember(heroKey) { HeroAnchor() }
+                                            val coverUri = remember(recent.thumbnailUrl) { recent.thumbnailUrl?.let(Uri::parse) }
                                             SearchRow(
-                                                modifier = settleMod.heroAnchor(heroKey, anchor),
+                                                modifier = settleMod,
                                                 title = recent.title,
                                                 subtitle = if (recent.artist.isNotBlank()) "Album · ${recent.artist}" else "Album · En ligne",
                                                 query = "",
                                                 accent = accent,
+                                                coverModifier = Modifier.heroAnchor(heroKey, coverAnchor),
+                                                titleModifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
                                                 cover = { RowCover(coverUri, "ytmalbum:${recent.remoteId}") },
                                                 trailing = chevron,
                                                 onClick = {
@@ -475,7 +532,8 @@ fun SearchPanel(
                                                         heroKey = heroKey,
                                                         coverUri = coverUri,
                                                         cacheKey = "ytmalbum:${recent.remoteId}",
-                                                        coverAnchor = anchor,
+                                                        coverAnchor = coverAnchor,
+                                                        titleAnchor = titleAnchor,
                                                         radiusPx = albumCornerPx,
                                                         title = recent.title,
                                                         subtitle = recent.artist,
@@ -490,21 +548,24 @@ fun SearchPanel(
                                         }
                                         is RecentSearchItem.TrackEntry -> {
                                             val isCurrent by remember(recent.id) {
-                                                androidx.compose.runtime.derivedStateOf { nowPlayingProvider().first == recent.id }
+                                                derivedStateOf { nowPlayingProvider().first == recent.id }
                                             }
                                             val isPlaying by remember(recent.id) {
-                                                androidx.compose.runtime.derivedStateOf {
+                                                derivedStateOf {
                                                     val np = nowPlayingProvider()
                                                     np.first == recent.id && np.second
                                                 }
                                             }
-                                            val subtitle = buildString {
-                                                append("Titre")
-                                                if (recent.artist.isNotBlank()) append(" · ").append(recent.artist)
-                                                if (recent.sourceLabel.isNotBlank() && recent.sourceLabel != "Bibliothèque") {
-                                                    append(" · ").append(recent.sourceLabel)
+                                            val subtitle = remember(recent.artist, recent.sourceLabel) {
+                                                buildString {
+                                                    append("Titre")
+                                                    if (recent.artist.isNotBlank()) append(" · ").append(recent.artist)
+                                                    if (recent.sourceLabel.isNotBlank() && recent.sourceLabel != "Bibliothèque") {
+                                                        append(" · ").append(recent.sourceLabel)
+                                                    }
                                                 }
                                             }
+                                            val coverUri = remember(recent.artworkUri) { recent.artworkUri?.let(Uri::parse) }
                                             SearchRow(
                                                 modifier = settleMod,
                                                 title = recent.title,
@@ -514,7 +575,7 @@ fun SearchPanel(
                                                 isCurrent = isCurrent,
                                                 cover = {
                                                     RowCover(
-                                                        uri = recent.artworkUri?.let(android.net.Uri::parse),
+                                                        uri = coverUri,
                                                         cacheKey = recent.albumId.toString(),
                                                         isCurrent = isCurrent,
                                                         isPlaying = isPlaying,
@@ -531,184 +592,202 @@ fun SearchPanel(
                                                 onLongClick = { menu.show(searchViewModel.resolveTrack(recent)) },
                                             )
                                         }
-                                        is RecentSearchItem.Query -> Row(
+                                        is RecentSearchItem.Query -> Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(u * 114f)
-                                                .then(settleMod)
-                                                .pressScale(
-                                                    pressedScale = 0.965f,
-                                                    highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
-                                                    highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
-                                                    highlightInsetY = 2.dp,
-                                                )
-                                                .clickable(
-                                                    interactionSource = remember { MutableInteractionSource() },
-                                                    indication = null,
-                                                ) { query = recent.query; searchViewModel.setQuery(recent.query) }
-                                                .padding(horizontal = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(u * 28f),
+                                                .padding(horizontal = u * 40f)
+                                                .then(settleMod),
                                         ) {
-                                            Icon(CupertinoIcons.ClockFilled, null, tint = Color(0xFF7F7F89), modifier = Modifier.size(u * 44f))
-                                            Text(
-                                                recent.query, color = Color.White, fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
-                                                fontSize = designSp(38f), lineHeight = designSp(46f), maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(u * 124f)
+                                                    .pressScale(
+                                                        pressedScale = 0.965f,
+                                                        highlightAlpha = LIST_ROW_PRESS_ALPHA,
+                                                        highlightRadius = LIST_ROW_PRESS_RADIUS,
+                                                        highlightOutset = 8.dp,
+                                                        highlightInsetY = 2.dp,
+                                                    )
+                                                    .clickable(
+                                                        interactionSource = remember { MutableInteractionSource() },
+                                                        indication = null,
+                                                    ) { query = recent.query; searchViewModel.setQuery(recent.query) },
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(u * 28f),
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(u * 116f)
+                                                        .clip(AuraShapes.AlbumCover)
+                                                        .background(Color.White.copy(alpha = 0.08f)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(CupertinoIcons.ClockFilled, null, tint = Color.White.copy(alpha = 0.72f), modifier = Modifier.size(u * 48f))
+                                                }
+                                                Text(
+                                                    text = recent.query,
+                                                    color = Color.White,
+                                                    fontFamily = AuraFontFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = designSp(38f),
+                                                    lineHeight = designSp(46f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                chevron()
+                                            }
+                                            Box(
+                                                Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(start = u * (116f + 28f))
+                                                    .fillMaxWidth()
+                                                    .height(u * 1.5f)
+                                                    .background(Color.White.copy(alpha = 0.14f)),
                                             )
-                                            chevron()
                                         }
                                     }
                                 }
                             }
                         }
+
                         SearchContent.NO_RESULTS -> Column(Modifier.fillMaxSize().padding(top = listTop)) {
                             scopeSwitch()
                             Column(
-                            modifier = Modifier.fillMaxSize().resultRise(0, resultsEpoch, resultsEpochAt, resultsBaseDelay),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(
-                                CupertinoIcons.Search, null,
-                                modifier = Modifier.size(u * 120f).padding(bottom = u * 32f),
-                                tint = AuraColors.TextSecondary.copy(alpha = 0.5f),
-                            )
-                            Text(
-                                text = "Aucun résultat",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = AuraColors.TextPrimary,
-                            )
-                            Text(
-                                text = "pour « $query »",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = AuraColors.TextSecondary,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
+                                modifier = Modifier.fillMaxSize().padding(horizontal = u * 40f),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    CupertinoIcons.Search, null,
+                                    modifier = Modifier.size(u * 120f).padding(bottom = u * 32f),
+                                    tint = AuraColors.TextSecondary.copy(alpha = 0.5f),
+                                )
+                                Text(
+                                    text = "Aucun résultat",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = AuraColors.TextPrimary,
+                                )
+                                Text(
+                                    text = "pour « $query »",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = AuraColors.TextSecondary,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
                         }
-                        }
+
                         SearchContent.RESULTS -> {
-                            @Composable fun Modifier.rise(n: Int) = resultRise(n, resultsEpoch, resultsEpochAt, resultsBaseDelay)
-                            val keepIcon: @Composable (Track) -> (@Composable () -> Unit) = { track ->
-                                {
-                                    val kept = track.id in ytm.saved
-                                    Box(
-                                        Modifier
-                                            .size(u * 76f)
-                                            .clip(CircleShape)
-                                            .background(Color.Transparent)
-                                            .clickable { if (kept) searchViewModel.removeYtm(track) else searchViewModel.saveYtm(track) },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        androidx.compose.animation.AnimatedContent(
-                                            targetState = kept,
-                                            transitionSpec = {
-                                                (androidx.compose.animation.fadeIn(tween(180)) +
-                                                    androidx.compose.animation.scaleIn(
-                                                        androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 520f),
-                                                        initialScale = 0.78f,
-                                                    ))
-                                                    .togetherWith(
-                                                        androidx.compose.animation.fadeOut(tween(110)) +
-                                                            androidx.compose.animation.scaleOut(tween(110), targetScale = 0.82f),
-                                                    )
-                                            },
-                                            contentAlignment = Alignment.Center,
-                                            label = "search-keep-state",
-                                        ) { isKept ->
-                                            Icon(
-                                                if (isKept) CupertinoIcons.Check else CupertinoIcons.ArrowDownCircle,
-                                                contentDescription = if (isKept) "Retirer de la bibliothèque" else "Ajouter à la bibliothèque",
-                                                tint = if (isKept) accent.value else Color.White,
-                                                modifier = Modifier.size(u * 44f),
-                                            )
+                            val localArtists = if (showLocal) uiState.artists else emptyList()
+                            val localAlbums = if (showLocal) uiState.albums else emptyList()
+                            val localSingles = if (showLocal) uiState.singles else emptyList()
+                            val localTracks = if (showLocal) uiState.tracks else emptyList()
+                            val online = unifiedRemote
+                            val onlineArtists = if (showOnline) online.artists else emptyList()
+                            val onlineAlbums = if (showOnline) online.albums else emptyList()
+                            val onlineSingles = if (showOnline) online.singles else emptyList()
+                            val onlineSongs = if (showOnline) online.songs else emptyList()
+                            val onlineLoading = showOnline && online.loading
+                            val onlineError = showOnline && online.error
+
+                            val artistCards = remember(localArtists, onlineArtists, online.sourceId) {
+                                buildList(localArtists.size + onlineArtists.size) {
+                                    val seen = HashSet<String>(localArtists.size)
+                                    localArtists.forEach { a ->
+                                        seen.add(a.name.lowercase().trim())
+                                        add(SearchArtistCardItem.Local(a))
+                                    }
+                                    onlineArtists.forEach { name ->
+                                        if (seen.add(name.lowercase().trim())) {
+                                            add(SearchArtistCardItem.Remote(online.sourceId, name))
                                         }
                                     }
                                 }
                             }
-                            // The results file themselves under what they are: the artists, then the albums, then the songs, each under its title. In
-                            // each, what is in the library first, then what was found online (the switch above says which of the two are searched).
-                            val localArtists = if (showLocal) uiState.artists else emptyList()
-                            val localAlbums = if (showLocal) uiState.albums else emptyList()
-                            val localTracks = if (showLocal) uiState.tracks else emptyList()
-                            val online = unifiedRemote
-                            val onlineArtists = if (showOnline) online.artists.take(5) else emptyList()
-                            val onlineAlbums = if (showOnline) online.albums else emptyList()
-                            val onlineSongs = if (showOnline) online.songs else emptyList()
-                            val onlineLoading = showOnline && online.loading
-                            val onlineError = showOnline && online.error
+                            val albumCards = remember(localAlbums, onlineAlbums) {
+                                buildList(localAlbums.size + onlineAlbums.size) {
+                                    localAlbums.forEach { add(SearchReleaseCardItem.Local(it)) }
+                                    onlineAlbums.forEach { add(SearchReleaseCardItem.Remote(it)) }
+                                }
+                            }
+                            val singleCards = remember(localSingles, onlineSingles) {
+                                buildList(localSingles.size + onlineSingles.size) {
+                                    localSingles.forEach { add(SearchReleaseCardItem.Local(it)) }
+                                    onlineSingles.forEach { add(SearchReleaseCardItem.Remote(it)) }
+                                }
+                            }
+
                             val resultsState = rememberLazyListState()
                             LazyColumn(
                                 state = resultsState,
-                                modifier = Modifier.fillMaxWidth().listTopBlur(resultsState),
-                                contentPadding = PaddingValues(top = listTop, bottom = LocalPlayerPillHeight.current + 12.dp),
+                                modifier = Modifier.fillMaxSize().listTopBlur(resultsState),
+                                contentPadding = PaddingValues(top = listTop, bottom = LocalPlayerPillHeight.current + u * 40f),
                             ) {
                                 item(key = "scope", contentType = "scope") { scopeSwitch() }
-                                if (localArtists.isNotEmpty() || onlineArtists.isNotEmpty()) {
-                                    item(key = "section_artists", contentType = "group_label") { GroupLabel("Artistes", Modifier.rise(0)) }
-                                    itemsIndexed(localArtists, key = { _, a -> "artist_${a.id}" }, contentType = { _, _ -> "artist" }) { n, artist ->
-                                        val heroKey = "artist:${artist.id}"
-                                        val anchor = remember(heroKey) { HeroAnchor() }
-                                        SearchRow(
-                                            modifier = Modifier.animateItem().rise(n).heroAnchor(heroKey, anchor),
-                                            title = artist.name, subtitle = "Dans ta bibliothèque", query = query, accent = accent,
-                                            cover = { InitialCover(artist.name) },
-                                            onClick = {
+
+                                // Artistes: slightly larger horizontal carousel to save vertical space.
+                                if (artistCards.isNotEmpty()) {
+                                    item(key = "section_artists", contentType = "group_label") {
+                                        GroupLabel("Artistes")
+                                    }
+                                    item(key = "carousel_artists", contentType = "artist_carousel") {
+                                        SearchArtistsCarousel(
+                                            items = artistCards,
+                                            query = query,
+                                            accent = accent,
+                                            onOpenLocal = { artist, coverAnchor, titleAnchor ->
                                                 openHeroDestination(
                                                     item = RecentSearchItem.fromLocalArtist(artist),
-                                                    heroKey = heroKey,
+                                                    heroKey = "artist:${artist.id}",
                                                     coverUri = null,
                                                     cacheKey = null,
-                                                    coverAnchor = anchor,
-                                                    radiusPx = artistCornerPx,
+                                                    coverAnchor = coverAnchor,
+                                                    titleAnchor = titleAnchor,
+                                                    radiusPx = carouselArtistCornerPx,
                                                     title = artist.name,
                                                     subtitle = null,
                                                     anyOfKind = false,
                                                     route = AuraDestination.ArtistPattern.route(artist.id.toString()),
                                                 )
                                             },
-                                        )
-                                    }
-                                    itemsIndexed(onlineArtists, key = { _, n -> "rs_artist_${online.sourceId}_$n" }, contentType = { _, _ -> "remote_artist" }) { n, name ->
-                                        val heroKey = "artist:$name"
-                                        val anchor = remember(heroKey) { HeroAnchor() }
-                                        SearchRow(
-                                            modifier = Modifier.rise(localArtists.size + n).heroAnchor(heroKey, anchor),
-                                            title = name, subtitle = "En ligne", query = query, accent = accent,
-                                            cover = { InitialCover(name) },
-                                            onClick = {
+                                            onOpenRemote = { sourceId, name, coverAnchor, titleAnchor ->
                                                 openHeroDestination(
-                                                    item = RecentSearchItem.fromRemoteArtist(online.sourceId, name),
-                                                    heroKey = heroKey,
+                                                    item = RecentSearchItem.fromRemoteArtist(sourceId, name),
+                                                    heroKey = "artist:$name",
                                                     coverUri = null,
                                                     cacheKey = null,
-                                                    coverAnchor = anchor,
-                                                    radiusPx = artistCornerPx,
+                                                    coverAnchor = coverAnchor,
+                                                    titleAnchor = titleAnchor,
+                                                    radiusPx = carouselArtistCornerPx,
                                                     title = name,
                                                     subtitle = null,
                                                     anyOfKind = true,
-                                                    route = AuraDestination.RemoteArtistPattern.route(online.sourceId, name),
+                                                    route = AuraDestination.RemoteArtistPattern.route(sourceId, name),
                                                 )
                                             },
                                         )
                                     }
                                 }
-                                if (localAlbums.isNotEmpty() || onlineAlbums.isNotEmpty()) {
-                                    item(key = "section_albums", contentType = "group_label") { GroupLabel("Albums", Modifier.rise(0)) }
-                                    itemsIndexed(localAlbums, key = { _, a -> "album_${a.id}" }, contentType = { _, _ -> "album" }) { n, album ->
-                                        val heroKey = "album:${album.id}"
-                                        val anchor = remember(heroKey) { HeroAnchor() }
-                                        SearchRow(
-                                            modifier = Modifier.animateItem().rise(n).heroAnchor(heroKey, anchor),
-                                            title = album.title, subtitle = album.artist, query = query, accent = accent,
-                                            cover = { RowCover(album.artworkUri, album.id.toString()) },
-                                            onClick = {
+
+                                // Albums: slightly larger horizontal carousel.
+                                if (albumCards.isNotEmpty()) {
+                                    item(key = "section_albums", contentType = "group_label") {
+                                        GroupLabel("Albums")
+                                    }
+                                    item(key = "carousel_albums", contentType = "release_carousel") {
+                                        SearchReleasesCarousel(
+                                            items = albumCards,
+                                            query = query,
+                                            accent = accent,
+                                            onOpenLocal = { album, coverAnchor, titleAnchor ->
                                                 openHeroDestination(
                                                     item = RecentSearchItem.fromLocalAlbum(album),
-                                                    heroKey = heroKey,
+                                                    heroKey = "album:${album.id}",
                                                     coverUri = album.artworkUri,
                                                     cacheKey = album.id.toString(),
-                                                    coverAnchor = anchor,
+                                                    coverAnchor = coverAnchor,
+                                                    titleAnchor = titleAnchor,
                                                     radiusPx = albumCornerPx,
                                                     title = album.title,
                                                     subtitle = album.artist,
@@ -716,24 +795,17 @@ fun SearchPanel(
                                                     route = AuraDestination.AlbumPattern.route(album.id.toString()),
                                                 )
                                             },
-                                            onLongClick = { menu.show(LibraryContextTarget.AlbumTarget(album, tracksOf(album.id))) },
-                                        )
-                                    }
-                                    itemsIndexed(onlineAlbums, key = { _, a -> "rs_album_${a.id}" }, contentType = { _, _ -> "remote_album" }) { n, album: YtmAlbumRef ->
-                                        val heroKey = "album:${album.id}"
-                                        val anchor = remember(heroKey) { HeroAnchor() }
-                                        val coverUri = album.thumbnailUrl?.let(android.net.Uri::parse)
-                                        SearchRow(
-                                            modifier = Modifier.rise(localAlbums.size + n).heroAnchor(heroKey, anchor),
-                                            title = album.title, subtitle = "${album.artist} · En ligne", query = query, accent = accent,
-                                            cover = { RowCover(coverUri, "ytmalbum:${album.id}") },
-                                            onClick = {
+                                            onLongClickLocal = { album ->
+                                                menu.show(LibraryContextTarget.AlbumTarget(album, tracksOf(album.id)))
+                                            },
+                                            onOpenRemote = { album, coverUri, coverAnchor, titleAnchor ->
                                                 openHeroDestination(
                                                     item = RecentSearchItem.fromRemoteAlbum(album),
-                                                    heroKey = heroKey,
+                                                    heroKey = "album:${album.id}",
                                                     coverUri = coverUri,
                                                     cacheKey = "ytmalbum:${album.id}",
-                                                    coverAnchor = anchor,
+                                                    coverAnchor = coverAnchor,
+                                                    titleAnchor = titleAnchor,
                                                     radiusPx = albumCornerPx,
                                                     title = album.title,
                                                     subtitle = album.artist,
@@ -741,27 +813,86 @@ fun SearchPanel(
                                                     route = streamedAlbumRoute(album.id, online = true),
                                                 )
                                             },
-                                            onLongClick = {
+                                            onLongClickRemote = { album ->
                                                 menu.show(LibraryContextTarget.RemoteAlbumTarget(album.id, album.title, album.artist, album.thumbnailUrl))
                                             },
                                         )
                                     }
                                 }
+
+                                // Singles & EP: dedicated slightly larger horizontal carousel matching ArtistScreen.
+                                if (singleCards.isNotEmpty()) {
+                                    item(key = "section_singles", contentType = "group_label") {
+                                        GroupLabel("Singles & EP")
+                                    }
+                                    item(key = "carousel_singles", contentType = "release_carousel") {
+                                        SearchReleasesCarousel(
+                                            items = singleCards,
+                                            query = query,
+                                            accent = accent,
+                                            onOpenLocal = { album, coverAnchor, titleAnchor ->
+                                                openHeroDestination(
+                                                    item = RecentSearchItem.fromLocalAlbum(album),
+                                                    heroKey = "album:${album.id}",
+                                                    coverUri = album.artworkUri,
+                                                    cacheKey = album.id.toString(),
+                                                    coverAnchor = coverAnchor,
+                                                    titleAnchor = titleAnchor,
+                                                    radiusPx = albumCornerPx,
+                                                    title = album.title,
+                                                    subtitle = album.artist,
+                                                    anyOfKind = false,
+                                                    route = AuraDestination.AlbumPattern.route(album.id.toString()),
+                                                )
+                                            },
+                                            onLongClickLocal = { album ->
+                                                menu.show(LibraryContextTarget.AlbumTarget(album, tracksOf(album.id)))
+                                            },
+                                            onOpenRemote = { album, coverUri, coverAnchor, titleAnchor ->
+                                                openHeroDestination(
+                                                    item = RecentSearchItem.fromRemoteAlbum(album),
+                                                    heroKey = "album:${album.id}",
+                                                    coverUri = coverUri,
+                                                    cacheKey = "ytmalbum:${album.id}",
+                                                    coverAnchor = coverAnchor,
+                                                    titleAnchor = titleAnchor,
+                                                    radiusPx = albumCornerPx,
+                                                    title = album.title,
+                                                    subtitle = album.artist,
+                                                    anyOfKind = true,
+                                                    route = streamedAlbumRoute(album.id, online = true),
+                                                )
+                                            },
+                                            onLongClickRemote = { album ->
+                                                menu.show(LibraryContextTarget.RemoteAlbumTarget(album.id, album.title, album.artist, album.thumbnailUrl))
+                                            },
+                                        )
+                                    }
+                                }
+
                                 if (localTracks.isNotEmpty() || onlineSongs.isNotEmpty() || onlineLoading || onlineError) {
-                                    item(key = "section_tracks", contentType = "group_label") { GroupLabel("Titres", Modifier.rise(0)) }
-                                    itemsIndexed(localTracks, key = { _, t -> "track_${t.id}" }, contentType = { _, _ -> "track" }) { index, track ->
+                                    item(key = "section_tracks", contentType = "group_label") {
+                                        GroupLabel("Titres")
+                                    }
+                                    itemsIndexed(
+                                        items = localTracks,
+                                        key = { _, t -> "track_${t.id}" },
+                                        contentType = { _, _ -> "track" },
+                                    ) { index, track ->
                                         val isCurrent by remember(track.id) {
-                                            androidx.compose.runtime.derivedStateOf { nowPlayingProvider().first == track.id }
+                                            derivedStateOf { nowPlayingProvider().first == track.id }
                                         }
                                         val isPlaying by remember(track.id) {
-                                            androidx.compose.runtime.derivedStateOf {
+                                            derivedStateOf {
                                                 val np = nowPlayingProvider()
                                                 np.first == track.id && np.second
                                             }
                                         }
                                         SearchRow(
-                                            modifier = Modifier.animateItem().rise(index),
-                                            title = track.title, subtitle = track.artist, query = query, accent = accent,
+                                            title = track.title,
+                                            subtitle = track.artist,
+                                            query = query,
+                                            accent = accent,
                                             isCurrent = isCurrent,
                                             cover = {
                                                 RowCover(
@@ -780,26 +911,36 @@ fun SearchPanel(
                                             onLongClick = { menu.show(track) },
                                         )
                                     }
-                                    if (onlineLoading) item(key = "rs_loading_${online.sourceId}", contentType = "note") { YtmNote("Recherche en ligne…") }
-                                    if (onlineError) item(key = "rs_error_${online.sourceId}", contentType = "note") {
-                                        YtmNote(if (online.sourceId == "unified") "Aucune source ne répond. Es-tu hors ligne ?" else "${online.name} ne répond pas")
+                                    if (onlineLoading) {
+                                        item(key = "rs_loading_${online.sourceId}", contentType = "note") {
+                                            YtmNote("Recherche en ligne…")
+                                        }
                                     }
-                                    itemsIndexed(onlineSongs, key = { _, track -> "rs_song_${track.id}" }, contentType = { _, _ -> "remote_song" }) { index, track ->
-                                        val sourceLabel = sourceLabelOf(track, sources)
+                                    if (onlineError) {
+                                        item(key = "rs_error_${online.sourceId}", contentType = "note") {
+                                            YtmNote(if (online.sourceId == "unified") "Aucune source ne répond. Es-tu hors ligne ?" else "${online.name} ne répond pas")
+                                        }
+                                    }
+                                    itemsIndexed(
+                                        items = onlineSongs,
+                                        key = { _, track -> "rs_song_${track.id}" },
+                                        contentType = { _, _ -> "remote_song" },
+                                    ) { index, track ->
+                                        val sourceLabel = remember(track.id, sources) { sourceLabelOf(track, sources) }
                                         val isCurrent by remember(track.id) {
-                                            androidx.compose.runtime.derivedStateOf { nowPlayingProvider().first == track.id }
+                                            derivedStateOf { nowPlayingProvider().first == track.id }
                                         }
                                         val isPlaying by remember(track.id) {
-                                            androidx.compose.runtime.derivedStateOf {
+                                            derivedStateOf {
                                                 val np = nowPlayingProvider()
                                                 np.first == track.id && np.second
                                             }
                                         }
                                         SearchRow(
-                                            modifier = Modifier.animateItem().rise(localTracks.size + index),
                                             title = track.title,
                                             subtitle = "${track.artist} · $sourceLabel",
-                                            query = query, accent = accent,
+                                            query = query,
+                                            accent = accent,
                                             isCurrent = isCurrent,
                                             cover = {
                                                 RowCover(
@@ -816,23 +957,37 @@ fun SearchPanel(
                                                 navController.navigate(AuraDestination.NowPlaying.route)
                                             },
                                             onLongClick = { menu.show(track) },
-                                            trailing = keepIcon(track),
+                                            trailing = {
+                                                KeepTrackButton(
+                                                    track = track,
+                                                    isSavedProvider = isSavedProvider,
+                                                    accent = accent,
+                                                    onSave = searchViewModel::saveYtm,
+                                                    onRemove = searchViewModel::removeYtm,
+                                                )
+                                            },
                                         )
                                     }
                                 }
                                 if (showOnline && unifiedHasMore) {
                                     item(key = "more", contentType = "more") {
-                                        Text(
-                                            text = if (unifiedLoadingMore) "Chargement…" else "Afficher plus de résultats",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = AuraColors.TextPrimary,
+                                        Box(
                                             modifier = Modifier
-                                                .padding(vertical = 10.dp)
-                                                .clip(RoundedCornerShape(100))
-                                                .background(AuraColors.TextPrimary.copy(alpha = 0.15f))
-                                                .clickable(enabled = !unifiedLoadingMore, onClick = searchViewModel::loadMoreYtm)
-                                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                                        )
+                                                .fillMaxWidth()
+                                                .padding(horizontal = u * 40f, vertical = u * 20f),
+                                            contentAlignment = Alignment.CenterStart,
+                                        ) {
+                                            Text(
+                                                text = if (unifiedLoadingMore) "Chargement…" else "Afficher plus de résultats",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = AuraColors.TextPrimary,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(100))
+                                                    .background(AuraColors.TextPrimary.copy(alpha = 0.15f))
+                                                    .clickable(enabled = !unifiedLoadingMore, onClick = searchViewModel::loadMoreYtm)
+                                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -840,16 +995,17 @@ fun SearchPanel(
                     }
                 }
             }
-            }
-            // What the bar says while empty depends on where it looks.
-            val onlineNames = sources.filter { it.enabled }.joinToString(", ") { it.name }
-            val placeholder = when (scope) {
-                SearchScope.LOCAL -> "Dans ta bibliothèque"
-                SearchScope.ONLINE -> if (onlineNames.isEmpty()) "Rechercher en ligne" else "Rechercher sur $onlineNames"
-                SearchScope.ALL -> "Titres, albums, artistes"
+
+            val placeholder = remember(scope, sources) {
+                val onlineNames = sources.filter { it.enabled }.joinToString(", ") { it.name }
+                when (scope) {
+                    SearchScope.LOCAL -> "Dans ta bibliothèque"
+                    SearchScope.ONLINE -> if (onlineNames.isEmpty()) "Rechercher en ligne" else "Rechercher sur $onlineNames"
+                    SearchScope.ALL -> "Titres, albums, artistes"
+                }
             }
             Box(
-                Modifier.padding(start = u * 40f, end = u * 40f, top = u * com.ikko.aura.ui.components.PageHeader.BAR_TOP),
+                Modifier.padding(start = u * 40f, end = u * 40f, top = u * PageHeader.BAR_TOP),
             ) {
                 SearchField(
                     query = query,
@@ -870,6 +1026,234 @@ fun SearchPanel(
 
 private enum class SearchContent { PROMPT, NO_RESULTS, RESULTS }
 
+/** Isolated save/keep button so toggling saved state only recomposes this button, never the entire SearchPanel. */
+@Composable
+private fun KeepTrackButton(
+    track: Track,
+    isSavedProvider: (String) -> Boolean,
+    accent: State<Color>,
+    onSave: (Track) -> Unit,
+    onRemove: (Track) -> Unit,
+) {
+    val u = designUnit()
+    val kept by remember(track.id) { derivedStateOf { isSavedProvider(track.id) } }
+    Box(
+        Modifier
+            .size(u * 76f)
+            .clip(CircleShape)
+            .clickable { if (kept) onRemove(track) else onSave(track) },
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = kept,
+            transitionSpec = {
+                (fadeIn(tween(180)) + scaleIn(spring(dampingRatio = 0.62f, stiffness = 520f), initialScale = 0.78f))
+                    .togetherWith(fadeOut(tween(110)) + scaleOut(tween(110), targetScale = 0.82f))
+            },
+            contentAlignment = Alignment.Center,
+            label = "search-keep-state",
+        ) { isKept ->
+            Icon(
+                if (isKept) CupertinoIcons.Check else CupertinoIcons.ArrowDownCircle,
+                contentDescription = if (isKept) "Retirer de la bibliothèque" else "Ajouter à la bibliothèque",
+                tint = if (isKept) accent.value else Color.White,
+                modifier = Modifier.size(u * 44f),
+            )
+        }
+    }
+}
+
+/** Slightly larger horizontal carousel of Artist portraits with Hero open/close support. */
+@Composable
+private fun SearchArtistsCarousel(
+    items: List<SearchArtistCardItem>,
+    query: String,
+    accent: State<Color>,
+    onOpenLocal: (Artist, HeroAnchor, HeroAnchor) -> Unit,
+    onOpenRemote: (String, String, HeroAnchor, HeroAnchor) -> Unit,
+) {
+    val u = designUnit()
+    val avatarSize = u * 236f
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = u * 40f),
+        horizontalArrangement = Arrangement.spacedBy(u * 28f),
+        modifier = Modifier.fillMaxWidth().padding(bottom = u * 20f),
+    ) {
+        itemsIndexed(items, key = { _, it -> it.key }, contentType = { _, _ -> "search_artist_card" }) { _, item ->
+            val heroKey = when (item) {
+                is SearchArtistCardItem.Local -> "artist:${item.artist.id}"
+                is SearchArtistCardItem.Remote -> "artist:${item.name}"
+            }
+            val coverAnchor = remember(heroKey) { HeroAnchor() }
+            val titleAnchor = remember(heroKey) { HeroAnchor() }
+            Column(
+                modifier = Modifier
+                    .width(avatarSize)
+                    .pressScale()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        when (item) {
+                            is SearchArtistCardItem.Local -> onOpenLocal(item.artist, coverAnchor, titleAnchor)
+                            is SearchArtistCardItem.Remote -> onOpenRemote(item.sourceId, item.name, coverAnchor, titleAnchor)
+                        }
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(avatarSize)
+                        .heroAnchor(heroKey, coverAnchor),
+                ) {
+                    InitialCover(name = item.name, sizeDp = avatarSize, initialSize = designSp(68f))
+                }
+                Spacer(Modifier.height(u * 16f))
+                SearchCardTitle(
+                    title = item.name,
+                    query = query,
+                    accent = accent,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
+                )
+                Text(
+                    text = item.subtitle,
+                    color = Color(0xFF9A9AA6),
+                    fontFamily = AuraFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = designSp(28f),
+                    lineHeight = designSp(36f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** Slightly larger horizontal carousel of Albums or Singles & EPs with Hero open/close and long-press menu. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SearchReleasesCarousel(
+    items: List<SearchReleaseCardItem>,
+    query: String,
+    accent: State<Color>,
+    onOpenLocal: (Album, HeroAnchor, HeroAnchor) -> Unit,
+    onLongClickLocal: (Album) -> Unit,
+    onOpenRemote: (YtmAlbumRef, Uri?, HeroAnchor, HeroAnchor) -> Unit,
+    onLongClickRemote: (YtmAlbumRef) -> Unit,
+) {
+    val u = designUnit()
+    val cardWidth = u * 356f
+    val coverShape = remember(u) { RoundedCornerShape(u * 24f) }
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = u * 40f),
+        horizontalArrangement = Arrangement.spacedBy(u * 26f),
+        modifier = Modifier.fillMaxWidth().padding(bottom = u * 20f),
+    ) {
+        itemsIndexed(items, key = { _, it -> it.key }, contentType = { _, _ -> "search_release_card" }) { _, item ->
+            val heroKey = when (item) {
+                is SearchReleaseCardItem.Local -> "album:${item.album.id}"
+                is SearchReleaseCardItem.Remote -> "album:${item.album.id}"
+            }
+            val coverAnchor = remember(heroKey) { HeroAnchor() }
+            val titleAnchor = remember(heroKey) { HeroAnchor() }
+            Column(
+                modifier = Modifier
+                    .width(cardWidth)
+                    .pressScale()
+                    .combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {
+                            when (item) {
+                                is SearchReleaseCardItem.Local -> onOpenLocal(item.album, coverAnchor, titleAnchor)
+                                is SearchReleaseCardItem.Remote -> onOpenRemote(item.album, item.coverUri, coverAnchor, titleAnchor)
+                            }
+                        },
+                        onLongClick = {
+                            when (item) {
+                                is SearchReleaseCardItem.Local -> onLongClickLocal(item.album)
+                                is SearchReleaseCardItem.Remote -> onLongClickRemote(item.album)
+                            }
+                        },
+                    ),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .heroAnchor(heroKey, coverAnchor)
+                        .clip(coverShape)
+                        .background(Color.White.copy(alpha = 0.08f)),
+                ) {
+                    AlbumArt(
+                        uri = item.coverUri,
+                        contentDescription = item.title,
+                        shape = coverShape,
+                        modifier = Modifier.fillMaxSize(),
+                        targetSizeDp = cardWidth,
+                        cacheKey = item.cacheKey,
+                    )
+                }
+                Spacer(Modifier.height(u * 14f))
+                SearchCardTitle(
+                    title = item.title,
+                    query = query,
+                    accent = accent,
+                    modifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
+                )
+                val sub = if (item is SearchReleaseCardItem.Remote && item.artist.isNotBlank()) {
+                    item.artist
+                } else if (item is SearchReleaseCardItem.Remote) {
+                    "En ligne"
+                } else {
+                    item.artist
+                }
+                if (sub.isNotBlank()) {
+                    Text(
+                        text = sub,
+                        color = Color(0xFF9A9AA6),
+                        fontFamily = AuraFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = designSp(30f),
+                        lineHeight = designSp(38f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchCardTitle(
+    title: String,
+    query: String,
+    accent: State<Color>,
+    modifier: Modifier = Modifier,
+    textAlign: TextAlign = TextAlign.Start,
+) {
+    val q = query.trim()
+    val hasMatch = q.isNotEmpty() && title.contains(q, ignoreCase = true)
+    val matchColor = if (hasMatch) accent.value else Color.Unspecified
+    val highlighted = remember(title, q, matchColor) { highlight(title, q, matchColor) }
+    Text(
+        text = highlighted,
+        color = Color.White,
+        fontFamily = AuraFontFamily,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = designSp(36f),
+        lineHeight = designSp(44f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = textAlign,
+        modifier = modifier,
+    )
+}
+
 /** Which source a streamed result came from, read from the id (`jiosaavn:…`, `ytm:…`, an added source's own prefix). */
 private fun sourceLabelOf(track: Track, sources: List<SearchSource>): String {
     val prefix = track.id.substringBefore(':', "")
@@ -884,24 +1268,36 @@ private fun sourceLabelOf(track: Track, sources: List<SearchSource>): String {
 @Composable
 private fun ClearRecentsText(onClick: () -> Unit) {
     Text(
-        "Effacer", color = rememberPlayerAccent(), fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
-        fontSize = designSp(32f), lineHeight = designSp(40f),
-        modifier = Modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() }, indication = null,
-            onClick = onClick,
-        ),
+        text = "Effacer",
+        color = rememberPlayerAccent(),
+        fontFamily = AuraFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = designSp(38f),
+        lineHeight = designSp(46f),
+        modifier = Modifier
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(vertical = 4.dp, horizontal = 4.dp),
     )
 }
 
-/** One result: a cover, the name with the letters typed in the accent, and what it is. */
+/**
+ * One search or recent list row, spaced identically to [com.ikko.aura.ui.screens.library.LibraryListRow]:
+ * height `138u`, cover `116u`, horizontal gap `28u`, and a hairline starting under the text.
+ */
 @Composable
 private fun SearchRow(
     title: String,
     subtitle: String,
     query: String,
-    accent: androidx.compose.runtime.State<Color>,
+    accent: State<Color>,
     cover: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    coverModifier: Modifier = Modifier,
+    titleModifier: Modifier = Modifier,
     isCurrent: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
@@ -909,33 +1305,58 @@ private fun SearchRow(
 ) {
     val u = designUnit()
     val interaction = remember { MutableInteractionSource() }
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(u * 124f)
+            .padding(horizontal = u * 40f)
+            .height(u * 138f)
             .pressScale(
                 pressedScale = 0.965f,
-                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
-                highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
+                highlightAlpha = LIST_ROW_PRESS_ALPHA,
+                highlightRadius = LIST_ROW_PRESS_RADIUS,
+                highlightOutset = 8.dp,
                 highlightInsetY = 2.dp,
             )
             .then(
                 if (onLongClick == null) Modifier.clickable(interactionSource = interaction, indication = null, onClick = onClick)
                 else Modifier.combinedClickableCompat(interaction, onClick, onLongClick),
-            )
-            .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(u * 26f),
+            ),
     ) {
-        Box(Modifier.size(u * 108f)) { cover() }
-        Column(Modifier.weight(1f)) {
-            SearchRowTitle(title = title, query = query, accent = accent, isCurrent = isCurrent)
-            Text(
-                text = subtitle, color = Color(0xFF8B8B95), fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold,
-                fontSize = designSp(32f), lineHeight = designSp(40f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(u * 28f),
+        ) {
+            Box(coverModifier.size(u * 116f)) { cover() }
+            Column(Modifier.weight(1f)) {
+                SearchRowTitle(
+                    title = title,
+                    query = query,
+                    accent = accent,
+                    isCurrent = isCurrent,
+                    modifier = titleModifier,
+                )
+                Text(
+                    text = subtitle,
+                    color = Color(0xFF9A9AA6),
+                    fontFamily = AuraFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = designSp(32f),
+                    lineHeight = designSp(40f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            trailing?.invoke()
         }
-        trailing?.invoke()
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(start = u * (116f + 28f))
+                .fillMaxWidth()
+                .height(u * 1.5f)
+                .background(Color.White.copy(alpha = 0.14f)),
+        )
     }
 }
 
@@ -943,7 +1364,8 @@ private fun SearchRow(
 private fun SearchRowTitle(
     title: String,
     query: String,
-    accent: androidx.compose.runtime.State<Color>,
+    accent: State<Color>,
+    modifier: Modifier = Modifier,
     isCurrent: Boolean = false,
 ) {
     val q = query.trim()
@@ -959,10 +1381,11 @@ private fun SearchRowTitle(
         lineHeight = designSp(48f),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
     )
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 private fun Modifier.combinedClickableCompat(
     interactionSource: MutableInteractionSource,
     onClick: () -> Unit,
@@ -986,24 +1409,24 @@ private fun highlight(text: String, query: String, accent: Color) = buildAnnotat
     }
 }
 
-/** A result's cover, in the shape of every cover of the app's lists (the library's rows): the same corners, albums and songs alike. */
+/** A result's cover, in the exact size and shape of LibraryListRow (`116u`). */
 @Composable
 private fun RowCover(
-    uri: android.net.Uri?,
+    uri: Uri?,
     cacheKey: String,
     isCurrent: Boolean = false,
     isPlaying: Boolean = false,
     accent: Color = Color.White,
 ) {
     val u = designUnit()
-    val shape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
+    val shape = AuraShapes.AlbumCover
     Box(Modifier.fillMaxSize().clip(shape)) {
         AlbumArt(
             uri = uri,
             contentDescription = null,
             shape = shape,
             modifier = Modifier.fillMaxSize(),
-            targetSizeDp = u * 108f,
+            targetSizeDp = u * 116f,
             cacheKey = cacheKey,
         )
         if (isCurrent) {
@@ -1019,24 +1442,31 @@ private fun RowCover(
 }
 
 @Composable
-private fun InitialCover(name: String) {
+private fun InitialCover(
+    name: String,
+    sizeDp: Dp,
+    initialSize: androidx.compose.ui.unit.TextUnit = designSp(44f),
+) {
     Box(Modifier.fillMaxSize().clip(CircleShape).background(Color(0xFF1F1F27)), contentAlignment = Alignment.Center) {
         Text(
-            name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
-            color = Color(0xFFC4C4CD), fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold,
-            fontSize = designSp(44f),
+            text = name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
+            color = Color(0xFFC4C4CD),
+            fontFamily = AuraFontFamily,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = initialSize,
         )
-        com.ikko.aura.data.rememberArtistImage(name)?.let { photo ->
-            com.ikko.aura.ui.components.AlbumArt(
-                uri = photo, contentDescription = name, shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-                modifier = Modifier.fillMaxSize(), targetSizeDp = 64.dp, cacheKey = photo.toString(),
+        rememberArtistImage(name)?.let { photo ->
+            AlbumArt(
+                uri = photo,
+                contentDescription = name,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxSize(),
+                targetSizeDp = sizeDp,
+                cacheKey = photo.toString(),
             )
         }
     }
 }
-
-
-
 
 /**
  * The search field: Home's bar carried over, the same glass (the buttons' lens, rim and light), its 16 dp corners, its height and its
@@ -1051,23 +1481,22 @@ private fun SearchField(
     timeline: SearchTimeline,
     placeholder: String,
     focusRequester: FocusRequester,
-    accent: androidx.compose.runtime.State<Color>,
+    accent: State<Color>,
     /** What the glass reads: the search's own ground and results, recorded under the bar. */
-    backdrop: com.ikko.aura.ui.components.backdrop.Backdrop,
+    backdrop: Backdrop,
     /** Shared jelly state from CommonHeader so the tap rebound never snaps when SearchField takes over. */
-    jelly: com.ikko.aura.ui.components.WispJelly? = null,
+    jelly: WispJelly? = null,
 ) {
     val u = designUnit()
     val closing = timeline.closing
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(u * com.ikko.aura.ui.components.PageHeader.BAR_HEIGHT)
+            .height(u * PageHeader.BAR_HEIGHT)
             .wispGlass(RoundedCornerShape(16.dp), jelly = jelly, backdrop = backdrop)
-            .padding(start = u * com.ikko.aura.ui.components.PageHeader.BAR_CONTENT_START, end = u * 8f),
+            .padding(start = u * PageHeader.BAR_CONTENT_START, end = u * 8f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Where Home's mascot is, the same size.
         Box(Modifier.size(u * 60f), contentAlignment = Alignment.Center) {
             Icon(CupertinoIcons.Search, null, tint = Color.White, modifier = Modifier.size(u * 48f))
         }
@@ -1076,13 +1505,10 @@ private fun SearchField(
             Modifier
                 .weight(1f)
                 .graphicsLayer {
-                    // Fade all field text (placeholder or typed query) out completely before SearchOverlay turns translucent,
-                    // so it never overlaps CommonHeader's phrase underneath during close.
                     alpha = if (closing) 1f - timeline.t(0f, 110f) else 1f
                 },
             contentAlignment = Alignment.CenterStart,
         ) {
-            // Home's phrase: its face, its size.
             val style = TextStyle(
                 fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold,
                 fontSize = designSp(40f), lineHeight = designSp(48f), letterSpacing = designSp(40f * -0.02f), color = Color.White,
@@ -1094,7 +1520,6 @@ private fun SearchField(
                     transitionSpec = { fadeIn(tween(180, delayMillis = 100)) togetherWith fadeOut(tween(90)) },
                     label = "search-placeholder",
                     modifier = Modifier.graphicsLayer {
-                        // Enter only after SearchOverlay covers CommonHeader so the two texts never overlap on open either.
                         alpha = if (closing) 1f else timeline.t(110f, 180f)
                     },
                 ) { text -> Text(text, style = hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
@@ -1107,7 +1532,6 @@ private fun SearchField(
                 accent = accent,
             )
         }
-        // The clear cross comes in 200 ms (after 60) with the first letter, where Home has the profile's orb.
         val clearAlpha = remember { Animatable(0f) }
         LaunchedEffect(query.isNotEmpty()) {
             if (query.isNotEmpty()) {
@@ -1130,22 +1554,21 @@ private fun SearchField(
     }
 }
 
-/** Local / En ligne / Tout: the app's segmented switch (see [com.ikko.aura.ui.components.GlassSegmentedSwitch]), at the search bar's height. */
+/** Local / En ligne / Tout: the app's segmented switch (see [GlassSegmentedSwitch]), at the search bar's height. */
 @Composable
 private fun ScopeSwitch(
     scope: SearchScope,
     onScope: (SearchScope) -> Unit,
-    /** What its glass reads: the app's ground under the search, recorded on its own. */
-    backdrop: com.ikko.aura.ui.components.backdrop.Backdrop,
+    backdrop: Backdrop,
     modifier: Modifier = Modifier,
 ) {
     val u = designUnit()
     val options = SCOPE_OPTIONS
-    com.ikko.aura.ui.components.GlassSegmentedSwitch(
+    GlassSegmentedSwitch(
         labels = remember(options) { options.map { it.second } },
         selected = options.indexOfFirst { it.first == scope }.coerceAtLeast(0),
         onSelect = { onScope(options[it].first) },
-        height = u * com.ikko.aura.ui.components.PageHeader.BAR_HEIGHT,
+        height = u * PageHeader.BAR_HEIGHT,
         modifier = modifier,
         backdrop = backdrop,
     )
@@ -1157,7 +1580,7 @@ private fun SearchCursorTextField(
     onQuery: (String) -> Unit,
     focusRequester: FocusRequester,
     style: TextStyle,
-    accent: androidx.compose.runtime.State<Color>,
+    accent: State<Color>,
 ) {
     BasicTextField(
         value = query,
@@ -1169,18 +1592,6 @@ private fun SearchCursorTextField(
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
     )
 }
-
-
-private fun androidx.compose.ui.graphics.GraphicsLayerScope.rise(
-    t: (Float, Float, androidx.compose.animation.core.Easing) -> Float,
-    index: Int,
-    unitPx: Float,
-) {
-    val p = t(180f + index * 45f, 320f, EaseOut)
-    alpha = p
-    translationY = 16f * unitPx * (1f - p)
-}
-
 
 /**
  * An item that comes in once the search is open: it rises 20 px and appears in 360 ms (decelerating), [index] steps of
@@ -1199,35 +1610,29 @@ private fun Modifier.settle(timeline: SearchTimeline, index: Int): Modifier = th
     }
 }
 
-/** Search results appear immediately without artificial stagger delay. */
-@Composable
-private fun Modifier.resultRise(
-    @Suppress("UNUSED_PARAMETER") index: Int,
-    @Suppress("UNUSED_PARAMETER") epoch: Int,
-    @Suppress("UNUSED_PARAMETER") epochAt: Long,
-    @Suppress("UNUSED_PARAMETER") baseDelay: Int,
-): Modifier = this
-
 @Composable
 private fun GroupLabel(text: String, modifier: Modifier = Modifier) {
+    val u = designUnit()
     Text(
         text = text,
-        color = Color(0xFF7F7F89),
+        color = Color.White,
         fontFamily = AuraFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = designSp(32f),
-        lineHeight = designSp(40f),
-        modifier = modifier.padding(horizontal = 8.dp, vertical = 8.dp).padding(top = 8.dp),
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = designSp(44f),
+        lineHeight = designSp(52f),
+        letterSpacing = designSp(44f * -0.02f),
+        modifier = modifier.padding(horizontal = u * 40f).padding(top = u * 24f, bottom = u * 18f),
     )
 }
 
 @Composable
 private fun YtmNote(text: String) {
+    val u = designUnit()
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
         color = AuraColors.TextSecondary,
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+        modifier = Modifier.padding(horizontal = u * 40f, vertical = u * 16f),
     )
 }
 

@@ -53,11 +53,12 @@ data class SearchUiState(
     val query: String = "",
     val tracks: List<Track> = emptyList(),
     val albums: List<Album> = emptyList(),
+    val singles: List<Album> = emptyList(),
     val artists: List<Artist> = emptyList(),
     val filter: SearchFilter = SearchFilter.ALL,
 ) {
     val isEmpty: Boolean get() = query.isBlank()
-    val hasResults: Boolean get() = tracks.isNotEmpty() || albums.isNotEmpty() || artists.isNotEmpty()
+    val hasResults: Boolean get() = tracks.isNotEmpty() || albums.isNotEmpty() || singles.isNotEmpty() || artists.isNotEmpty()
 }
 
 /** What the YouTube Music section of the search shows. Nothing at all unless the source is on. */
@@ -89,9 +90,10 @@ data class RemoteSection(
     val error: Boolean = false,
     val songs: List<Track> = emptyList(),
     val albums: List<YtmAlbumRef> = emptyList(),
+    val singles: List<YtmAlbumRef> = emptyList(),
     val artists: List<String> = emptyList(),
 ) {
-    val hasContent: Boolean get() = loading || error || songs.isNotEmpty() || albums.isNotEmpty() || artists.isNotEmpty()
+    val hasContent: Boolean get() = loading || error || songs.isNotEmpty() || albums.isNotEmpty() || singles.isNotEmpty() || artists.isNotEmpty()
 }
 
 @OptIn(FlowPreview::class)
@@ -249,9 +251,13 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    val ytmState: StateFlow<YtmSearchState> = combine(ytmSearch, ytmLibrary.observeKeptIds()) { state, kept ->
+    val savedTrackIds: StateFlow<Set<String>> = ytmLibrary.observeKeptIds()
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    val ytmState: StateFlow<YtmSearchState> = combine(ytmSearch, savedTrackIds) { state, kept ->
         state.copy(saved = kept)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), YtmSearchState())
+    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), YtmSearchState())
 
     /** The next page of the same search, added under the results already there. */
     fun loadMoreYtm() {
@@ -263,9 +269,11 @@ class SearchViewModel @Inject constructor(
             val more = runCatchingCancellable { withContext(Dispatchers.IO) { ytmClient.searchMore(q, page) } }
             if (q != searchedQuery) return@launch // The query moved on while this was on its way.
             nextPage = more.getOrNull()?.next ?: if (more.isFailure) page else null
+            val existingIds = ytmSearch.value.results.mapTo(HashSet()) { it.id }
+            val added = withContext(Dispatchers.Default) {
+                more.getOrNull()?.songs.orEmpty().map(YtmLibrary::trackOf).filter { it.id !in existingIds }
+            }
             ytmSearch.update { state ->
-                val known = state.results.mapTo(HashSet()) { it.id }
-                val added = more.getOrNull()?.songs.orEmpty().map(YtmLibrary::trackOf).filter { it.id !in known }
                 state.copy(
                     loadingMore = false,
                     error = more.isFailure,
@@ -296,7 +304,7 @@ class SearchViewModel @Inject constructor(
         } else {
             val limits = com.ikko.aura.catalog.LocalSearch.Limits(
                 tracks = if (f == SearchFilter.ALL || f == SearchFilter.TRACKS) 30 else 0,
-                albums = if (f == SearchFilter.ALL || f == SearchFilter.ALBUMS) 15 else 0,
+                albums = if (f == SearchFilter.ALL || f == SearchFilter.ALBUMS) 20 else 0,
                 artists = if (f == SearchFilter.ALL || f == SearchFilter.ARTISTS) 15 else 0,
             )
             // The FTS index first: word prefixes, case and accents aside. A part of a word ("eatles") is not in it, so
@@ -306,15 +314,17 @@ class SearchViewModel @Inject constructor(
                 ?.takeUnless { it.isEmpty }
             val found = indexed ?: com.ikko.aura.catalog.LocalSearch.scan(q, tracks, albums, artists, limits)
 
+            val (localSingles, localFullAlbums) = found.albums.partition { isLocalSingleOrEp(it) }
             SearchUiState(
                 query = q,
                 tracks = found.tracks,
-                albums = found.albums,
+                albums = localFullAlbums,
+                singles = localSingles,
                 artists = found.artists,
                 filter = f
             )
         }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState())
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState())
 
     val unifiedRemoteState: StateFlow<RemoteSection> = combine(ytmSearch, jioSaavnSearch, remoteSearch) { ytm, jiosaavn, remote ->
         val allSongs = ytm.results + (jiosaavn?.songs ?: emptyList()) + remote.flatMap { it.songs }
@@ -324,7 +334,8 @@ class SearchViewModel @Inject constructor(
             .sortedByDescending { it.bitrateKbps }
 
         val allAlbums = ytm.albums + (jiosaavn?.albums ?: emptyList()) + remote.flatMap { it.albums }
-        val bestAlbums = allAlbums.distinctBy { it.title.lowercase().trim() + "|" + it.artist.lowercase().trim() }
+        val distinctAlbums = allAlbums.distinctBy { it.title.lowercase().trim() + "|" + it.artist.lowercase().trim() }
+        val (remoteSingles, remoteFullAlbums) = distinctAlbums.partition { isRemoteSingleOrEp(it) }
 
         val allArtists = ytm.artists.map { it.name } + (jiosaavn?.artists ?: emptyList()) + remote.flatMap { it.artists }
         val bestArtists = allArtists.distinctBy { it.lowercase().trim() }
@@ -343,10 +354,11 @@ class SearchViewModel @Inject constructor(
                 states.isNotEmpty() && states.all { it }
             },
             songs = bestSongs,
-            albums = bestAlbums,
+            albums = remoteFullAlbums,
+            singles = remoteSingles,
             artists = bestArtists
         )
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RemoteSection("unified", "Meilleurs Résultats"))
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RemoteSection("unified", "Meilleurs Résultats"))
 
     val unifiedHasMore = ytmSearch.map { it.hasMore }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     val unifiedLoadingMore = ytmSearch.map { it.loadingMore }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -405,5 +417,12 @@ class SearchViewModel @Inject constructor(
         const val FILTER_DEBOUNCE_MS = 120L
         const val YTM_DEBOUNCE_MS = 300L
         const val YTM_SOURCE_ID = "ytm"
+        val SMALL_RELEASE_TITLE = Regex("(?i)[\\s(\\[–—-]\\s*(single|ep)\\s*[)\\]]?$")
+
+        fun isLocalSingleOrEp(album: Album): Boolean =
+            SMALL_RELEASE_TITLE.containsMatchIn(album.title) || album.trackCount in 1..3
+
+        fun isRemoteSingleOrEp(album: YtmAlbumRef): Boolean =
+            album.isSingleOrEp || SMALL_RELEASE_TITLE.containsMatchIn(album.title)
     }
 }

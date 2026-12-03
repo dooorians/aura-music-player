@@ -51,7 +51,13 @@ data class YtmSong(
 )
 
 /** An album as a search lists it: [id] is the YouTube Music playlist behind it. */
-data class YtmAlbumRef(val id: String, val title: String, val artist: String, val thumbnailUrl: String?)
+data class YtmAlbumRef(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val thumbnailUrl: String?,
+    val isSingleOrEp: Boolean = false,
+)
 
 data class YtmArtistRef(val name: String, val thumbnailUrl: String?)
 
@@ -150,7 +156,24 @@ class YtmClient @Inject constructor(
         extractor.fetchPage()
         return albumMemo.put(query.lowercase(), extractor.initialPage.items.filterIsInstance<PlaylistInfoItem>().mapNotNull { item ->
             val id = PLAYLIST_ID.find(item.url)?.groupValues?.get(1) ?: return@mapNotNull null
-            YtmAlbumRef(id, item.name.removePrefix("Album – ").removePrefix("Album - "), item.uploaderName.orEmpty(), YtmImages.sized(item.thumbnails.maxByOrNull { it.width }?.url))
+            val rawName = item.name.orEmpty()
+            val isSmall = rawName.startsWith("Single – ", ignoreCase = true) ||
+                rawName.startsWith("Single - ", ignoreCase = true) ||
+                rawName.startsWith("EP – ", ignoreCase = true) ||
+                rawName.startsWith("EP - ", ignoreCase = true) ||
+                com.ikko.aura.viewmodel.ReleaseKindViewModel.fromTitle(rawName) != null ||
+                item.streamCount in 1L..3L
+            val cleanTitle = rawName
+                .removePrefix("Album – ").removePrefix("Album - ")
+                .removePrefix("Single – ").removePrefix("Single - ")
+                .removePrefix("EP – ").removePrefix("EP - ")
+            YtmAlbumRef(
+                id = id,
+                title = cleanTitle,
+                artist = item.uploaderName.orEmpty(),
+                thumbnailUrl = YtmImages.sized(item.thumbnails.maxByOrNull { it.width }?.url),
+                isSingleOrEp = isSmall,
+            )
         })
     }
 
