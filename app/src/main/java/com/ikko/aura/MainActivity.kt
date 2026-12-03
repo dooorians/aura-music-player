@@ -38,6 +38,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // The glass of the first page opened: an album's bar of buttons has half a dozen panes (see RuntimeShaderPool).
+        preloadScope.launch {
+            com.ikko.aura.startup.FirstFrame.await()
+            kotlinx.coroutines.delay(600)
+            com.ikko.aura.ui.components.backdrop.RuntimeShaderPool.prepare(com.ikko.aura.ui.components.WispGlassShader, 8)
+        }
         // The menus' shaders and blurs, compiled before the first menu opens (see GlassMenuWarmup).
         preloadScope.launch {
             com.ikko.aura.startup.FirstFrame.await()

@@ -330,6 +330,14 @@ fun PagedContainer(
         }
     }
 
+    // Back from an album or an artist, only the page in sight is built with the trip; the one beside it once that is over, or as soon as a
+    // finger goes for it.
+    val firstShown = remember { state.p.roundToInt() }
+    val returned by rememberBuiltAfterReturn(afterMs = 80)
+    val allBuilt by remember { androidx.compose.runtime.derivedStateOf { returned || state.inTransit || state.p.roundToInt() != firstShown } }
+    // Once built a page stays, whatever the pages do next.
+    val everBuilt = remember { booleanArrayOf(false) }
+    if (allBuilt) everBuilt[0] = true
     androidx.compose.runtime.CompositionLocalProvider(LocalPageMotion provides state) {
         Box(
             modifier = modifier
@@ -352,7 +360,7 @@ fun PagedContainer(
                             translationX = (index - state.p) * state.widthPx
                             clip = true
                         },
-                ) { content() }
+                ) { if (everBuilt[0] || index == firstShown) content() }
             }
         }
     }

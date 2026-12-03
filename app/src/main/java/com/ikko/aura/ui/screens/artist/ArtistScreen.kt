@@ -340,6 +340,8 @@ fun ArtistPageContent(
             val year = release?.year?.takeIf { it > 0 } ?: track.year.takeIf { it > 0 }
             return albumName + kind + (year?.let { " · $it" } ?: "")
         }
+        // The header on the first frame, the sections on the next ones, before any of them shows.
+        val rowsBuilt by com.ikko.aura.ui.components.rememberRowsBuilt()
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -348,6 +350,8 @@ fun ArtistPageContent(
             contentPadding = PaddingValues(top = statusBarTop, bottom = LocalPlayerPillHeight.current + 12.dp),
             flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
         ) {
+            // Read here only, so that each step builds its row and nothing else of the page is gone over again.
+            val afterRanking = rowsBuilt > (if (hasRanking) ranking.size else if (showRankingSkeleton) 5 else 0)
             item(key = "artist_header", contentType = "artist_header") {
                 Column(modifier = Modifier.heroRipple(pageKey = rippleKey).padding(horizontal = 16.dp, vertical = 20.dp)) {
                     // As the album pages: the picture on the left, the name and the counts beside it, then one row of actions.
@@ -470,7 +474,7 @@ fun ArtistPageContent(
             }
 
             // While the page loads: the same section as grey shapes, in the places the real one will take.
-            if (showRankingSkeleton) {
+            if (showRankingSkeleton && rowsBuilt > 0) {
                 item(key = "artist_ranking_title_loading", contentType = "section_title") {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -485,7 +489,7 @@ fun ArtistPageContent(
                         Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = AuraColors.TextSecondary, modifier = Modifier.size(22.dp))
                     }
                 }
-                items(5, key = { "ranking_skeleton_$it" }, contentType = { "track_skeleton" }) { index ->
+                items(minOf(5, rowsBuilt), key = { "ranking_skeleton_$it" }, contentType = { "track_skeleton" }) { index ->
                     // The row of the library's songs, as shapes: its cover and its two lines.
                     val u = com.ikko.aura.ui.components.designUnit()
                     Row(
@@ -509,7 +513,7 @@ fun ArtistPageContent(
                 item(key = "artist_ranking_gap_loading", contentType = "gap") { Spacer(Modifier.height(16.dp)) }
             }
 
-            if (hasRanking) {
+            if (hasRanking && rowsBuilt > 0) {
                 item(key = "artist_ranking_title", contentType = "section_title") {
                     val tripKey = com.ikko.aura.navigation.settingsTripKey("ranking/${uiState.name}")
                     val titleAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
@@ -541,7 +545,7 @@ fun ArtistPageContent(
                         Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = AuraColors.TextSecondary, modifier = Modifier.size(22.dp))
                     }
                 }
-                itemsIndexed(ranking, key = { _, it -> "ranking_${it.id}" }, contentType = { _, _ -> "track" }) { index, track ->
+                itemsIndexed(if (rowsBuilt < ranking.size) ranking.subList(0, rowsBuilt) else ranking, key = { _, it -> "ranking_${it.id}" }, contentType = { _, _ -> "track" }) { index, track ->
                     Box(Modifier.then(sideIn).heroRipple(pageKey = rippleKey).heroRise(index, rows = true).arriving(index, loadedAt, beganLoading).then(if (rankingLate) Modifier.softArrival(index) else Modifier).padding(horizontal = 16.dp)) {
                     val isPlayingTrack by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingProvider().first == track.id } }
                     val isPlayingAudio by remember(track.id) {
@@ -577,7 +581,7 @@ fun ArtistPageContent(
                 item(key = "artist_ranking_gap", contentType = "gap") { Spacer(Modifier.height(16.dp)) }
             }
 
-            if (uiState.albums.isNotEmpty() || loading) {
+            if (afterRanking && (uiState.albums.isNotEmpty() || loading)) {
                 item(key = "artist_albums_title", contentType = "section_title") {
                     ReleasesTitle("Albums", "albums", uiState.albums, 3, !(hasRanking || showRankingSkeleton))
                 }
@@ -637,7 +641,7 @@ fun ArtistPageContent(
                 item(key = "artist_albums_gap", contentType = "gap") { Spacer(Modifier.height(16.dp)) }
             }
 
-            if (uiState.singles.isNotEmpty() && !loading) {
+            if (afterRanking && uiState.singles.isNotEmpty() && !loading) {
                 item(key = "artist_singles_title", contentType = "section_title") {
                     ReleasesTitle("Singles & EP", "singles", uiState.singles, 5, !(hasRanking || showRankingSkeleton) && !hasAlbumsSection)
                 }
@@ -669,7 +673,7 @@ fun ArtistPageContent(
             }
 
             // « Apparaît sur »: other artists' albums the artist is credited on, and soundtracks; under each, its own artist.
-            if (hasAppearsSection) {
+            if (afterRanking && hasAppearsSection) {
                 item(key = "artist_appears_title", contentType = "section_title") {
                     Box(if (appearsLate) Modifier.softArrival(0) else Modifier) {
                         ReleasesTitle("Apparaît sur", "appears", uiState.appearsOn, 5, !(hasRanking || showRankingSkeleton) && !hasAlbumsSection && !hasSinglesSection)
@@ -704,7 +708,7 @@ fun ArtistPageContent(
             }
 
             // Artists close to this one (an artist of a source only: a page of the library has nothing here).
-            if (!loading && similar.isNotEmpty()) {
+            if (afterRanking && !loading && similar.isNotEmpty()) {
                 item(key = "artist_similar_title", contentType = "section_title") {
                     val tripKey = com.ikko.aura.navigation.settingsTripKey("similar/${uiState.name}")
                     val titleAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }

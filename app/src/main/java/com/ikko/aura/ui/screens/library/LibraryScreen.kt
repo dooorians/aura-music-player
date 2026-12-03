@@ -511,6 +511,10 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .onGloballyPositioned { containerOrigin[0] = it.positionInRoot() },
         ) {
+            // Back from an album to the page that is over it, the menu (out of sight) is built once that trip is over, and not with it.
+            val menuReturned by com.ikko.aura.ui.components.rememberBuiltAfterReturn(afterMs = 200)
+            val menuBuilt = remember { booleanArrayOf(false) }
+            if (menuReturned || page == null || closing) menuBuilt[0] = true
             // The menu stays composed under the page (taken out it would have to be rebuilt as the page leaves, one frame
             // late). Material's shared axis: it goes 30 dp to the left as the page comes in, and fades back - not all the way:
             // it stays in sight under the page.
@@ -531,7 +535,8 @@ fun LibraryScreen(
                             if (!(page != null && clip.value >= 0.999f && !libraryTripRunning(hero))) drawContent()
                         },
                 ) {
-                    if (scanning) {
+                    if (!menuBuilt[0]) Unit
+                    else if (scanning) {
                         ScanningState()
                     } else {
                         if (LIBRARY_STYLE == LibraryStyle.FOLDERS) {
@@ -1697,12 +1702,17 @@ private fun ArtistList(
                             Modifier.size(u * 112f).heroAnchor(heroKey, coverAnchor).clip(CircleShape).background(Color(0xFF1F1F27)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(
+                            val photo = com.ikko.aura.data.rememberArtistImage(artist.name)
+                            // The letter stands in for the photo, and is under it: with the photo in memory it is never seen, and not built.
+                            val photoReady = remember(photo) {
+                                photo != null && com.ikko.aura.ui.components.AlbumArtCache.peek(photo.toString(), photoSizePx) != null
+                            }
+                            if (!photoReady) Text(
                                 artist.name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
                                 color = Color(0xFFC4C4CD), fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
                                 fontWeight = FontWeight.ExtraBold, fontSize = com.ikko.aura.ui.components.designSp(44f),
                             )
-                            com.ikko.aura.data.rememberArtistImage(artist.name)?.let { photo ->
+                            photo?.let { photo ->
                                 com.ikko.aura.ui.components.AlbumArt(
                                     uri = photo, contentDescription = artist.name, shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
                                     modifier = Modifier.fillMaxSize(), targetSizeDp = u * 112f, cacheKey = photo.toString(),

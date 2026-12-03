@@ -346,6 +346,8 @@ fun AlbumPageContent(
                     .suppressEdgeBackRipple(),
             ) {
                 val groundArrival = com.ikko.aura.ui.components.rememberHeroGround()
+                // The header on the first frame, the rows on the next ones, before any of them shows.
+                val rowsBuilt by com.ikko.aura.ui.components.rememberRowsBuilt()
                 AlbumGround(ground = theme.solid, listState = listState, arrival = groundArrival)
                 run {
 
@@ -454,7 +456,7 @@ fun AlbumPageContent(
                             },
                         )
                     }
-                    if (uiState.loading) items(SKELETON_ROWS, key = { "skeleton_$it" }, contentType = { "skeleton" }) { index ->
+                    if (uiState.loading) items(minOf(SKELETON_ROWS, rowsBuilt), key = { "skeleton_$it" }, contentType = { "skeleton" }) { index ->
                         // The rows' own measures (a row is 140 design units tall, the number and the time at its two ends).
                         val u = com.ikko.aura.ui.components.designUnit()
                         Row(
@@ -468,7 +470,10 @@ fun AlbumPageContent(
                             com.ikko.aura.ui.components.SkeletonBar(Modifier.width(u * 90f).height(u * 26f))
                         }
                     }
-                    itemsIndexed(uiState.tracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
+                    itemsIndexed(
+                        if (rowsBuilt < uiState.tracks.size) uiState.tracks.subList(0, rowsBuilt) else uiState.tracks,
+                        key = { _, track -> track.id }, contentType = { _, _ -> "track" },
+                    ) { index, track ->
                         Box(Modifier.heroRipple(pageKey = "album:").heroRise(index, rows = true).arrivesAfterLoading(index, loadedAt, beganLoading)) {
                         val isCurrent by remember(track.id) { derivedStateOf { nowPlayingProvider().first == track.id } }
                         val isPlaying by remember(track.id) {

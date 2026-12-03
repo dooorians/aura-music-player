@@ -498,7 +498,7 @@ float nativeCasdfHighlightCoverage(float signedDistance, float2 gradient,
 }
 """
 
-private const val WispGlassShader = """
+internal const val WispGlassShader = """
 uniform shader content;
 uniform float2 nodeOrigin;
 uniform float2 sampleExtent;
