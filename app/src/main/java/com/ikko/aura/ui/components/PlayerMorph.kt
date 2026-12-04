@@ -112,15 +112,15 @@ object PlayerMorph {
     /** Soft underdamped spring from 0 back to 0: tactile elastic dip and clean recovery in ~220 ms. */
     fun landingSpec(): AnimationSpec<Float> = spring(dampingRatio = 0.54f, stiffness = 760f, visibilityThreshold = 0.008f)
 
-    /** Initial velocity (bounce units/s) feeding [openBounceSpec] so the opening bounce peaks smoothly around ~0.85. */
-    const val OPEN_BOUNCE_VELOCITY = 32f
+    /** Initial velocity (bounce units/s) feeding [openBounceSpec] for a single subtle iOS-style overshoot (~0.53 peak). */
+    const val OPEN_BOUNCE_VELOCITY = 22f
 
     /** Fraction of [OPEN_MS] at which the opening bounce begins, carrying the card's upward momentum into cover & buttons. */
-    const val OPEN_BOUNCE_START_FRACTION = 0.78f
+    const val OPEN_BOUNCE_START_FRACTION = 0.72f
 
-    /** Soft underdamped spring from 0 back to 0: tactile elastic overshoot on player open (~360 ms). */
+    /** Natural iOS-style spring (high damping = one gentle cushion, virtually zero wobble). */
     fun openBounceSpec(): AnimationSpec<Float> =
-        spring(dampingRatio = 0.50f, stiffness = 420f, visibilityThreshold = 0.005f)
+        spring(dampingRatio = 0.74f, stiffness = 340f, visibilityThreshold = 0.004f)
 
     private val ZERO_VEC = androidx.compose.animation.core.AnimationVector1D(0f)
     private val OPEN_BOUNCE_KICK = androidx.compose.animation.core.AnimationVector1D(OPEN_BOUNCE_VELOCITY)

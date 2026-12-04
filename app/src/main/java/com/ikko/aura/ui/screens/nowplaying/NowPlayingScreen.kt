@@ -633,7 +633,7 @@ fun NowPlayingScreen(
                         val zeroVec = androidx.compose.animation.core.AnimationVector1D(0f)
                         val kickVec = androidx.compose.animation.core.AnimationVector1D(com.ikko.aura.ui.components.PlayerMorph.OPEN_BOUNCE_VELOCITY)
                         val bounceDurNs = bounceSpec.getDurationNanos(zeroVec, zeroVec, kickVec)
-                        val maxStaggerNs = 45_000_000L
+                        val maxStaggerNs = 30_000_000L
                         if (tapped) {
                             // One continuous frame loop for glass-to-color takeover, card expansion, and elastic
                             // opening bounce on the cover and buttons (zero frame gap, zero recomposition).
@@ -664,9 +664,9 @@ fun NowPlayingScreen(
                                 if (t >= bounceStartNs && t < totalNs) {
                                     val bt = t - bounceStartNs
                                     coverBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 0L, bounceDurNs)
-                                    panelBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 15_000_000L, bounceDurNs)
-                                    barBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 30_000_000L, bounceDurNs)
-                                    transportBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 45_000_000L, bounceDurNs)
+                                    panelBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 10_000_000L, bounceDurNs)
+                                    barBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 20_000_000L, bounceDurNs)
+                                    transportBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 30_000_000L, bounceDurNs)
                                 } else if (t >= totalNs) {
                                     break
                                 }
@@ -698,9 +698,9 @@ fun NowPlayingScreen(
                                     val bt = now - bt0
                                     if (bt >= totalBounceNs) break
                                     coverBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 0L, bounceDurNs)
-                                    panelBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 15_000_000L, bounceDurNs)
-                                    barBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 30_000_000L, bounceDurNs)
-                                    transportBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 45_000_000L, bounceDurNs)
+                                    panelBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 10_000_000L, bounceDurNs)
+                                    barBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 20_000_000L, bounceDurNs)
+                                    transportBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 30_000_000L, bounceDurNs)
                                 }
                             }
                         }
@@ -829,14 +829,14 @@ fun NowPlayingScreen(
                         val f = sheetCard.frame(size.width, size.height)
                         val p = com.ikko.aura.ui.components.PlayerMorph.progress(e.coerceAtMost(sheetCard.restEdge), sheetCard.restEdge)
                         val baseScale = (f.width / size.width.coerceAtLeast(1f)) * (0.86f + 0.14f * p)
-                        scaleX = baseScale * (1f + b * 0.036f)
-                        scaleY = baseScale * (1f + b * 0.036f)
+                        scaleX = baseScale * (1f + b * 0.024f)
+                        scaleY = baseScale * (1f + b * 0.024f)
                         translationY = f.top - (1f - p) * size.height * 0.05f
                         alpha = com.ikko.aura.ui.components.PlayerMorph.coverAlpha(p)
                     } else {
                         // Clamp scaleX >= 1f once full-screen so the elastic rebound never exposes side gaps.
-                        scaleX = (1f + b * 0.036f).coerceAtLeast(1f)
-                        scaleY = 1f + b * 0.036f
+                        scaleX = (1f + b * 0.024f).coerceAtLeast(1f)
+                        scaleY = 1f + b * 0.024f
                     }
                 },
         ) {
@@ -1011,9 +1011,9 @@ fun NowPlayingScreen(
                                         val away = maxOf(queue.progress, lyrics.progress)
                                         val b = panelBounce.floatValue
                                         alpha = (1f - away * 1.6f).coerceIn(0f, 1f)
-                                        translationY = -away * QUEUE_NAMES_RISE.toPx() - b * 9.dp.toPx()
+                                        translationY = -away * QUEUE_NAMES_RISE.toPx() - b * 6.dp.toPx()
                                         if (b != 0f) {
-                                            val s = 1f + b * 0.028f
+                                            val s = 1f + b * 0.018f
                                             scaleX = s
                                             scaleY = s
                                         }
@@ -1153,9 +1153,9 @@ fun NowPlayingScreen(
                             androidx.compose.ui.graphics.CompositingStrategy.Auto
                         }
                         val b = barBounce.floatValue
-                        translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() - b * 10.dp.toPx()
+                        translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() - b * 7.dp.toPx()
                         if (b != 0f) {
-                            val s = 1f + b * 0.024f
+                            val s = 1f + b * 0.015f
                             scaleX = s
                             scaleY = s
                         }
@@ -1201,9 +1201,9 @@ fun NowPlayingScreen(
                     .graphicsLayer {
                         val b = transportBounce.floatValue
                         alpha = heroState.playerUiAlpha() * (1f - fullP.value)
-                        translationY = heroState.playerUiRise() * 12.dp.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() - b * 12.dp.toPx()
+                        translationY = heroState.playerUiRise() * 12.dp.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() - b * 8.dp.toPx()
                         if (b != 0f) {
-                            val s = 1f + b * 0.045f
+                            val s = 1f + b * 0.026f
                             scaleX = s
                             scaleY = s
                         }
