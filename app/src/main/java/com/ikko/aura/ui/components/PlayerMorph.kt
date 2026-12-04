@@ -112,6 +112,34 @@ object PlayerMorph {
     /** Soft underdamped spring from 0 back to 0: tactile elastic dip and clean recovery in ~220 ms. */
     fun landingSpec(): AnimationSpec<Float> = spring(dampingRatio = 0.54f, stiffness = 760f, visibilityThreshold = 0.008f)
 
+    /** Initial velocity (bounce units/s) feeding [openBounceSpec] so the opening bounce peaks smoothly around ~0.85. */
+    const val OPEN_BOUNCE_VELOCITY = 32f
+
+    /** Fraction of [OPEN_MS] at which the opening bounce begins, carrying the card's upward momentum into cover & buttons. */
+    const val OPEN_BOUNCE_START_FRACTION = 0.78f
+
+    /** Soft underdamped spring from 0 back to 0: tactile elastic overshoot on player open (~360 ms). */
+    fun openBounceSpec(): AnimationSpec<Float> =
+        spring(dampingRatio = 0.50f, stiffness = 420f, visibilityThreshold = 0.005f)
+
+    private val ZERO_VEC = androidx.compose.animation.core.AnimationVector1D(0f)
+    private val OPEN_BOUNCE_KICK = androidx.compose.animation.core.AnimationVector1D(OPEN_BOUNCE_VELOCITY)
+
+    /**
+     * Evaluates the opening bounce spring at [elapsedNs] past bounce start, offset by [staggerNs]
+     * so cover → title/actions → progress bar → transport buttons cascade organically.
+     */
+    fun openBounceAt(
+        spec: androidx.compose.animation.core.VectorizedAnimationSpec<androidx.compose.animation.core.AnimationVector1D>,
+        elapsedNs: Long,
+        staggerNs: Long = 0L,
+        durationNs: Long,
+    ): Float {
+        val t = elapsedNs - staggerNs
+        if (t <= 0L || t >= durationNs) return 0f
+        return spec.getValueFromNanos(t, ZERO_VEC, ZERO_VEC, OPEN_BOUNCE_KICK).value
+    }
+
     /**
      * Exact press swell of WispJelly (CONTROL_LIFT_DP = 4 dp), faded smoothly to 1.0 over the first 30%
      * of the card's rise so the emerging album card and MorphTravellers align 0.0 px with the jellied pill.

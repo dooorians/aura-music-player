@@ -238,6 +238,15 @@ fun HomeScreen(
         }
         val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
         val openingState = remember { androidx.compose.runtime.mutableStateOf(false) }
+        // TabPager lives persistently behind NavHost, so Activity lifecycle stays RESUMED across pushes/pops.
+        // Reset openingState whenever NavHost returns to Tabs (as well as on Activity resume).
+        LaunchedEffect(navController) {
+            navController.currentBackStackEntryFlow.collect { entry ->
+                if (entry.destination.route == com.ikko.aura.navigation.AuraDestination.Tabs.route) {
+                    openingState.value = false
+                }
+            }
+        }
         LaunchedEffect(lifecycleOwner) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { openingState.value = false }
         }
@@ -517,7 +526,13 @@ internal fun SectionTile(
     // used to start a second page, and a third, each on top of the other with a trip of its own. Taps are ignored while a page is
     // being opened, and once this page is no longer the one in front.
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val myRoute = remember { navController.currentDestination?.route }
     val openingHolder = sharedOpeningState ?: remember { androidx.compose.runtime.mutableStateOf(false) }.also { localOpening ->
+        LaunchedEffect(navController, myRoute) {
+            navController.currentBackStackEntryFlow.collect { entry ->
+                if (myRoute == null || entry.destination.route == myRoute) localOpening.value = false
+            }
+        }
         LaunchedEffect(lifecycleOwner) {
             // Back in front (the page it opened has been left): it can open another.
             lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) { localOpening.value = false }
@@ -526,6 +541,7 @@ internal fun SectionTile(
     var opening by openingHolder
     val onItemClick: () -> Unit = click@{
         if (opening || !lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return@click
+        if (myRoute != null && navController.currentDestination?.route != myRoute) return@click
         if (item.isArtist) {
             // An artist opens as every page does (the name travels, the list comes back by the standard): the page answers to this very key.
             if (hero.begin(
@@ -597,8 +613,12 @@ internal fun SectionTile(
                         // it, is what to open. Failing that it is said, and the tile is not offered again: the artist's page used to open, and
                         // the album is not on it (it is inaccessible there too), which read as the tile leading to the wrong place.
                         val song = resolveSong(item)
-                        if (song != null) playerViewModel.playQueue(listOf(song), 0, context = section.id)
-                        else {
+                        val songAlbumRef = song?.remoteAlbumId?.takeIf { it.isNotBlank() }
+                        if (songAlbumRef != null) {
+                            openOnline(songAlbumRef)
+                        } else if (song != null) {
+                            playerViewModel.playQueue(listOf(song), 0, context = section.id)
+                        } else {
                             onUnopenable(item)
                             android.widget.Toast.makeText(context, "Album introuvable sur les sources", android.widget.Toast.LENGTH_SHORT).show()
                         }

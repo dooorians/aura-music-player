@@ -23,6 +23,7 @@ class AlbumRefResolver internal constructor(
     private val foundRefs = ConcurrentHashMap<String, String>()
     private val normBrackets = Regex("[ᐸᐳ＜＞《》〈〉⟨⟩]")
     private val normSymbols = Regex("[^\\p{L}\\p{N}]+")
+    private val normMarks = Regex("\\p{Mn}+")
     private val unwantedWords = listOf("tribute", "karaoke", "cover", "instrumental", "parody", "lullaby")
 
     fun clear() {
@@ -48,14 +49,23 @@ class AlbumRefResolver internal constructor(
         foundRefs[cacheKey]?.let { return@withContext it }
         if (loose) foundRefs[cacheKey + "~"]?.let { return@withContext it }
         // Titles are written with signs that are letters to the unicode and nothing to a search: "ᐸHyper-Egoᐳ".
-        fun norm(s: String) = s.lowercase().replace(normBrackets, "").replace(normSymbols, " ").trim()
+        // Strip diacritics too so accented and unaccented editions ("Électro" vs "Electro") match on the first pass.
+        fun norm(s: String): String {
+            val decomposed = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+                .replace(normMarks, "")
+            return decomposed.lowercase().replace(normBrackets, "").replace(normSymbols, " ").trim()
+        }
         val wantTitle = norm(title)
         val wantCredits = ArtistNames.split(artist)
         val wantArtist = norm(ArtistNames.primary(artist, beforeAmpersand = true))
 
-        val searchFunc: (String) -> List<YtmAlbumRef> = searcher ?: { q ->
+        val rawSearch: (String) -> List<YtmAlbumRef> = searcher ?: { q ->
             ytmClient?.let { client -> runCatching { client.searchAlbums(q) }.getOrNull() }.orEmpty()
         }
+        // Cache per-query results within this find() call so the loose edition pass reuses the exact
+        // results already fetched instead of firing 4 duplicate sequential HTTP requests (which blew the 8s timeout).
+        val queryCache = HashMap<String, List<YtmAlbumRef>>()
+        val searchFunc: (String) -> List<YtmAlbumRef> = { q -> queryCache.getOrPut(q) { rawSearch(q) } }
 
         // The name as written, then cleaned of its signs ("<Hyper-Ego>"), then with the artist's first name only, then the title
         // alone: a search that names the artist can be answered by karaoke and tribute albums only, and the real one is
