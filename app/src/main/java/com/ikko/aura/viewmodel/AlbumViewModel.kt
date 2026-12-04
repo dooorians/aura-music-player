@@ -65,9 +65,7 @@ class AlbumViewModel @Inject constructor(
     private val albumId: Long = savedStateHandle.get<String>("albumId")?.toLongOrNull() ?: -1L
 
     private fun stateFor(tracks: List<Track>, favoriteIds: Set<Long>): AlbumUiState {
-        val albumTracks = tracks
-            .filter { it.albumId == albumId }
-            .sortedWith(compareBy({ it.discNumber }, { it.trackNumber }))
+        val albumTracks = AlbumTracksLookup.of(tracks, albumId)
         return AlbumUiState(
             title = albumTracks.firstOrNull()?.album?.let(com.ikko.aura.data.LibraryNormalizer::displayTitle) ?: "",
             artist = com.ikko.aura.data.LibraryNormalizer.albumArtistOf(albumTracks.map { it.artist }),
@@ -162,5 +160,29 @@ private fun readFileTags(context: Context, track: Track): FileTags {
     } finally {
         // release() is declared to throw IOException since API 29: thrown from here it would escape the catch above.
         runCatching { retriever.release() }
+    }
+}
+
+/**
+ * Identity-cached O(1) album -> sorted tracks index so opening any AlbumViewModel never linearly scans
+ * the entire library track list on the Main thread during frame 1.
+ */
+internal object AlbumTracksLookup {
+    @Volatile private var cachedRef: List<Track>? = null
+    @Volatile private var cachedMap: Map<Long, List<Track>> = emptyMap()
+
+    fun of(tracks: List<Track>, albumId: Long): List<Track> {
+        if (tracks.isEmpty()) return emptyList()
+        val map = if (cachedRef === tracks) {
+            cachedMap
+        } else {
+            val built = tracks.groupBy { it.albumId }.mapValues { (_, list) ->
+                if (list.size <= 1) list else list.sortedWith(compareBy({ it.discNumber }, { it.trackNumber }))
+            }
+            cachedMap = built
+            cachedRef = tracks
+            built
+        }
+        return map[albumId].orEmpty()
     }
 }

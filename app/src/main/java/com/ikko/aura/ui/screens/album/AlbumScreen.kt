@@ -356,6 +356,7 @@ fun AlbumPageContent(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
+                        .heroRipple(pageKey = "album:")
                         .heroPageOut(),
                     contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + 12.dp),
                     verticalArrangement = Arrangement.spacedBy(0.dp),
@@ -476,7 +477,11 @@ fun AlbumPageContent(
                         if (rowsBuilt < uiState.tracks.size) uiState.tracks.subList(0, rowsBuilt) else uiState.tracks,
                         key = { _, track -> track.id }, contentType = { _, _ -> "track" },
                     ) { index, track ->
-                        Box(Modifier.heroRipple(pageKey = "album:").heroRise(index, rows = true).arrivesAfterLoading(index, loadedAt, beganLoading)) {
+                        Box(
+                            Modifier
+                                .heroRise(index, rows = true)
+                                .then(if (beganLoading) Modifier.arrivesAfterLoading(index, loadedAt, beganLoading) else Modifier),
+                        ) {
                         val isCurrent by remember(track.id) { derivedStateOf { nowPlayingProvider().first == track.id } }
                         val isPlaying by remember(track.id) {
                             derivedStateOf {
@@ -731,9 +736,6 @@ private fun AlbumHeader(
     // As the design: the cover on the left, the title / artist (in the accent) / count beside it, then one row of actions.
     Column(
         modifier = Modifier
-            // When a page opens from this one (the artist's), what is here steps back and clears, and on the way back returns
-            // from the touched name outwards, as a Home card does. Not when the trip is this album's own: it rises by itself.
-            .heroRipple(pageKey = "album:")
             .fillMaxWidth()
             .padding(
                 start = com.ikko.aura.ui.components.designUnit() * 40f,
@@ -795,7 +797,6 @@ private fun AlbumHeader(
                 Box(Modifier.height(u * 48f), contentAlignment = Alignment.CenterStart) { com.ikko.aura.ui.components.SkeletonBar(Modifier.fillMaxWidth(0.45f).height(u * 30f)) }
                 Box(Modifier.height(u * 40f), contentAlignment = Alignment.CenterStart) { com.ikko.aura.ui.components.SkeletonBar(Modifier.fillMaxWidth(0.3f).height(u * 24f)) }
               } else {
-                val titleWidth = remember { androidx.compose.runtime.mutableIntStateOf(0) }
                 Text(
                     text = uiState.title.trim(),
                     // The very TextStyle the hero's copy uses. Built from loose parameters, the text is merged with the
@@ -806,11 +807,9 @@ private fun AlbumHeader(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
-                        // The column the words are laid out in, handed to the copy. The bounds the title paints are only
-                        // its widest line, a hair narrower than that column, and a copy laid out on that hair broke its
-                        // last word onto another line than the page's - the jump seen on the way in and on the way back.
-                        .onGloballyPositioned { titleWidth.intValue = it.size.width }
-                        .heroTarget(heroKey, text = com.ikko.aura.ui.components.HeroText(uiState.title.trim(), androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, inkTitle, maxLines = 2, widthPx = titleWidth.intValue)),
+                        // heroTarget captures c.size.width directly inside onGloballyPositioned so AlbumHeader never
+                        // triggers a second full recomposition on Frame 2 just to report titleWidth.
+                        .heroTarget(heroKey, text = com.ikko.aura.ui.components.HeroText(uiState.title.trim(), androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, inkTitle, maxLines = 2)),
                 )
                 Text(
                     text = uiState.artist.trim(),
@@ -1081,24 +1080,48 @@ internal fun AlbumTrackRow(
     val rowSubInk = com.ikko.aura.ui.theme.vibrantSubtitle(Color.White.copy(alpha = 0.78f))
     val rowMetaInk = com.ikko.aura.ui.theme.vibrantMeta(Color.White.copy(alpha = 0.78f))
 
+    val u = com.ikko.aura.ui.components.designUnit()
+    val bodyMedium = MaterialTheme.typography.bodyMedium
+    val numberSp = com.ikko.aura.ui.components.designSp(32f)
+    val numberLh = com.ikko.aura.ui.components.designSp(40f)
+    val durationSp = com.ikko.aura.ui.components.designSp(30f)
+    val durationLh = com.ikko.aura.ui.components.designSp(36f)
+    val numberStyle = remember(bodyMedium, numberSp, numberLh) {
+        bodyMedium.copy(
+            fontFeatureSettings = com.ikko.aura.ui.theme.TABULAR_NUMBERS,
+            fontSize = numberSp,
+            lineHeight = numberLh,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+    val durationStyle = remember(bodyMedium, durationSp, durationLh) {
+        bodyMedium.copy(
+            fontFeatureSettings = com.ikko.aura.ui.theme.TABULAR_NUMBERS,
+            fontSize = durationSp,
+            lineHeight = durationLh,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+
     com.ikko.aura.ui.components.SwipeToQueueRow(onQueueNext = onQueueNext) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             // The row (its press mark and the playing row's highlight) reaches HIGHLIGHT_OUTSET past the page's margin on each
             // side, with the mini-player's 16 dp corners; its content sits back on the margin, on the cover's and the buttons' line.
-            .padding(horizontal = com.ikko.aura.ui.components.designUnit() * 40f - HIGHLIGHT_OUTSET)
+            .padding(horizontal = u * 40f - HIGHLIGHT_OUTSET)
             .pressScale(
                 pressedScale = 0.965f,
                 highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
                 highlightRadius = ROW_RADIUS,
                 highlightInsetY = 2.dp,
             )
-            .clip(RoundedCornerShape(ROW_RADIUS))
             .then(
-                if (isCurrent) Modifier.drawWithCache {
-                    onDrawBehind { drawRect(accent.value.copy(alpha = 0.16f)) }
-                } else {
+                if (isCurrent) Modifier
+                    .clip(RoundedCornerShape(ROW_RADIUS))
+                    .drawWithCache {
+                        onDrawBehind { drawRect(accent.value.copy(alpha = 0.16f)) }
+                    } else {
                     Modifier
                 },
             )
@@ -1109,14 +1132,14 @@ internal fun AlbumTrackRow(
                 onLongClick = onLongClick,
             )
             // As tall as a row of an external album, whose download button (32 dp) sets its height: local rows match it.
-            .heightIn(min = com.ikko.aura.ui.components.designUnit() * (if (leading != null) 170f else 140f))
+            .heightIn(min = u * (if (leading != null) 170f else 140f))
             .padding(horizontal = HIGHLIGHT_OUTSET + inset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leading != null) {
             leading()
-            Spacer(Modifier.width(com.ikko.aura.ui.components.designUnit() * 30f))
-        } else Box(modifier = Modifier.width(com.ikko.aura.ui.components.designUnit() * 64f), contentAlignment = Alignment.CenterStart) {
+            Spacer(Modifier.width(u * 30f))
+        } else Box(modifier = Modifier.width(u * 64f), contentAlignment = Alignment.CenterStart) {
             if (isCurrent) {
                 com.ikko.aura.ui.components.LiveAudioWaveform(
                     color = currentTint,
@@ -1128,13 +1151,12 @@ internal fun AlbumTrackRow(
             } else {
                 Text(
                     text = number.toString(),
-                    fontSize = com.ikko.aura.ui.components.designSp(32f), lineHeight = com.ikko.aura.ui.components.designSp(40f), fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = com.ikko.aura.ui.theme.TABULAR_NUMBERS),
+                    style = numberStyle,
                     color = rowMetaInk,
                 )
             }
         }
-        if (leading == null) Spacer(Modifier.width(com.ikko.aura.ui.components.designUnit() * 24f))
+        if (leading == null) Spacer(Modifier.width(u * 24f))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = shownTitle,
@@ -1167,19 +1189,18 @@ internal fun AlbumTrackRow(
                 )
             }
         }
-        Spacer(Modifier.width(com.ikko.aura.ui.components.designUnit() * 24f))
+        Spacer(Modifier.width(u * 24f))
         val formattedDuration = remember(track.durationMs) { formatTrackDuration(track.durationMs) }
         Text(
             text = formattedDuration,
-            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = com.ikko.aura.ui.theme.TABULAR_NUMBERS,
-                fontSize = com.ikko.aura.ui.components.designSp(30f), lineHeight = com.ikko.aura.ui.components.designSp(36f), fontWeight = FontWeight.SemiBold),
+            style = durationStyle,
             color = rowMetaInk,
             textAlign = androidx.compose.ui.text.style.TextAlign.End,
-            modifier = Modifier.width(com.ikko.aura.ui.components.designUnit() * 90f),
+            modifier = Modifier.width(u * 90f),
             maxLines = 1,
         )
         if (trailing != null) {
-            Box(modifier = Modifier.size(com.ikko.aura.ui.components.designUnit() * 88f), contentAlignment = Alignment.Center) { trailing() }
+            Box(modifier = Modifier.size(u * 88f), contentAlignment = Alignment.Center) { trailing() }
         }
     }
     }

@@ -180,7 +180,7 @@ class HeroText(
     /** How a line too long for its room ends: with an ellipsis, or (the player's names, which scroll) cut at the edge. */
     val overflow: TextOverflow = TextOverflow.Ellipsis,
 ) {
-    fun at(r: Rect, c: Rect = clip) = HeroText(text, r, style, color, maxLines, align, c, widthPx, overflow)
+    fun at(r: Rect, c: Rect = clip, w: Int = widthPx) = HeroText(text, r, style, color, maxLines, align, c, w, overflow)
 }
 
 /** A place the hero can start from, kept up to date by [heroAnchor]. */
@@ -1173,7 +1173,7 @@ fun Modifier.heroTarget(
         if (c != null && c.isAttached && text != null) {
             val full = c.fullRectInRoot()
             if (full != null) {
-                val t = text.at(full, c.containerClipInRoot(full))
+                val t = text.at(full, c.containerClipInRoot(full), if (text.widthPx > 0) text.widthPx else c.size.width)
                 hero.reportTarget(key, null, OPEN_CLIP, 0f, if (isSub) null else t, if (isSub) t else null, c)
             }
         }
@@ -1186,7 +1186,7 @@ fun Modifier.heroTarget(
             if (text == null) {
                 hero.reportTarget(key, full, clip, radiusPx, null, null, c)
             } else {
-                val t = text.at(full, clip)
+                val t = text.at(full, clip, if (text.widthPx > 0) text.widthPx else c.size.width)
                 hero.reportTarget(key, null, OPEN_CLIP, 0f, if (isSub) null else t, if (isSub) t else null, c)
             }
         }
@@ -1292,8 +1292,9 @@ private class HeroRiseNode(
             // page that has left back for the frames it is still kept: only a new trip does, or its own, resting again.
             else if (phase == HeroPhase.Opening || (phase == HeroPhase.Settled && hero.tripId == myTripId)) left = false
 
-            val (aNow, mNow) = if (fromTrip) hero.riseAlphaAndMotion(myTripId, index, rows) else (1f to 1f)
-            val rising = fromTrip && (aNow < 1f || mNow < 1f)
+            // Read only discrete phase/running flags in placement so ticking openClock/contentOut never
+            // invalidates layout/placement on every frame — all per-frame animation stays strictly in the layer block.
+            val rising = fromTrip && (phase == HeroPhase.Opening || (hero.openRunning && hero.openClockTripId == myTripId))
             if (!rising && !isClosingMine && !left) {
                 placeable.place(0, 0)
             } else {
@@ -1358,13 +1359,14 @@ fun Modifier.heroPageOut(hero: HeroState = LocalHero.current): Modifier {
             EaseIn.transform(if (isClosingMine) (if (hero.returnRunning) hero.contentOut.value else 0f) else 1f)
         } else 0f
     }
+    val hiddenByOut = remember(hero, myTripId) { androidx.compose.runtime.derivedStateOf { currentOut() >= 0.95f } }
     return this
         .layout { measurable, constraints ->
             val placeable = measurable.measure(constraints)
             layout(placeable.width, placeable.height) {
                 // Once faded out during NavHost's popExitTransition keep-alive window, stop placing the
                 // leaving page so its invisible rows can never intercept touches on the page underneath.
-                if (currentOut() < 0.95f) placeable.place(0, 0)
+                if (!hiddenByOut.value) placeable.place(0, 0)
             }
         }
         .graphicsLayer {
@@ -1457,7 +1459,11 @@ fun HeroOverlay(hero: HeroState = LocalHero.current, reduceMotion: Boolean = fal
                 }
             }.first { it }
         }
-        hero.openClock.animateTo(OPEN_CLOCK_END_MS, tween(ms(OPEN_CLOCK_END_MS.toInt()), easing = LinearEasing))
+        try {
+            hero.openClock.animateTo(OPEN_CLOCK_END_MS, tween(ms(OPEN_CLOCK_END_MS.toInt()), easing = LinearEasing))
+        } finally {
+            if (hero.openClockTripId == id) hero.openRunning = false
+        }
     }
 
     // The list clears from the first frame of the trip, whether or not the page has said where things go yet.

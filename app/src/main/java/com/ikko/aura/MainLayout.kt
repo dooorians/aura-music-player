@@ -856,10 +856,8 @@ fun MainLayout() {
     LaunchedEffect(immersivePage.value) {
         immersivePage.value?.let { heldImmersive.value = it }
     }
-    var albumAuroraTheme by remember { mutableStateOf<AlbumTheme?>(null) }
-    LaunchedEffect(pageTheme.value) {
-        pageTheme.value?.let { albumAuroraTheme = it }
-    }
+    // Held as a ref updated inside derivedStateOf below so pageTheme changes never recompose MainLayout's root body.
+    val albumAuroraThemeRef = remember { arrayOfNulls<AlbumTheme>(1) }
 
     // Persistent player hosting state: opening and closing from the mini player never pushes or pops NavHost,
     // so neither the underlying page (Tabs/Album/Playlist) nor NowPlayingScreen is ever disposed or rebuilt.
@@ -1167,31 +1165,51 @@ fun MainLayout() {
         val scrimBelowOne by remember { androidx.compose.runtime.derivedStateOf { albumAuroraScrimState.value < 1f } }
         val scrimAtZero by remember { androidx.compose.runtime.derivedStateOf { albumAuroraScrimState.value == 0f } }
         val scrimAboveZero by remember { androidx.compose.runtime.derivedStateOf { albumAuroraScrimState.value > 0f } }
-        val albumAuroraVisible = !amoledBackgroundEnabled || (albumAuroraTheme != null && (isAlbumRoute || scrimBelowOne))
+        val hasAlbumAuroraTheme by remember {
+            derivedStateOf {
+                pageTheme.value?.let { albumAuroraThemeRef[0] = it }
+                albumAuroraThemeRef[0] != null
+            }
+        }
+        val albumAuroraVisible = !amoledBackgroundEnabled || (hasAlbumAuroraTheme && (isAlbumRoute || scrimBelowOne))
         // The way back to Home or the Library: the page that is being left has not yet let its colours go (it does as it leaves, after the way back has
         // begun), and the background waited for that, then faded for 450 ms. From the first moment of the way back they are the tracks' (see MeshFade).
         val onTabsRoute = currentRoute == AuraDestination.Tabs.route
-        if (!onTabsRoute && pageTheme.value != null) lastPageTheme[0] = pageTheme.value
-        val pageThemeStale = com.ikko.aura.ui.components.MeshFade.isStale(onTabsRoute, pageTheme.value, lastPageTheme[0])
-        val livePageTheme = if (pageThemeStale) null else pageTheme.value
+        val onTabsRouteState = rememberUpdatedState(onTabsRoute)
+        val amoledState = rememberUpdatedState(amoledBackgroundEnabled)
+        val albumOrScrimGoneState = rememberUpdatedState(isAlbumRoute || scrimAtZero)
+        // Derived booleans so pageTheme.value changes (e.g. null -> AlbumTheme on AlbumScreen Frame 1) never
+        // recompose MainLayout's 1,500-line root body — only TrackMesh's ectoPaletteState updates.
+        val pageThemeStale by remember {
+            derivedStateOf {
+                val pt = pageTheme.value
+                val onTabs = onTabsRouteState.value
+                if (!onTabs && pt != null) lastPageTheme[0] = pt
+                com.ikko.aura.ui.components.MeshFade.isStale(onTabs, pt, lastPageTheme[0])
+            }
+        }
         val meshFadeMs = com.ikko.aura.ui.components.MeshFade.of(returning = pageThemeStale)
-        // The theme of the background, worked out as before, but as a State: what decides it on this level (the page, the route) is read here,
-        // and the track's own colours are read by the State. A change of song then reaches only what is coloured by it (the background, the
-        // pages' providers below), not this level and everything under it.
-        val themeInputs = rememberUpdatedState(
-            BackgroundThemeInputs(
-                amoled = amoledBackgroundEnabled,
-                pageTheme = pageTheme.value,
-                albumAuroraTheme = albumAuroraTheme,
-                albumOrScrimGone = isAlbumRoute || scrimAtZero,
-                pageThemeStale = pageThemeStale,
-                livePageTheme = livePageTheme,
-            ),
-        )
         val currentThemeState = remember(backdropState) {
             derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
+                val pt = pageTheme.value
+                if (pt != null) albumAuroraThemeRef[0] = pt
+                val onTabs = onTabsRouteState.value
+                if (!onTabs && pt != null) lastPageTheme[0] = pt
+                val stale = com.ikko.aura.ui.components.MeshFade.isStale(onTabs, pt, lastPageTheme[0])
+                val live = if (stale) null else pt
                 val b = backdropState.value
-                backgroundThemeOf(themeInputs.value, b.theme, b.hasTrack)
+                backgroundThemeOf(
+                    BackgroundThemeInputs(
+                        amoled = amoledState.value,
+                        pageTheme = pt,
+                        albumAuroraTheme = albumAuroraThemeRef[0],
+                        albumOrScrimGone = albumOrScrimGoneState.value,
+                        pageThemeStale = stale,
+                        livePageTheme = live,
+                    ),
+                    b.theme,
+                    b.hasTrack,
+                )
             }
         }
         val ectoPaletteState = remember(currentThemeState) {
@@ -1324,12 +1342,7 @@ fun MainLayout() {
             )
         }
         val pillBackdropAllowed = rememberUpdatedState(miniPlayerGlass && showPill && !playerOpen)
-        LaunchedEffect(hero.phase) {
-            val inHeroTransit = hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening ||
-                hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
-            pagesGlassSettle.heroFrozen = inHeroTransit
-            pillGlassSettle.heroFrozen = inHeroTransit
-        }
+        HeroGlassSettleSync(hero, pagesGlassSettle, pillGlassSettle)
         val pillBackdropEnabledProvider = remember(sheetCard, pageMotion, pillGlassSettle) {
             {
                 // Keep TrackMesh (aurora background) 100% live, but skip duplicate full-screen pillBackdrop recording
@@ -2816,6 +2829,26 @@ private fun TrackArtBackground(
         settledModifier = settledModifier,
         modifier = modifier,
     )
+}
+
+/**
+ * Isolated observer scope for [HeroState.phase] and [HeroState.openRunning] so hero phase transitions
+ * (`Opening -> Settled -> Closing -> Idle`) never recompose [MainLayout]'s root body, and glass surfaces
+ * stay settled until the full opening wave finishes.
+ */
+@Composable
+private fun HeroGlassSettleSync(
+    hero: com.ikko.aura.ui.components.HeroState,
+    pagesGlassSettle: GlassSettle,
+    pillGlassSettle: GlassSettle,
+) {
+    val inHeroTransit = hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening ||
+        hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing ||
+        hero.openRunning
+    LaunchedEffect(inHeroTransit) {
+        pagesGlassSettle.heroFrozen = inHeroTransit
+        pillGlassSettle.heroFrozen = inHeroTransit
+    }
 }
 
 /**

@@ -19,8 +19,10 @@ val LocalTrackCredits = staticCompositionLocalOf<TrackCreditsStore?> { null }
  */
 @Composable
 fun rememberCredits(track: Track?): List<String>? {
+    // Only YouTube Music tracks have remote performing-artist credits; skip LaunchedEffect + StateFlow collection
+    // + derivedStateOf completely for local device tracks.
+    if (track == null || !track.id.startsWith("ytm:")) return null
     val store = LocalTrackCredits.current ?: return null
-    if (track == null) return null
     LaunchedEffect(track.id) { store.want(track.id) }
     val all by store.credits.collectAsState()
     // Read for this song only: a row recomposes when its own credits come, not when another song's do.

@@ -495,29 +495,34 @@ internal fun SwipeToQueueRow(
     val thresholdPx = with(density) { SWIPE_QUEUE_THRESHOLD.toPx() }
     val maxPx = with(density) { SWIPE_QUEUE_MAX.toPx() }
     val offsetPx = remember { Animatable(0f) }
-    val iconScale = remember { Animatable(1f) }
+    val swiping = remember { androidx.compose.runtime.mutableStateOf(false) }
+    val iconPop = remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
     val latestAction by rememberUpdatedState(onQueueNext)
 
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Icon(
-            imageVector = CupertinoIcons.Queue,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier
-                .padding(start = 24.dp)
-                .size(22.dp)
-                .graphicsLayer {
-                    val x = offsetPx.value
-                    val p = (x / thresholdPx).coerceIn(0f, 1f)
-                    alpha = p
-                    val s = (0.78f + 0.22f * p) * iconScale.value
-                    scaleX = s
-                    scaleY = s
-                },
-        )
+        // Only compose the queue icon when a horizontal swipe is actually active so Album/Playlist opening
+        // does not compose/measure/layer 10-20 invisible icons on frame 1.
+        if (swiping.value) {
+            Icon(
+                imageVector = CupertinoIcons.Queue,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier
+                    .padding(start = 24.dp)
+                    .size(22.dp)
+                    .graphicsLayer {
+                        val x = offsetPx.value
+                        val p = (x / thresholdPx).coerceIn(0f, 1f)
+                        alpha = p
+                        val s = (0.78f + 0.22f * p) * iconPop.floatValue
+                        scaleX = s
+                        scaleY = s
+                    },
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -535,6 +540,7 @@ internal fun SwipeToQueueRow(
                             dy += delta.y
                             if (horizontal == null && hypot(dx, dy) > slop) {
                                 horizontal = abs(dx) > abs(dy) && dx > 0f
+                                if (horizontal == true) swiping.value = true
                             }
                             if (horizontal == true) {
                                 change.consume()
@@ -551,8 +557,10 @@ internal fun SwipeToQueueRow(
                                     armed = true
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     scope.launch {
-                                        iconScale.snapTo(1.14f)
-                                        iconScale.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 600f))
+                                        val popAnim = Animatable(1.14f)
+                                        popAnim.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 600f)) {
+                                            iconPop.floatValue = value
+                                        }
                                     }
                                 } else if (!nowArmed && armed) {
                                     armed = false
@@ -568,7 +576,11 @@ internal fun SwipeToQueueRow(
                             }
                             scope.launch {
                                 offsetPx.animateTo(0f, spring(dampingRatio = 0.78f, stiffness = 500f, visibilityThreshold = 0.5f))
+                                swiping.value = false
+                                iconPop.floatValue = 1f
                             }
+                        } else if (swiping.value) {
+                            swiping.value = false
                         }
                     }
                 }
