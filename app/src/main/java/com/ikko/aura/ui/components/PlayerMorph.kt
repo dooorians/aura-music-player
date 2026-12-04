@@ -112,33 +112,13 @@ object PlayerMorph {
     /** Soft underdamped spring from 0 back to 0: tactile elastic dip and clean recovery in ~220 ms. */
     fun landingSpec(): AnimationSpec<Float> = spring(dampingRatio = 0.54f, stiffness = 760f, visibilityThreshold = 0.008f)
 
-    /** Initial velocity (bounce units/s) feeding [openBounceSpec] for a single subtle iOS-style overshoot (~0.53 peak). */
-    const val OPEN_BOUNCE_VELOCITY = 22f
-
-    /** Fraction of [OPEN_MS] at which the opening bounce begins, carrying the card's upward momentum into cover & buttons. */
-    const val OPEN_BOUNCE_START_FRACTION = 0.72f
-
-    /** Natural iOS-style spring (high damping = one gentle cushion, virtually zero wobble). */
-    fun openBounceSpec(): AnimationSpec<Float> =
-        spring(dampingRatio = 0.74f, stiffness = 340f, visibilityThreshold = 0.004f)
-
-    private val ZERO_VEC = androidx.compose.animation.core.AnimationVector1D(0f)
-    private val OPEN_BOUNCE_KICK = androidx.compose.animation.core.AnimationVector1D(OPEN_BOUNCE_VELOCITY)
-
     /**
-     * Evaluates the opening bounce spring at [elapsedNs] past bounce start, offset by [staggerNs]
-     * so cover → title/actions → progress bar → transport buttons cascade organically.
+     * True iOS / Apple Music single-spring opening curve (`.spring(response: 0.41, dampingFraction: 0.72)`):
+     * drives `openP` from 0 -> 1 in one unbroken physical curve from t=0, naturally overshooting to ~1.038
+     * and settling cleanly to 1.0 with zero late kick and zero abrupt stop.
      */
-    fun openBounceAt(
-        spec: androidx.compose.animation.core.VectorizedAnimationSpec<androidx.compose.animation.core.AnimationVector1D>,
-        elapsedNs: Long,
-        staggerNs: Long = 0L,
-        durationNs: Long,
-    ): Float {
-        val t = elapsedNs - staggerNs
-        if (t <= 0L || t >= durationNs) return 0f
-        return spec.getValueFromNanos(t, ZERO_VEC, ZERO_VEC, OPEN_BOUNCE_KICK).value
-    }
+    fun openSpringSpec(): AnimationSpec<Float> =
+        spring(dampingRatio = 0.72f, stiffness = 240f, visibilityThreshold = 0.0005f)
 
     /**
      * Exact press swell of WispJelly (CONTROL_LIFT_DP = 4 dp), faded smoothly to 1.0 over the first 30%

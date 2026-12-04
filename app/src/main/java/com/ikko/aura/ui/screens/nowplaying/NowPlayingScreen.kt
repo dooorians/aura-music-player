@@ -428,12 +428,9 @@ fun NowPlayingScreen(
     val onNavigateFromPlayerState = androidx.compose.runtime.rememberUpdatedState(onNavigateFromPlayer)
     val frozenPositionState = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     val lastLivePositionRef = remember { longArrayOf(0L) }
-    // Elastic opening bounce values (0 at rest), driven strictly inside the opening frame loop and read
-    // only in graphicsLayer blocks so cover and buttons overshoot cleanly with zero recomposition.
-    val coverBounce = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    val panelBounce = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    val barBounce = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    val transportBounce = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    // Unclamped iOS single-spring opening progress (0 -> ~1.038 -> 1 at rest), read strictly inside
+    // graphicsLayer blocks so cover and controls ride one unbroken spring curve with zero recomposition.
+    val openSpringP = remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
 
     val token = remember { Any() }
     val wasActiveRef = remember { booleanArrayOf(false) }
@@ -628,21 +625,18 @@ fun NowPlayingScreen(
                         // player takes to come to life), then the card grows out of it on the measured curve. Pulled up by a finger, it
                         // goes on at once, at the finger's speed.
                         val tapped = handedVelocity == 0f
-                        val bounceSpec = com.ikko.aura.ui.components.PlayerMorph.openBounceSpec()
-                            .vectorize(Float.VectorConverter)
-                        val zeroVec = androidx.compose.animation.core.AnimationVector1D(0f)
-                        val kickVec = androidx.compose.animation.core.AnimationVector1D(com.ikko.aura.ui.components.PlayerMorph.OPEN_BOUNCE_VELOCITY)
-                        val bounceDurNs = bounceSpec.getDurationNanos(zeroVec, zeroVec, kickVec)
-                        val maxStaggerNs = 30_000_000L
                         if (tapped) {
-                            // One continuous frame loop for glass-to-color takeover, card expansion, and elastic
-                            // opening bounce on the cover and buttons (zero frame gap, zero recomposition).
+                            // One continuous frame loop driven by a single iOS spring (0 -> 1 with natural ~3.8% overshoot):
+                            // card frame clamps to full screen at p=1 while cover and buttons glide smoothly through the
+                            // spring's natural peak and settle back to 1.0 with zero late kick and zero abrupt stop.
                             val colorNs = com.ikko.aura.ui.components.PlayerMorph.COLOR_MS * 1_000_000L
-                            val openNs = com.ikko.aura.ui.components.PlayerMorph.OPEN_MS * 1_000_000L
-                            val bounceStartNs = colorNs + (openNs * com.ikko.aura.ui.components.PlayerMorph.OPEN_BOUNCE_START_FRACTION).toLong()
-                            val totalNs = maxOf(colorNs + openNs, bounceStartNs + bounceDurNs + maxStaggerNs)
-                            val ease = com.ikko.aura.ui.components.PlayerMorph.OpenEasing
+                            val openSpring = com.ikko.aura.ui.components.PlayerMorph.openSpringSpec()
+                                .vectorize(Float.VectorConverter)
+                            val zeroVec = androidx.compose.animation.core.AnimationVector1D(0f)
+                            val oneVec = androidx.compose.animation.core.AnimationVector1D(1f)
+                            val springDurNs = openSpring.getDurationNanos(zeroVec, oneVec, zeroVec)
                             val startEdge = sheetCard.edge.coerceIn(0f, sheetCard.restEdge)
+                            openSpringP.floatValue = 0f
                             var t0 = -1L
                             while (true) {
                                 val now = withFrameNanos { it }
@@ -652,63 +646,45 @@ fun NowPlayingScreen(
                                 if (t < colorNs) {
                                     sheetCard.fade = (t / colorNs.toFloat()).coerceIn(0f, 1f)
                                     sheetCard.edge = startEdge
-                                } else if (t < colorNs + openNs) {
+                                    openSpringP.floatValue = 0f
+                                } else if (t < colorNs + springDurNs) {
                                     sheetCard.fade = 1f
-                                    val u = ((t - colorNs) / openNs.toFloat()).coerceIn(0f, 1f)
-                                    sheetCard.edge = (startEdge * (1f - ease.transform(u))).coerceIn(0f, startEdge)
+                                    val p = openSpring.getValueFromNanos(t - colorNs, zeroVec, oneVec, zeroVec).value
+                                    sheetCard.edge = (startEdge * (1f - p.coerceIn(0f, 1f))).coerceIn(0f, startEdge)
+                                    if (p >= 1f) landedRef[0] = true
+                                    openSpringP.floatValue = p
                                 } else {
                                     sheetCard.fade = 1f
                                     sheetCard.edge = 0f
-                                    landedRef[0] = true
-                                }
-                                if (t >= bounceStartNs && t < totalNs) {
-                                    val bt = t - bounceStartNs
-                                    coverBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 0L, bounceDurNs)
-                                    panelBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 10_000_000L, bounceDurNs)
-                                    barBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 20_000_000L, bounceDurNs)
-                                    transportBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 30_000_000L, bounceDurNs)
-                                } else if (t >= totalNs) {
+                                    openSpringP.floatValue = 1f
                                     break
                                 }
                             }
                         } else {
                             sheetCard.fade = 1f
+                            val rest = sheetCard.restEdge.coerceAtLeast(0.001f)
+                            val startP = com.ikko.aura.ui.components.PlayerMorph.progress(sheetCard.edge.coerceAtMost(rest), rest)
+                            val velP = (-handedVelocity / rest).coerceIn(0f, 12f)
+                            openSpringP.floatValue = startP
                             animate(
-                                initialValue = sheetCard.edge,
-                                targetValue = 0f,
-                                initialVelocity = handedVelocity,
-                                animationSpec = cardTripSpring(CARD_OPEN_STIFFNESS),
-                            ) { value, _ ->
+                                initialValue = startP,
+                                targetValue = 1f,
+                                initialVelocity = velP,
+                                animationSpec = com.ikko.aura.ui.components.PlayerMorph.openSpringSpec(),
+                            ) { p, _ ->
                                 if (!sheetCard.holding && sheetCard.owner === token) {
-                                    sheetCard.edge = value
-                                }
-                                if (!sheetCard.ready && value < sheetCard.restEdge) {
-                                    sheetCard.markReady()
-                                }
-                            }
-                            if (!sheetCard.holding && sheetCard.owner === token) {
-                                sheetCard.edge = 0f
-                                landedRef[0] = true
-                                var bt0 = -1L
-                                val totalBounceNs = bounceDurNs + maxStaggerNs
-                                while (true) {
-                                    val now = withFrameNanos { it }
-                                    if (bt0 < 0L) bt0 = now
-                                    if (sheetCard.holding || sheetCard.owner !== token) break
-                                    val bt = now - bt0
-                                    if (bt >= totalBounceNs) break
-                                    coverBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 0L, bounceDurNs)
-                                    panelBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 10_000_000L, bounceDurNs)
-                                    barBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 20_000_000L, bounceDurNs)
-                                    transportBounce.floatValue = com.ikko.aura.ui.components.PlayerMorph.openBounceAt(bounceSpec, bt, 30_000_000L, bounceDurNs)
+                                    val edge = (rest * (1f - p.coerceIn(0f, 1f))).coerceIn(0f, rest)
+                                    sheetCard.edge = edge
+                                    openSpringP.floatValue = p
+                                    if (p >= 1f) landedRef[0] = true
+                                    if (!sheetCard.ready && edge < rest) {
+                                        sheetCard.markReady()
+                                    }
                                 }
                             }
                         }
                     } finally {
-                        coverBounce.floatValue = 0f
-                        panelBounce.floatValue = 0f
-                        barBounce.floatValue = 0f
-                        transportBounce.floatValue = 0f
+                        openSpringP.floatValue = 1f
                         settle.frozen = false
                         sheetCard.frozen = false
                         settle.offset = Offset.Zero
@@ -822,21 +798,22 @@ fun NowPlayingScreen(
                 .graphicsLayer {
                     val e = if (sheetCard.holding) sheetCard.dragEdge else sheetCard.edge
                     val isMorphing = sheetCard.owner === token && (e > 0.0005f || sheetCard.landing != 0f)
-                    val b = coverBounce.floatValue
-                    if (!isMorphing && b == 0f) return@graphicsLayer
+                    val over = (openSpringP.floatValue - 1f).coerceAtLeast(0f)
+                    if (!isMorphing && over <= 0f) return@graphicsLayer
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     if (isMorphing) {
                         val f = sheetCard.frame(size.width, size.height)
                         val p = com.ikko.aura.ui.components.PlayerMorph.progress(e.coerceAtMost(sheetCard.restEdge), sheetCard.restEdge)
                         val baseScale = (f.width / size.width.coerceAtLeast(1f)) * (0.86f + 0.14f * p)
-                        scaleX = baseScale * (1f + b * 0.024f)
-                        scaleY = baseScale * (1f + b * 0.024f)
+                        val s = baseScale * (1f + over * 0.50f)
+                        scaleX = s
+                        scaleY = s
                         translationY = f.top - (1f - p) * size.height * 0.05f
                         alpha = com.ikko.aura.ui.components.PlayerMorph.coverAlpha(p)
                     } else {
-                        // Clamp scaleX >= 1f once full-screen so the elastic rebound never exposes side gaps.
-                        scaleX = (1f + b * 0.024f).coerceAtLeast(1f)
-                        scaleY = 1f + b * 0.024f
+                        val s = 1f + over * 0.50f
+                        scaleX = s
+                        scaleY = s
                     }
                 },
         ) {
@@ -1009,11 +986,12 @@ fun NowPlayingScreen(
                                 if (!queueBarsGone.value && !lyricsUp.value) {
                                     placeable.placeWithLayer(0, 0) {
                                         val away = maxOf(queue.progress, lyrics.progress)
-                                        val b = panelBounce.floatValue
+                                        val sp = openSpringP.floatValue
+                                        val u = if (sp == 1f) 1f else ((sp - 0.72f) / 0.28f).coerceAtLeast(0f)
                                         alpha = (1f - away * 1.6f).coerceIn(0f, 1f)
-                                        translationY = -away * QUEUE_NAMES_RISE.toPx() - b * 6.dp.toPx()
-                                        if (b != 0f) {
-                                            val s = 1f + b * 0.018f
+                                        translationY = -away * QUEUE_NAMES_RISE.toPx() + (1f - u) * 18.dp.toPx()
+                                        if (u != 1f) {
+                                            val s = 0.96f + 0.04f * u
                                             scaleX = s
                                             scaleY = s
                                         }
@@ -1152,10 +1130,11 @@ fun NowPlayingScreen(
                         } else {
                             androidx.compose.ui.graphics.CompositingStrategy.Auto
                         }
-                        val b = barBounce.floatValue
-                        translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() - b * 7.dp.toPx()
-                        if (b != 0f) {
-                            val s = 1f + b * 0.015f
+                        val sp = openSpringP.floatValue
+                        val u = if (sp == 1f) 1f else ((sp - 0.72f) / 0.28f).coerceAtLeast(0f)
+                        translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() + (1f - u) * 22.dp.toPx()
+                        if (u != 1f) {
+                            val s = 0.955f + 0.045f * u
                             scaleX = s
                             scaleY = s
                         }
@@ -1199,11 +1178,12 @@ fun NowPlayingScreen(
                     .blockTouchesBehind(queue.open || lyrics.open)
                     .padding(horizontal = designUnit() * 40f)
                     .graphicsLayer {
-                        val b = transportBounce.floatValue
+                        val sp = openSpringP.floatValue
+                        val u = if (sp == 1f) 1f else ((sp - 0.72f) / 0.28f).coerceAtLeast(0f)
                         alpha = heroState.playerUiAlpha() * (1f - fullP.value)
-                        translationY = heroState.playerUiRise() * 12.dp.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() - b * 8.dp.toPx()
-                        if (b != 0f) {
-                            val s = 1f + b * 0.026f
+                        translationY = heroState.playerUiRise() * 12.dp.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() + (1f - u) * 26.dp.toPx()
+                        if (u != 1f) {
+                            val s = 0.94f + 0.06f * u
                             scaleX = s
                             scaleY = s
                         }
