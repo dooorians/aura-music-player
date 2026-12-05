@@ -941,12 +941,12 @@ fun MainLayout() {
                 },
             )
         } else if (playerSidewaysAlpha.value < 1f) {
-            // Back at once, over the page still leaving: a smooth, progressive fade-in.
+            // Back at once, over the leaving Album/Artist page: velvety iOS deceleration matching HeroRise.
             playerSidewaysAlpha.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
                     durationMillis = PLAYER_RETURN_FADE_MS,
-                    easing = androidx.compose.animation.core.CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f),
+                    easing = androidx.compose.animation.core.CubicBezierEasing(0.19f, 1f, 0.22f, 1f),
                 ),
             )
         }
@@ -1553,7 +1553,12 @@ fun MainLayout() {
                             // so Home/Library never flashes through underneath.
                             androidx.compose.animation.scaleOut(tween(260, easing = PageEaseOut), targetScale = 0.94f)
                         returningToPlayer && isLyricsOrAlbum(initialState) ->
-                            androidx.compose.animation.scaleOut(tween(PLAYER_RETURN_FADE_MS + 40, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
+                            androidx.compose.animation.scaleOut(
+                                tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+                                targetScale = 0.95f,
+                            ) + androidx.compose.animation.slideOutVertically(
+                                tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+                            ) { (it * 0.025f).toInt() }
                         else -> pagePopExit()
                     }
                     val toHeroList = targetState.destination.route == AuraDestination.Tabs.route ||
@@ -1563,7 +1568,12 @@ fun MainLayout() {
                     if (returningToSearch) {
                         androidx.compose.animation.scaleOut(tween(260, easing = PageEaseOut), targetScale = 0.94f)
                     } else if (returningToPlayer && (matchesClosing || isLyricsOrAlbum(initialState))) {
-                        androidx.compose.animation.scaleOut(tween(PLAYER_RETURN_FADE_MS + 40, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
+                        androidx.compose.animation.scaleOut(
+                            tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+                            targetScale = 0.95f,
+                        ) + androidx.compose.animation.slideOutVertically(
+                            tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+                        ) { (it * 0.025f).toInt() }
                     } else if (matchesClosing && hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && hero.scrolledFallbackClose && !(toHeroList && hero.hasParentTrip)) {
                         // The target is scrolled off screen: use the tactile depth scale + fade-out back transition.
                         pagePopExit()
@@ -1875,11 +1885,27 @@ fun MainLayout() {
                             }
                         }
                         .graphicsLayer {
-                            alpha = playerSidewaysAlpha.value
-                            compositingStrategy = if (playerSidewaysAlpha.value < 0.999f) {
-                                androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                            val p = playerSidewaysAlpha.value
+                            if (p < 0.999f) {
+                                if (playerLeavingSideways) {
+                                    // Stepping back into depth as an Album/Artist page opens over the player.
+                                    alpha = p
+                                    val s = 0.965f + 0.035f * p
+                                    scaleX = s
+                                    scaleY = s
+                                    translationY = -(1f - p) * 14.dp.toPx()
+                                } else {
+                                    // Returning from Album/Artist: quick clean opacity + cohesive depth scale & upward glide.
+                                    alpha = (p / 0.55f).coerceIn(0f, 1f)
+                                    val s = 0.945f + 0.055f * p
+                                    scaleX = s
+                                    scaleY = s
+                                    translationY = (1f - p) * 28.dp.toPx()
+                                }
+                                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
                             } else {
-                                androidx.compose.ui.graphics.CompositingStrategy.Auto
+                                alpha = 1f
+                                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto
                             }
                         }
                         .drawWithContent {
