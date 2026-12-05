@@ -5,7 +5,6 @@ import com.ikko.aura.ui.components.morphAnchor
 import com.ikko.aura.ui.components.morphChromeMotion
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.drawscope.Stroke
 import com.ikko.aura.ui.components.wispGlassButton
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.AuroraRenderer
@@ -2325,34 +2324,50 @@ private fun PlayerToolbar(
             Modifier
                 .glassMenuAnchor(moreMenu)
                 .size(u * 96f)
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .wispGlassButton(CircleShape, onClick = { moreMenu.open() }, flat = true, flatFill = Color.Transparent),
+                .wispGlassButton(CircleShape, onClick = { moreMenu.open() }),
             contentAlignment = Alignment.Center,
         ) {
-            PlayerBezelDisc(buttonColors.primaryFill)
-            Icon(
-                CupertinoIcons.MoreVertical,
-                "Plus d'options",
-                tint = Color.Black,
-                modifier = Modifier.size(u * 42f).graphicsLayer { blendMode = BlendMode.DstOut },
-            )
+            Box(
+                Modifier
+                    .size(u * 76f)
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawBehind {
+                        drawCircle(color = buttonColors.primaryFill)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    CupertinoIcons.MoreVertical,
+                    "Plus d'options",
+                    tint = Color.Black,
+                    modifier = Modifier.size(u * 46f).graphicsLayer { blendMode = BlendMode.DstOut },
+                )
+            }
         }
         Box(
             Modifier
                 .size(u * 96f)
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .wispGlassButton(CircleShape, onClick = onFavoriteToggle, flat = true, flatFill = Color.Transparent),
+                .wispGlassButton(CircleShape, onClick = onFavoriteToggle),
             contentAlignment = Alignment.Center,
         ) {
-            PlayerBezelDisc(buttonColors.primaryFill)
-            FillableIcon(
-                outline = CupertinoIcons.Star,
-                filled = CupertinoIcons.StarFilled,
-                active = isFavorite,
-                contentDescription = "Favori",
-                tint = Color.Black,
-                modifier = Modifier.size(u * 42f).graphicsLayer { blendMode = BlendMode.DstOut },
-            )
+            Box(
+                Modifier
+                    .size(u * 76f)
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawBehind {
+                        drawCircle(color = buttonColors.primaryFill)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                FillableIcon(
+                    outline = CupertinoIcons.Star,
+                    filled = CupertinoIcons.StarFilled,
+                    active = isFavorite,
+                    contentDescription = "Favori",
+                    tint = Color.Black,
+                    modifier = Modifier.size(u * 44f).graphicsLayer { blendMode = BlendMode.DstOut },
+                )
+            }
         }
     }
     DesignMenu(state = moreMenu, width = 250.dp, shade = 0.24f) {
@@ -2444,80 +2459,6 @@ private fun PlayerToolbar(
             }
         }
     }
-}
-
-/**
- * Luminous directional outer bezel + recessed translucent groove + floating accent inner disc,
- * designed to sit inside a [CompositingStrategy.Offscreen] layer with a [BlendMode.DstOut] cutout glyph.
- */
-@Composable
-private fun BoxScope.PlayerBezelDisc(fill: Color) {
-    val u = designUnit()
-    Box(
-        Modifier
-            .matchParentSize()
-            .drawBehind {
-                val upx = u.toPx()
-                val r = size.minDimension / 2f
-                val innerR = (r - 10.2f * upx).coerceAtLeast(1f)
-
-                // 1. Subtle dark translucent groove between outer bezel and inner floating disc.
-                val grooveWidth = 8.4f * upx
-                drawCircle(
-                    color = Color.Black.copy(alpha = 0.24f),
-                    radius = r - grooveWidth / 2f - 1.2f * upx,
-                    style = Stroke(width = grooveWidth),
-                )
-
-                // 2. Crisp dark outer hairline hugging the bezel.
-                val outerDark = 1.6f * upx
-                drawCircle(
-                    color = Color.Black.copy(alpha = 0.58f),
-                    radius = r - outerDark / 2f,
-                    style = Stroke(width = outerDark),
-                )
-
-                // 3. Directional luminous glass/metallic outer bezel (bright 12 & 6 o'clock specular highlights).
-                val bezelWidth = 3.2f * upx
-                val topHighlight = androidx.compose.ui.graphics.lerp(fill, Color.White, 0.78f)
-                val bottomHighlight = androidx.compose.ui.graphics.lerp(fill, Color.White, 0.72f)
-                val sideWarm = androidx.compose.ui.graphics.lerp(fill, Color.Black, 0.22f).copy(alpha = 0.64f)
-                val sideMid = androidx.compose.ui.graphics.lerp(fill, Color.Black, 0.36f).copy(alpha = 0.44f)
-                drawCircle(
-                    brush = Brush.verticalGradient(
-                        0.00f to topHighlight,
-                        0.22f to sideWarm,
-                        0.50f to sideMid,
-                        0.78f to sideWarm,
-                        1.00f to bottomHighlight,
-                    ),
-                    radius = r - outerDark - bezelWidth / 2f + 0.3f * upx,
-                    style = Stroke(width = bezelWidth),
-                )
-
-                // 4. Recessed inner shadow ring right around the floating disc.
-                val innerShadow = 2.0f * upx
-                drawCircle(
-                    color = androidx.compose.ui.graphics.lerp(fill, Color.Black, 0.55f).copy(alpha = 0.52f),
-                    radius = innerR + innerShadow / 2f,
-                    style = Stroke(width = innerShadow),
-                )
-
-                // 5. Floating inner accent disc + subtle inner specular lip.
-                drawCircle(color = fill, radius = innerR)
-                val innerLip = 1.2f * upx
-                drawCircle(
-                    brush = Brush.verticalGradient(
-                        0.0f to Color.White.copy(alpha = 0.34f),
-                        0.35f to Color.Transparent,
-                        0.65f to Color.Transparent,
-                        1.0f to Color.White.copy(alpha = 0.18f),
-                    ),
-                    radius = innerR - innerLip / 2f,
-                    style = Stroke(width = innerLip),
-                )
-            },
-    )
 }
 
 @Composable
