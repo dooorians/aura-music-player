@@ -47,23 +47,39 @@ object MorphAnchor {
 @Composable
 fun Modifier.morphAnchor(key: String, inPill: Boolean): Modifier {
     val card = LocalSheetCard.current
-    return this.onGloballyPositioned { c ->
-        // Never overwrite resting pill anchors while a landing bounce is shifting PlayerPillHost.
-        if (inPill && card.owner != null && card.landing != 0f) return@onGloballyPositioned
-        val w = c.size.width.toFloat()
-        val h = c.size.height.toFloat()
-        if (w > 0f && h > 0f) {
-            // Use unclipped layout size + positionInWindow so slide-in arrival never records a window-clipped height.
-            val p = c.positionInWindow()
-            val r = Rect(p.x, p.y, p.x + w, p.y + h)
-            if (inPill) {
-                card.pillAnchors[key] = r
-                if (!card.pillAnchorsReady && card.pillAnchors.size >= 5) card.pillAnchorsReady = true
-            } else {
-                card.playerAnchors[key] = r
+    return this
+        .onGloballyPositioned { c ->
+            // Never overwrite resting pill anchors while a landing bounce is shifting PlayerPillHost.
+            if (inPill && card.owner != null && card.landing != 0f) return@onGloballyPositioned
+            val w = c.size.width.toFloat()
+            val h = c.size.height.toFloat()
+            if (w > 0f && h > 0f) {
+                // Use unclipped layout size + positionInWindow so slide-in arrival never records a window-clipped height.
+                val p = c.positionInWindow()
+                val r = Rect(p.x, p.y, p.x + w, p.y + h)
+                if (inPill) {
+                    card.pillAnchors[key] = r
+                    if (!card.pillAnchorsReady && card.pillAnchors.size >= 5) card.pillAnchorsReady = true
+                } else {
+                    card.playerAnchors[key] = r
+                }
             }
         }
-    }
+        .then(
+            if (inPill) {
+                Modifier
+            } else {
+                // Hide the 4 travelling targets (TITLE, ARTIST, PLAY, NEXT) until MorphTravellers has 100%
+                // arrived at p=0.88, while allowing the rest of the player chrome to bloom in smoothly from p=0.45.
+                Modifier.graphicsLayer {
+                    val e = if (card.holding) card.dragEdge else card.edge
+                    val travelling = card.owner != null && card.ready && (card.landing != 0f || e > 0.0005f)
+                    if (!travelling) return@graphicsLayer
+                    val p = PlayerMorph.progress(e.coerceAtMost(card.restEdge), card.restEdge)
+                    alpha = PlayerMorph.handoverAlpha(p, closing = card.sinking)
+                }
+            },
+        )
 }
 
 private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t

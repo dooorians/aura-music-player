@@ -177,9 +177,21 @@ object PlayerMorph {
         return t * t * (3f - 2f * t)
     }
 
-    /** Visibility of the player's own controls/content (progress bar, secondary buttons, HeroPanel, TransportRow). */
+    /** Visibility of the player's own controls/content (used for handover timing and tests). */
     fun reveal(p: Float, closing: Boolean): Float =
         if (closing) smoothstep(0.84f, 0.94f, p) else smoothstep(0.88f, 0.94f, p)
+
+    /**
+     * Gradual, organic visibility of the non-travelling player UI (progress bar, timestamps, ⋮ / ☆,
+     * Shuffle / Prev / Repeat) so the whole interface blooms smoothly as the card rises instead of
+     * popping in abruptly at the end.
+     */
+    fun chromeReveal(p: Float, closing: Boolean): Float =
+        if (closing) smoothstep(0.55f, 0.92f, p) else smoothstep(0.45f, 0.92f, p)
+
+    /** Visibility of the 4 travelling destination anchors (TITLE, ARTIST, PLAY, NEXT): hidden until MorphTravellers arrives. */
+    fun handoverAlpha(p: Float, closing: Boolean): Float =
+        if (closing) smoothstep(0.86f, 0.93f, p) else smoothstep(0.88f, 0.93f, p)
 
     /** Visibility of the travelling copies: stays at 1.0 until HeroPanel is opaque underneath, then dissolves cleanly. */
     fun travellerAlpha(p: Float, closing: Boolean): Float =

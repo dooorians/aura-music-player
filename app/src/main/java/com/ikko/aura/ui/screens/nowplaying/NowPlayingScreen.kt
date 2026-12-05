@@ -833,7 +833,7 @@ fun NowPlayingScreen(
             .graphicsLayer {
                 val e = if (sheetCard.holding) sheetCard.dragEdge else sheetCard.edge
                 val p = if (sheetCard.owner !== token || e >= 1f) 1f else com.ikko.aura.ui.components.PlayerMorph.progress(e.coerceAtMost(sheetCard.restEdge), sheetCard.restEdge)
-                alpha = com.ikko.aura.ui.components.PlayerMorph.reveal(p, closing = sheetCard.sinking)
+                alpha = com.ikko.aura.ui.components.PlayerMorph.chromeReveal(p, closing = sheetCard.sinking)
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
             },
     ) {
