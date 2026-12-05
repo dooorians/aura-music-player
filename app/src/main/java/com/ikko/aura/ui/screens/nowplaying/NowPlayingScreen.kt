@@ -2,6 +2,7 @@ package com.ikko.aura.ui.screens.nowplaying
 
 import androidx.compose.animation.core.VectorConverter
 import com.ikko.aura.ui.components.morphAnchor
+import com.ikko.aura.ui.components.morphChromeMotion
 import com.ikko.aura.ui.components.wispGlassButton
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.AuroraRenderer
@@ -1105,7 +1106,18 @@ fun NowPlayingScreen(
                         } else {
                             androidx.compose.ui.graphics.CompositingStrategy.Auto
                         }
-                        translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx() + fullP.value * LYRICS_FULL_DROP.toPx()
+                        val e = if (sheetCard.holding) sheetCard.dragEdge else sheetCard.edge
+                        val travelling = sheetCard.owner === token && sheetCard.ready && (sheetCard.landing != 0f || e > 0.0005f)
+                        val chromeM = if (travelling) {
+                            val p = com.ikko.aura.ui.components.PlayerMorph.progress(e.coerceAtMost(sheetCard.restEdge), sheetCard.restEdge)
+                            com.ikko.aura.ui.components.PlayerMorph.chromeMotion(p)
+                        } else 1f
+                        translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() + (1f - chromeM) * 26.dp.toPx()
+                        if (chromeM < 1f) {
+                            val s = 0.96f + 0.04f * chromeM
+                            scaleX = s
+                            scaleY = s
+                        }
                     },
             ) {
                 WavyProgressBar(
@@ -1994,7 +2006,7 @@ private fun TransportRow(
         modifier = Modifier.fillMaxWidth().height(TRANSPORT_HEIGHT),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        FlankIcon {
+        FlankIcon(Modifier.morphChromeMotion(riseDp = 18.dp, minScale = 0.90f)) {
             UtilityIcon(
                 icon = CupertinoIcons.Shuffle,
                 contentDescription = "Lecture aléatoire",
@@ -2011,6 +2023,7 @@ private fun TransportRow(
             glyphCenter = glyphCenter,
             glyphSize = 34.dp,
             icon = CupertinoIcons.SkipPrevious,
+            anchor = Modifier.morphChromeMotion(riseDp = 18.dp, minScale = 0.90f),
             contentDescription = "Précédent",
             skipDirection = -1,
             onClick = onPrevious,
@@ -2038,7 +2051,7 @@ private fun TransportRow(
             skipDirection = 1,
             onClick = onNext,
         )
-        FlankIcon {
+        FlankIcon(Modifier.morphChromeMotion(riseDp = 18.dp, minScale = 0.90f)) {
             UtilityIcon(
                 icon = if (repeatMode == RepeatMode.ONE) CupertinoIcons.RepeatOne else CupertinoIcons.Repeat,
                 contentDescription = "Répéter",
@@ -2055,9 +2068,9 @@ private fun TransportRow(
 
 /** The shuffle and repeat icons, with their glyphs on the same line as the main controls' (their areas share the tall row). */
 @Composable
-private fun FlankIcon(content: @Composable () -> Unit) {
+private fun FlankIcon(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(
-        Modifier.fillMaxHeight(),
+        modifier.fillMaxHeight(),
         contentAlignment = Alignment.BottomCenter,
     ) { content() }
 }
@@ -2285,7 +2298,9 @@ private fun PlayerToolbar(
     var menuPage by remember { mutableStateOf(PlayerMoreMenuPage.ROOT) }
     LaunchedEffect(moreMenu.isOpen) { if (!moreMenu.isOpen) menuPage = PlayerMoreMenuPage.ROOT }
     Row(
-        modifier = modifier.height(u * 112f),
+        modifier = modifier
+            .morphChromeMotion(riseDp = 30.dp, minScale = 0.92f)
+            .height(u * 112f),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(u * 16f),
     ) {

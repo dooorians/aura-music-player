@@ -189,6 +189,9 @@ object PlayerMorph {
     fun chromeReveal(p: Float, closing: Boolean): Float =
         if (closing) smoothstep(0.55f, 0.92f, p) else smoothstep(0.45f, 0.92f, p)
 
+    /** Smooth spatial motion curve (0 = below/compact, 1 = settled) for non-travelling player controls. */
+    fun chromeMotion(p: Float): Float = smoothstep(0.32f, 0.96f, p)
+
     /** Visibility of the 4 travelling destination anchors (TITLE, ARTIST, PLAY, NEXT): hidden until MorphTravellers arrives. */
     fun handoverAlpha(p: Float, closing: Boolean): Float =
         if (closing) smoothstep(0.86f, 0.93f, p) else smoothstep(0.88f, 0.93f, p)

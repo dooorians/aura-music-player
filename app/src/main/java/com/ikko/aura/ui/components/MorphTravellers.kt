@@ -84,6 +84,30 @@ fun Modifier.morphAnchor(key: String, inPill: Boolean): Modifier {
 
 private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 
+/**
+ * Rides along with the player sheet's open/close morph for non-travelling player controls
+ * (`⋮`, `☆`, `Shuffle`, `Previous`, `Repeat`): rises smoothly upward as the card opens and sinks
+ * back down into the mini-player pill as it closes, without ever shifting the 4 travelling anchors.
+ */
+@Composable
+fun Modifier.morphChromeMotion(
+    riseDp: androidx.compose.ui.unit.Dp = 24.dp,
+    minScale: Float = 0.92f,
+): Modifier {
+    val card = LocalSheetCard.current
+    return this.graphicsLayer {
+        val e = if (card.holding) card.dragEdge else card.edge
+        val travelling = card.owner != null && card.ready && (card.landing != 0f || e > 0.0005f)
+        if (!travelling) return@graphicsLayer
+        val p = PlayerMorph.progress(e.coerceAtMost(card.restEdge), card.restEdge)
+        val m = PlayerMorph.chromeMotion(p)
+        translationY = (1f - m) * riseDp.toPx()
+        val s = minScale + (1f - minScale) * m
+        scaleX = s
+        scaleY = s
+    }
+}
+
 private val PillArtShape = RoundedCornerShape(12.dp)
 
 /**
