@@ -184,7 +184,7 @@ fun ActionBar(
  * fill so they follow the page's accent. Drawn over the glass's rim, under the glyph.
  */
 @Composable
-private fun BoxScope.DoubleRim(fill: Color) {
+internal fun BoxScope.DoubleRim(fill: Color) {
     val u = designUnit()
     Box(
         Modifier

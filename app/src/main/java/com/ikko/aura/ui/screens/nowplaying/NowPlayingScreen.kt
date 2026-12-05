@@ -3,6 +3,7 @@ package com.ikko.aura.ui.screens.nowplaying
 import androidx.compose.animation.core.VectorConverter
 import com.ikko.aura.ui.components.morphAnchor
 import com.ikko.aura.ui.components.morphChromeMotion
+import com.ikko.aura.ui.components.DoubleRim
 import com.ikko.aura.ui.components.wispGlassButton
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.AuroraRenderer
@@ -2297,6 +2298,7 @@ private fun PlayerToolbar(
 ) {
     val u = designUnit()
     val accent = rememberPlayerInk()
+    val buttonColors = com.ikko.aura.ui.screens.album.rememberAlbumButtonColors()
     val moreMenu = rememberGlassMenuState()
     val sleepVm: com.ikko.aura.viewmodel.SleepTimerViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val sleepStatus by sleepVm.status.collectAsStateWithLifecycle()
@@ -2317,21 +2319,28 @@ private fun PlayerToolbar(
         horizontalArrangement = Arrangement.spacedBy(u * 16f),
     ) {
         Box(
-            Modifier.glassMenuAnchor(moreMenu).size(u * 96f).wispGlassButton(CircleShape, onClick = { moreMenu.open() }),
+            Modifier
+                .glassMenuAnchor(moreMenu)
+                .size(u * 96f)
+                .wispGlassButton(CircleShape, onClick = { moreMenu.open() }, flat = true, flatFill = buttonColors.primaryFill),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(CupertinoIcons.MoreVertical, "Plus d'options", tint = accent, modifier = Modifier.size(u * 44f))
+            DoubleRim(buttonColors.primaryFill)
+            Icon(CupertinoIcons.MoreVertical, "Plus d'options", tint = buttonColors.primaryInk, modifier = Modifier.size(u * 44f))
         }
         Box(
-            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onFavoriteToggle),
+            Modifier
+                .size(u * 96f)
+                .wispGlassButton(CircleShape, onClick = onFavoriteToggle, flat = true, flatFill = buttonColors.primaryFill),
             contentAlignment = Alignment.Center,
         ) {
+            DoubleRim(buttonColors.primaryFill)
             FillableIcon(
                 outline = CupertinoIcons.Star,
                 filled = CupertinoIcons.StarFilled,
                 active = isFavorite,
                 contentDescription = "Favori",
-                tint = accent,
+                tint = buttonColors.primaryInk,
                 modifier = Modifier.size(u * 44f),
             )
         }
