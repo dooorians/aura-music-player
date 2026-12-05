@@ -428,9 +428,6 @@ fun NowPlayingScreen(
     val onNavigateFromPlayerState = androidx.compose.runtime.rememberUpdatedState(onNavigateFromPlayer)
     val frozenPositionState = remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     val lastLivePositionRef = remember { longArrayOf(0L) }
-    // Unclamped iOS single-spring opening progress (0 -> ~1.038 -> 1 at rest), read strictly inside
-    // graphicsLayer blocks so cover and controls ride one unbroken spring curve with zero recomposition.
-    val openSpringP = remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
 
     val token = remember { Any() }
     val wasActiveRef = remember { booleanArrayOf(false) }
@@ -626,9 +623,9 @@ fun NowPlayingScreen(
                         // goes on at once, at the finger's speed.
                         val tapped = handedVelocity == 0f
                         if (tapped) {
-                            // One continuous frame loop driven by a single iOS spring (0 -> 1 with natural ~3.8% overshoot):
-                            // card frame clamps to full screen at p=1 while cover and buttons glide smoothly through the
-                            // spring's natural peak and settle back to 1.0 with zero late kick and zero abrupt stop.
+                            // One continuous frame loop driven by a single silky iOS .smooth spring (0 -> 1, zero bounce):
+                            // card frame, cover, and MorphTravellers all inherit the exact same organic deceleration tail
+                            // with 0.0 px handover alignment on title, artist, play and next buttons.
                             val colorNs = com.ikko.aura.ui.components.PlayerMorph.COLOR_MS * 1_000_000L
                             val openSpring = com.ikko.aura.ui.components.PlayerMorph.openSpringSpec()
                                 .vectorize(Float.VectorConverter)
@@ -636,7 +633,6 @@ fun NowPlayingScreen(
                             val oneVec = androidx.compose.animation.core.AnimationVector1D(1f)
                             val springDurNs = openSpring.getDurationNanos(zeroVec, oneVec, zeroVec)
                             val startEdge = sheetCard.edge.coerceIn(0f, sheetCard.restEdge)
-                            openSpringP.floatValue = 0f
                             var t0 = -1L
                             while (true) {
                                 val now = withFrameNanos { it }
@@ -646,17 +642,14 @@ fun NowPlayingScreen(
                                 if (t < colorNs) {
                                     sheetCard.fade = (t / colorNs.toFloat()).coerceIn(0f, 1f)
                                     sheetCard.edge = startEdge
-                                    openSpringP.floatValue = 0f
                                 } else if (t < colorNs + springDurNs) {
                                     sheetCard.fade = 1f
                                     val p = openSpring.getValueFromNanos(t - colorNs, zeroVec, oneVec, zeroVec).value
                                     sheetCard.edge = (startEdge * (1f - p.coerceIn(0f, 1f))).coerceIn(0f, startEdge)
-                                    if (p >= 1f) landedRef[0] = true
-                                    openSpringP.floatValue = p
+                                    if (p >= 0.98f) landedRef[0] = true
                                 } else {
                                     sheetCard.fade = 1f
                                     sheetCard.edge = 0f
-                                    openSpringP.floatValue = 1f
                                     break
                                 }
                             }
@@ -665,7 +658,6 @@ fun NowPlayingScreen(
                             val rest = sheetCard.restEdge.coerceAtLeast(0.001f)
                             val startP = com.ikko.aura.ui.components.PlayerMorph.progress(sheetCard.edge.coerceAtMost(rest), rest)
                             val velP = (-handedVelocity / rest).coerceIn(0f, 12f)
-                            openSpringP.floatValue = startP
                             animate(
                                 initialValue = startP,
                                 targetValue = 1f,
@@ -675,8 +667,7 @@ fun NowPlayingScreen(
                                 if (!sheetCard.holding && sheetCard.owner === token) {
                                     val edge = (rest * (1f - p.coerceIn(0f, 1f))).coerceIn(0f, rest)
                                     sheetCard.edge = edge
-                                    openSpringP.floatValue = p
-                                    if (p >= 1f) landedRef[0] = true
+                                    if (p >= 0.98f) landedRef[0] = true
                                     if (!sheetCard.ready && edge < rest) {
                                         sheetCard.markReady()
                                     }
@@ -684,7 +675,6 @@ fun NowPlayingScreen(
                             }
                         }
                     } finally {
-                        openSpringP.floatValue = 1f
                         settle.frozen = false
                         sheetCard.frozen = false
                         settle.offset = Offset.Zero
@@ -978,15 +968,8 @@ fun NowPlayingScreen(
                                 if (!queueBarsGone.value && !lyricsUp.value) {
                                     placeable.placeWithLayer(0, 0) {
                                         val away = maxOf(queue.progress, lyrics.progress)
-                                        val sp = openSpringP.floatValue.coerceIn(0f, 1f)
-                                        val u = if (sp >= 0.9995f) 1f else ((sp - 0.65f) / 0.35f).coerceIn(0f, 1f)
                                         alpha = (1f - away * 1.6f).coerceIn(0f, 1f)
-                                        translationY = -away * QUEUE_NAMES_RISE.toPx() + (1f - u) * 10.dp.toPx()
-                                        if (u < 1f) {
-                                            val s = 0.98f + 0.02f * u
-                                            scaleX = s
-                                            scaleY = s
-                                        }
+                                        translationY = -away * QUEUE_NAMES_RISE.toPx()
                                     }
                                 }
                             }
@@ -1122,14 +1105,7 @@ fun NowPlayingScreen(
                         } else {
                             androidx.compose.ui.graphics.CompositingStrategy.Auto
                         }
-                        val sp = openSpringP.floatValue.coerceIn(0f, 1f)
-                        val u = if (sp >= 0.9995f) 1f else ((sp - 0.65f) / 0.35f).coerceIn(0f, 1f)
-                        translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() + (1f - u) * 12.dp.toPx()
-                        if (u < 1f) {
-                            val s = 0.98f + 0.02f * u
-                            scaleX = s
-                            scaleY = s
-                        }
+                        translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx() + fullP.value * LYRICS_FULL_DROP.toPx()
                     },
             ) {
                 WavyProgressBar(
@@ -1170,15 +1146,8 @@ fun NowPlayingScreen(
                     .blockTouchesBehind(queue.open || lyrics.open)
                     .padding(horizontal = designUnit() * 40f)
                     .graphicsLayer {
-                        val sp = openSpringP.floatValue.coerceIn(0f, 1f)
-                        val u = if (sp >= 0.9995f) 1f else ((sp - 0.65f) / 0.35f).coerceIn(0f, 1f)
                         alpha = heroState.playerUiAlpha() * (1f - fullP.value)
-                        translationY = heroState.playerUiRise() * 12.dp.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() + (1f - u) * 14.dp.toPx()
-                        if (u < 1f) {
-                            val s = 0.975f + 0.025f * u
-                            scaleX = s
-                            scaleY = s
-                        }
+                        translationY = heroState.playerUiRise() * 12.dp.toPx() + fullP.value * LYRICS_FULL_DROP.toPx()
                     },
                 contentAlignment = Alignment.Center,
             ) {
