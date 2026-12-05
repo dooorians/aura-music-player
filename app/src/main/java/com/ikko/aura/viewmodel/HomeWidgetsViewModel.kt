@@ -394,9 +394,10 @@ class HomeWidgetsViewModel @Inject constructor(
                     auxData.update { it.copy(knownStreams = map) }
                 }
             }
-            // Refresh tasteTags and slowBpms in the background after the first frame is drawn.
-            launch {
+            // Refresh tasteTags and slowBpms in the background after initial startup settles (Phase 2).
+            launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
                 com.ikko.aura.startup.FirstFrame.await()
+                kotlinx.coroutines.delay(com.ikko.aura.startup.StartupBackground.LOCAL_REFRESH_DELAY_MS)
                 val tasteTags = HashMap<String, Double>()
                 for (meta in runCatching { smartDao.allArtists() }.getOrDefault(emptyList())) {
                     if (meta.affinityScore <= 0.0 || meta.isBlocked) continue
@@ -411,11 +412,13 @@ class HomeWidgetsViewModel @Inject constructor(
             }
         }
 
-        // Background network enrichment: runs after the first frame is drawn so cold start never waits on the network.
-        viewModelScope.launch(Dispatchers.IO) {
+        // Background network enrichment: staggered onto low-priority background threads (Phase 3)
+        // so Deezer charts + 180 artist fetches never saturate CPU/GC during the first seconds after launch.
+        viewModelScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
             com.ikko.aura.startup.FirstFrame.await()
             startupReady.first { it }
-            val gate = kotlinx.coroutines.sync.Semaphore(4)
+            kotlinx.coroutines.delay(com.ikko.aura.startup.StartupBackground.NETWORK_POOLS_DELAY_MS)
+            val gate = kotlinx.coroutines.sync.Semaphore(2)
             val fetched = kotlinx.coroutines.coroutineScope {
                 CHART_GENRES.map { id ->
                     async {
@@ -609,11 +612,14 @@ class HomeWidgetsViewModel @Inject constructor(
     }
 
     private fun startTagEnrichment() {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        viewModelScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
             com.ikko.aura.startup.FirstFrame.await()
             startupReady.first { it }
+            kotlinx.coroutines.delay(com.ikko.aura.startup.StartupBackground.BACKLOG_DELAY_MS)
+            // What Last.fm says of the library's artists is fetched in the background after startup settles.
+            enricher.enrichLibrary()
             recommendations.items.collect { items ->
-                val gate = kotlinx.coroutines.sync.Semaphore(8)
+                val gate = kotlinx.coroutines.sync.Semaphore(3)
                 val chosenNames = (recommendations.pickedArtists.first() + recommendations.seedArtists.first()).map { com.ikko.aura.reco.ArtistNames.askName(it) }
                 val missing = (chosenNames + items.values.flatten().map { com.ikko.aura.reco.ArtistNames.primary(it.artist) })
                     .filter { it.isNotBlank() }.distinctBy { com.ikko.aura.reco.ArtistNames.key(it) }
@@ -630,8 +636,6 @@ class HomeWidgetsViewModel @Inject constructor(
                 persistPools()
             }
         }
-        // What Last.fm says of the library's artists is fetched in the background, a few at a time: the style rows are drawn from it.
-        enricher.enrichLibrary()
     }
 
     /**
@@ -1469,7 +1473,9 @@ class HomeWidgetsViewModel @Inject constructor(
         startBackgroundLoad()
         startTagEnrichment()
         freezeSectionsWhenReady()
-        viewModelScope.launch {
+        viewModelScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
+            com.ikko.aura.startup.FirstFrame.await()
+            kotlinx.coroutines.delay(com.ikko.aura.startup.StartupBackground.LOCAL_REFRESH_DELAY_MS)
             recommendations.consent.collect { on -> if (on) recommendations.launchRefreshIfDue() }
         }
         viewModelScope.launch {

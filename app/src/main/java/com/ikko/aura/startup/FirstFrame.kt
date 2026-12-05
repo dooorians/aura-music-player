@@ -6,10 +6,14 @@ import android.os.Looper
 import android.os.Process
 import android.view.ViewTreeObserver
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Opens once the first frame of the UI is on screen. Work the first screen does not need — warming the sources'
@@ -75,4 +79,29 @@ inline fun <T> atBackgroundPriority(block: () -> T): T {
     } finally {
         Process.setThreadPriority(before)
     }
+}
+
+/**
+ * Shared 2-thread dispatcher permanently pinned to [Process.THREAD_PRIORITY_BACKGROUND] so heavy
+ * post-startup enrichment (network pools, tag/credit backlogs, offscreen cover pre-decoding) stays
+ * on the little efficiency cores and never steals the big cores from UI / Compose / RenderThread.
+ */
+object StartupBackground {
+    private val counter = AtomicInteger(1)
+
+    val dispatcher: CoroutineDispatcher = Executors.newFixedThreadPool(2) { runnable ->
+        Thread({
+            runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+            runnable.run()
+        }, "aura-bg-${counter.getAndIncrement()}").apply { isDaemon = true }
+    }.asCoroutineDispatcher()
+
+    /** Phase 1: warm-up connections and offscreen mix covers after initial UI settles. */
+    const val WARMUP_DELAY_MS = 3_500L
+    /** Phase 2: local Room/acoustics refresh and recommendation refresh check. */
+    const val LOCAL_REFRESH_DELAY_MS = 5_000L
+    /** Phase 3: Deezer charts and artist-pool network enrichment. */
+    const val NETWORK_POOLS_DELAY_MS = 8_000L
+    /** Phase 4: heavy tag & YTM credits backlogs. */
+    const val BACKLOG_DELAY_MS = 12_000L
 }

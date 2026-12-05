@@ -21,25 +21,20 @@ class AuraApplication : Application() {
     @Inject lateinit var network: com.ikko.aura.net.NetworkMonitor
     @Inject lateinit var uriAccessGuard: Lazy<com.ikko.aura.data.UriAccessGuard>
 
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val appScope = CoroutineScope(SupervisorJob() + com.ikko.aura.startup.StartupBackground.dispatcher)
 
     override fun onCreate() {
         super.onCreate()
         // Before anything asks the network: from here every metadata request knows whether there is one, and keeps its answers.
         network.start()
-        // The first search of a session paid for everything at once: the extractor's set-up, the DNS lookups and the TLS
-        // handshakes. Done ahead of it, so the first real search finds the connection open and the set-up done — but
-        // only once the first frame is on screen: the extractor's set-up and its first page are seconds of CPU on the
-        // little cores, taken from the frame the user is waiting for if they run beside it.
+        // Defer extractor set-up, DNS/TLS warm-up, and grant pruning past the initial interactive startup window
+        // and run them on low-priority background threads so the first seconds after launch stay 100% fluid.
         appScope.launch {
             FirstFrame.await()
-            // Pictures picked through the system's file picker whose grant has since gone (see UriAccessGuard).
+            kotlinx.coroutines.delay(com.ikko.aura.startup.StartupBackground.WARMUP_DELAY_MS)
             launch { runCatching { uriAccessGuard.get().pruneLostGrants() } }
-            // Not offline: that would only wake the radio to fail (and the process is often started for playback alone,
-            // from a headset button or the car, where a search is not coming).
             if (!network.state.value.online) return@launch
-            // Blocking, so it stays on its thread: the priority is put back on the same thread it was lowered on.
-            launch { runCatching { atBackgroundPriority { ytm.get().warmUp() } } }
+            launch { runCatching { ytm.get().warmUp() } }
             launch { runCatching { jioSaavn.get().warmUp() } }
         }
     }

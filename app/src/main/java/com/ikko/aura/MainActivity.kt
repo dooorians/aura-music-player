@@ -52,12 +52,15 @@ class MainActivity : ComponentActivity() {
                 com.ikko.aura.ui.wispmenu.overlay.GlassMenuWarmup.start(this@MainActivity)
             }
         }
-        // The other mixes' covers, once the first frame is drawn: decoded here, they are never decoded on the main thread when Home or a
-        // playlist cover first shows one (a cache miss decoded the 1600 px picture in the frame that showed it).
-        preloadScope.launch {
+        // The other mixes' covers and themes, deferred past initial startup on low-priority efficiency-core
+        // threads with brief yields so decoding 13 large WebPs + HCT quantization never causes startup jank or GC pauses.
+        val bgPreloadScope = kotlinx.coroutines.CoroutineScope(com.ikko.aura.startup.StartupBackground.dispatcher)
+        bgPreloadScope.launch {
             com.ikko.aura.startup.FirstFrame.await()
+            kotlinx.coroutines.delay(com.ikko.aura.startup.StartupBackground.WARMUP_DELAY_MS)
             listOf("style", "disc", "energy", "night", "chill").forEach { id ->
                 com.ikko.aura.ui.components.mixCoverRes(id)?.let { com.ikko.aura.ui.components.MixCoverCache.get(appCtx, it) }
+                kotlinx.coroutines.delay(60)
             }
             // The same covers as their own page draws them (see MixPageArtCache), and their themes.
             listOf("new", "daily", "fav", "style", "disc", "energy", "night", "chill").forEach { id ->
@@ -67,6 +70,7 @@ class MainActivity : ComponentActivity() {
                         com.ikko.aura.ui.components.PictureThemes.of(cover, seed = seed)
                     }
                 }
+                kotlinx.coroutines.delay(80)
             }
         }
         // Opens the gate the deferred start-up work waits on (see FirstFrame) once this window has drawn.

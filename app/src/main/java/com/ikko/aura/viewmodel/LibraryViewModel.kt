@@ -277,13 +277,16 @@ class LibraryViewModel @Inject constructor(
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryUiState())
 
     init {
-        // Who is on each YouTube Music song of the library, read in the background once the library is there (see TrackCreditsStore).
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+        // Who is on each YouTube Music song of the library, deferred past initial startup on low-priority
+        // efficiency-core threads so the backlog never competes with the first seconds of UI interaction.
+        viewModelScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
+            com.ikko.aura.startup.FirstFrame.await()
+            kotlinx.coroutines.delay(com.ikko.aura.startup.StartupBackground.BACKLOG_DELAY_MS)
             val tracks = repository.tracks.first { it.isNotEmpty() }
             trackCredits.backlog(tracks.asSequence().map { it.id }.filter { it.startsWith("ytm:") }.toList())
         }
         // The library's artists: two short names joined by "&" are a duet when both are known (see TrackCredits.names).
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+        viewModelScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
             repository.artists.collect { list -> com.ikko.aura.reco.TrackCredits.libraryArtists = list.mapTo(HashSet()) { com.ikko.aura.reco.ArtistNames.key(it.name) } }
         }
         viewModelScope.launch { repository.refresh() }
