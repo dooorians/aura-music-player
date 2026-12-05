@@ -1719,6 +1719,7 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
             kotlinx.coroutines.delay(220)
         }
         tracks.current?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels) }
+        if (!deepAhead) kotlinx.coroutines.delay(1_800L)
         while (!deepAhead && android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 850L) {
             kotlinx.coroutines.delay(220)
         }

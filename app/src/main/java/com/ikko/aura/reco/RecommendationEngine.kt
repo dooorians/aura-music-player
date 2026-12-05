@@ -81,10 +81,11 @@ class RecommendationEngine @Inject constructor(
     )
 
     init {
-        scope.launch {
+        scope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
             try {
-                // Built with the home screen: the renewal (network, the database, scoring) waits for its first frame.
+                // Built with the home screen: the renewal (network, the database, scoring) waits until startup settles.
                 com.ikko.aura.startup.FirstFrame.await()
+                kotlinx.coroutines.delay(com.ikko.aura.startup.StartupBackground.LOCAL_REFRESH_DELAY_MS)
                 ensureCurrentRules()
                 if (prefs.consent.first()) {
                     refreshIfDue()

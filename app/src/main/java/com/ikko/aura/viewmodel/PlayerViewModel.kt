@@ -539,9 +539,10 @@ class PlayerViewModel @Inject constructor(
 
     init {
         // A download queue the process was killed in the middle of picks up again.
-        // Not needed for the first screen: waits for its first frame.
-        viewModelScope.launch(Dispatchers.IO) {
+        // Not needed for the first screen: waits for cold-start UI to settle.
+        viewModelScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
             com.ikko.aura.startup.FirstFrame.await()
+            delay(com.ikko.aura.startup.StartupBackground.WARMUP_DELAY_MS)
             runCatching { ytmDownloads.get().resume() }
         }
         viewModelScope.launch {
@@ -1236,23 +1237,24 @@ class PlayerViewModel @Inject constructor(
      */
     private fun prefetchPalettes() {
         palettePrefetchJob?.cancel()
-        palettePrefetchJob = viewModelScope.launch(Dispatchers.Default) {
+        palettePrefetchJob = viewModelScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
             delay(PALETTE_PREFETCH_DELAY_MS)
             val state = _uiState.value
             val around = listOf(1, -1, 2, -2, 3, -3, 4, 5, 6, 7, 8, -4).mapNotNull {
                 state.queue.getOrNull(state.queueIndex + it)
             }
-            for (next in around) {
-                val uri = next.artworkUri ?: continue
-                if (cachedPalette(next) != null) continue
+            around.forEachIndexed { idx, next ->
+                val uri = next.artworkUri ?: return@forEachIndexed
+                if (cachedPalette(next) != null) return@forEachIndexed
                 val bitmap = AlbumArtCache.load(
                     context = appContext,
                     uri = uri,
                     targetSizePx = PALETTE_SIZE_PX,
                     cacheKey = next.albumId.toString(),
-                ) ?: continue
+                ) ?: return@forEachIndexed
                 val made = readPalette(bitmap, next.albumId.hashCode())
                 synchronized(paletteCache) { paletteCache[paletteKey(next)] = made }
+                if (idx >= 1) delay(50L)
             }
         }
     }
@@ -1319,7 +1321,7 @@ class PlayerViewModel @Inject constructor(
          * those frames are over, not on them.
          */
         private const val NOTIFICATION_COVER_DELAY_MS = 500L
-        private const val PALETTE_PREFETCH_DELAY_MS = 120L
+        private const val PALETTE_PREFETCH_DELAY_MS = 1_200L
         private const val PALETTE_CACHE_SIZE = 64
         private const val REFILL_RETRY_MS = 60_000L
         private const val ALBUM_WARM_DELAY_MS = 1_500L

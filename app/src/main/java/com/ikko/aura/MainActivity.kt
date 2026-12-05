@@ -38,23 +38,29 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        // The glass of the first page opened: an album's bar of buttons has half a dozen panes (see RuntimeShaderPool).
-        preloadScope.launch {
-            com.ikko.aura.startup.FirstFrame.await()
-            kotlinx.coroutines.delay(600)
-            com.ikko.aura.ui.components.backdrop.RuntimeShaderPool.prepare(com.ikko.aura.ui.components.WispGlassShader, 8)
-        }
-        // The menus' shaders and blurs, compiled before the first menu opens (see GlassMenuWarmup).
-        preloadScope.launch {
-            com.ikko.aura.startup.FirstFrame.await()
-            kotlinx.coroutines.delay(1500)
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                com.ikko.aura.ui.wispmenu.overlay.GlassMenuWarmup.start(this@MainActivity)
-            }
-        }
         // The other mixes' covers and themes, deferred past initial startup on low-priority efficiency-core
         // threads with brief yields so decoding 13 large WebPs + HCT quantization never causes startup jank or GC pauses.
         val bgPreloadScope = kotlinx.coroutines.CoroutineScope(com.ikko.aura.startup.StartupBackground.dispatcher)
+        // The glass of the first page opened: an album's bar of buttons has half a dozen panes (see RuntimeShaderPool).
+        bgPreloadScope.launch {
+            com.ikko.aura.startup.FirstFrame.await()
+            kotlinx.coroutines.delay(2_500L)
+            com.ikko.aura.ui.components.backdrop.RuntimeShaderPool.prepare(com.ikko.aura.ui.components.WispGlassShader, 8)
+        }
+        // The menus' shaders and blurs, compiled once the user is idle so the 80-125ms GPU shader compilation
+        // never hits the first seconds after launch or a live gesture.
+        bgPreloadScope.launch {
+            com.ikko.aura.startup.FirstFrame.await()
+            kotlinx.coroutines.delay(4_500L)
+            while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 1_000L) {
+                kotlinx.coroutines.delay(300L)
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                if (!isFinishing && !isDestroyed) {
+                    com.ikko.aura.ui.wispmenu.overlay.GlassMenuWarmup.start(this@MainActivity)
+                }
+            }
+        }
         bgPreloadScope.launch {
             com.ikko.aura.startup.FirstFrame.await()
             kotlinx.coroutines.delay(com.ikko.aura.startup.StartupBackground.WARMUP_DELAY_MS)

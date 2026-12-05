@@ -66,8 +66,9 @@ class LocalMusicRepository @Inject constructor(
                 _savedLoaded.value = true
             }
         }
-        repositoryScope.launch {
+        repositoryScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
             com.ikko.aura.startup.FirstFrame.await()
+            delay(com.ikko.aura.startup.StartupBackground.LOCAL_REFRESH_DELAY_MS)
             runCatching { ytmLibrary.prune() }
             // Once: the links made before the album matching was made strict.
             runCatching {
@@ -79,8 +80,9 @@ class LocalMusicRepository @Inject constructor(
             }
         }
         // The JioSaavn songs kept with no album get theirs, off the main path: the library lists them under it from then on.
-        repositoryScope.launch {
+        repositoryScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
             com.ikko.aura.startup.FirstFrame.await()
+            delay(com.ikko.aura.startup.StartupBackground.NETWORK_POOLS_DELAY_MS)
             runCatching { jioSaavnAlbums.linkMissing() }
         }
     }
@@ -130,7 +132,7 @@ class LocalMusicRepository @Inject constructor(
             // first emission and only new or changed files are left for the extractor.
             // Off the main thread: refresh() is launched from a ViewModel, and grouping, folding every album and artist name
             // and ordering every album's files landed in the frames right after start-up.
-            val initial = withContext(Dispatchers.Default) {
+            val initial = withContext(com.ikko.aura.startup.StartupBackground.dispatcher) {
                 LibraryNormalizer.canonicalise(scan.tracks, scan.extras).filterNot { it.id in forgotten }.map { track ->
                     cached[track.id]?.takeIf { it.stamp == scan.stamps[track.id] }
                         ?.let { track.withProperties(it.properties) }
@@ -157,11 +159,16 @@ class LocalMusicRepository @Inject constructor(
             com.ikko.aura.util.AbsentCovers.clear()
             // The files' own tags (identifiers, ReplayGain, every genre, tempo), read once in the background, and again
             // for a file whose modification date or size moved since the last scan (its tags may have been edited).
-            repositoryScope.launch(Dispatchers.IO) {
+            repositoryScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
                 com.ikko.aura.startup.FirstFrame.await()
+                delay(com.ikko.aura.startup.StartupBackground.LOCAL_REFRESH_DELAY_MS + 1_000L)
                 tagScanner.scan(initial, changedSinceLastScan(cached.mapValues { it.value.stamp }, scan.stamps))
             }
-            enrichAudioProperties(initial, scan.stamps, cached)
+            repositoryScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
+                com.ikko.aura.startup.FirstFrame.await()
+                delay(com.ikko.aura.startup.StartupBackground.LOCAL_REFRESH_DELAY_MS)
+                enrichAudioProperties(initial, scan.stamps, cached)
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

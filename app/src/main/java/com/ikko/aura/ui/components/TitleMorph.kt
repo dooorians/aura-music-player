@@ -150,9 +150,8 @@ private fun edt(g: DoubleArray, w: Int, h: Int) {
 }
 
 /** Three passes of a box blur, a near-Gaussian: the smoothed field that simplifies the shapes mid-way. */
-private fun smooth(src: FloatArray, w: Int, h: Int, rad: Int): FloatArray {
-    val a = src.copyOf()
-    val t = FloatArray(w * h)
+private fun smoothInto(src: FloatArray, a: FloatArray, t: FloatArray, w: Int, h: Int, rad: Int): FloatArray {
+    System.arraycopy(src, 0, a, 0, w * h)
     fun boxH(s: FloatArray, dst: FloatArray) {
         for (y in 0 until h) {
             val o = y * w
@@ -213,17 +212,23 @@ private fun buildAtlas(context: Context): MorphAtlas {
     val atlasH = y + cellH
     val pixels = IntArray(atlasW * atlasH) { android.graphics.Color.rgb(encode(SPREAD), encode(SPREAD), 0) }
     val cells = HashMap<String, Cell>()
+    val maxN = (placed.maxOfOrNull { it.second } ?: 1) * cellH
+    val alpha = ByteArray(maxN)
+    val go = DoubleArray(maxN)
+    val gi = DoubleArray(maxN)
+    val field = FloatArray(maxN)
+    val smoothA = FloatArray(maxN)
+    val smoothT = FloatArray(maxN)
     for ((meta, w) in placed) {
         val (c, cx0, cy0) = meta
         val h = cellH
         val glyph = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
         android.graphics.Canvas(glyph).drawText(c, pad.toFloat(), pad + base * R, big)
         val n = w * h
-        val alpha = ByteArray(n)
-        glyph.copyPixelsToBuffer(java.nio.ByteBuffer.wrap(alpha))
+        glyph.copyPixelsToBuffer(java.nio.ByteBuffer.wrap(alpha, 0, n))
         glyph.recycle()
-        val go = DoubleArray(n) { BIG }
-        val gi = DoubleArray(n)
+        go.fill(BIG, 0, n)
+        gi.fill(0.0, 0, n)
         var sx = 0.0
         var sa = 0.0
         for (j in 0 until n) {
@@ -242,8 +247,10 @@ private fun buildAtlas(context: Context): MorphAtlas {
         }
         edt(go, w, h)
         edt(gi, w, h)
-        val field = FloatArray(n) { k -> ((sqrt(go[k]) - sqrt(gi[k])) / R).toFloat().coerceIn(-SPREAD, SPREAD) }
-        val soft = smooth(field, w, h, (BLUR_R * R).roundToInt())
+        for (k in 0 until n) {
+            field[k] = ((sqrt(go[k]) - sqrt(gi[k])) / R).toFloat().coerceIn(-SPREAD, SPREAD)
+        }
+        val soft = smoothInto(field, smoothA, smoothT, w, h, (BLUR_R * R).roundToInt())
         for (yy in 0 until h) for (xx in 0 until w) {
             val k = yy * w + xx
             pixels[(cy0 + yy) * atlasW + cx0 + xx] = android.graphics.Color.rgb(encode(field[k]), encode(soft[k]), 0)
@@ -423,11 +430,26 @@ private class MorphRenderer(val atlas: MorphAtlas) {
  * and left of the title's own place. White: the caller composes it (0.42, added to the background: the vibrancy).
  * At rest (p 0 or 1) it is the text itself, drawn with the same font and baseline; between, the morph.
  */
+@Volatile private var cachedMorphAtlas: MorphAtlas? = null
+private val morphAtlasLock = Any()
+
 @Composable
 fun MorphingTitle(progress: () -> Float, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val atlas by produceState<MorphAtlas?>(null) {
-        value = runCatching { withContext(Dispatchers.Default) { buildAtlas(context) } }.getOrNull()
+    val atlas by produceState<MorphAtlas?>(cachedMorphAtlas) {
+        if (value != null) return@produceState
+        // Defer the heavy 3x SDF + box-blur atlas build (~90 MB LOS allocations, ~500 ms CPU)
+        // onto low-priority efficiency-core threads after cold-start UI settles. At rest (p=0/1)
+        // plain text is drawn identically; if swiped early, the crossfade fallback handles it.
+        com.ikko.aura.startup.FirstFrame.await()
+        kotlinx.coroutines.delay(com.ikko.aura.startup.StartupBackground.WARMUP_DELAY_MS)
+        value = runCatching {
+            withContext(com.ikko.aura.startup.StartupBackground.dispatcher) {
+                cachedMorphAtlas ?: synchronized(morphAtlasLock) {
+                    cachedMorphAtlas ?: buildAtlas(context).also { cachedMorphAtlas = it }
+                }
+            }
+        }.getOrNull()
     }
     // AGSL needs Android 13; before it, the soft cross-fade.
     val renderer: Any? = remember(atlas) {

@@ -32,6 +32,8 @@ import kotlinx.coroutines.flow.combine
 import com.ikko.aura.util.coalesced
 import com.ikko.aura.util.runCatchingCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -264,19 +266,15 @@ class HomeWidgetsViewModel @Inject constructor(
     val profileImageUri: StateFlow<String?> = settingsStore.profileImageUri
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    private fun startBackgroundLoad() {
-        // Pre-decode the three static "Mixes pour toi" cover WebPs off the UI thread so they draw on the first frame.
-        viewModelScope.launch(Dispatchers.Default) {
-            listOf("new", "daily", "fav").forEach { id ->
-                com.ikko.aura.ui.components.mixCoverRes(id)?.let { res ->
-                    com.ikko.aura.ui.components.MixCoverCache.get(appContext, res)
-                }
+    private fun startBackgroundLoad(hasSnapshot: Boolean) {
+        // Hydrate cached pools, library, playlists, and Room tables on low-priority efficiency-core threads.
+        // When a UI snapshot is already showing on frame 1, yield the first 1.2s completely to UI/RenderThread
+        // so cold launch stays at 90 fps with zero Room/JSON/GC contention.
+        viewModelScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
+            if (hasSnapshot) {
+                com.ikko.aura.startup.FirstFrame.await()
+                delay(1_200L)
             }
-        }
-
-        // Fast local-only startup pass: load cached pools, tags, library, playlists, and Room tables in parallel so
-        // the entire Home screen (4 recents, 3 mixes, and all section rows) appears together in a single frame.
-        viewModelScope.launch(Dispatchers.IO) {
             val snap = poolsCache.read()
             albumRefs.seed(snap.albumRefs)
             opened.addAll(snap.openedKeys)
@@ -284,7 +282,7 @@ class HomeWidgetsViewModel @Inject constructor(
             if (snap.chosenAlbums.isNotEmpty()) chosenAlbums.value = snap.chosenAlbums
             if (snap.externalTags.isNotEmpty()) externalTags.value = snap.externalTags
 
-            kotlinx.coroutines.withTimeoutOrNull(1_200L) {
+            kotlinx.coroutines.withTimeoutOrNull(if (hasSnapshot) 4_000L else 1_200L) {
                 kotlinx.coroutines.coroutineScope {
                     launch { repository.refresh() }
                     val scanJob = async {
@@ -435,12 +433,13 @@ class HomeWidgetsViewModel @Inject constructor(
             persistPools()
         }
         recommendations.pinChosenArtists()
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
             com.ikko.aura.startup.FirstFrame.await()
             startupReady.first { it }
+            kotlinx.coroutines.delay(com.ikko.aura.startup.StartupBackground.NETWORK_POOLS_DELAY_MS + 1_500L)
             val names = (recommendations.pickedArtists.first() + recommendations.seedArtists.first())
                 .filter { it.isNotBlank() }.distinctBy { com.ikko.aura.reco.ArtistNames.primaryKey(it) }.take(CHOSEN_ARTISTS_ASKED)
-            val gate = kotlinx.coroutines.sync.Semaphore(3)
+            val gate = kotlinx.coroutines.sync.Semaphore(2)
             val found = java.util.Collections.synchronizedList(ArrayList<com.ikko.aura.data.deezer.DeezerArtistProfile>())
             val batchAlbums = kotlinx.coroutines.coroutineScope {
                 names.map { name ->
@@ -773,38 +772,41 @@ class HomeWidgetsViewModel @Inject constructor(
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<ForYouUiState> = run {
         var cachedLibraryIndex: LibraryIndex? = null
-        combine(
-            repository.tracks,
-            repository.albums,
-            // At most once a second while the songs change (a few a second when skipping): the whole Home is arranged anew at each of these, and that
-            // took a third of the processor, on the very threads the screen needs.
-            recentlyPlayedTracker.recentAlbumIds.coalesced(RECENTS_GAP_MS),
-            favoritesStore.favoriteAlbumIds,
-            recentlyPlayedTracker.playCounts.coalesced(RECENTS_GAP_MS),
-            recentlyPlayedTracker.recentTrackIds.coalesced(RECENTS_GAP_MS),
-            ytmLibrary.observeDoneKeys(),
-            ytmLibrary.observeKept(),
-            playlistRepository.playlists,
-            settingsStore.homeCardOrder,
-            settingsStore.homeCardHidden,
-            recommendations.items,
-            recommendations.consent,
-            recommendations.status,
-            rotationSeed,
-            externalTags,
-            chartAlbums,
-            recommendations.blockedArtists,
-            recommendations.refusedAlbumKeys,
-            recommendations.pickedArtists,
-            recommendations.seedArtists,
-            chosenAlbums,
-            startupReady,
-            auxData,
-        ) { values ->
-            val ready = values[22] as Boolean
-            if (!ready) return@combine ForYouUiState(loaded = false)
+        startupReady.flatMapLatest { ready ->
+            if (!ready) return@flatMapLatest flowOf(ForYouUiState(loaded = false))
+            combine(
+                repository.tracks,
+                repository.albums,
+                // At most once a second while the songs change (a few a second when skipping): the whole Home is arranged anew at each of these, and that
+                // took a third of the processor, on the very threads the screen needs.
+                recentlyPlayedTracker.recentAlbumIds.coalesced(RECENTS_GAP_MS),
+                favoritesStore.favoriteAlbumIds,
+                recentlyPlayedTracker.playCounts.coalesced(RECENTS_GAP_MS),
+                recentlyPlayedTracker.recentTrackIds.coalesced(RECENTS_GAP_MS),
+                ytmLibrary.observeDoneKeys(),
+                ytmLibrary.observeKept(),
+                playlistRepository.playlists,
+                settingsStore.homeCardOrder,
+                settingsStore.homeCardHidden,
+                recommendations.items,
+                recommendations.consent,
+                recommendations.status,
+                rotationSeed,
+                externalTags,
+                chartAlbums,
+                recommendations.blockedArtists,
+                recommendations.refusedAlbumKeys,
+                recommendations.pickedArtists,
+                recommendations.seedArtists,
+                chosenAlbums,
+                startupReady,
+                auxData,
+            ) { values ->
+                val isReady = values[22] as Boolean
+                if (!isReady) return@combine ForYouUiState(loaded = false)
 
             @Suppress("UNCHECKED_CAST") val tracks = values[0] as List<Track>
             @Suppress("UNCHECKED_CAST") val albums = values[1] as List<Album>
@@ -1174,7 +1176,8 @@ class HomeWidgetsViewModel @Inject constructor(
             sections = arrangedSections,
             rotation = rotationOut,
         )
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ForYouUiState())
+        }
+    }.flowOn(com.ikko.aura.startup.StartupBackground.dispatcher).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ForYouUiState())
     }
 
     /** Applies any YouTube Music album cover URLs already cached on disk so tiles wear their album cover on the first frame. */
@@ -1222,9 +1225,14 @@ class HomeWidgetsViewModel @Inject constructor(
             val initial = applyCachedCovers(live.sections)
             sectionsHeld.update { it ?: initial }
             if (initial.isNotEmpty()) {
-                launch(Dispatchers.IO) {
-                    persistUiSnapshot(live.resumeAlbums, live.cards, initial)
+                launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
                     com.ikko.aura.startup.FirstFrame.await()
+                    kotlinx.coroutines.delay(com.ikko.aura.startup.StartupBackground.WARMUP_DELAY_MS)
+                    persistUiSnapshot(live.resumeAlbums, live.cards, initial)
+                    kotlinx.coroutines.delay(
+                        (com.ikko.aura.startup.StartupBackground.LOCAL_REFRESH_DELAY_MS - com.ikko.aura.startup.StartupBackground.WARMUP_DELAY_MS)
+                            .coerceAtLeast(1_500L),
+                    )
                     val currentHeld = sectionsHeld.value ?: initial
                     val enrichedHeld = enrichSectionCovers(currentHeld)
                     val coverBySameAs = HashMap<String, String>()
@@ -1254,7 +1262,7 @@ class HomeWidgetsViewModel @Inject constructor(
                     persistUiSnapshot(latestLive.resumeAlbums, latestLive.cards, enrichedNext)
                     persistPools()
                 }
-                launch(Dispatchers.IO) {
+                launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
                     fillSpares(sectionsHeld.value ?: initial, live.sections)
                 }
             }
@@ -1296,8 +1304,9 @@ class HomeWidgetsViewModel @Inject constructor(
      */
     private suspend fun fillSpares(held: List<com.ikko.aura.data.home.HomeSection>, original: List<com.ikko.aura.data.home.HomeSection>) {
         com.ikko.aura.startup.FirstFrame.await()
+        kotlinx.coroutines.delay(com.ikko.aura.startup.StartupBackground.NETWORK_POOLS_DELAY_MS + 3_000L)
         if (!com.ikko.aura.net.NetGuard.isOnline()) return
-        val gate = kotlinx.coroutines.sync.Semaphore(6)
+        val gate = kotlinx.coroutines.sync.Semaphore(2)
         val toCheck = held.flatMap { it.albums }.filter { it.sameAs !in opened && it.album == null && !it.isArtist && !it.playsItems }
         val results = kotlinx.coroutines.coroutineScope {
             toCheck.map { a ->
@@ -1390,8 +1399,8 @@ class HomeWidgetsViewModel @Inject constructor(
      * the background, a few at a time, and tolerant of failure — without it the tile keeps the song's artwork.
      */
     private suspend fun enrichSectionCovers(sections: List<com.ikko.aura.data.home.HomeSection>): List<com.ikko.aura.data.home.HomeSection> =
-        withContext(Dispatchers.IO) {
-            val gate = kotlinx.coroutines.sync.Semaphore(4)
+        withContext(com.ikko.aura.startup.StartupBackground.dispatcher) {
+            val gate = kotlinx.coroutines.sync.Semaphore(2)
             kotlinx.coroutines.coroutineScope {
                 sections.map { section ->
                     async {
@@ -1419,13 +1428,20 @@ class HomeWidgetsViewModel @Inject constructor(
      * [refreshCarousels]'d: a song played while Home is on screen, or an album opened and left, does not reorder them
      * under the finger or under a returning transition.
      */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val homeState: StateFlow<ForYouUiState> = combine(
         uiState,
         frozenCarousels,
         sectionsHeld,
         snapshotUiState,
-        recommendations.blockedArtists.let { f -> kotlinx.coroutines.flow.flow<List<com.ikko.aura.reco.BlockedArtist>> { emit(emptyList()); f.collect { emit(it) } } },
-        recommendations.refusedAlbumKeys.let { f -> kotlinx.coroutines.flow.flow<Set<String>> { emit(emptySet()); f.collect { emit(it) } } },
+        startupReady.flatMapLatest { ready ->
+            if (!ready) flowOf(emptyList())
+            else recommendations.blockedArtists.let { f -> kotlinx.coroutines.flow.flow<List<com.ikko.aura.reco.BlockedArtist>> { emit(emptyList()); f.collect { emit(it) } } }
+        },
+        startupReady.flatMapLatest { ready ->
+            if (!ready) flowOf(emptySet())
+            else recommendations.refusedAlbumKeys.let { f -> kotlinx.coroutines.flow.flow<Set<String>> { emit(emptySet()); f.collect { emit(it) } } }
+        },
     ) { values ->
         val live = values[0] as ForYouUiState
         val held = values[1] as ForYouUiState?
@@ -1462,15 +1478,17 @@ class HomeWidgetsViewModel @Inject constructor(
                 sections = sections,
             )
         }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, ForYouUiState())
+    }.flowOn(com.ikko.aura.startup.StartupBackground.dispatcher).stateIn(viewModelScope, SharingStarted.Eagerly, ForYouUiState())
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            val snapState = poolsCache.readUiSnapshot()?.let(::buildSnapshotUiState) ?: return@launch
-            snapshotUiState.value = snapState
-            frozenCarousels.update { current -> current ?: snapState }
+            val snapState = poolsCache.readUiSnapshot()?.let(::buildSnapshotUiState)
+            if (snapState != null) {
+                snapshotUiState.value = snapState
+                frozenCarousels.update { current -> current ?: snapState }
+            }
+            startBackgroundLoad(hasSnapshot = snapState != null)
         }
-        startBackgroundLoad()
         startTagEnrichment()
         freezeSectionsWhenReady()
         viewModelScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
