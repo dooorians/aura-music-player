@@ -344,6 +344,14 @@ fun ArtistPageContent(
         // The header on the first frame, the sections on the next ones, before any of them shows.
         // Held as State<Int> and read strictly inside LazyColumn so staging frames never recompose the outer page body.
         val rowsBuiltState = com.ikko.aura.ui.components.rememberRowsBuilt()
+        val parentGlassSettle = com.ikko.aura.ui.components.backdrop.LocalGlassSettle.current
+        val headerGlassSettle = remember { com.ikko.aura.ui.components.backdrop.GlassSettle() }
+        androidx.compose.runtime.LaunchedEffect(listState, parentGlassSettle) {
+            androidx.compose.runtime.snapshotFlow {
+                (parentGlassSettle?.isFrozen == true) ||
+                    (listState.firstVisibleItemIndex == 0 && listState.isScrollInProgress)
+            }.collect { headerGlassSettle.heroFrozen = it }
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -357,6 +365,9 @@ fun ArtistPageContent(
             // Read here only, so that each step builds its row and nothing else of the page is gone over again.
             val afterRanking = rowsBuilt > (if (hasRanking) ranking.size else if (showRankingSkeleton) 5 else 0)
             item(key = "artist_header", contentType = "artist_header") {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides headerGlassSettle,
+                ) {
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)) {
                     // As the album pages: the picture on the left, the name and the counts beside it, then one row of actions.
                     val u = com.ikko.aura.ui.components.designUnit()
@@ -474,6 +485,7 @@ fun ArtistPageContent(
                             },
                         )
                     }
+                }
                 }
             }
 

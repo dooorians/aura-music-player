@@ -349,6 +349,16 @@ fun AlbumPageContent(
                 // The header on the first frame, the rows on the next ones, before any of them shows.
                 // Held as State<Int> and read only inside LazyColumn so each staging frame does not recompose the outer Box/AlbumGround.
                 val rowsBuiltState = com.ikko.aura.ui.components.rememberRowsBuilt()
+                // Keep ActionBar's 4 glass buttons settled while the header scrolls off the top of the screen,
+                // avoiding 4 full AGSL glass shader + blur passes per scroll frame (~5-7ms RenderThread Issue).
+                val parentGlassSettle = com.ikko.aura.ui.components.backdrop.LocalGlassSettle.current
+                val headerGlassSettle = remember { com.ikko.aura.ui.components.backdrop.GlassSettle() }
+                LaunchedEffect(listState, parentGlassSettle) {
+                    androidx.compose.runtime.snapshotFlow {
+                        (parentGlassSettle?.isFrozen == true) ||
+                            (listState.firstVisibleItemIndex == 0 && listState.isScrollInProgress)
+                    }.collect { headerGlassSettle.heroFrozen = it }
+                }
                 AlbumGround(ground = theme.solid, listState = listState, arrival = groundArrival)
                 run {
 
@@ -364,6 +374,9 @@ fun AlbumPageContent(
                 ) {
                     val rowsBuilt = rowsBuiltState.value
                     item(key = "header", contentType = "header") {
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides headerGlassSettle,
+                        ) {
                         val firstTrack = uiState.tracks.firstOrNull()
                         val streamedArtist = firstTrack != null && com.ikko.aura.source.ytm.YtmLibrary.isStreamed(firstTrack)
                         AlbumHeader(
@@ -458,6 +471,7 @@ fun AlbumPageContent(
                                 )
                             },
                         )
+                        }
                     }
                     if (uiState.loading) items(minOf(SKELETON_ROWS, rowsBuilt), key = { "skeleton_$it" }, contentType = { "skeleton" }) { index ->
                         // The rows' own measures (a row is 140 design units tall, the number and the time at its two ends).

@@ -1272,13 +1272,11 @@ fun MainLayout() {
                     alpha = if (onOwnScreen) wf else (if (sheetCard.waitingToShow) 0.01f else sheetCard.cardAlpha) * wf
                 }
                 .drawWithContent {
-                    val isFadingRoute = fadingRoute && washFadeState.value > 0f
-                    if (sheetCard.owner == null && !onPlayerScreen && !isFadingRoute) return@drawWithContent
                     val comingBack = sheetCard.passing
-                    // The player's card carries its own opaque ground (PlayerCoverGround) over every pixel this would
-                    // draw on during open, settled, and close. Only draw for the player's sub-screens (lyrics, equaliser)
-                    // or when dissolving back from them.
-                    if ((currentRoute == AuraDestination.NowPlaying.route || (sheetCard.owner != null && !sheetCard.leavingSideways)) && !comingBack) {
+                    // NowPlayingScreen carries its own opaque PlayerCoverGround, and Album/Artist/Tabs use
+                    // TrackMesh + AlbumGround. Only draw TrackArtBackground for player sub-screens (lyrics/equalizer)
+                    // or when dissolving back from them — never behind Album/Artist transitions.
+                    if ((!onPlayerScreen || currentRoute == AuraDestination.NowPlaying.route) && !comingBack) {
                         return@drawWithContent
                     }
                     val edge = sheetCard.cardTop
@@ -1342,7 +1340,7 @@ fun MainLayout() {
             )
         }
         val pillBackdropAllowed = rememberUpdatedState(miniPlayerGlass && showPill && !playerOpen)
-        HeroGlassSettleSync(hero, pagesGlassSettle, pillGlassSettle)
+        HeroGlassSettleSync(hero, pagesGlassSettle, pillGlassSettle, playerSidewaysAnimating = !playerFullyBack)
         val pillBackdropEnabledProvider = remember(sheetCard, pageMotion, pillGlassSettle) {
             {
                 // Keep TrackMesh (aurora background) 100% live, but skip duplicate full-screen pillBackdrop recording
@@ -1926,6 +1924,7 @@ fun MainLayout() {
                         leavingSideways = playerLeavingSideways && !(
                             hero.fromPlayer && hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening && !hero.running
                             ),
+                        sidewaysAnimating = !playerFullyBack,
                         sheetCard = sheetCard,
                         active = playerOpen,
                         onRequestClose = {
@@ -2894,10 +2893,12 @@ private fun HeroGlassSettleSync(
     hero: com.ikko.aura.ui.components.HeroState,
     pagesGlassSettle: GlassSettle,
     pillGlassSettle: GlassSettle,
+    playerSidewaysAnimating: Boolean = false,
 ) {
     val inHeroTransit = hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening ||
         hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing ||
-        hero.openRunning
+        hero.openRunning ||
+        playerSidewaysAnimating
     LaunchedEffect(inHeroTransit) {
         pagesGlassSettle.heroFrozen = inHeroTransit
         pillGlassSettle.heroFrozen = inHeroTransit

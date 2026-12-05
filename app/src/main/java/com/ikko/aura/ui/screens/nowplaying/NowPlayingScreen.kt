@@ -267,6 +267,8 @@ fun NowPlayingScreen(
     sheetClosing: Boolean = false,
     /** True while it leaves for a page of its own rather than for the mini player. */
     leavingSideways: Boolean = false,
+    /** True while the sideways depth/glide animation is in flight (keeps glass buttons settled). */
+    sidewaysAnimating: Boolean = false,
     /** The shared card; see below. */
     sheetCard: com.ikko.aura.SheetCard = remember { com.ikko.aura.SheetCard() },
     /** True when the player is active (open, opening, closing, or under a sideways destination). */
@@ -492,6 +494,7 @@ fun NowPlayingScreen(
         sheetCard.edge = 0f
     }
     settle.isClosing = phase == SheetPhase.Closing || phase == SheetPhase.Away
+    settle.heroFrozen = sidewaysAnimating
     // The system back button, the same way: without this it went to NavHost's own pop and waited like the swipe.
     BackHandler(enabled = active && phase == SheetPhase.Settled && sheetCard.owner === token) { close() }
     // Back takes the queue away first and the player second (this handler is registered after the player's own, so it is asked first).
