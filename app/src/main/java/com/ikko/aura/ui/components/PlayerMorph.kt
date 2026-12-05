@@ -97,6 +97,17 @@ object PlayerMorph {
     /** Smooth accelerating descent that carries natural momentum into the landing spring. */
     val CloseEasing: Easing = CubicBezierEasing(0.32f, 0.05f, 0.58f, 1.0f)
     const val CLOSE_MS = 230
+    const val CLOSE_FAST_MS = 165
+
+    /**
+     * Modulates close duration smoothly from [CLOSE_MS] (gentle swipe / back press) down to [CLOSE_FAST_MS]
+     * on a fast downward flick ([downwardVelocity] in screen-heights/sec), scaled by [remainingFraction].
+     */
+    fun closeDurationMs(remainingFraction: Float, downwardVelocity: Float): Int {
+        val boost = (downwardVelocity / 4.5f).coerceIn(0f, 1f)
+        val base = CLOSE_MS - (CLOSE_MS - CLOSE_FAST_MS) * boost
+        return (base * remainingFraction.coerceIn(0f, 1f)).toInt().coerceAtLeast(60)
+    }
 
     /** Smooth album-color-to-glass return starting immediately at landing impact so glass blooms during the bounce. */
     const val UNCOLOR_MS = 110
@@ -118,7 +129,7 @@ object PlayerMorph {
      * (never stops abruptly, and naturally inherits finger velocity on swipe-up).
      */
     fun openSpringSpec(): AnimationSpec<Float> =
-        spring(dampingRatio = 0.92f, stiffness = 210f, visibilityThreshold = 0.0005f)
+        spring(dampingRatio = 0.92f, stiffness = 210f, visibilityThreshold = 0.002f)
 
     /**
      * Exact press swell of WispJelly (CONTROL_LIFT_DP = 4 dp), faded smoothly to 1.0 over the first 30%
@@ -192,13 +203,13 @@ object PlayerMorph {
     /** Smooth spatial motion curve (0 = below/compact, 1 = settled) for non-travelling player controls. */
     fun chromeMotion(p: Float): Float = smoothstep(0.32f, 0.96f, p)
 
-    /** Visibility of the 4 travelling destination anchors (TITLE, ARTIST, PLAY, NEXT): hidden until MorphTravellers arrives. */
+    /** Visibility of the 4 travelling destination anchors (TITLE, ARTIST, PLAY, NEXT): strictly 0 before travel starts/ends. */
     fun handoverAlpha(p: Float, closing: Boolean): Float =
-        if (closing) smoothstep(0.86f, 0.93f, p) else smoothstep(0.88f, 0.93f, p)
+        if (closing) smoothstep(0.88f, 0.94f, p) else smoothstep(0.88f, 0.93f, p)
 
     /** Visibility of the travelling copies: stays at 1.0 until HeroPanel is opaque underneath, then dissolves cleanly. */
     fun travellerAlpha(p: Float, closing: Boolean): Float =
-        if (closing) 1f - smoothstep(0.88f, 0.95f, p) else 1f - smoothstep(0.92f, 0.95f, p)
+        if (closing) 1f - smoothstep(0.91f, 0.96f, p) else 1f - smoothstep(0.92f, 0.95f, p)
 
     /** Visibility of the mini player's small album thumbnail inside the morphing card (fades softly near pill size). */
     fun artAlpha(p: Float): Float = 1f - smoothstep(0.02f, 0.28f, p)

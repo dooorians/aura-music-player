@@ -535,7 +535,7 @@ fun NowPlayingScreen(
                     // of the way in the rest of the time), then it lands: a little below the mini player and back, and its colour leaves.
                     val from = sheetCard.edge.coerceAtMost(sheetCard.restEdge)
                     val left = 1f - com.ikko.aura.ui.components.PlayerMorph.progress(from, sheetCard.restEdge)
-                    val ms = (com.ikko.aura.ui.components.PlayerMorph.CLOSE_MS * (1f - left)).toInt().coerceAtLeast(60)
+                    val ms = com.ikko.aura.ui.components.PlayerMorph.closeDurationMs(1f - left, handedVelocity)
                     // One loop, frame by frame, for the descent, the landing and the colour leaving: run as three animations one
                     // after the other, each started a frame after the last had ended, and the screen showed one frame twice where they met.
                     val landingSpec = com.ikko.aura.ui.components.PlayerMorph.landingSpec()
@@ -648,6 +648,10 @@ fun NowPlayingScreen(
                                     val p = openSpring.getValueFromNanos(t - colorNs, zeroVec, oneVec, zeroVec).value
                                     sheetCard.edge = (startEdge * (1f - p.coerceIn(0f, 1f))).coerceIn(0f, startEdge)
                                     if (p >= 0.98f) landedRef[0] = true
+                                    if (p >= 0.985f && sheetCard.frozen) {
+                                        settle.frozen = false
+                                        sheetCard.frozen = false
+                                    }
                                 } else {
                                     sheetCard.fade = 1f
                                     sheetCard.edge = 0f
@@ -669,6 +673,10 @@ fun NowPlayingScreen(
                                     val edge = (rest * (1f - p.coerceIn(0f, 1f))).coerceIn(0f, rest)
                                     sheetCard.edge = edge
                                     if (p >= 0.98f) landedRef[0] = true
+                                    if (p >= 0.985f && sheetCard.frozen) {
+                                        settle.frozen = false
+                                        sheetCard.frozen = false
+                                    }
                                     if (!sheetCard.ready && edge < rest) {
                                         sheetCard.markReady()
                                     }
