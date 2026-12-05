@@ -166,6 +166,12 @@ object PlayerMorph {
     const val TRAVEL_END_P = 0.88f
     fun travelProgress(p: Float): Float = (p / TRAVEL_END_P).coerceIn(0f, 1f)
 
+    /**
+     * Calmer S-curve (zero velocity at launch and arrival) for Play & Next icons, which travel a short
+     * horizontal distance and scale ~2x: prevents them from shooting across abruptly ahead of the card's settle.
+     */
+    fun iconTravelProgress(p: Float): Float = smoothstep(0f, 0.90f, p)
+
     private fun smoothstep(from: Float, to: Float, x: Float): Float {
         val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)

@@ -377,7 +377,7 @@ private fun Traveller(
                     alpha = 0f
                     return@graphicsLayer
                 }
-                val t = PlayerMorph.travelProgress(p)
+                val t = if (isText) PlayerMorph.travelProgress(p) else PlayerMorph.iconTravelProgress(p)
                 val start = card.pillAnchors[key] ?: from
                 val end = if (isText) textEndScale else to.height / start.height.coerceAtLeast(1f)
                 val endLeft = if (isText) to.left else to.left + (to.width - start.width * end) / 2f
