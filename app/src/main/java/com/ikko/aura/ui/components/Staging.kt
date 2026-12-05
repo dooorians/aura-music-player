@@ -32,7 +32,9 @@ internal object Staging {
  */
 @Composable
 fun rememberRowsBuilt(hero: HeroState = LocalHero.current): State<Int> {
-    val built = remember { mutableIntStateOf(if (hero.phase == HeroPhase.Opening && !hero.fromPlayer) 0 else Int.MAX_VALUE) }
+    // Stage rows 1/frame for ALL hero openings (including from the full-screen player) so Frame 1
+    // never composes/measures 15+ rows at once (which caused a 43ms Draw spike on Player -> Album).
+    val built = remember { mutableIntStateOf(if (hero.phase == HeroPhase.Opening) 0 else Int.MAX_VALUE) }
     LaunchedEffect(Unit) {
         while (built.intValue != Int.MAX_VALUE) {
             withFrameNanos { }

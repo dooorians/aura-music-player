@@ -1872,16 +1872,15 @@ fun MainLayout() {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        // Not placed while a page is over it: placed, its controls (invisible) would take the page's taps.
+                        // Keep placed offscreen while a page is over it so HWUI DisplayLists stay warm in memory
+                        // (unplacing discarded them and caused a 40ms Main-thread rebuild on Album -> Player Back),
+                        // while offscreen placement guarantees invisible player controls never intercept page touches.
                         .layout { measurable, constraints ->
                             val visible = !playerLeavingSideways || playerSidewaysShows
                             val placeable = measurable.measure(constraints)
-                            if (visible) {
-                                layout(placeable.width, placeable.height) {
-                                    placeable.place(0, 0)
-                                }
-                            } else {
-                                layout(0, 0) {}
+                            layout(placeable.width, placeable.height) {
+                                if (visible) placeable.place(0, 0)
+                                else placeable.place(placeable.width * 2, 0)
                             }
                         }
                         .graphicsLayer {
@@ -1902,7 +1901,9 @@ fun MainLayout() {
                                     scaleY = s
                                     translationY = (1f - p) * 28.dp.toPx()
                                 }
-                                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                                // Avoid full-screen 1080x1240 Offscreen FBO allocation (~10-20ms RenderThread Issue/frame):
+                                // NowPlayingScreen carries its own opaque PlayerCoverGround.
+                                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto
                             } else {
                                 alpha = 1f
                                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Auto

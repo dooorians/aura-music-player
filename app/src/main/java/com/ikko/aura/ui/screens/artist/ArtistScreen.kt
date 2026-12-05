@@ -157,10 +157,12 @@ fun ArtistPageContent(
     val context = androidx.compose.ui.platform.LocalContext.current
     val thumbPx = with(density) { 56.dp.roundToPx().coerceAtLeast(1) }
     androidx.compose.runtime.LaunchedEffect(uiState.tracks, thumbPx) {
-        uiState.tracks.take(12).forEach { track ->
-            com.ikko.aura.ui.components.AlbumArtCache.load(
-                context, track.artworkUri, thumbPx, track.albumId.toString(), shrink = true,
-            )
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            uiState.tracks.take(12).forEach { track ->
+                com.ikko.aura.ui.components.AlbumArtCache.load(
+                    context, track.artworkUri, thumbPx, track.albumId.toString(), shrink = true,
+                )
+            }
         }
     }
 
@@ -346,6 +348,7 @@ fun ArtistPageContent(
             state = listState,
             modifier = Modifier
                 .fillMaxWidth()
+                .heroRipple(pageKey = rippleKey)
                 .heroPageOut(),
             contentPadding = PaddingValues(top = statusBarTop, bottom = LocalPlayerPillHeight.current + 12.dp),
             flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
@@ -354,7 +357,7 @@ fun ArtistPageContent(
             // Read here only, so that each step builds its row and nothing else of the page is gone over again.
             val afterRanking = rowsBuilt > (if (hasRanking) ranking.size else if (showRankingSkeleton) 5 else 0)
             item(key = "artist_header", contentType = "artist_header") {
-                Column(modifier = Modifier.heroRipple(pageKey = rippleKey).padding(horizontal = 16.dp, vertical = 20.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)) {
                     // As the album pages: the picture on the left, the name and the counts beside it, then one row of actions.
                     val u = com.ikko.aura.ui.components.designUnit()
                     Row(
@@ -547,7 +550,14 @@ fun ArtistPageContent(
                     }
                 }
                 itemsIndexed(if (rowsBuilt < ranking.size) ranking.subList(0, rowsBuilt) else ranking, key = { _, it -> "ranking_${it.id}" }, contentType = { _, _ -> "track" }) { index, track ->
-                    Box(Modifier.then(sideIn).heroRipple(pageKey = rippleKey).heroRise(index, rows = true).arriving(index, loadedAt, beganLoading).then(if (rankingLate) Modifier.softArrival(index) else Modifier).padding(horizontal = 16.dp)) {
+                    Box(
+                        Modifier
+                            .then(sideIn)
+                            .heroRise(index, rows = true)
+                            .then(if (beganLoading) Modifier.arriving(index, loadedAt, beganLoading) else Modifier)
+                            .then(if (rankingLate) Modifier.softArrival(index) else Modifier)
+                            .padding(horizontal = 16.dp),
+                    ) {
                     val isPlayingTrack by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingProvider().first == track.id } }
                     val isPlayingAudio by remember(track.id) {
                         androidx.compose.runtime.derivedStateOf {
