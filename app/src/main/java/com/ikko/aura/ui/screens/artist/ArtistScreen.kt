@@ -283,9 +283,8 @@ fun ArtistPageContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(sideIn)
-                    .heroRipple(pageKey = rippleKey)
                     .then(if (open) Modifier.heroAnchor(tripKey, titleAnchor) else Modifier)
-                    .heroRise(rise).arriving(rise, loadedAt, beganLoading)
+                    .heroRise(rise, rows = true).arriving(rise, loadedAt, beganLoading)
                     .then(
                         if (open) Modifier.clickable {
                             com.ikko.aura.ui.screens.settings.ArtistReleases.title = text
@@ -362,8 +361,13 @@ fun ArtistPageContent(
             flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
         ) {
             val rowsBuilt = rowsBuiltState.value
-            // Read here only, so that each step builds its row and nothing else of the page is gone over again.
-            val afterRanking = rowsBuilt > (if (hasRanking) ranking.size else if (showRankingSkeleton) 5 else 0)
+            // Stagger each heavy LazyRow section by 1 staging frame so Albums, Singles, Appears On, and Similar
+            // never compose and measure all at once on the same frame.
+            val rankingCount = if (hasRanking) ranking.size else if (showRankingSkeleton) 5 else 0
+            val showAlbums = rowsBuilt > rankingCount
+            val showSingles = rowsBuilt > rankingCount + 1
+            val showAppears = rowsBuilt > rankingCount + 2
+            val showSimilar = rowsBuilt > rankingCount + 3
             item(key = "artist_header", contentType = "artist_header") {
                 androidx.compose.runtime.CompositionLocalProvider(
                     com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides headerGlassSettle,
@@ -494,7 +498,7 @@ fun ArtistPageContent(
                 item(key = "artist_ranking_title_loading", contentType = "section_title") {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().heroRise(2).padding(sectionTitlePadding(first = true)),
+                        modifier = Modifier.fillMaxWidth().heroRise(2, rows = true).padding(sectionTitlePadding(first = true)),
                     ) {
                         Text(
                             text = "Classement des morceaux",
@@ -537,9 +541,8 @@ fun ArtistPageContent(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heroRipple(pageKey = rippleKey)
                             .heroAnchor(tripKey, titleAnchor)
-                            .heroRise(2).arriving(0, loadedAt, beganLoading)
+                            .heroRise(2, rows = true).arriving(0, loadedAt, beganLoading)
                             // The arrow opens the page of the whole ranking, as a row of the settings opens its page: a trip from the title.
                             .clickable {
                                 com.ikko.aura.ui.screens.settings.ArtistRanking.tracks = fullRanking
@@ -604,7 +607,7 @@ fun ArtistPageContent(
                 item(key = "artist_ranking_gap", contentType = "gap") { Spacer(Modifier.height(16.dp)) }
             }
 
-            if (afterRanking && (uiState.albums.isNotEmpty() || loading)) {
+            if (showAlbums && (uiState.albums.isNotEmpty() || loading)) {
                 item(key = "artist_albums_title", contentType = "section_title") {
                     ReleasesTitle("Albums", "albums", uiState.albums, 3, !(hasRanking || showRankingSkeleton))
                 }
@@ -633,7 +636,7 @@ fun ArtistPageContent(
                                         interactive = false,
                                     )
                                 } else {
-                                    Column(Modifier.width(140.dp).heroRise(1 + index)) {
+                                    Column(Modifier.width(140.dp).heroRise(1 + index, rows = true)) {
                                         LoadingBar(Modifier.fillMaxWidth().aspectRatio(1f), RoundedCornerShape(8.dp))
                                         Box(Modifier.padding(top = 8.dp), contentAlignment = Alignment.CenterStart) {
                                             Text("\u00A0", style = MaterialTheme.typography.labelLarge, color = androidx.compose.ui.graphics.Color.Transparent, maxLines = 1)
@@ -664,7 +667,7 @@ fun ArtistPageContent(
                 item(key = "artist_albums_gap", contentType = "gap") { Spacer(Modifier.height(16.dp)) }
             }
 
-            if (afterRanking && uiState.singles.isNotEmpty() && !loading) {
+            if (showSingles && uiState.singles.isNotEmpty() && !loading) {
                 item(key = "artist_singles_title", contentType = "section_title") {
                     ReleasesTitle("Singles & EP", "singles", uiState.singles, 5, !(hasRanking || showRankingSkeleton) && !hasAlbumsSection)
                 }
@@ -696,7 +699,7 @@ fun ArtistPageContent(
             }
 
             // « Apparaît sur »: other artists' albums the artist is credited on, and soundtracks; under each, its own artist.
-            if (afterRanking && hasAppearsSection) {
+            if (showAppears && hasAppearsSection) {
                 item(key = "artist_appears_title", contentType = "section_title") {
                     Box(if (appearsLate) Modifier.softArrival(0) else Modifier) {
                         ReleasesTitle("Apparaît sur", "appears", uiState.appearsOn, 5, !(hasRanking || showRankingSkeleton) && !hasAlbumsSection && !hasSinglesSection)
@@ -731,7 +734,7 @@ fun ArtistPageContent(
             }
 
             // Artists close to this one (an artist of a source only: a page of the library has nothing here).
-            if (afterRanking && !loading && similar.isNotEmpty()) {
+            if (showSimilar && !loading && similar.isNotEmpty()) {
                 item(key = "artist_similar_title", contentType = "section_title") {
                     val tripKey = com.ikko.aura.navigation.settingsTripKey("similar/${uiState.name}")
                     val titleAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
@@ -739,11 +742,10 @@ fun ArtistPageContent(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heroRipple(pageKey = rippleKey)
                             .then(sideIn)
                             .then(if (similarLate) Modifier.softArrival(0) else Modifier)
                             .heroAnchor(tripKey, titleAnchor)
-                            .heroRise(6)
+                            .heroRise(6, rows = true)
                             .clickable {
                                 com.ikko.aura.ui.screens.settings.SimilarArtists.list = similar
                                 if (hero.begin(
@@ -779,7 +781,7 @@ fun ArtistPageContent(
                                 Modifier
                                     .weight(1f)
                                     .heroRipple(tripKey, pageKey = rippleKey)
-                                    .heroRise(7 + index)
+                                    .heroRise(7 + index, rows = true)
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable {
                                         // An artist opens as every page does: the touched one goes, this page steps back, and it comes back by the standard.
@@ -835,15 +837,15 @@ private fun Modifier.arriving(index: Int, loadedAt: LongArray, beganLoading: Boo
     val rise = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() }
     return graphicsLayer {
         alpha = p.value
-        compositingStrategy = com.ikko.aura.ui.components.fadingStrategy(alpha)
+        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
         translationY = (1f - p.value) * rise
     }
 }
 
-/** A part of a page that is still being fetched: a soft grey shape that breathes. */
+/** A part of a page that is still being fetched: a soft grey shape that breathes without recomposing per frame. */
 @Composable
 private fun LoadingBar(modifier: Modifier, shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(6.dp)) {
-    val pulse by androidx.compose.animation.core.rememberInfiniteTransition(label = "loading").let { it.animateFloat(
+    val pulseState = androidx.compose.animation.core.rememberInfiniteTransition(label = "loading").animateFloat(
         initialValue = 0.07f,
         targetValue = 0.15f,
         animationSpec = androidx.compose.animation.core.infiniteRepeatable(
@@ -851,11 +853,11 @@ private fun LoadingBar(modifier: Modifier, shape: androidx.compose.ui.graphics.S
             androidx.compose.animation.core.RepeatMode.Reverse,
         ),
         label = "loading-pulse",
-    ) }
+    )
     Box(
         modifier
             .clip(shape)
-            .drawBehind { drawRect(androidx.compose.ui.graphics.Color.White.copy(alpha = pulse)) },
+            .drawBehind { drawRect(androidx.compose.ui.graphics.Color.White.copy(alpha = pulseState.value)) },
     )
 }
 
@@ -881,8 +883,9 @@ internal fun ArtistAlbumCard(
     // The card the player's cover lands on when the artist was opened from the player.
     val landing = artistHeroKey != null && hero.fromPlayer && hero.landsOn(album.id, album.title)
     // And the cards beside it, then the rest, come in one after the other once it is there.
+    // Flat non-overlapping Column (art + title below): rows = true uses ModulateAlpha instead of Offscreen FBOs.
     val rise = if (!landing && artistHeroKey != null) {
-        Modifier.heroRise(1 + index)
+        Modifier.heroRise(1 + index, rows = true)
     } else Modifier
     val cardInk = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary)
     Column(modifier = Modifier.width(140.dp).heroRipple(heroKey, pageKey = artistHeroKey).then(rise).then(arrival)) {
