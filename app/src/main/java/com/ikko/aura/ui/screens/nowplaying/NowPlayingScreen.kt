@@ -2323,9 +2323,9 @@ private fun PlayerToolbar(
         val discBrush = remember(buttonColors.primaryFill) {
             Brush.radialGradient(
                 0.00f to buttonColors.primaryFill,
-                0.80f to buttonColors.primaryFill,
-                0.89f to buttonColors.primaryFill.copy(alpha = 0.74f),
-                0.95f to buttonColors.primaryFill.copy(alpha = 0.28f),
+                0.88f to buttonColors.primaryFill,
+                0.94f to buttonColors.primaryFill.copy(alpha = 0.65f),
+                0.98f to buttonColors.primaryFill.copy(alpha = 0.20f),
                 1.00f to Color.Transparent,
             )
         }
@@ -2338,7 +2338,7 @@ private fun PlayerToolbar(
         ) {
             Box(
                 Modifier
-                    .size(u * 86f)
+                    .size(u * 92f)
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawBehind { drawCircle(brush = discBrush) },
                 contentAlignment = Alignment.Center,
@@ -2359,7 +2359,7 @@ private fun PlayerToolbar(
         ) {
             Box(
                 Modifier
-                    .size(u * 86f)
+                    .size(u * 92f)
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawBehind { drawCircle(brush = discBrush) },
                 contentAlignment = Alignment.Center,
