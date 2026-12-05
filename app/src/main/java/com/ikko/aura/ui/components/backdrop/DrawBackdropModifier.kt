@@ -411,12 +411,7 @@ private class DrawBackdropNode(
             // changed since the last record, allow one single record even while frozen so glass buttons
             // (⋮ / ☆) immediately wear the new track's tint instead of flipping after the opening animation ends.
             val contentChanged = version != BackdropRecording.UNKNOWN && version != lastRecordedVersion
-            // During Hero open/close (heroFrozen), ignore intermediate meshSnapshot colour-fade version bumps
-            // so glass buttons do not re-record their full shader+blur chain 6-7 times mid-flight.
-            val frozen = hasRecordedLayer && (
-                settle?.heroFrozen == true ||
-                    (settle?.frozen == true && !contentChanged)
-                )
+            val frozen = settle?.frozen == true && hasRecordedLayer && !contentChanged
 
             if (!frozen) {
                 // Detect ancestor graphicsLayer translations (e.g. PagedContainer sliding Home from -width to 0)

@@ -1342,12 +1342,11 @@ fun MainLayout() {
             )
         }
         val pillBackdropAllowed = rememberUpdatedState(miniPlayerGlass && showPill && !playerOpen)
-        HeroGlassSettleSync(hero, pagesGlassSettle, pillGlassSettle)
-        val pillBackdropEnabledProvider = remember(sheetCard, pageMotion, pillGlassSettle) {
+        val pillBackdropEnabledProvider = remember(sheetCard, pageMotion) {
             {
-                // Keep TrackMesh (aurora background) 100% live, but skip duplicate full-screen pillBackdrop recording
-                // while glass surfaces are settled via heroFrozen during hero open/close trips.
-                pillBackdropAllowed.value && sheetCard.owner == null && !sheetCard.frozen && !pillGlassSettle.heroFrozen &&
+                // Keep live glass refraction during hero transitions so glass buttons and the mini-player pill
+                // never flash from stale/empty to blurred when unfrozen.
+                pillBackdropAllowed.value && sheetCard.owner == null && !sheetCard.frozen &&
                     (pageMotion.inTransit || !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen())
             }
         }
@@ -2402,15 +2401,31 @@ private fun PersistentTabsHost(
     underSheet: @Composable (@Composable () -> Unit) -> Unit,
 ) {
     val visibleEntries by navController.visibleEntries.collectAsStateWithLifecycle()
-    val tabsVisible = tabsActive || visibleEntries.any { it.destination.route == AuraDestination.Tabs.route }
+    val hero = com.ikko.aura.ui.components.LocalHero.current
+    val inHeroTransit = hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening ||
+        hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
+    val tabsVisible = tabsActive ||
+        visibleEntries.any { it.destination.route == AuraDestination.Tabs.route } ||
+        (inHeroTransit && !hero.hasParentTrip)
+    // For non-Hero transitions (e.g. Tabs -> Settings/Equalizer), fade PersistentTabsHost smoothly instead of
+    // snapping drawContent off on the exact frame visibleEntries drops Tabs (which caused a 1-frame blink).
+    val nonHeroAlphaState = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (tabsActive || inHeroTransit) 1f else 0f,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "persistent-tabs-fade",
+    )
     val heldPalette = remember { mutableStateOf(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { ectoPaletteState.value }) }
     if (tabsActive) heldPalette.value = ectoPaletteState.value
     Box(
         Modifier
             .fillMaxSize()
+            .graphicsLayer {
+                val a = nonHeroAlphaState.value
+                if (a < 1f) alpha = a
+            }
             // Keep TabPager placed so HWUI RenderNode DisplayLists stay warm in memory (unplacing discarded them and
             // caused a 21ms Record View#draw() spike on frame 1 of Back), while skipping draw when fully covered.
-            .drawWithContent { if (tabsVisible) drawContent() },
+            .drawWithContent { if (tabsVisible || nonHeroAlphaState.value > 0.001f) drawContent() },
     ) {
         CompositionLocalProvider(LocalTabsActive provides tabsActive) {
             underSheet {
@@ -2829,26 +2844,6 @@ private fun TrackArtBackground(
         settledModifier = settledModifier,
         modifier = modifier,
     )
-}
-
-/**
- * Isolated observer scope for [HeroState.phase] and [HeroState.openRunning] so hero phase transitions
- * (`Opening -> Settled -> Closing -> Idle`) never recompose [MainLayout]'s root body, and glass surfaces
- * stay settled until the full opening wave finishes.
- */
-@Composable
-private fun HeroGlassSettleSync(
-    hero: com.ikko.aura.ui.components.HeroState,
-    pagesGlassSettle: GlassSettle,
-    pillGlassSettle: GlassSettle,
-) {
-    val inHeroTransit = hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening ||
-        hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing ||
-        hero.openRunning
-    LaunchedEffect(inHeroTransit) {
-        pagesGlassSettle.heroFrozen = inHeroTransit
-        pillGlassSettle.heroFrozen = inHeroTransit
-    }
 }
 
 /**

@@ -113,12 +113,12 @@ object PlayerMorph {
     fun landingSpec(): AnimationSpec<Float> = spring(dampingRatio = 0.54f, stiffness = 760f, visibilityThreshold = 0.008f)
 
     /**
-     * True iOS / Apple Music single-spring opening curve (`.spring(response: 0.41, dampingFraction: 0.72)`):
-     * drives `openP` from 0 -> 1 in one unbroken physical curve from t=0, naturally overshooting to ~1.038
-     * and settling cleanly to 1.0 with zero late kick and zero abrupt stop.
+     * Silky iOS `.smooth` opening spring (`response ≈ 0.43s, dampingFraction = 0.92`):
+     * zero bounce / zero overshoot, brisk launch and long velvety deceleration into full screen
+     * (never stops abruptly, and naturally inherits finger velocity on swipe-up).
      */
     fun openSpringSpec(): AnimationSpec<Float> =
-        spring(dampingRatio = 0.72f, stiffness = 240f, visibilityThreshold = 0.0005f)
+        spring(dampingRatio = 0.92f, stiffness = 210f, visibilityThreshold = 0.0005f)
 
     /**
      * Exact press swell of WispJelly (CONTROL_LIFT_DP = 4 dp), faded smoothly to 1.0 over the first 30%

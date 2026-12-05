@@ -798,23 +798,15 @@ fun NowPlayingScreen(
                 .graphicsLayer {
                     val e = if (sheetCard.holding) sheetCard.dragEdge else sheetCard.edge
                     val isMorphing = sheetCard.owner === token && (e > 0.0005f || sheetCard.landing != 0f)
-                    val over = (openSpringP.floatValue - 1f).coerceAtLeast(0f)
-                    if (!isMorphing && over <= 0f) return@graphicsLayer
+                    if (!isMorphing) return@graphicsLayer
+                    val f = sheetCard.frame(size.width, size.height)
+                    val p = com.ikko.aura.ui.components.PlayerMorph.progress(e.coerceAtMost(sheetCard.restEdge), sheetCard.restEdge)
+                    val coverScale = (f.width / size.width.coerceAtLeast(1f)) * (0.86f + 0.14f * p)
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
-                    if (isMorphing) {
-                        val f = sheetCard.frame(size.width, size.height)
-                        val p = com.ikko.aura.ui.components.PlayerMorph.progress(e.coerceAtMost(sheetCard.restEdge), sheetCard.restEdge)
-                        val baseScale = (f.width / size.width.coerceAtLeast(1f)) * (0.86f + 0.14f * p)
-                        val s = baseScale * (1f + over * 0.50f)
-                        scaleX = s
-                        scaleY = s
-                        translationY = f.top - (1f - p) * size.height * 0.05f
-                        alpha = com.ikko.aura.ui.components.PlayerMorph.coverAlpha(p)
-                    } else {
-                        val s = 1f + over * 0.50f
-                        scaleX = s
-                        scaleY = s
-                    }
+                    scaleX = coverScale
+                    scaleY = coverScale
+                    translationY = f.top - (1f - p) * size.height * 0.05f
+                    alpha = com.ikko.aura.ui.components.PlayerMorph.coverAlpha(p)
                 },
         ) {
             PlayerCoverGround(
@@ -986,12 +978,12 @@ fun NowPlayingScreen(
                                 if (!queueBarsGone.value && !lyricsUp.value) {
                                     placeable.placeWithLayer(0, 0) {
                                         val away = maxOf(queue.progress, lyrics.progress)
-                                        val sp = openSpringP.floatValue
-                                        val u = if (sp == 1f) 1f else ((sp - 0.72f) / 0.28f).coerceAtLeast(0f)
+                                        val sp = openSpringP.floatValue.coerceIn(0f, 1f)
+                                        val u = if (sp >= 0.9995f) 1f else ((sp - 0.65f) / 0.35f).coerceIn(0f, 1f)
                                         alpha = (1f - away * 1.6f).coerceIn(0f, 1f)
-                                        translationY = -away * QUEUE_NAMES_RISE.toPx() + (1f - u) * 18.dp.toPx()
-                                        if (u != 1f) {
-                                            val s = 0.96f + 0.04f * u
+                                        translationY = -away * QUEUE_NAMES_RISE.toPx() + (1f - u) * 10.dp.toPx()
+                                        if (u < 1f) {
+                                            val s = 0.98f + 0.02f * u
                                             scaleX = s
                                             scaleY = s
                                         }
@@ -1130,11 +1122,11 @@ fun NowPlayingScreen(
                         } else {
                             androidx.compose.ui.graphics.CompositingStrategy.Auto
                         }
-                        val sp = openSpringP.floatValue
-                        val u = if (sp == 1f) 1f else ((sp - 0.72f) / 0.28f).coerceAtLeast(0f)
-                        translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() + (1f - u) * 22.dp.toPx()
-                        if (u != 1f) {
-                            val s = 0.955f + 0.045f * u
+                        val sp = openSpringP.floatValue.coerceIn(0f, 1f)
+                        val u = if (sp >= 0.9995f) 1f else ((sp - 0.65f) / 0.35f).coerceIn(0f, 1f)
+                        translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() + (1f - u) * 12.dp.toPx()
+                        if (u < 1f) {
+                            val s = 0.98f + 0.02f * u
                             scaleX = s
                             scaleY = s
                         }
@@ -1178,12 +1170,12 @@ fun NowPlayingScreen(
                     .blockTouchesBehind(queue.open || lyrics.open)
                     .padding(horizontal = designUnit() * 40f)
                     .graphicsLayer {
-                        val sp = openSpringP.floatValue
-                        val u = if (sp == 1f) 1f else ((sp - 0.72f) / 0.28f).coerceAtLeast(0f)
+                        val sp = openSpringP.floatValue.coerceIn(0f, 1f)
+                        val u = if (sp >= 0.9995f) 1f else ((sp - 0.65f) / 0.35f).coerceIn(0f, 1f)
                         alpha = heroState.playerUiAlpha() * (1f - fullP.value)
-                        translationY = heroState.playerUiRise() * 12.dp.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() + (1f - u) * 26.dp.toPx()
-                        if (u != 1f) {
-                            val s = 0.94f + 0.06f * u
+                        translationY = heroState.playerUiRise() * 12.dp.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() + (1f - u) * 14.dp.toPx()
+                        if (u < 1f) {
+                            val s = 0.975f + 0.025f * u
                             scaleX = s
                             scaleY = s
                         }
