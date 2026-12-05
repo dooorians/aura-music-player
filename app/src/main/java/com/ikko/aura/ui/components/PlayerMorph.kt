@@ -159,11 +159,13 @@ object PlayerMorph {
     }
 
     /**
-     * Traveller motion progress: linear in card progress [p] over 0..[TRAVEL_END_P] so shared elements
-     * ride the iOS spring's silky deceleration almost all the way to rest instead of hitting a wall early.
+     * Traveller motion progress: eases smoothly to 0 velocity at [TRAVEL_END_P] (0.86) BEFORE [reveal] begins,
+     * so the travelling title/artist/icons are 100% stationary at their exact resting coordinates before HeroPanel
+     * fades in underneath — eliminating any double-vision ghost text or handover jump.
      */
-    const val TRAVEL_END_P = 0.96f
-    fun travelProgress(p: Float): Float = (p / TRAVEL_END_P).coerceIn(0f, 1f)
+    const val TRAVEL_END_P = 0.86f
+    private val TravelEase = CubicBezierEasing(0.18f, 0.82f, 0.28f, 1.0f)
+    fun travelProgress(p: Float): Float = TravelEase.transform((p / TRAVEL_END_P).coerceIn(0f, 1f))
 
     private fun smoothstep(from: Float, to: Float, x: Float): Float {
         val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
@@ -172,11 +174,11 @@ object PlayerMorph {
 
     /** Visibility of the player's own controls/content (progress bar, secondary buttons, HeroPanel, TransportRow). */
     fun reveal(p: Float, closing: Boolean): Float =
-        if (closing) smoothstep(0.74f, 0.94f, p) else smoothstep(0.74f, 0.96f, p)
+        if (closing) smoothstep(0.84f, 0.94f, p) else smoothstep(0.86f, 0.93f, p)
 
-    /** Visibility of the travelling copies of title, artist, play and next (lockstep handover once stationary at destination). */
+    /** Visibility of the travelling copies: stays at 1.0 until HeroPanel is opaque underneath, then dissolves cleanly. */
     fun travellerAlpha(p: Float, closing: Boolean): Float =
-        if (closing) 1f - smoothstep(0.76f, 0.92f, p) else 1f - smoothstep(0.76f, 0.92f, p)
+        if (closing) 1f - smoothstep(0.88f, 0.95f, p) else 1f - smoothstep(0.91f, 0.95f, p)
 
     /** Visibility of the mini player's small album thumbnail inside the morphing card (fades softly near pill size). */
     fun artAlpha(p: Float): Float = 1f - smoothstep(0.02f, 0.28f, p)

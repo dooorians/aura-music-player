@@ -296,11 +296,9 @@ private fun TextTraveller(
         Text(text, style = pillStyle, color = color, maxLines = 1, overflow = TextOverflow.Clip)
     }
     // 2. HeroPanel-styled text: fades in mid-flight and lands at scale=1.0 on to.left/to.top (0.0px handover).
-    val destW = card.playerAnchors[key]?.width ?: (pillSlotW * endScale)
     Box(
         Modifier
             .wrapContentSize(Alignment.TopStart, unbounded = true)
-            .width(with(density) { destW.toDp() })
             .height(playerHeight)
             .graphicsLayer {
                 val to: Rect? = card.playerAnchors[key]
