@@ -160,9 +160,9 @@ object PlayerMorph {
 
     /**
      * Traveller motion progress: linear in card progress [p] over 0..[TRAVEL_END_P] so shared elements
-     * inherit OpenEasing / CloseEasing naturally without double-easing ahead of the card's top edge.
+     * ride the iOS spring's silky deceleration almost all the way to rest instead of hitting a wall early.
      */
-    const val TRAVEL_END_P = 0.84f
+    const val TRAVEL_END_P = 0.96f
     fun travelProgress(p: Float): Float = (p / TRAVEL_END_P).coerceIn(0f, 1f)
 
     private fun smoothstep(from: Float, to: Float, x: Float): Float {
