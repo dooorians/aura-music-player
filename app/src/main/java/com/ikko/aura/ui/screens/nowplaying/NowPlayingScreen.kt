@@ -2320,6 +2320,15 @@ private fun PlayerToolbar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(u * 16f),
     ) {
+        val discBrush = remember(buttonColors.primaryFill) {
+            Brush.radialGradient(
+                0.00f to buttonColors.primaryFill,
+                0.80f to buttonColors.primaryFill,
+                0.89f to buttonColors.primaryFill.copy(alpha = 0.74f),
+                0.95f to buttonColors.primaryFill.copy(alpha = 0.28f),
+                1.00f to Color.Transparent,
+            )
+        }
         Box(
             Modifier
                 .glassMenuAnchor(moreMenu)
@@ -2329,11 +2338,9 @@ private fun PlayerToolbar(
         ) {
             Box(
                 Modifier
-                    .size(u * 76f)
+                    .size(u * 86f)
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawBehind {
-                        drawCircle(color = buttonColors.primaryFill)
-                    },
+                    .drawBehind { drawCircle(brush = discBrush) },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -2352,11 +2359,9 @@ private fun PlayerToolbar(
         ) {
             Box(
                 Modifier
-                    .size(u * 76f)
+                    .size(u * 86f)
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawBehind {
-                        drawCircle(color = buttonColors.primaryFill)
-                    },
+                    .drawBehind { drawCircle(brush = discBrush) },
                 contentAlignment = Alignment.Center,
             ) {
                 FillableIcon(
