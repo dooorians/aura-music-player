@@ -57,9 +57,14 @@ class PlayerController @Inject constructor(
 
     init {
         // Created during the first composition, so inside the first frame: starting the service, resolving its token
-        // and binding to it are three calls to the system server that frame would wait on. Made right after it instead;
-        // a command tapped before the connection is up already no-ops (see [player]), and observers wait in [awaitPlayer].
-        FirstFrame.runOnMainAfter { connect(context, attempt = 0) }
+        // and binding to it are three calls to the system server plus two ExoPlayer instances (~60 ms on Main).
+        // Wait 220 ms after frame 1 so Home's initial snapshot layout + first GPU upload finish cleanly before
+        // PlaybackService.onCreate() runs, eliminating the ~150 ms startup freeze.
+        fadeScope.launch {
+            FirstFrame.await()
+            delay(220L)
+            connect(context, attempt = 0)
+        }
     }
 
     /**

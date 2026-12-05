@@ -162,7 +162,9 @@ fun HomeScreen(
     val coverPx = with(androidx.compose.ui.platform.LocalDensity.current) { (u * 130f).toPx().toInt() }.coerceAtLeast(1)
     val sectionCoverPx = with(androidx.compose.ui.platform.LocalDensity.current) { (u * 316f).toPx().toInt() }.coerceAtLeast(1)
     LaunchedEffect(recent, shownSections, coverPx, sectionCoverPx) {
-        val gate = kotlinx.coroutines.sync.Semaphore(4)
+        // Decode only the immediately visible tiles first (4 recents + first visible section's top 6 tiles)
+        // with at most 2 concurrent workers so cold launch never triggers a 100-bitmap NativeAlloc GC storm.
+        val gate = kotlinx.coroutines.sync.Semaphore(2)
         kotlinx.coroutines.coroutineScope {
             recent.forEach { album ->
                 launch {
@@ -171,8 +173,8 @@ fun HomeScreen(
                     }
                 }
             }
-            shownSections.take(2).forEach { section ->
-                section.albums.forEach { item ->
+            shownSections.take(1).forEach { section ->
+                section.albums.take(6).forEach { item ->
                     val uri = item.album?.artworkUri ?: item.effectiveCover()?.let(android.net.Uri::parse)
                     val key = item.album?.id?.toString() ?: "sec:${item.key}"
                     if (uri != null) {
@@ -185,19 +187,20 @@ fun HomeScreen(
                 }
             }
         }
-        // Pre-warm remaining sections softly in background so fast vertical scrolling hits memory cache instead of uploading bitmaps mid-fling.
-        val restGate = kotlinx.coroutines.sync.Semaphore(2)
-        kotlinx.coroutines.coroutineScope {
-            shownSections.drop(2).forEach { section ->
-                section.albums.forEach { item ->
+        // Pre-warm the next few below-the-fold sections softly on low-priority background cores only after
+        // startup settles and while the user is not touching/scrolling, avoiding mid-startup GC and RenderThread spikes.
+        kotlinx.coroutines.delay(2_200L)
+        kotlinx.coroutines.withContext(com.ikko.aura.startup.StartupBackground.dispatcher) {
+            shownSections.drop(1).take(4).forEach { section ->
+                section.albums.take(6).forEach { item ->
+                    while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 700L) {
+                        kotlinx.coroutines.delay(200L)
+                    }
                     val uri = item.album?.artworkUri ?: item.effectiveCover()?.let(android.net.Uri::parse)
                     val key = item.album?.id?.toString() ?: "sec:${item.key}"
                     if (uri != null) {
-                        launch {
-                            restGate.withPermit {
-                                com.ikko.aura.ui.components.AlbumArtCache.load(context, uri, sectionCoverPx, key, shrink = true)
-                            }
-                        }
+                        com.ikko.aura.ui.components.AlbumArtCache.load(context, uri, sectionCoverPx, key, shrink = true)
+                        kotlinx.coroutines.delay(35L)
                     }
                 }
             }

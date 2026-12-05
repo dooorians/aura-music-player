@@ -273,7 +273,10 @@ class HomeWidgetsViewModel @Inject constructor(
         viewModelScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
             if (hasSnapshot) {
                 com.ikko.aura.startup.FirstFrame.await()
-                delay(1_200L)
+                delay(1_400L)
+                while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 700L) {
+                    delay(200L)
+                }
             }
             val snap = poolsCache.read()
             albumRefs.seed(snap.albumRefs)
