@@ -3,6 +3,8 @@ package com.ikko.aura.ui.screens.nowplaying
 import androidx.compose.animation.core.VectorConverter
 import com.ikko.aura.ui.components.morphAnchor
 import com.ikko.aura.ui.components.morphChromeMotion
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import com.ikko.aura.ui.components.DoubleRim
 import com.ikko.aura.ui.components.wispGlassButton
 import com.ikko.aura.ui.components.heroAnchor
@@ -2322,15 +2324,22 @@ private fun PlayerToolbar(
             Modifier
                 .glassMenuAnchor(moreMenu)
                 .size(u * 96f)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .wispGlassButton(CircleShape, onClick = { moreMenu.open() }, flat = true, flatFill = buttonColors.primaryFill),
             contentAlignment = Alignment.Center,
         ) {
             DoubleRim(buttonColors.primaryFill)
-            Icon(CupertinoIcons.MoreVertical, "Plus d'options", tint = buttonColors.primaryInk, modifier = Modifier.size(u * 44f))
+            Icon(
+                CupertinoIcons.MoreVertical,
+                "Plus d'options",
+                tint = Color.Black,
+                modifier = Modifier.size(u * 44f).graphicsLayer { blendMode = BlendMode.DstOut },
+            )
         }
         Box(
             Modifier
                 .size(u * 96f)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .wispGlassButton(CircleShape, onClick = onFavoriteToggle, flat = true, flatFill = buttonColors.primaryFill),
             contentAlignment = Alignment.Center,
         ) {
@@ -2340,8 +2349,8 @@ private fun PlayerToolbar(
                 filled = CupertinoIcons.StarFilled,
                 active = isFavorite,
                 contentDescription = "Favori",
-                tint = buttonColors.primaryInk,
-                modifier = Modifier.size(u * 44f),
+                tint = Color.Black,
+                modifier = Modifier.size(u * 44f).graphicsLayer { blendMode = BlendMode.DstOut },
             )
         }
     }
