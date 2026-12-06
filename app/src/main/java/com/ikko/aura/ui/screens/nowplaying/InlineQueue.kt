@@ -51,10 +51,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.ikko.aura.data.model.Track
+import com.ikko.aura.ui.components.DoubleRim
 import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.rememberPlayerInk
 import com.ikko.aura.ui.components.wispGlassButton
+import com.ikko.aura.ui.screens.album.rememberAlbumButtonColors
+import com.ikko.aura.ui.theme.vibrantSubtitle
 import com.ikko.aura.ui.theme.vibrantTitle
+import com.ikko.aura.ui.components.DesignMenu
+import com.ikko.aura.ui.components.DesignMenuDivider
+import com.ikko.aura.ui.components.DesignMenuRow
+import com.ikko.aura.ui.components.glassMenuAnchor
+import com.ikko.aura.ui.components.rememberGlassMenuState
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.screens.queue.QueueList
 import com.ikko.aura.ui.screens.queue.scrollTargetForNowPlaying
@@ -355,7 +363,7 @@ internal fun QueuePanel(
                 }
             }
         }
-        // Each time the queue opens, anchor cleanly on "EN LECTURE" so the user sees the active card + maximum upcoming tracks.
+        // Each time the queue opens, anchor cleanly on "En lecture" so the user sees the active card + maximum upcoming tracks.
         LaunchedEffect(shown) {
             if (shown) {
                 pendingScrollToIndex = null
@@ -364,6 +372,16 @@ internal fun QueuePanel(
             } else {
                 pendingScrollToIndex = null
             }
+        }
+        val coroutineScope = rememberCoroutineScope()
+        val nowPlayingTarget = scrollTargetForNowPlaying(uiState.queueIndex, uiState.queue.size)
+        val scrolledAwayFromPlaying by remember(nowPlayingTarget) {
+            derivedStateOf {
+                abs(listState.firstVisibleItemIndex - nowPlayingTarget) >= 2
+            }
+        }
+        val scrolledBelowPlaying by remember(nowPlayingTarget) {
+            derivedStateOf { listState.firstVisibleItemIndex > nowPlayingTarget }
         }
         // Taking touches only once it has arrived: the finger that pulled the queue in is still on it, and the list, built under that finger,
         // scrolled with the pull.
@@ -436,6 +454,47 @@ internal fun QueuePanel(
                 }
             },
         )
+        // Floating clear Liquid Glass jump pill when scrolled far away from the playing track.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = shown && arrived && scrolledAwayFromPlaying,
+            enter = androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.scaleIn(tween(180), initialScale = 0.92f),
+            exit = androidx.compose.animation.fadeOut(tween(140)) + androidx.compose.animation.scaleOut(tween(140), targetScale = 0.92f),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset { IntOffset(0, slide.abovePx + headingPx + 10.dp.roundToPx()) },
+        ) {
+            val u = designUnit()
+            val accent = rememberPlayerInk()
+            Row(
+                modifier = Modifier
+                    .wispGlassButton(
+                        androidx.compose.foundation.shape.RoundedCornerShape(50),
+                        onClick = {
+                            coroutineScope.launch { listState.animateScrollToItem(nowPlayingTarget) }
+                        },
+                        clear = true,
+                    )
+                    .padding(horizontal = u * 28f, vertical = u * 14f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(u * 10f),
+            ) {
+                Icon(
+                    imageVector = CupertinoIcons.ChevronDown,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier
+                        .size(u * 30f)
+                        .graphicsLayer { rotationZ = if (scrolledBelowPlaying) 180f else 0f },
+                )
+                Text(
+                    text = "En lecture",
+                    fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = designSp(28f),
+                    color = vibrantTitle(Color.White),
+                )
+            }
+        }
     }
     // The ground at the head: the rows melt into it behind the heading and the status bar.
     TopGround(
@@ -443,6 +502,13 @@ internal fun QueuePanel(
         { slide.abovePx + headingPx + 18.dp.roundToPx() },
         strength = 0.56f,
     ) { if (shown) fade.value else 0f }
+    var feedbackBanner by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(feedbackBanner) {
+        if (feedbackBanner != null) {
+            kotlinx.coroutines.delay(2_200L)
+            feedbackBanner = null
+        }
+    }
     // The heading, in the room's own corner (the box is taller than the room, up to the top of the screen).
     Box(
         Modifier
@@ -454,34 +520,101 @@ internal fun QueuePanel(
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                 alpha = if (shown) fade.value else 0f
             },
-    ) { QueueHeading(uiState, viewModel, onClose = slide::close) }
+    ) { QueueHeading(uiState, viewModel, onClose = slide::close, onFeedback = { feedbackBanner = it }) }
+    // Subtle inline Liquid Glass confirmation pill (replaces raw Android Toast).
+    androidx.compose.animation.AnimatedVisibility(
+        visible = shown && feedbackBanner != null,
+        enter = androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.scaleIn(tween(180), initialScale = 0.94f),
+        exit = androidx.compose.animation.fadeOut(tween(160)),
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .offset { IntOffset(0, slide.abovePx + headingPx + 10.dp.roundToPx()) },
+    ) {
+        val u = designUnit()
+        Box(
+            modifier = Modifier
+                .wispGlassButton(androidx.compose.foundation.shape.RoundedCornerShape(50), onClick = { feedbackBanner = null }, clear = true)
+                .padding(horizontal = u * 30f, vertical = u * 14f),
+        ) {
+            Text(
+                text = feedbackBanner.orEmpty(),
+                fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = designSp(28f),
+                color = vibrantTitle(Color.White),
+            )
+        }
+    }
     // Progressive dark scrim behind the 5 pill-less transport controls so icons stay razor-crisp while rows scroll behind them.
     QueueBottomScrim(Modifier.align(Alignment.BottomCenter), { behindPx() }) { if (shown) fade.value else 0f }
     }
 }
 
 /**
- * Header matching the redesigned queue layout:
- *  - Left: circular glass dismiss chevron + bold "File d'attente" title
- *  - Right: circular autoplay radio toggle (filled pastel accent when active) + circular clear-queue trash button
+ * Unified Aura queue header:
+ *  - Left: pure clear Liquid Glass dismiss chevron + ExtraBold "File d'attente" title + live count & duration subtitle
+ *  - Right: Autoplay (similar music) toggle (Album Play/Check filled DoubleRim when active, clear Liquid Glass when off)
+ *           + clear Liquid Glass overflow menu (Save as playlist, Shuffle up next, Deduplicate, Clear up next, Clear history)
  */
 @Composable
-private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel, onClose: () -> Unit) {
+private fun QueueHeading(
+    uiState: PlayerUiState,
+    viewModel: PlayerViewModel,
+    onClose: () -> Unit,
+    onFeedback: (String) -> Unit,
+) {
     val u = designUnit()
-    val context = LocalContext.current
     val autoplay = uiState.autoplaySimilar
     val accent = rememberPlayerInk()
+    val buttonColors = rememberAlbumButtonColors()
+    val actionsMenu = rememberGlassMenuState()
+
+    val cur = uiState.queueIndex.coerceAtLeast(0)
+    val upNextCount = (uiState.queue.size - cur - 1).coerceAtLeast(0)
+    val historyCount = cur.coerceAtLeast(0)
+    val totalRemainingMs = remember(uiState.queue, cur) {
+        if (cur !in uiState.queue.indices) 0L
+        else (cur until uiState.queue.size).sumOf { uiState.queue[it].durationMs.coerceAtLeast(0L) }
+    }
+    val duplicateCount = remember(uiState.queue, cur) {
+        if (cur < 0 || cur >= uiState.queue.lastIndex) 0
+        else {
+            val seenIds = HashSet<String>()
+            val seenCanon = HashSet<String>()
+            uiState.queue.getOrNull(cur)?.let { c ->
+                seenIds += c.id
+                seenCanon += com.ikko.aura.reco.TrackIdentity.key(c.title, c.artist)
+            }
+            var dupes = 0
+            for (i in cur + 1 until uiState.queue.size) {
+                val t = uiState.queue[i]
+                val canon = com.ikko.aura.reco.TrackIdentity.key(t.title, t.artist)
+                if (!seenIds.add(t.id) || !seenCanon.add(canon)) dupes++
+            }
+            dupes
+        }
+    }
+    val subtitle = remember(upNextCount, totalRemainingMs) {
+        val countLabel = when (upNextCount) {
+            0 -> "Dernier titre"
+            1 -> "1 titre à suivre"
+            else -> "$upNextCount titres à suivre"
+        }
+        val durLabel = formatQueueDuration(totalRemainingMs)
+        if (durLabel.isNotEmpty()) "$countLabel · $durLabel" else countLabel
+    }
+
     Row(
         // Room above and at the sides so WispJelly press swells never clip against parent bounds.
         Modifier
             .fillMaxWidth()
             .padding(horizontal = QUEUE_ROW_INSET)
-            .padding(top = 2.dp, bottom = 4.dp)
-            .height(u * 100f),
+            .padding(top = 2.dp, bottom = 6.dp)
+            .height(u * 104f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onClose),
+            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onClose, clear = true),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -491,64 +624,145 @@ private fun QueueHeading(uiState: PlayerUiState, viewModel: PlayerViewModel, onC
                 modifier = Modifier.size(u * 44f),
             )
         }
-        androidx.compose.foundation.layout.Spacer(Modifier.size(u * 26f))
-        Text(
-            text = "File d'attente",
-            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = designSp(52f),
-            lineHeight = designSp(60f),
-            color = vibrantTitle(Color.White),
-            maxLines = 1,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        androidx.compose.foundation.layout.Spacer(Modifier.size(u * 16f))
+        androidx.compose.foundation.layout.Spacer(Modifier.size(u * 24f))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "File d'attente",
+                fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = designSp(48f),
+                lineHeight = designSp(54f),
+                color = vibrantTitle(Color.White),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = designSp(26f),
+                lineHeight = designSp(32f),
+                color = vibrantSubtitle(Color.White.copy(alpha = 0.68f)),
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.size(u * 14f))
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(u * 16f),
+            horizontalArrangement = Arrangement.spacedBy(u * 14f),
         ) {
-            // "Lecture automatique de musique similaire": filled pastel accent when active, frosted glass when off.
+            // "Lecture automatique de musique similaire": Album Play/Check filled DoubleRim when active, pure clear Liquid Glass when off.
             Box(
                 Modifier
                     .size(u * 96f)
                     .wispGlassButton(
                         CircleShape,
-                        onClick = {
-                            viewModel.toggleAutoplaySimilar()
-                            android.widget.Toast.makeText(
-                                context,
-                                if (autoplay) "Lecture automatique de musique similaire désactivée" else "Lecture automatique de musique similaire activée",
-                                android.widget.Toast.LENGTH_SHORT,
-                            ).show()
-                        },
+                        onClick = { viewModel.toggleAutoplaySimilar() },
                         flat = autoplay,
-                        flatFill = accent,
+                        flatFill = buttonColors.primaryFill,
+                        clear = !autoplay,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
+                if (autoplay) DoubleRim(buttonColors.primaryFill)
                 Icon(
                     CupertinoIcons.Radio,
-                    contentDescription = "Lecture automatique de musique similaire : " + if (autoplay) "activée" else "désactivée",
-                    tint = if (autoplay) AuraColors.Black else accent,
+                    contentDescription = "Titres similaires : " + if (autoplay) "activés" else "désactivés",
+                    tint = if (autoplay) buttonColors.primaryInk else accent,
                     modifier = Modifier.size(u * 44f),
                 )
             }
-            if (uiState.queue.size > 1) {
-                Box(
-                    Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = viewModel::clearQueue),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        CupertinoIcons.Delete,
-                        contentDescription = "Vider la file d'attente",
-                        tint = accent,
-                        modifier = Modifier.size(u * 44f),
-                    )
-                }
+            // Queue actions menu: Save as playlist, Shuffle up next, Deduplicate, Refresh similar, Clear up next, Clear history.
+            Box(
+                Modifier
+                    .glassMenuAnchor(actionsMenu)
+                    .size(u * 96f)
+                    .wispGlassButton(CircleShape, onClick = { actionsMenu.open() }, clear = true),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    CupertinoIcons.MoreVertical,
+                    contentDescription = "Options de la file d'attente",
+                    tint = accent,
+                    modifier = Modifier.size(u * 44f),
+                )
             }
         }
     }
+
+    DesignMenu(state = actionsMenu, width = 250.dp, shade = 0.24f) {
+        val go: (() -> Unit) -> () -> Unit = { action -> { actionsMenu.close(); action() } }
+        if (uiState.queue.isNotEmpty()) {
+            DesignMenuRow(
+                label = "Enregistrer en playlist",
+                subtitle = "${(uiState.queue.size - cur).coerceAtLeast(1)} titres",
+                icon = CupertinoIcons.PlaylistAdd,
+                onClick = go {
+                    val seedArtist = uiState.currentTrack?.artist?.substringBefore(',')?.trim().orEmpty()
+                    val name = if (seedArtist.isNotEmpty()) "File · $seedArtist" else "File d'attente"
+                    viewModel.saveQueueAsPlaylist(name) { savedId ->
+                        onFeedback(if (savedId != null) "Playlist « $name » enregistrée" else "Impossible d'enregistrer")
+                    }
+                },
+            )
+        }
+        if (upNextCount > 1) {
+            DesignMenuRow(
+                label = "Mélanger la suite",
+                icon = CupertinoIcons.Shuffle,
+                onClick = go {
+                    viewModel.shuffleUpcoming()
+                    onFeedback("Suite mélangée")
+                },
+            )
+        }
+        if (autoplay) {
+            DesignMenuRow(
+                label = "Renouveler les similaires",
+                icon = CupertinoIcons.Refresh,
+                accent = accent,
+                onClick = go { viewModel.refreshAutoplaySimilar() },
+            )
+        }
+        if (duplicateCount > 0) {
+            DesignMenuRow(
+                label = "Supprimer les doublons",
+                subtitle = if (duplicateCount == 1) "1 doublon" else "$duplicateCount doublons",
+                icon = CupertinoIcons.Check,
+                onClick = go {
+                    val removed = viewModel.removeDuplicatesInUpcoming()
+                    if (removed > 0) onFeedback(if (removed == 1) "1 doublon retiré" else "$removed doublons retirés")
+                },
+            )
+        }
+        if (upNextCount > 0 || historyCount > 0) {
+            DesignMenuDivider()
+        }
+        if (upNextCount > 0) {
+            DesignMenuRow(
+                label = "Vider la suite",
+                icon = CupertinoIcons.Delete,
+                onClick = go { viewModel.clearUpcoming() },
+            )
+        }
+        if (historyCount > 0) {
+            DesignMenuRow(
+                label = "Effacer l'historique",
+                subtitle = if (historyCount == 1) "1 titre" else "$historyCount titres",
+                icon = CupertinoIcons.ClockFilled,
+                onClick = go { viewModel.clearHistory() },
+            )
+        }
+    }
+}
+
+private fun formatQueueDuration(totalMs: Long): String {
+    val totalMin = (totalMs / 60_000L).toInt()
+    if (totalMin <= 0) return ""
+    val h = totalMin / 60
+    val m = totalMin % 60
+    return if (h > 0) "${h} h ${m.toString().padStart(2, '0')}" else "$m min"
 }
 
 /** Progressive dark gradient behind the 5 pill-less bottom transport controls for high icon contrast during scroll. */

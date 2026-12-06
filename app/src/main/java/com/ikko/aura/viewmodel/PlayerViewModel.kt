@@ -80,6 +80,8 @@ data class PlayerUiState(
     val automixEnabled: Boolean = false,
     /** The queue is topped up with similar music when few songs are left (the "Lecture automatique de musique similaire" switch). */
     val autoplaySimilar: Boolean = false,
+    /** True while similar tracks are being fetched for Autoplay so the Queue UI can show inline loading feedback. */
+    val autoplayLoading: Boolean = false,
     /** What the app's background is lit with: the playing cover's colours. */
     val albumTheme: AlbumTheme = AlbumTheme.Neutral,
 )
@@ -139,31 +141,51 @@ class PlayerViewModel @Inject constructor(
     /** When a search for songs to add found none (nothing online, or offline): not tried again for a minute — it reads the whole library each time. */
     private var refillFoundNothingAtMs = Long.MIN_VALUE
 
+    private var lastAutoplayTrackId: String? = null
+
     /**
-     * Automix keeps the queue going: with fewer than three songs to come, the recommendations add the next ones (the library's,
-     * chosen on the listener's taste and on Last.fm, and a share of streamed ones when online). Never on the main thread.
+     * Keeps the queue going with similar music (live YouTube Music Radio + local taste fallback) when few songs
+     * are left, or immediately when [force] is true (e.g. toggling Autoplay ON or tapping "Renouveler").
      */
-    private fun refillIfNeeded() {
+    private fun refillIfNeeded(force: Boolean = false) {
         val state = _uiState.value
-        if (!state.autoplaySimilar || refilling || state.currentTrack == null) return
+        val current = state.currentTrack ?: return
+        if (!state.autoplaySimilar || refilling) return
+        if (lastAutoplayTrackId != current.id) {
+            lastAutoplayTrackId = current.id
+            refillFoundNothingAtMs = Long.MIN_VALUE
+        }
         val remaining = state.queue.size - state.queueIndex - 1
-        if (remaining >= com.ikko.aura.reco.RecommendationConfig.REFILL_BELOW) return
-        if (nowMs() - refillFoundNothingAtMs < REFILL_RETRY_MS) return
+        if (!force && remaining >= com.ikko.aura.reco.RecommendationConfig.REFILL_BELOW) return
+        if (!force && nowMs() - refillFoundNothingAtMs < REFILL_RETRY_MS) return
         refilling = true
+        _uiState.update { it.copy(autoplayLoading = true) }
+        val excludeIds = state.queue.mapTo(HashSet(state.queue.size)) { it.id }
+        val excludeCanon = state.queue.mapTo(HashSet(state.queue.size)) { com.ikko.aura.reco.TrackIdentity.key(it.title, it.artist) }
         viewModelScope.launch {
             try {
                 val next = withContext(Dispatchers.Default) {
-                    // Never the library's own songs: the listener has them already, and the same ones came back every time.
-                    runCatching { smartEngine.get().nextTracks(state.currentTrack, com.ikko.aura.reco.RecommendationConfig.REFILL_COUNT, allowStreaming = true, streamedOnly = true) }
-                        .getOrDefault(emptyList())
+                    runCatching {
+                        smartEngine.get().nextTracks(
+                            current = current,
+                            count = com.ikko.aura.reco.RecommendationConfig.REFILL_COUNT,
+                            allowStreaming = true,
+                            streamedOnly = false,
+                            excludeIds = excludeIds,
+                            excludeCanonKeys = excludeCanon,
+                        )
+                    }.getOrDefault(emptyList())
                 }
-                // Not if something else was started meanwhile.
-                // (and not if the option was turned off while they were being found)
-                if (next.isEmpty()) refillFoundNothingAtMs = nowMs()
-                if (next.isNotEmpty() && _uiState.value.currentTrack?.id == state.currentTrack.id && _uiState.value.autoplaySimilar) {
+                if (next.isEmpty()) {
+                    refillFoundNothingAtMs = nowMs()
+                } else if (_uiState.value.currentTrack?.id == current.id && _uiState.value.autoplaySimilar) {
+                    refillFoundNothingAtMs = Long.MIN_VALUE
                     addToQueue(next, origin = com.ikko.aura.reco.PlayOrigin.AUTOPLAY)
                 }
-            } finally { refilling = false }
+            } finally {
+                refilling = false
+                _uiState.update { it.copy(autoplayLoading = false) }
+            }
         }
     }
 
@@ -601,8 +623,13 @@ class PlayerViewModel @Inject constructor(
             var wasOn: Boolean? = null
             settingsStore.autoplaySimilarEnabled.collect { enabled ->
                 _uiState.update { it.copy(autoplaySimilar = enabled) }
-                // Turned on mid-queue: the queue is topped up now, not at the next song.
-                if (enabled) refillIfNeeded()
+                // Turned on mid-queue: reset cooldown and immediately populate similar tracks if none are queued yet.
+                if (enabled) {
+                    refillFoundNothingAtMs = Long.MIN_VALUE
+                    val cur = _uiState.value
+                    val hasUpcomingAutoplay = (cur.queueIndex + 1 until cur.queue.size).any { cur.queueKeys.keyAt(it) in cur.autoplayKeys }
+                    refillIfNeeded(force = wasOn == false && !hasUpcomingAutoplay)
+                }
                 // Turned off: what it had added and has not played yet goes (the song playing goes on). Not at start-up, where the setting is only read.
                 if (wasOn == true && !enabled) removeUpcomingRecommendations()
                 wasOn = enabled
@@ -1108,12 +1135,120 @@ class PlayerViewModel @Inject constructor(
 
     fun clearQueue() {
         playerController.clearQueueExceptCurrent()
+        refillFoundNothingAtMs = Long.MIN_VALUE
         _uiState.update { state ->
             val current = state.queue.getOrNull(state.queueIndex) ?: return@update state
             val key = state.queueKeys.keyAt(state.queueIndex)
             originalQueue = listOf(current)
             originalQueueKeys = listOf(key)
-            state.copy(queue = listOf(current), queueKeys = listOf(key), queueIndex = 0)
+            state.copy(queue = listOf(current), queueKeys = listOf(key), autoplayKeys = emptySet(), queueIndex = 0)
+        }
+        refillIfNeeded()
+    }
+
+    /** Removes all upcoming tracks after the currently playing one while keeping playback history intact. */
+    fun clearUpcoming() {
+        val state = _uiState.value
+        val cur = state.queueIndex
+        if (cur < 0 || cur >= state.queue.lastIndex) return
+        refillFoundNothingAtMs = Long.MIN_VALUE
+        for (i in state.queue.lastIndex downTo cur + 1) {
+            removeFromQueue(i, triggerRefill = false)
+        }
+        refillIfNeeded()
+    }
+
+    /** Removes all already-played tracks before the currently playing one while keeping upcoming tracks intact. */
+    fun clearHistory() {
+        val state = _uiState.value
+        val cur = state.queueIndex
+        if (cur <= 0) return
+        for (i in cur - 1 downTo 0) {
+            removeFromQueue(i, triggerRefill = false)
+        }
+    }
+
+    /** Moves an upcoming track directly to the top of "À suivre" (or queues a history track next). */
+    fun moveToPlayNext(index: Int) {
+        val state = _uiState.value
+        val cur = state.queueIndex
+        if (index !in state.queue.indices || cur < 0) return
+        when {
+            index > cur + 1 -> moveInQueue(index, cur + 1)
+            index < cur -> playNext(listOf(state.queue[index]))
+        }
+    }
+
+    /** Shuffles only the upcoming tracks after the currently playing song. */
+    fun shuffleUpcoming() {
+        val state = _uiState.value
+        val cur = state.queueIndex
+        val start = cur + 1
+        if (cur < 0 || state.queue.size - start <= 1) return
+        val upcomingPairs = (start until state.queue.size).map { state.queue[it] to state.queueKeys.keyAt(it) }.shuffled()
+        val newUpcomingTracks = upcomingPairs.map { it.first }
+        val newUpcomingKeys = upcomingPairs.map { it.second }
+        playerController.replaceUpcoming(start, newUpcomingTracks)
+        _uiState.update { s ->
+            val keptTracks = s.queue.take(start)
+            val keptKeys = s.queueKeys.take(start)
+            s.copy(
+                queue = keptTracks + newUpcomingTracks,
+                queueKeys = keptKeys + newUpcomingKeys,
+            )
+        }
+    }
+
+    /** Removes duplicate tracks (same id or canonical title+artist) from the upcoming queue. */
+    fun removeDuplicatesInUpcoming(): Int {
+        val state = _uiState.value
+        val cur = state.queueIndex
+        if (cur < 0 || cur >= state.queue.lastIndex) return 0
+        val seenIds = HashSet<String>()
+        val seenCanon = HashSet<String>()
+        state.queue.getOrNull(cur)?.let { c ->
+            seenIds += c.id
+            seenCanon += com.ikko.aura.reco.TrackIdentity.key(c.title, c.artist)
+        }
+        val toRemove = ArrayList<Int>()
+        for (i in cur + 1 until state.queue.size) {
+            val t = state.queue[i]
+            val canon = com.ikko.aura.reco.TrackIdentity.key(t.title, t.artist)
+            if (!seenIds.add(t.id) || !seenCanon.add(canon)) {
+                toRemove += i
+            }
+        }
+        for (i in toRemove.asReversed()) {
+            removeFromQueue(i, triggerRefill = false)
+        }
+        if (toRemove.isNotEmpty()) refillIfNeeded()
+        return toRemove.size
+    }
+
+    /** Replaces upcoming Autoplay recommendations with a fresh batch of similar tracks. */
+    fun refreshAutoplaySimilar() {
+        if (!_uiState.value.autoplaySimilar) return
+        refillFoundNothingAtMs = Long.MIN_VALUE
+        removeUpcomingRecommendations()
+        refillIfNeeded(force = true)
+    }
+
+    /** Saves the current track and all upcoming tracks as a new user playlist. */
+    fun saveQueueAsPlaylist(name: String, onSaved: (Long?) -> Unit = {}) {
+        val state = _uiState.value
+        val cur = state.queueIndex.coerceAtLeast(0)
+        val tracks = if (cur in state.queue.indices) state.queue.subList(cur, state.queue.size).toList() else state.queue
+        if (tracks.isEmpty()) {
+            onSaved(null)
+            return
+        }
+        viewModelScope.launch {
+            val id = runCatching {
+                val created = playlistRepository.createPlaylist(name.trim().ifBlank { "File d'attente" })
+                tracks.forEach { playlistRepository.addTrack(created, it.id) }
+                created
+            }.getOrNull()
+            onSaved(id)
         }
     }
 
@@ -1126,10 +1261,10 @@ class PlayerViewModel @Inject constructor(
         (state.queueIndex + 1 until state.queue.size)
             .filter { state.queueKeys.keyAt(it) in state.autoplayKeys }
             .asReversed()
-            .forEach(::removeFromQueue)
+            .forEach { removeFromQueue(it, triggerRefill = false) }
     }
 
-    fun removeFromQueue(index: Int) {
+    fun removeFromQueue(index: Int, triggerRefill: Boolean = true) {
         skipGuard.pressedOther()
         playerController.removeFromQueue(index)
         _uiState.update { state ->
@@ -1143,7 +1278,17 @@ class PlayerViewModel @Inject constructor(
             }
             val newQueue = state.queue.toMutableList().apply { if (index in indices) removeAt(index) }
             val newIndex = if (index < state.queueIndex) state.queueIndex - 1 else state.queueIndex
-            state.copy(queue = newQueue, queueKeys = entryKeys.removed(state.queueKeys, index), queueIndex = newIndex)
+            val newAutoplay = if (removedKey != null) state.autoplayKeys - removedKey else state.autoplayKeys
+            state.copy(
+                queue = newQueue,
+                queueKeys = entryKeys.removed(state.queueKeys, index),
+                autoplayKeys = newAutoplay,
+                queueIndex = newIndex,
+            )
+        }
+        if (triggerRefill) {
+            refillFoundNothingAtMs = Long.MIN_VALUE
+            refillIfNeeded()
         }
     }
 

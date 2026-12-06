@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,10 +21,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +62,8 @@ import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
 import com.ikko.aura.ui.components.pressScale
 import com.ikko.aura.ui.components.rememberPlayerInk
+import com.ikko.aura.ui.components.wispGlassButton
+import com.ikko.aura.ui.screens.home.darkGlass
 import com.ikko.aura.ui.screens.nowplaying.QUEUE_ROW_INSET
 import com.ikko.aura.ui.theme.AuraColors
 import com.ikko.aura.ui.theme.AuraFontFamily
@@ -170,13 +175,15 @@ fun QueueList(
         userScrollEnabled = userScrollEnabled,
         flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
     ) {
-        // 1. History section ("DÉJÀ ÉCOUTÉS") above "EN LECTURE"
+        // 1. History section ("Déjà écoutés") above "En lecture"
         if (currentIndex > 0) {
             item(key = "section-history", contentType = "section_header") {
                 QueueSectionHeader(
-                    text = "DÉJÀ ÉCOUTÉS",
+                    text = "Déjà écoutés",
+                    trailing = if (currentIndex == 1) "1 titre" else "$currentIndex titres",
                     topPadding = 2.dp,
                     bottomPadding = 6.dp,
+                    showDivider = false,
                 )
             }
             items(
@@ -185,29 +192,40 @@ fun QueueList(
                 contentType = { "queue_history_entry" },
             ) { index ->
                 val track = uiState.queue[index]
-                QueueTrackRow(
-                    track = track,
-                    titleStyle = titleStyle,
-                    subtitleStyle = subtitleStyle,
-                    titleColor = titleColorProducer,
-                    subtitleColor = subtitleColorProducer,
-                    onClick = { onSelectTrack(index) },
-                    onLongClick = { onRowLongClick(track) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .alpha(if (dimPlayed) PLAYED_ALPHA else 1f)
-                        .semantics { stateDescription = "Déjà écouté" },
-                    trailingContent = null,
-                )
+                val itemKey = uiState.queueKeys.keyAt(index)
+                SwipeToRemoveRow(
+                    itemKey = itemKey,
+                    onRemove = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        playerViewModel.removeFromQueue(index)
+                    },
+                ) {
+                    QueueTrackRow(
+                        track = track,
+                        titleStyle = titleStyle,
+                        subtitleStyle = subtitleStyle,
+                        titleColor = titleColorProducer,
+                        subtitleColor = subtitleColorProducer,
+                        onClick = { onSelectTrack(index) },
+                        onLongClick = { onRowLongClick(track) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(if (dimPlayed) PLAYED_ALPHA else 1f)
+                            .semantics { stateDescription = "Déjà écouté" },
+                        trailingContent = null,
+                    )
+                }
             }
         }
 
-        // 2. Active track section ("EN LECTURE") — default scroll target when opening the queue
+        // 2. Active track section ("En lecture") — default scroll target when opening the queue
         item(key = "section-now-playing", contentType = "section_header") {
             QueueSectionHeader(
-                text = "EN LECTURE",
+                text = "En lecture",
+                trailing = null,
                 topPadding = if (currentIndex > 0) 10.dp else 0.dp,
-                bottomPadding = 6.dp,
+                bottomPadding = 8.dp,
+                showDivider = currentIndex > 0,
             )
         }
         item(key = uiState.queueKeys.keyAt(currentIndex), contentType = "queue_now_playing") {
@@ -229,14 +247,18 @@ fun QueueList(
             )
         }
 
-        // 3. Up Next section ("À SUIVRE • N TITRES")
+        // 3. Up Next section ("À suivre")
         if (upNextCount > 0) {
             item(key = "section-up-next", contentType = "section_header") {
-                val label = if (upNextCount == 1) "À SUIVRE • 1 TITRE" else "À SUIVRE • $upNextCount TITRES"
+                val upNextMs = (upNextStart until queueSize).sumOf { uiState.queue[it].durationMs.coerceAtLeast(0L) }
+                val countLabel = if (upNextCount == 1) "1 titre" else "$upNextCount titres"
+                val durLabel = formatTrackTotalDuration(upNextMs)
                 QueueSectionHeader(
-                    text = label,
-                    topPadding = 12.dp,
-                    bottomPadding = 4.dp,
+                    text = "À suivre",
+                    trailing = if (durLabel.isNotEmpty()) "$countLabel · $durLabel" else countLabel,
+                    topPadding = 14.dp,
+                    bottomPadding = 6.dp,
+                    showDivider = true,
                 )
             }
 
@@ -247,14 +269,13 @@ fun QueueList(
                 val isDragged = draggedIndex == index
                 val isSettling = !isDragged && settlingKey == itemKey
 
-                QueueTrackRow(
-                    track = track,
-                    titleStyle = titleStyle,
-                    subtitleStyle = subtitleStyle,
-                    titleColor = titleColorProducer,
-                    subtitleColor = subtitleColorProducer,
-                    onClick = { onSelectTrack(index) },
-                    onLongClick = { onRowLongClick(track) },
+                SwipeToRemoveRow(
+                    itemKey = itemKey,
+                    enabled = !reorderActive,
+                    onRemove = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        playerViewModel.removeFromQueue(rowIndex)
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(
@@ -272,91 +293,103 @@ fun QueueList(
                             } else {
                                 Modifier
                             },
-                        )
-                        .then(
-                            if (isDragged) Modifier.clip(ROW_SHAPE).background(Color.White.copy(alpha = 0.12f)) else Modifier,
                         ),
-                    trailingContent = {
-                        Icon(
-                            imageVector = CupertinoIcons.DragHandle,
-                            contentDescription = "Déplacer dans la file",
-                            tint = handleTint,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .padding(10.dp)
-                                .pointerInput(itemKey) {
-                                    fun settleDrop() {
-                                        val releaseOffset = dragOffset
-                                        draggedIndex = null
-                                        dragOffset = 0f
-                                        edgeScrollSpeedPxPerSec = 0f
-                                        if (kotlin.math.abs(releaseOffset) > 0.5f) {
-                                            settlingKey = itemKey
-                                            scope.launch {
-                                                settlingOffset.snapTo(releaseOffset)
-                                                settlingOffset.animateTo(
-                                                    targetValue = 0f,
-                                                    animationSpec = androidx.compose.animation.core.spring(
-                                                        dampingRatio = 0.85f,
-                                                        stiffness = 550f,
-                                                        visibilityThreshold = 0.5f,
-                                                    ),
-                                                )
-                                                if (settlingKey == itemKey) settlingKey = null
-                                            }
-                                        }
-                                    }
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            settlingKey = null
-                                            draggedIndex = rowIndex
+                ) {
+                    QueueTrackRow(
+                        track = track,
+                        titleStyle = titleStyle,
+                        subtitleStyle = subtitleStyle,
+                        titleColor = titleColorProducer,
+                        subtitleColor = subtitleColorProducer,
+                        onClick = { onSelectTrack(index) },
+                        onLongClick = { onRowLongClick(track) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (isDragged) Modifier.clip(ROW_SHAPE).background(Color.White.copy(alpha = 0.12f)) else Modifier,
+                            ),
+                        trailingContent = {
+                            Icon(
+                                imageVector = CupertinoIcons.DragHandle,
+                                contentDescription = "Déplacer dans la file",
+                                tint = handleTint,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .padding(10.dp)
+                                    .pointerInput(itemKey) {
+                                        fun settleDrop() {
+                                            val releaseOffset = dragOffset
+                                            draggedIndex = null
                                             dragOffset = 0f
-                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        },
-                                        onDragEnd = { settleDrop() },
-                                        onDragCancel = { settleDrop() },
-                                    ) { change, drag ->
-                                        change.consume()
-                                        dragOffset += drag.y
-                                        val from = draggedIndex ?: return@detectDragGestures
-                                        val curIdx = currentIndexNow
-                                        val listIdx = listIndexOfEntry(from, curIdx, autoplayFromNow)
-                                        val row = listState.layoutInfo.visibleItemsInfo
-                                            .firstOrNull { it.index == listIdx }
-                                        val rowHeight = row?.size?.takeIf { it > 0 }
-                                            ?: return@detectDragGestures
-
-                                        val steps = (dragOffset / rowHeight).roundToInt()
-                                        if (steps != 0) {
-                                            // Keep reordered items strictly inside "À SUIVRE" (never displacing "EN LECTURE" or history).
-                                            val minTarget = (curIdx + 1).coerceAtMost(queueLastIndexNow)
-                                            val to = (from + steps).coerceIn(minTarget, queueLastIndexNow)
-                                            if (to != from) {
-                                                playerViewModel.moveInQueue(from, to)
-                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                dragOffset -= (to - from) * rowHeight
-                                                draggedIndex = to
+                                            edgeScrollSpeedPxPerSec = 0f
+                                            if (kotlin.math.abs(releaseOffset) > 0.5f) {
+                                                settlingKey = itemKey
+                                                scope.launch {
+                                                    settlingOffset.snapTo(releaseOffset)
+                                                    settlingOffset.animateTo(
+                                                        targetValue = 0f,
+                                                        animationSpec = androidx.compose.animation.core.spring(
+                                                            dampingRatio = 0.85f,
+                                                            stiffness = 550f,
+                                                            visibilityThreshold = 0.5f,
+                                                        ),
+                                                    )
+                                                    if (settlingKey == itemKey) settlingKey = null
+                                                }
                                             }
                                         }
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                settlingKey = null
+                                                draggedIndex = rowIndex
+                                                dragOffset = 0f
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            },
+                                            onDragEnd = { settleDrop() },
+                                            onDragCancel = { settleDrop() },
+                                        ) { change, drag ->
+                                            change.consume()
+                                            dragOffset += drag.y
+                                            val from = draggedIndex ?: return@detectDragGestures
+                                            val curIdx = currentIndexNow
+                                            val listIdx = listIndexOfEntry(from, curIdx, autoplayFromNow)
+                                            val row = listState.layoutInfo.visibleItemsInfo
+                                                .firstOrNull { it.index == listIdx }
+                                            val rowHeight = row?.size?.takeIf { it > 0 }
+                                                ?: return@detectDragGestures
 
-                                        val viewport = listState.layoutInfo.viewportEndOffset
-                                        val centre = row.offset + dragOffset + rowHeight / 2f
-                                        edgeScrollSpeedPxPerSec = when {
-                                            centre < EDGE_ZONE_PX -> {
-                                                val ratio = ((EDGE_ZONE_PX - centre) / EDGE_ZONE_PX).coerceIn(0f, 1f)
-                                                -850f * ratio
+                                            val steps = (dragOffset / rowHeight).roundToInt()
+                                            if (steps != 0) {
+                                                // Keep reordered items strictly inside "À suivre" (never displacing "En lecture" or history).
+                                                val minTarget = (curIdx + 1).coerceAtMost(queueLastIndexNow)
+                                                val to = (from + steps).coerceIn(minTarget, queueLastIndexNow)
+                                                if (to != from) {
+                                                    playerViewModel.moveInQueue(from, to)
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    dragOffset -= (to - from) * rowHeight
+                                                    draggedIndex = to
+                                                }
                                             }
-                                            centre > viewport - EDGE_ZONE_PX -> {
-                                                val ratio = ((centre - (viewport - EDGE_ZONE_PX)) / EDGE_ZONE_PX).coerceIn(0f, 1f)
-                                                850f * ratio
+
+                                            val viewport = listState.layoutInfo.viewportEndOffset
+                                            val centre = row.offset + dragOffset + rowHeight / 2f
+                                            edgeScrollSpeedPxPerSec = when {
+                                                centre < EDGE_ZONE_PX -> {
+                                                    val ratio = ((EDGE_ZONE_PX - centre) / EDGE_ZONE_PX).coerceIn(0f, 1f)
+                                                    -850f * ratio
+                                                }
+                                                centre > viewport - EDGE_ZONE_PX -> {
+                                                    val ratio = ((centre - (viewport - EDGE_ZONE_PX)) / EDGE_ZONE_PX).coerceIn(0f, 1f)
+                                                    850f * ratio
+                                                }
+                                                else -> 0f
                                             }
-                                            else -> 0f
                                         }
-                                    }
-                                },
-                        )
-                    },
-                )
+                                    },
+                            )
+                        },
+                    )
+                }
             }
 
             val splitAt = autoplayDividerAt ?: queueSize
@@ -370,13 +403,36 @@ fun QueueList(
             }
             if (autoplayDividerAt != null && autoplayDividerAt < queueSize) {
                 item(key = "autoplay-heading", contentType = "autoplay_heading") {
-                    AutoplayHeading()
+                    AutoplayHeading(
+                        loading = uiState.autoplayLoading,
+                        onRefresh = playerViewModel::refreshAutoplaySimilar,
+                    )
                 }
                 items(
                     count = queueSize - autoplayDividerAt,
                     key = { uiState.queueKeys.keyAt(autoplayDividerAt + it) },
                     contentType = { "queue_upcoming_entry" },
                 ) { upcomingRow(autoplayDividerAt + it) }
+            } else if (uiState.autoplaySimilar && uiState.autoplayLoading) {
+                item(key = "autoplay-loading", contentType = "autoplay_loading") {
+                    AutoplayLoadingRow()
+                }
+            }
+        } else if (uiState.autoplaySimilar) {
+            item(key = "autoplay-empty-loading", contentType = "autoplay_loading") {
+                if (uiState.autoplayLoading) {
+                    AutoplayLoadingRow()
+                } else {
+                    AutoplayHeading(
+                        loading = false,
+                        onRefresh = playerViewModel::refreshAutoplaySimilar,
+                    )
+                }
+            }
+        } else {
+            // End of queue with Autoplay OFF: clean Aura card inviting to enable similar-music Autoplay.
+            item(key = "queue-end-card", contentType = "queue_end_card") {
+                QueueEndCard(onEnableAutoplay = playerViewModel::toggleAutoplaySimilar)
             }
         }
     }
@@ -385,27 +441,144 @@ fun QueueList(
 @Composable
 private fun QueueSectionHeader(
     text: String,
+    trailing: String?,
     topPadding: androidx.compose.ui.unit.Dp,
     bottomPadding: androidx.compose.ui.unit.Dp,
+    showDivider: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val labelColor = vibrantSubtitle(Color.White.copy(alpha = 0.56f))
-    val fontSize = designSp(28f)
-    val lineHeight = designSp(34f)
-    Text(
-        text = text,
-        fontFamily = AuraFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = fontSize,
-        lineHeight = lineHeight,
-        letterSpacing = 0.05.em,
-        color = labelColor,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    val u = designUnit()
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(start = QUEUE_ROW_INSET, end = QUEUE_ROW_INSET, top = topPadding, bottom = bottomPadding),
-    )
+    ) {
+        if (showDivider) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(u * 1.5f)
+                    .background(Color.White.copy(alpha = 0.16f)),
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = text,
+                fontFamily = AuraFontFamily,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = designSp(36f),
+                lineHeight = designSp(44f),
+                color = vibrantTitle(Color.White),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (!trailing.isNullOrBlank()) {
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = trailing,
+                    fontFamily = AuraFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = designSp(26f),
+                    lineHeight = designSp(32f),
+                    color = vibrantSubtitle(Color.White.copy(alpha = 0.62f)),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwipeToRemoveRow(
+    itemKey: Any,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val offsetX = remember(itemKey) { androidx.compose.animation.core.Animatable(0f) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val thresholdPx = with(density) { 80.dp.toPx() }
+    val maxSwipePx = with(density) { 124.dp.toPx() }
+    val onRemoveNow by rememberUpdatedState(onRemove)
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        if (offsetX.value < -2f) {
+            val reveal = (-offsetX.value / thresholdPx).coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(horizontal = QUEUE_ROW_INSET, vertical = 4.dp)
+                    .clip(ROW_SHAPE)
+                    .background(Color(0xFFFF453A).copy(alpha = 0.22f + 0.30f * reveal)),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Icon(
+                    imageVector = CupertinoIcons.Delete,
+                    contentDescription = "Retirer de la file",
+                    tint = Color.White.copy(alpha = 0.55f + 0.45f * reveal),
+                    modifier = Modifier
+                        .padding(end = 18.dp)
+                        .size(20.dp)
+                        .graphicsLayer {
+                            val s = 0.85f + 0.20f * reveal
+                            scaleX = s
+                            scaleY = s
+                        },
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer { translationX = offsetX.value }
+                .then(
+                    if (enabled) {
+                        Modifier.pointerInput(itemKey) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    if (offsetX.value <= -thresholdPx) {
+                                        onRemoveNow()
+                                    } else {
+                                        scope.launch {
+                                            offsetX.animateTo(
+                                                0f,
+                                                androidx.compose.animation.core.spring(dampingRatio = 0.84f, stiffness = 500f),
+                                            )
+                                        }
+                                    }
+                                },
+                                onDragCancel = {
+                                    scope.launch {
+                                        offsetX.animateTo(
+                                            0f,
+                                            androidx.compose.animation.core.spring(dampingRatio = 0.84f, stiffness = 500f),
+                                        )
+                                    }
+                                },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    val next = (offsetX.value + dragAmount).coerceIn(-maxSwipePx, 0f)
+                                    if (next < 0f || offsetX.value < 0f) {
+                                        change.consume()
+                                        scope.launch { offsetX.snapTo(next) }
+                                    }
+                                },
+                            )
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            content()
+        }
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -425,23 +598,25 @@ private fun NowPlayingQueueCard(
 ) {
     val u = designUnit()
     val cleanTitle = remember(track.title) { TrackCredits.cleanTitle(track.title) }
+    val durationLabel = remember(track.durationMs) { formatSingleTrackDuration(track.durationMs) }
     Row(
         modifier = modifier
+            .padding(horizontal = QUEUE_ROW_INSET)
             .pressScale(
                 pressedScale = 0.965f,
                 highlightAlpha = 0.08f,
                 highlightRadius = 20.dp,
             )
             .clip(NOW_PLAYING_CARD_SHAPE)
-            .background(Color.White.copy(alpha = 0.085f))
-            .border(width = 0.75.dp, color = Color.White.copy(alpha = 0.10f), shape = NOW_PLAYING_CARD_SHAPE)
+            .darkGlass(NOW_PLAYING_CARD_SHAPE, u * 1.5f)
+            .border(width = u * 1.5f, color = waveformColor.copy(alpha = 0.24f), shape = NOW_PLAYING_CARD_SHAPE)
             .combinedClickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = QUEUE_ROW_INSET, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AlbumArt(
@@ -452,7 +627,7 @@ private fun NowPlayingQueueCard(
             targetSizeDp = QUEUE_ART_SIZE,
             cacheKey = track.albumId.toString(),
         )
-        Spacer(Modifier.width(u * 28f))
+        Spacer(Modifier.width(u * 26f))
         Column(modifier = Modifier.weight(1f)) {
             BasicText(
                 text = cleanTitle,
@@ -462,7 +637,7 @@ private fun NowPlayingQueueCard(
                 overflow = TextOverflow.Ellipsis,
             )
             BasicText(
-                text = track.artist,
+                text = if (durationLabel.isNotEmpty()) "${track.artist} · $durationLabel" else track.artist,
                 style = subtitleStyle,
                 color = subtitleColor,
                 maxLines = 1,
@@ -477,7 +652,7 @@ private fun NowPlayingQueueCard(
             width = 26.dp,
             height = 22.dp,
             barWidth = 3.0.dp,
-            modifier = Modifier.padding(end = 6.dp),
+            modifier = Modifier.padding(end = 4.dp),
         )
     }
 }
@@ -497,6 +672,8 @@ private fun QueueTrackRow(
 ) {
     val u = designUnit()
     val cleanTitle = remember(track.title) { TrackCredits.cleanTitle(track.title) }
+    val durationLabel = remember(track.durationMs) { formatSingleTrackDuration(track.durationMs) }
+    val durationColor = vibrantSubtitle(Color.White.copy(alpha = 0.50f))
     Row(
         modifier = modifier
             .pressScale(
@@ -524,7 +701,7 @@ private fun QueueTrackRow(
             targetSizeDp = QUEUE_ART_SIZE,
             cacheKey = track.albumId.toString(),
         )
-        Spacer(Modifier.width(u * 28f))
+        Spacer(Modifier.width(u * 26f))
         Column(modifier = Modifier.weight(1f)) {
             BasicText(
                 text = cleanTitle,
@@ -541,49 +718,186 @@ private fun QueueTrackRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (durationLabel.isNotEmpty()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = durationLabel,
+                fontFamily = AuraFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = designSp(26f),
+                color = durationColor,
+                maxLines = 1,
+            )
+        }
         if (trailingContent != null) {
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(4.dp))
             trailingContent()
         }
     }
 }
 
 /**
- * The line that sets the recommended songs apart in the queue — "Lecture automatique": what comes under it was not chosen,
- * the automatic playback of similar music added it.
+ * The line that sets the recommended songs apart in the queue — "Lecture automatique":
+ * unified with Aura typography, 1.5u hairline divider, and a clear Liquid Glass refresh button.
  */
 @Composable
-private fun AutoplayHeading(modifier: Modifier = Modifier) {
+private fun AutoplayHeading(
+    loading: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val u = designUnit()
     val accent = rememberPlayerInk()
-    Column(modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp)) {
+    Column(modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp)) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = QUEUE_ROW_INSET)
-                .height(1.dp)
-                .background(Color.White.copy(alpha = 0.10f)),
+                .height(u * 1.5f)
+                .background(Color.White.copy(alpha = 0.16f)),
         )
         Row(
-            Modifier.fillMaxWidth().padding(start = QUEUE_ROW_INSET, end = QUEUE_ROW_INSET, top = 12.dp),
+            Modifier
+                .fillMaxWidth()
+                .padding(start = QUEUE_ROW_INSET, end = QUEUE_ROW_INSET, top = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(CupertinoIcons.Radio, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
-            Column {
+            Icon(CupertinoIcons.Radio, contentDescription = null, tint = accent, modifier = Modifier.size(u * 40f))
+            Spacer(Modifier.width(u * 20f))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Lecture automatique",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    fontFamily = AuraFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = designSp(34f),
+                    lineHeight = designSp(40f),
                     color = vibrantTitle(Color.White),
                 )
                 Text(
-                    text = "Recommandations de musique similaire",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = vibrantSubtitle(Color.White.copy(alpha = 0.6f)),
+                    text = if (loading) "Recherche de titres similaires…" else "Titres similaires",
+                    fontFamily = AuraFontFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = designSp(26f),
+                    lineHeight = designSp(32f),
+                    color = vibrantSubtitle(Color.White.copy(alpha = 0.62f)),
                 )
+            }
+            if (loading) {
+                CircularProgressIndicator(
+                    color = accent,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(u * 40f),
+                )
+            } else {
+                Box(
+                    Modifier
+                        .size(u * 76f)
+                        .wispGlassButton(CircleShape, onClick = onRefresh, clear = true),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        CupertinoIcons.Refresh,
+                        contentDescription = "Renouveler les titres similaires",
+                        tint = accent,
+                        modifier = Modifier.size(u * 36f),
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+private fun AutoplayLoadingRow(modifier: Modifier = Modifier) {
+    val u = designUnit()
+    val accent = rememberPlayerInk()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = QUEUE_ROW_INSET, vertical = 14.dp)
+            .clip(ROW_SHAPE)
+            .darkGlass(ROW_SHAPE, u * 1.5f)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CircularProgressIndicator(
+            color = accent,
+            strokeWidth = 2.dp,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = "Recherche de titres similaires…",
+            fontFamily = AuraFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = designSp(30f),
+            color = vibrantSubtitle(Color.White.copy(alpha = 0.78f)),
+        )
+    }
+}
+
+@Composable
+private fun QueueEndCard(onEnableAutoplay: () -> Unit, modifier: Modifier = Modifier) {
+    val u = designUnit()
+    val accent = rememberPlayerInk()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = QUEUE_ROW_INSET, vertical = 14.dp)
+            .clip(NOW_PLAYING_CARD_SHAPE)
+            .darkGlass(NOW_PLAYING_CARD_SHAPE, u * 1.5f)
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = "Fin de la file d'attente",
+            fontFamily = AuraFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = designSp(34f),
+            color = vibrantTitle(Color.White),
+        )
+        Text(
+            text = "Active la lecture automatique pour enchaîner des titres similaires sans coupure.",
+            fontFamily = AuraFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = designSp(28f),
+            lineHeight = designSp(36f),
+            color = vibrantSubtitle(Color.White.copy(alpha = 0.68f)),
+        )
+        Row(
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .wispGlassButton(RoundedCornerShape(50), onClick = onEnableAutoplay, clear = true)
+                .padding(horizontal = u * 28f, vertical = u * 16f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(u * 12f),
+        ) {
+            Icon(CupertinoIcons.Radio, contentDescription = null, tint = accent, modifier = Modifier.size(u * 34f))
+            Text(
+                text = "Activer les titres similaires",
+                fontFamily = AuraFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = designSp(28f),
+                color = vibrantTitle(Color.White),
+            )
+        }
+    }
+}
+
+private fun formatSingleTrackDuration(durationMs: Long): String {
+    if (durationMs <= 0L) return ""
+    val totalSec = (durationMs / 1000L).toInt()
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return "$min:${sec.toString().padStart(2, '0')}"
+}
+
+private fun formatTrackTotalDuration(totalMs: Long): String {
+    val totalMin = (totalMs / 60_000L).toInt()
+    if (totalMin <= 0) return ""
+    val h = totalMin / 60
+    val m = totalMin % 60
+    return if (h > 0) "${h} h ${m.toString().padStart(2, '0')}" else "$m min"
 }
 
 /** Opacity for already-played history rows ("DÉJÀ ÉCOUTÉS"): clearly subordinate to "EN LECTURE" and "À SUIVRE". */

@@ -41,6 +41,7 @@ class SmartRecommendationEngine @Inject constructor(
     private val localGenres: LocalGenres,
     private val recommendations: RecommendationEngine,
     private val acoustics: AcousticBridge,
+    private val ytmClient: dagger.Lazy<com.ikko.aura.source.ytm.YtmClient>,
 ) {
     /** The library's artist keys and canonical song keys, rebuilt only when the library itself changes. */
     private class Indexed(val source: List<Track>, val artistKeys: Map<String, String>, val canon: Map<String, String>)
@@ -132,28 +133,93 @@ class SmartRecommendationEngine @Inject constructor(
         allowStreaming: Boolean,
         rng: Random = Random.Default,
         streamedOnly: Boolean = false,
+        excludeIds: Set<String> = emptySet(),
+        excludeCanonKeys: Set<String> = emptySet(),
     ): List<Track> =
         withContext(Dispatchers.Default) {
             val job = coroutineContext[Job]
             // The choice is in memory and can take a while on a large library: a queue nobody waits for any more stops where it is.
             val cancel: () -> Unit = { job?.ensureActive() }
-            // No library to wait for forever: an empty one (first start, no permission) leaves the queue to the streamed songs.
-            val tracks = withTimeoutOrNull(LIBRARY_WAIT_MS) { library.tracks.first { it.isNotEmpty() } }.orEmpty()
             val canStream = allowStreaming && online()
+
+            // 1. Primary path for "Lecture automatique de musique similaire": live YouTube Music Radio (RDAMVM<videoId>)
+            // seeded directly from the currently playing track (both YTM streams and local tracks resolved via YTM search).
+            val radioTracks = if (canStream && current != null) {
+                pickFromYtmRadio(current, count, excludeIds, excludeCanonKeys)
+            } else {
+                emptyList()
+            }
+            if (radioTracks.size >= count) return@withContext radioTracks.take(count)
+
+            // 2. Fallback / top-up: pre-generated recommendations + local library taste/similarity ranker.
+            val needed = count - radioTracks.size
+            val alreadyIds = excludeIds + radioTracks.map { it.id } + listOfNotNull(current?.id)
+            val alreadyCanon = excludeCanonKeys + radioTracks.map { TrackIdentity.key(it.title, it.artist) } +
+                listOfNotNull(current?.let { TrackIdentity.key(it.title, it.artist) })
+
+            val tracks = withTimeoutOrNull(LIBRARY_WAIT_MS) { library.tracks.first { it.isNotEmpty() } }.orEmpty()
             val streamCount = when {
                 !canStream -> 0
-                tracks.isEmpty() || streamedOnly -> count
-                else -> Math.round(count * RecommendationConfig.STREAM_SHARE).toInt()
+                tracks.isEmpty() || streamedOnly -> needed
+                else -> Math.round(needed * RecommendationConfig.STREAM_SHARE).toInt()
             }
             val loaded = load(tracks, current, cancel)
-            val local = if (streamedOnly) emptyList() else pickLocal(loaded, tracks, count - streamCount, rng)
-            val streamed = if (streamCount > 0) pickStreamed(loaded, tracks, streamCount, rng, exclude = local.map { it.id }.toSet()) else emptyList()
-            // A stream that found nothing leaves its place to the library.
-            val missing = count - local.size - streamed.size
-            val more = if (missing > 0 && !streamedOnly) pickLocal(loaded, tracks, missing, rng, exclude = local.map { it.id }.toSet()) else emptyList()
-            // The ranker's order is kept (its best is next); the streamed songs come at even intervals among them.
-            Interleave.spread(local + more, streamed)
+            val local = if (streamedOnly) emptyList() else pickLocal(loaded, tracks, needed - streamCount, rng, exclude = alreadyIds)
+            val streamed = if (streamCount > 0) {
+                pickStreamed(loaded, tracks, streamCount, rng, exclude = alreadyIds + local.map { it.id })
+            } else {
+                emptyList()
+            }
+            // If streamed pool found nothing (e.g. offline or empty recommendations), fall back to local similar tracks.
+            val missing = needed - local.size - streamed.size
+            val more = if (missing > 0) {
+                pickLocal(loaded, tracks, missing, rng, exclude = alreadyIds + local.map { it.id } + streamed.map { it.id })
+            } else {
+                emptyList()
+            }
+            val extras = Interleave.spread(local + more, streamed).filter { t ->
+                t.id !in alreadyIds && TrackIdentity.key(t.title, t.artist) !in alreadyCanon
+            }
+            (radioTracks + extras).take(count)
         }
+
+    private suspend fun pickFromYtmRadio(
+        current: Track,
+        count: Int,
+        excludeIds: Set<String>,
+        excludeCanonKeys: Set<String>,
+    ): List<Track> = withContext(Dispatchers.IO) {
+        val client = ytmClient.get()
+        if (!client.isEnabled()) return@withContext emptyList()
+        val seedVideoId = if (current.id.startsWith("ytm:")) {
+            current.id.removePrefix("ytm:")
+        } else {
+            val cleanTitle = TrackCredits.cleanTitle(current.title)
+            val query = "${current.artist} $cleanTitle".trim()
+            if (query.isBlank()) return@withContext emptyList()
+            runCatching { client.search(query).songs.firstOrNull()?.videoId }.getOrNull()
+        } ?: return@withContext emptyList()
+
+        val songs = runCatching { client.radio(seedVideoId, limit = (count * 2).coerceAtLeast(16)) }
+            .getOrDefault(emptyList())
+        if (songs.isEmpty()) return@withContext emptyList()
+
+        val recent = tracker.session.recentTrackIds()
+        val seenIds = HashSet<String>(excludeIds).apply { add(current.id) }
+        val seenCanon = HashSet<String>(excludeCanonKeys).apply { add(TrackIdentity.key(current.title, current.artist)) }
+
+        val out = ArrayList<Track>(count)
+        for (song in songs) {
+            if (out.size >= count) break
+            val track = YtmLibrary.trackOf(song)
+            val canon = TrackIdentity.key(track.title, track.artist)
+            if (track.id in seenIds || track.id in recent || canon in seenCanon) continue
+            seenIds += track.id
+            seenCanon += canon
+            out += track
+        }
+        out
+    }
 
     private suspend fun load(tracks: List<Track>, current: Track?, cancel: () -> Unit): Loaded {
         val index = indexOf(tracks)

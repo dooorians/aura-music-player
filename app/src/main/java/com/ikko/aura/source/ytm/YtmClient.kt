@@ -394,6 +394,52 @@ class YtmClient @Inject constructor(
     }
 
     /**
+     * Fetches YouTube Music's official "Up Next / Radio" similar tracks for [videoId] (`playlistId = RDAMVM<videoId>`)
+     * via `music.youtube.com/youtubei/v1/next`, falling back to [related] if the radio panel is empty.
+     */
+    fun radio(videoId: String, limit: Int = 15): List<YtmSong> {
+        check(isEnabled()) { "YouTube Music is disabled" }
+        val payload = org.json.JSONObject()
+            .put("videoId", videoId)
+            .put("playlistId", "RDAMVM$videoId")
+            .put("isAudioOnly", true)
+            .put("enablePersistentPlaylistPanel", true)
+            .put("tunerSettingValue", "AUTOMIX_SETTING_NORMAL")
+            .put(
+                "context",
+                org.json.JSONObject().put(
+                    "client",
+                    org.json.JSONObject()
+                        .put("clientName", "WEB_REMIX")
+                        .put("clientVersion", "1.20240501.01.00")
+                        .put("hl", LANGUAGE)
+                        .put("gl", REGION),
+                ),
+            )
+            .toString()
+            .toByteArray(Charsets.UTF_8)
+        val connection = URL("https://music.youtube.com/youtubei/v1/next?prettyPrint=false").openConnection() as HttpURLConnection
+        val fromNext = try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 6_000
+            connection.readTimeout = 10_000
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0")
+            connection.doOutput = true
+            connection.outputStream.use { it.write(payload) }
+            val code = connection.responseCode
+            if (code == 429) throw ReCaptchaException("rate limited", "https://music.youtube.com/youtubei/v1/next")
+            if (code >= 400) throw java.io.IOException("YTM next radio HTTP $code")
+            val body = connection.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+            parseRadioTracks(body, seedVideoId = videoId, limit = limit)
+        } finally {
+            connection.disconnect()
+        }
+        if (fromNext.isNotEmpty()) return fromNext
+        return runCatching { related(videoId).take(limit) }.getOrDefault(emptyList())
+    }
+
+    /**
      * What the page of [videoId] says. A song that is gone, private or blocked reads as not playable; a network failure
      * throws, so a caller does not take "could not ask" for "cannot be played".
      */
@@ -539,6 +585,120 @@ class YtmClient @Inject constructor(
                 else plain += text
             }
             return (if (linked.isNotEmpty()) linked else plain).distinct()
+        }
+
+        /**
+         * Parses `playlistPanelVideoRenderer` entries from a `music.youtube.com/youtubei/v1/next` radio response,
+         * skipping [seedVideoId] and deduplicating by video id.
+         */
+        internal fun parseRadioTracks(json: String, seedVideoId: String, limit: Int = 15): List<YtmSong> {
+            val root = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return emptyList()
+            val out = ArrayList<YtmSong>(limit.coerceAtLeast(1))
+            val seen = HashSet<String>().apply { add(seedVideoId) }
+
+            fun parseDurationMs(text: String): Long {
+                val parts = text.trim().split(':').mapNotNull { it.toLongOrNull() }
+                return when (parts.size) {
+                    2 -> (parts[0] * 60L + parts[1]) * 1000L
+                    3 -> (parts[0] * 3600L + parts[1] * 60L + parts[2]) * 1000L
+                    else -> 0L
+                }
+            }
+
+            fun parseRenderer(r: org.json.JSONObject) {
+                if (out.size >= limit) return
+                val id = r.optString("videoId").trim()
+                if (id.isEmpty() || !seen.add(id)) return
+                val title = r.optJSONObject("title")?.optJSONArray("runs")
+                    ?.let { runs -> (0 until runs.length()).joinToString("") { runs.optJSONObject(it)?.optString("text").orEmpty() } }
+                    ?.trim().orEmpty()
+                if (title.isEmpty() || VIDEO_LIKE.containsMatchIn(title)) return
+                val runs = r.optJSONObject("longBylineText")?.optJSONArray("runs")
+                    ?: r.optJSONObject("shortBylineText")?.optJSONArray("runs")
+                val linkedArtists = ArrayList<String>()
+                val plainArtists = ArrayList<String>()
+                var albumTitle: String? = null
+                var albumId: String? = null
+                var pastDot = false
+                if (runs != null) {
+                    for (i in 0 until runs.length()) {
+                        val run = runs.optJSONObject(i) ?: continue
+                        val text = run.optString("text").trim()
+                        if (text.contains('•') || text.contains('·')) {
+                            pastDot = true
+                            continue
+                        }
+                        if (text.isEmpty() || BYLINE_SEP.matches(text)) continue
+                        val browseId = run.optJSONObject("navigationEndpoint")
+                            ?.optJSONObject("browseEndpoint")
+                            ?.optString("browseId")
+                            .orEmpty()
+                        if (!pastDot) {
+                            if (browseId.startsWith("UC")) linkedArtists += text
+                            else plainArtists += text
+                        } else if (albumTitle == null && (browseId.startsWith("MPREb") || !text.all { it.isDigit() })) {
+                            albumTitle = text
+                            if (browseId.startsWith("MPREb")) albumId = browseId
+                        }
+                    }
+                }
+                val artists = (if (linkedArtists.isNotEmpty()) linkedArtists else plainArtists).distinct()
+                val artist = artists.joinToString(", ").ifBlank { return }
+                if (com.ikko.aura.reco.Eligibility.isJunkArtist(artist)) return
+                val lengthText = r.optJSONObject("lengthText")?.optJSONArray("runs")?.optJSONObject(0)?.optString("text").orEmpty()
+                val durationMs = parseDurationMs(lengthText)
+                if (durationMs > 0L && durationMs !in 45_000L..900_000L) return
+                val thumbs = r.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+                var bestUrl: String? = null
+                var bestWidth = -1
+                if (thumbs != null) {
+                    for (i in 0 until thumbs.length()) {
+                        val t = thumbs.optJSONObject(i) ?: continue
+                        val w = t.optInt("width", 0)
+                        val url = t.optString("url").takeIf { it.isNotBlank() } ?: continue
+                        if (w >= bestWidth) {
+                            bestWidth = w
+                            bestUrl = url
+                        }
+                    }
+                }
+                val cover = YtmImages.sized(bestUrl)
+                out += YtmSong(
+                    videoId = id,
+                    title = title,
+                    artist = artist,
+                    durationMs = durationMs,
+                    thumbnailUrl = cover,
+                    albumId = albumId,
+                    albumTitle = albumTitle,
+                    isSong = true,
+                )
+            }
+
+            fun walk(node: Any?) {
+                if (out.size >= limit) return
+                when (node) {
+                    is org.json.JSONObject -> {
+                        val renderer = node.optJSONObject("playlistPanelVideoRenderer")
+                        if (renderer != null) {
+                            parseRenderer(renderer)
+                            return
+                        }
+                        val keys = node.keys()
+                        while (keys.hasNext() && out.size < limit) {
+                            walk(node.opt(keys.next()))
+                        }
+                    }
+                    is org.json.JSONArray -> {
+                        for (i in 0 until node.length()) {
+                            if (out.size >= limit) return
+                            walk(node.opt(i))
+                        }
+                    }
+                }
+            }
+            walk(root)
+            return out
         }
 
         /** What the description YouTube generates for an official release says. */
