@@ -2435,20 +2435,25 @@ private fun PersistentTabsHost(
     // sits underneath NavHost and must NEVER draw behind the fading player or semi-transparent album ground.
     val hideForPlayer = (playerOpen && !tabsActive) ||
         (hero.fromPlayer && hero.phase != com.ikko.aura.ui.components.HeroPhase.Idle)
+    val isHeroActive = hero.phase != com.ikko.aura.ui.components.HeroPhase.Idle
     val inHeroTransit = !hideForPlayer && (
         hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening ||
             hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
         )
+    // Only top-level Tabs <-> Page hero transitions need PersistentTabsHost visible; nested transitions
+    // (Genres -> Genre, Settings -> SubPage, Artist -> Album, Album -> Artist) must NEVER reveal Tabs underneath.
+    val tabsHeroTransit = inHeroTransit && !hero.hasParentTrip
     val tabsVisible = !hideForPlayer && (
         tabsActive ||
-            visibleEntries.any { it.destination.route == AuraDestination.Tabs.route } ||
-            (inHeroTransit && !hero.hasParentTrip)
+            tabsHeroTransit ||
+            (!isHeroActive && visibleEntries.any { it.destination.route == AuraDestination.Tabs.route })
         )
-    // For non-Hero transitions (e.g. Tabs -> Settings/Equalizer), fade PersistentTabsHost smoothly instead of
-    // snapping drawContent off on the exact frame visibleEntries drops Tabs (which caused a 1-frame blink).
+    // For non-Hero transitions (e.g. Tabs -> Equalizer), fade PersistentTabsHost smoothly instead of
+    // snapping drawContent off on the exact frame visibleEntries drops Tabs. During Hero transitions,
+    // snap immediately so heroRipple drives the animation without a 220ms whole-screen transparency ghost.
     val nonHeroAlphaState = androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (!hideForPlayer && (tabsActive || inHeroTransit)) 1f else 0f,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        targetValue = if (!hideForPlayer && (tabsActive || tabsHeroTransit)) 1f else 0f,
+        animationSpec = if (isHeroActive) androidx.compose.animation.core.snap() else tween(220, easing = FastOutSlowInEasing),
         label = "persistent-tabs-fade",
     )
     val heldPalette = remember { mutableStateOf(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { ectoPaletteState.value }) }
@@ -2457,12 +2462,22 @@ private fun PersistentTabsHost(
         Modifier
             .fillMaxSize()
             .graphicsLayer {
-                val a = if (hideForPlayer) 0f else nonHeroAlphaState.value
+                val a = when {
+                    hideForPlayer -> 0f
+                    isHeroActive -> if (tabsActive || tabsHeroTransit) 1f else 0f
+                    else -> nonHeroAlphaState.value
+                }
                 if (a < 1f) alpha = a
             }
             // Keep TabPager placed so HWUI RenderNode DisplayLists stay warm in memory (unplacing discarded them and
             // caused a 21ms Record View#draw() spike on frame 1 of Back), while skipping draw when fully covered.
-            .drawWithContent { if (!hideForPlayer && (tabsVisible || nonHeroAlphaState.value > 0.001f)) drawContent() },
+            .drawWithContent {
+                val shouldDraw = !hideForPlayer && (
+                    if (isHeroActive) (tabsActive || tabsHeroTransit)
+                    else (tabsVisible || nonHeroAlphaState.value > 0.001f)
+                    )
+                if (shouldDraw) drawContent()
+            },
     ) {
         CompositionLocalProvider(LocalTabsActive provides tabsActive) {
             underSheet {

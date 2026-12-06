@@ -837,7 +837,7 @@ private fun Modifier.arriving(index: Int, loadedAt: LongArray, beganLoading: Boo
     val rise = with(androidx.compose.ui.platform.LocalDensity.current) { 10.dp.toPx() }
     return graphicsLayer {
         alpha = p.value
-        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+        compositingStrategy = com.ikko.aura.ui.components.fadingStrategy(p.value)
         translationY = (1f - p.value) * rise
     }
 }
@@ -883,9 +883,8 @@ internal fun ArtistAlbumCard(
     // The card the player's cover lands on when the artist was opened from the player.
     val landing = artistHeroKey != null && hero.fromPlayer && hero.landsOn(album.id, album.title)
     // And the cards beside it, then the rest, come in one after the other once it is there.
-    // Flat non-overlapping Column (art + title below): rows = true uses ModulateAlpha instead of Offscreen FBOs.
     val rise = if (!landing && artistHeroKey != null) {
-        Modifier.heroRise(1 + index, rows = true)
+        Modifier.heroRise(1 + index)
     } else Modifier
     val cardInk = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary)
     Column(modifier = Modifier.width(140.dp).heroRipple(heroKey, pageKey = artistHeroKey).then(rise).then(arrival)) {

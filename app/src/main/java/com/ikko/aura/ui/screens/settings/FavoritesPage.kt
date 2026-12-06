@@ -278,7 +278,7 @@ private fun RowScope.PlayButtons(queue: () -> List<Track>, playerViewModel: Play
         buttonScale = (heightU / com.ikko.aura.ui.components.ACTION_PLAY_U).coerceAtMost(1f),
         onShuffle = { queue().takeIf { it.isNotEmpty() }?.let { playerViewModel.playShuffled(it) } },
         onPlay = { queue().takeIf { it.isNotEmpty() }?.let { playerViewModel.playQueue(it, 0) } },
-        modifier = Modifier.weight(1f).heroRise(0, rows = true),
+        modifier = Modifier.weight(1f).heroRise(0),
     )
 }
 

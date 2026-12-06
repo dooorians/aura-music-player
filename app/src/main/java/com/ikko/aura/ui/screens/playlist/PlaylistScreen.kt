@@ -428,7 +428,7 @@ fun PlaylistScreen(
                             playback = hasTracks,
                             onShuffle = { playerViewModel.playShuffled(current.tracks, context = autoKey) },
                             onPlay = { playerViewModel.playQueue(current.tracks, 0, context = autoKey) },
-                            modifier = Modifier.heroRise(1, rows = true),
+                            modifier = Modifier.heroRise(1),
                             add = if (isFavorites) null else ({
                                 Box(Modifier.glassMenuAnchor(menuState)) {
                                     com.ikko.aura.ui.components.MoreButton(onClick = { menuState.open() })

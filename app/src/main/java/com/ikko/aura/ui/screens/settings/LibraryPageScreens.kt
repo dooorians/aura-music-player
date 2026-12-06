@@ -266,7 +266,7 @@ private fun GenrePage(name: String, navController: NavHostController, playerView
                 ) {
                     item(key = "genre_header", contentType = "header") { SettingsHeader(name) {} }
                     item(key = "genre_actions", contentType = "actions") {
-                        Box(Modifier.padding(horizontal = u * 40f).heroRise(0, rows = true)) {
+                        Box(Modifier.padding(horizontal = u * 40f).heroRise(0)) {
                             com.ikko.aura.ui.components.ActionBar(
                                 online = false, onSource = {}, source = false,
                                 onShuffle = { playerViewModel.playShuffled(tracks) },
