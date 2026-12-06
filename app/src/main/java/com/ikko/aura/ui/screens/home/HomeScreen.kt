@@ -879,8 +879,16 @@ private fun MixBanner(card: ForYouCard, modifier: Modifier, onOpen: () -> Unit, 
     val ambienceArt = if (artwork == null) rememberMixArt(card.ambience, card.content.tracks, 512) else null
     val pageMotion = LocalPageMotion.current
     val tabsActive = com.ikko.aura.LocalTabsActive.current
-    val homeOnShow by remember(pageMotion, tabsActive) {
-        androidx.compose.runtime.derivedStateOf { tabsActive && (pageMotion?.p ?: 0f) < 0.999f }
+    val sheetCard = com.ikko.aura.LocalSheetCard.current
+    val homeOnShow by remember(pageMotion, tabsActive, sheetCard) {
+        androidx.compose.runtime.derivedStateOf {
+            val coveredByPlayer = sheetCard.owner != null &&
+                !sheetCard.leavingSideways &&
+                sheetCard.ready &&
+                sheetCard.edge <= 0.0005f &&
+                sheetCard.cardAlpha >= 0.999f
+            tabsActive && !coveredByPlayer && (pageMotion?.p ?: 0f) < 0.999f
+        }
     }
     val route = card.content.openRoute
     val heroKey = route?.takeIf { it.startsWith("playlist/") }?.let { "playlist:" + it.substringAfter("playlist/") }

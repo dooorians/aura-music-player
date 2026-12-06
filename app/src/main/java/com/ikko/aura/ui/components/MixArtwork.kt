@@ -189,9 +189,10 @@ private class LoopHolder(private val context: android.content.Context, @RawRes p
 
     private fun detach() {
         if (attached == null) return
-        val s = surface
         attached = null
-        MixPlayers.detach(res, s)
+        // Keep the Surface alive while the TextureView is still attached (e.g. player open or Library tab);
+        // only surfaceGone() / release() tears down and releases the Surface.
+        MixPlayers.pause(res)
     }
 }
 
@@ -211,10 +212,20 @@ private object MixPlayers {
         val entry = entries[res] ?: create(context, res)?.also { entries[res] = it } ?: return null
         entry.showing = true
         executor.execute {
-            runCatching { entry.player.setSurface(surface) }
-            if (entry.prepared && entry.showing) runCatching { entry.player.start() }
+            if (surface.isValid) {
+                runCatching { entry.player.setSurface(surface) }
+                if (entry.prepared && entry.showing) runCatching { entry.player.start() }
+            }
         }
         return entry.player
+    }
+
+    fun pause(res: Int) {
+        val entry = entries[res] ?: return
+        entry.showing = false
+        executor.execute {
+            runCatching { if (entry.prepared && entry.player.isPlaying) entry.player.pause() }
+        }
     }
 
     fun detach(res: Int, surfaceToRelease: Surface? = null, surfaceTextureToRelease: SurfaceTexture? = null) {
