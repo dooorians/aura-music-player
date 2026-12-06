@@ -299,6 +299,45 @@ fun HomeScreen(
                         subStyle = subStyle,
                     )
                 }
+                if (section.id == "new") {
+                    // Two stacked full-width Liquid Glass cards matching the recent tiles above so both releases
+                    // (cover + full untruncated title + artist) sit cleanly above the mini-player pill.
+                    val featured = section.albums.take(2)
+                    itemsIndexed(
+                        featured,
+                        key = { _, item -> "sec_new_row_${item.key}" },
+                        contentType = { _, _ -> "section_new_row" },
+                    ) { rowIdx, item ->
+                        if (rowIdx > 0) Spacer(Modifier.height(u * 18f))
+                        SectionTile(
+                            item = item,
+                            section = section,
+                            modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = androidx.compose.animation.core.tween(220),
+                                    fadeOutSpec = androidx.compose.animation.core.tween(180),
+                                    placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.84f, stiffness = 380f),
+                                )
+                                .fillMaxWidth()
+                                .padding(horizontal = u * 40f),
+                            navController = navController,
+                            playerViewModel = playerViewModel,
+                            resolveRef = resolveRef,
+                            onLongPress = onMenuLongPress,
+                            tracksOf = tracksOf,
+                            onBlockArtist = viewModel::blockArtist,
+                            prepareRef = prepareRef,
+                            resolveSong = resolveSong,
+                            onUnopenable = viewModel::markUnopenable,
+                            sharedScope = scope,
+                            sharedListInk = listInk,
+                            sharedTitleStyle = titleStyle,
+                            sharedSubStyle = subStyle,
+                            sharedOpeningState = openingState,
+                            rowStyle = true,
+                        )
+                    }
+                } else {
                 itemsIndexed(
                     albumRows,
                     key = { rowIdx, _ -> "sec_row_${section.id}_$rowIdx" },
@@ -362,6 +401,7 @@ fun HomeScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -479,6 +519,7 @@ internal fun SectionTile(
     sharedTitleStyle: TextStyle? = null,
     sharedSubStyle: TextStyle? = null,
     sharedOpeningState: androidx.compose.runtime.MutableState<Boolean>? = null,
+    rowStyle: Boolean = false,
 ) {
     val u = designUnit()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -506,6 +547,23 @@ internal fun SectionTile(
             TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = subFontSize, lineHeight = subLineHeight)
         }
     }
+    val effectiveTitleStyle = if (rowStyle) {
+        val fs = designSp(40f)
+        val lh = designSp(48f)
+        val ls = designSp(40f * -0.01f)
+        remember(fs, lh, ls) {
+            TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = fs, lineHeight = lh, letterSpacing = ls)
+        }
+    } else titleStyle
+    val effectiveSubStyle = if (rowStyle) {
+        val fs = designSp(34f)
+        val lh = designSp(42f)
+        remember(fs, lh) {
+            TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Medium, fontSize = fs, lineHeight = lh)
+        }
+    } else subStyle
+    val heroCoverDp = if (rowStyle) u * 130f else u * 316f
+    val heroCoverRadiusPx = with(density) { if (rowStyle) (u * 22f).toPx() else 8.dp.toPx() }
     val local = item.album
     // An album of a source has no page key yet: it is given one of the kind, the page answers to it by its kind.
     val heroKey = if (item.isArtist) "artist:${item.title}" else "album:" + (local?.id?.toString() ?: "ext-${item.key}")
@@ -560,10 +618,10 @@ internal fun SectionTile(
         } else if (local != null) {
             if (hero.begin(
                     key = heroKey, uri = local.artworkUri, cacheKey = local.id.toString(), cover = coverAnchor,
-                    radiusPx = with(density) { 8.dp.toPx() },
-                    title = titleAnchor to HeroText(local.title, Rect.Zero, titleStyle, ink),
-                    sub = subAnchor to HeroText(local.artist, Rect.Zero, subStyle, soft),
-                    sizeDp = u * 316f,
+                    radiusPx = heroCoverRadiusPx,
+                    title = titleAnchor to HeroText(local.title, Rect.Zero, effectiveTitleStyle, ink),
+                    sub = subAnchor to HeroText(local.artist, Rect.Zero, effectiveSubStyle, soft),
+                    sizeDp = heroCoverDp,
                     visibleFromY = with(density) { (u * 236f).toPx() },
                     anyOfKind = local.remoteId != null,
                 )
@@ -586,10 +644,10 @@ internal fun SectionTile(
                 if (hero.begin(
                         key = heroKey, uri = item.artworkUrl.takeIf { it.isNotEmpty() }?.let(android.net.Uri::parse),
                         cacheKey = "sec:${item.key}", cover = coverAnchor,
-                        radiusPx = with(density) { 8.dp.toPx() },
-                        title = titleAnchor to HeroText(item.title, Rect.Zero, titleStyle, ink),
-                        sub = subAnchor to HeroText(item.artist, Rect.Zero, subStyle, soft),
-                        sizeDp = u * 316f,
+                        radiusPx = heroCoverRadiusPx,
+                        title = titleAnchor to HeroText(item.title, Rect.Zero, effectiveTitleStyle, ink),
+                        sub = subAnchor to HeroText(item.artist, Rect.Zero, effectiveSubStyle, soft),
+                        sizeDp = heroCoverDp,
                         visibleFromY = with(density) { (u * 236f).toPx() },
                         anyOfKind = true,
                     )
@@ -644,6 +702,68 @@ internal fun SectionTile(
             }
         }
     }
+    if (rowStyle) {
+        val rowShape = remember { RoundedCornerShape(u * 38f) }
+        val rowCoverShape = remember { RoundedCornerShape(u * 22f) }
+        Row(
+            modifier
+                .height(u * 150f)
+                .heroRipple(heroKey, pageKey = pageKey)
+                .pressScale()
+                .wispGlass(rowShape)
+                .clip(rowShape)
+                .then(warmOnTouch)
+                .combinedClickable(onClick = onItemClick, onLongClick = onItemLongClick)
+                .padding(start = u * 10f, end = u * 24f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(u * 26f),
+        ) {
+            Box(
+                Modifier
+                    .size(u * 130f)
+                    .heroAnchor(heroKey, coverAnchor)
+                    .clip(rowCoverShape)
+                    .border(u * 1f, Color.White.copy(alpha = 0.3f), rowCoverShape),
+            ) {
+                AlbumArt(
+                    uri = local?.artworkUri ?: item.effectiveCover()?.let(android.net.Uri::parse),
+                    contentDescription = item.title,
+                    shape = rowCoverShape,
+                    modifier = Modifier.fillMaxSize(),
+                    targetSizeDp = u * 130f,
+                    cacheKey = local?.id?.toString() ?: "sec:${item.key}",
+                    keepLoading = true,
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(u * 4f),
+            ) {
+                Text(
+                    item.title,
+                    color = ink,
+                    style = effectiveTitleStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
+                )
+                Text(
+                    item.artist,
+                    color = soft,
+                    style = effectiveSubStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.heroAnchor(heroKey, subAnchor, HeroState.ROLE_SUB),
+                )
+            }
+            Icon(
+                CupertinoIcons.ChevronRight,
+                contentDescription = null,
+                tint = listInk.meta,
+                modifier = Modifier.size(u * 36f),
+            )
+        }
+    } else {
     Column(
         modifier
             .heroRipple(heroKey, pageKey = pageKey)
@@ -718,6 +838,7 @@ internal fun SectionTile(
                 )
             }
         }
+    }
     }
     artistToBlock?.let { artist ->
         androidx.compose.material3.AlertDialog(
