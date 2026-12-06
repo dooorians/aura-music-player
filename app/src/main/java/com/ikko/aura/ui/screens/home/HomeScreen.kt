@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -105,7 +104,7 @@ internal fun Modifier.underHeaderBlur(): Modifier = this
  * Where the first cards start: the library's four tiles begin at 212 + 36 under the same header; the cards take that place, so the two
  * pages leave the same room under the header.
  */
-private const val HOME_TOP = 230f
+private const val HOME_TOP = 248f
 
 /** White at its own alpha, added to the background (the vibrancy of the design's translucent titles). */
 internal fun Modifier.vibrant(): Modifier = graphicsLayer { blendMode = BlendMode.Plus }
@@ -272,7 +271,7 @@ fun HomeScreen(
         ) {
             // The four albums played last, two by two.
             itemsIndexed(recentPairs, key = { _, pair -> "recent_${pair.joinToString("_") { it.id.toString() }}" }, contentType = { _, _ -> "recent_pair" }) { row, pair ->
-                if (row > 0) Spacer(Modifier.height(u * 14f))
+                if (row > 0) Spacer(Modifier.height(u * 18f))
                 Row(Modifier.padding(horizontal = u * 40f), horizontalArrangement = Arrangement.spacedBy(u * 20f)) {
                     pair.forEach { album ->
                         RecentAlbumRect(
@@ -290,7 +289,7 @@ fun HomeScreen(
 
             // Granular LazyColumn items (one header + one 3-tile row per item instead of a whole 6..9-tile section block)
             // so composition/layout work stays spread across frames during fast vertical flings.
-            shownSectionRows.forEachIndexed { sectionIndex, (section, albumRows) ->
+            shownSectionRows.forEach { (section, albumRows) ->
                 item(key = "sec_head_${section.id}", contentType = "section_header") {
                     HomeSectionHeader(
                         section = section,
@@ -298,48 +297,8 @@ fun HomeScreen(
                         listInk = listInk,
                         headingStyle = headingStyle,
                         subStyle = subStyle,
-                        first = sectionIndex == 0,
                     )
                 }
-                if (section.id == "new") {
-                    // Compact horizontal shelf for "Nouvelles sorties" so covers + full title + artist sit cleanly
-                    // above the mini-player pill on first launch while revealing a peek of the 4th release on the right.
-                    item(key = "sec_carousel_${section.id}", contentType = "section_carousel") {
-                        androidx.compose.foundation.lazy.LazyRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = u * 40f),
-                            horizontalArrangement = Arrangement.spacedBy(u * 24f),
-                            flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
-                        ) {
-                            items(
-                                count = section.albums.size,
-                                key = { idx -> section.albums[idx].key },
-                                contentType = { "carousel_tile" },
-                            ) { idx ->
-                                val item = section.albums[idx]
-                                SectionTile(
-                                    item = item,
-                                    section = section,
-                                    modifier = Modifier.width(u * 284f),
-                                    navController = navController,
-                                    playerViewModel = playerViewModel,
-                                    resolveRef = resolveRef,
-                                    onLongPress = onMenuLongPress,
-                                    tracksOf = tracksOf,
-                                    onBlockArtist = viewModel::blockArtist,
-                                    prepareRef = prepareRef,
-                                    resolveSong = resolveSong,
-                                    onUnopenable = viewModel::markUnopenable,
-                                    sharedScope = scope,
-                                    sharedListInk = listInk,
-                                    sharedTitleStyle = titleStyle,
-                                    sharedSubStyle = subStyle,
-                                    sharedOpeningState = openingState,
-                                )
-                            }
-                        }
-                    }
-                } else {
                 itemsIndexed(
                     albumRows,
                     key = { rowIdx, _ -> "sec_row_${section.id}_$rowIdx" },
@@ -404,7 +363,6 @@ fun HomeScreen(
                         }
                     }
                 }
-                }
             }
         }
         }
@@ -419,12 +377,11 @@ private fun HomeSectionHeader(
     listInk: com.ikko.aura.ui.theme.ListInk,
     headingStyle: TextStyle,
     subStyle: TextStyle,
-    first: Boolean = false,
 ) {
     val u = designUnit()
     val ink = listInk.title
     val soft = listInk.secondary
-    Spacer(Modifier.height(u * if (first) 36f else 46f))
+    Spacer(Modifier.height(u * 54f))
     // "Plus de <artist>" headings jump straight to that artist's page; other rows open the full section grid.
     val hero = LocalHero.current
     val isPlusArtist = section.id.startsWith("artist:")
@@ -493,7 +450,7 @@ private fun HomeSectionHeader(
         // Where the heading leads: to the whole row, at the right edge.
         Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = soft, modifier = Modifier.size(u * 40f))
     }
-    Spacer(Modifier.height(u * 18f))
+    Spacer(Modifier.height(u * 24f))
 }
 
 /**
@@ -791,12 +748,12 @@ private fun RecentAlbumRect(
     val coverAnchor = remember { HeroAnchor() }
     val titleAnchor = remember { HeroAnchor() }
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val shape = remember { RoundedCornerShape(u * 34f) }
-    // The prototype's corner (20): about 17 % of the cover, matching the library's proportion.
-    val coverShape = remember { RoundedCornerShape(u * 20f) }
-    val recFontSize = designSp(36f)
-    val recLineHeight = designSp(44f)
-    val recLetterSpacing = designSp(36f * -0.01f)
+    val shape = remember { RoundedCornerShape(u * 38f) }
+    // The prototype's corner (22): about 16 % of the cover, the proportion every album cover takes (see the library).
+    val coverShape = remember { RoundedCornerShape(u * 22f) }
+    val recFontSize = designSp(38f)
+    val recLineHeight = designSp(46f)
+    val recLetterSpacing = designSp(38f * -0.01f)
     val titleStyle = remember(recFontSize, recLineHeight, recLetterSpacing) {
         TextStyle(
             fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold,
@@ -805,7 +762,7 @@ private fun RecentAlbumRect(
     }
     Row(
         modifier
-            .height(u * 132f)
+            .height(u * 150f)
             .heroRipple(heroKey)
             .pressScale()
             // The buttons' glass itself, lit edge and all, as the mini player and the search bar are.
@@ -818,24 +775,24 @@ private fun RecentAlbumRect(
                             uri = album.artworkUri,
                             cacheKey = album.id.toString(),
                             cover = coverAnchor,
-                            radiusPx = with(density) { (u * 20f).toPx() },
+                            radiusPx = with(density) { (u * 22f).toPx() },
                             title = titleAnchor to HeroText(album.title, Rect.Zero, titleStyle, ink, maxLines = 2),
                             sub = null,
-                            sizeDp = u * 114f,
-                            visibleFromY = with(density) { (u * 218f).toPx() },
+                            sizeDp = u * 130f,
+                            visibleFromY = with(density) { (u * 236f).toPx() },
                             anyOfKind = album.remoteId != null,
                         )
                     ) onClick()
                 },
                 onLongClick = onLongClick,
             )
-            .padding(start = u * 9f, end = u * 20f),
+            .padding(start = u * 10f, end = u * 20f), // 10 around the cover, as in the mock-up
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(u * 22f),
+        horizontalArrangement = Arrangement.spacedBy(u * 24f),
     ) {
         // The cover of the mock-up: its own corners and a fine light ring inside its edge, over the picture.
         Box(
-            Modifier.size(u * 114f).heroAnchor(heroKey, coverAnchor).clip(coverShape)
+            Modifier.size(u * 130f).heroAnchor(heroKey, coverAnchor).clip(coverShape)
                 .border(u * 1f, Color.White.copy(alpha = 0.3f), coverShape),
         ) {
             AlbumArt(
@@ -843,7 +800,7 @@ private fun RecentAlbumRect(
                 contentDescription = album.title,
                 shape = coverShape,
                 modifier = Modifier.fillMaxSize(),
-                targetSizeDp = u * 114f,
+                targetSizeDp = u * 130f,
                 cacheKey = album.id.toString(),
                 keepLoading = true,
             )
