@@ -691,7 +691,7 @@ private fun QueueHeading(
         }
     }
 
-    DesignMenu(state = actionsMenu, width = 250.dp, shade = 0.24f) {
+    DesignMenu(state = actionsMenu, width = 278.dp, shade = 0.24f) {
         val go: (() -> Unit) -> () -> Unit = { action -> { actionsMenu.close(); action() } }
         if (uiState.queue.isNotEmpty()) {
             DesignMenuRow(

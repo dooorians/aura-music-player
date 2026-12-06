@@ -599,24 +599,25 @@ private fun NowPlayingQueueCard(
     val u = designUnit()
     val cleanTitle = remember(track.title) { TrackCredits.cleanTitle(track.title) }
     val durationLabel = remember(track.durationMs) { formatSingleTrackDuration(track.durationMs) }
+    val playingTitleColor = remember(waveformColor) { ColorProducer { waveformColor } }
     Row(
         modifier = modifier
-            .padding(horizontal = QUEUE_ROW_INSET)
             .pressScale(
                 pressedScale = 0.965f,
-                highlightAlpha = 0.08f,
-                highlightRadius = 20.dp,
+                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
+                highlightInsetY = 2.dp,
             )
-            .clip(NOW_PLAYING_CARD_SHAPE)
-            .darkGlass(NOW_PLAYING_CARD_SHAPE, u * 1.5f)
-            .border(width = u * 1.5f, color = waveformColor.copy(alpha = 0.24f), shape = NOW_PLAYING_CARD_SHAPE)
+            .clip(ROW_SHAPE)
+            .background(waveformColor.copy(alpha = 0.16f))
             .combinedClickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .heightIn(min = 58.dp)
+            .padding(horizontal = QUEUE_ROW_INSET, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AlbumArt(
@@ -632,7 +633,7 @@ private fun NowPlayingQueueCard(
             BasicText(
                 text = cleanTitle,
                 style = titleStyle,
-                color = titleColor,
+                color = playingTitleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -649,10 +650,10 @@ private fun NowPlayingQueueCard(
             color = waveformColor,
             isPlaying = isPlaying,
             active = waveformActive,
-            width = 26.dp,
-            height = 22.dp,
-            barWidth = 3.0.dp,
-            modifier = Modifier.padding(end = 4.dp),
+            width = 24.dp,
+            height = 18.dp,
+            barWidth = 2.6.dp,
+            modifier = Modifier.padding(end = 6.dp),
         )
     }
 }
