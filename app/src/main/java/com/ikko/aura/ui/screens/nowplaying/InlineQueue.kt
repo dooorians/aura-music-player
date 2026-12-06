@@ -604,27 +604,30 @@ private fun QueueHeading(
         if (durLabel.isNotEmpty()) "$countLabel · $durLabel" else countLabel
     }
 
+    val headerButtonSize = u * 82f
+    val headerIconSize = u * 38f
+
     Row(
         // Room above and at the sides so WispJelly press swells never clip against parent bounds.
         Modifier
             .fillMaxWidth()
             .padding(horizontal = QUEUE_ROW_INSET)
             .padding(top = 2.dp, bottom = 6.dp)
-            .height(u * 104f),
+            .height(u * 92f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onClose, clear = true),
+            Modifier.size(headerButtonSize).wispGlassButton(CircleShape, onClick = onClose, clear = true),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 CupertinoIcons.ChevronDown,
                 contentDescription = "Fermer la file d'attente",
                 tint = accent,
-                modifier = Modifier.size(u * 44f),
+                modifier = Modifier.size(headerIconSize),
             )
         }
-        androidx.compose.foundation.layout.Spacer(Modifier.size(u * 24f))
+        androidx.compose.foundation.layout.Spacer(Modifier.size(u * 22f))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "File d'attente",
@@ -655,7 +658,7 @@ private fun QueueHeading(
             // "Lecture automatique de musique similaire": Album Play/Check filled DoubleRim when active, pure clear Liquid Glass when off.
             Box(
                 Modifier
-                    .size(u * 96f)
+                    .size(headerButtonSize)
                     .wispGlassButton(
                         CircleShape,
                         onClick = { viewModel.toggleAutoplaySimilar() },
@@ -670,14 +673,14 @@ private fun QueueHeading(
                     CupertinoIcons.Radio,
                     contentDescription = "Titres similaires : " + if (autoplay) "activés" else "désactivés",
                     tint = if (autoplay) buttonColors.primaryInk else accent,
-                    modifier = Modifier.size(u * 44f),
+                    modifier = Modifier.size(headerIconSize),
                 )
             }
             // Queue actions menu: Save as playlist, Shuffle up next, Deduplicate, Refresh similar, Clear up next, Clear history.
             Box(
                 Modifier
                     .glassMenuAnchor(actionsMenu)
-                    .size(u * 96f)
+                    .size(headerButtonSize)
                     .wispGlassButton(CircleShape, onClick = { actionsMenu.open() }, clear = true),
                 contentAlignment = Alignment.Center,
             ) {
@@ -685,7 +688,7 @@ private fun QueueHeading(
                     CupertinoIcons.MoreVertical,
                     contentDescription = "Options de la file d'attente",
                     tint = accent,
-                    modifier = Modifier.size(u * 44f),
+                    modifier = Modifier.size(headerIconSize),
                 )
             }
         }
