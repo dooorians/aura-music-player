@@ -3,8 +3,6 @@ package com.ikko.aura.ui.screens.nowplaying
 import androidx.compose.animation.core.VectorConverter
 import com.ikko.aura.ui.components.morphAnchor
 import com.ikko.aura.ui.components.morphChromeMotion
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.CompositingStrategy
 import com.ikko.aura.ui.components.wispGlassButton
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.AuroraRenderer
@@ -2300,7 +2298,6 @@ private fun PlayerToolbar(
 ) {
     val u = designUnit()
     val accent = rememberPlayerInk()
-    val buttonColors = com.ikko.aura.ui.screens.album.rememberAlbumButtonColors()
     val moreMenu = rememberGlassMenuState()
     val sleepVm: com.ikko.aura.viewmodel.SleepTimerViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val sleepStatus by sleepVm.status.collectAsStateWithLifecycle()
@@ -2320,59 +2317,24 @@ private fun PlayerToolbar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(u * 16f),
     ) {
-        val discBrush = remember(buttonColors.primaryFill) {
-            Brush.radialGradient(
-                0.00f to buttonColors.primaryFill,
-                0.88f to buttonColors.primaryFill,
-                0.94f to buttonColors.primaryFill.copy(alpha = 0.65f),
-                0.98f to buttonColors.primaryFill.copy(alpha = 0.20f),
-                1.00f to Color.Transparent,
+        Box(
+            Modifier.glassMenuAnchor(moreMenu).size(u * 96f).wispGlassButton(CircleShape, onClick = { moreMenu.open() }, clear = true),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(CupertinoIcons.MoreVertical, "Plus d'options", tint = accent, modifier = Modifier.size(u * 44f))
+        }
+        Box(
+            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onFavoriteToggle, clear = true),
+            contentAlignment = Alignment.Center,
+        ) {
+            FillableIcon(
+                outline = CupertinoIcons.Star,
+                filled = CupertinoIcons.StarFilled,
+                active = isFavorite,
+                contentDescription = "Favori",
+                tint = accent,
+                modifier = Modifier.size(u * 44f),
             )
-        }
-        Box(
-            Modifier
-                .glassMenuAnchor(moreMenu)
-                .size(u * 96f)
-                .wispGlassButton(CircleShape, onClick = { moreMenu.open() }),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                Modifier
-                    .size(u * 92f)
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawBehind { drawCircle(brush = discBrush) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    CupertinoIcons.MoreVertical,
-                    "Plus d'options",
-                    tint = Color.Black,
-                    modifier = Modifier.size(u * 46f).graphicsLayer { blendMode = BlendMode.DstOut },
-                )
-            }
-        }
-        Box(
-            Modifier
-                .size(u * 96f)
-                .wispGlassButton(CircleShape, onClick = onFavoriteToggle),
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                Modifier
-                    .size(u * 92f)
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawBehind { drawCircle(brush = discBrush) },
-                contentAlignment = Alignment.Center,
-            ) {
-                FillableIcon(
-                    outline = CupertinoIcons.Star,
-                    filled = CupertinoIcons.StarFilled,
-                    active = isFavorite,
-                    contentDescription = "Favori",
-                    tint = Color.Black,
-                    modifier = Modifier.size(u * 44f).graphicsLayer { blendMode = BlendMode.DstOut },
-                )
-            }
         }
     }
     DesignMenu(state = moreMenu, width = 250.dp, shade = 0.24f) {

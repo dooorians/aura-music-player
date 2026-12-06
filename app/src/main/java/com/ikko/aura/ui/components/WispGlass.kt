@@ -377,6 +377,8 @@ fun Modifier.wispGlassButton(
     flat: Boolean = false,
     /** The face of a [flat] button (a filled one: the page's accent), under the lit rim and the light. */
     flatFill: Color = Color.Black.copy(alpha = 0.26f),
+    /** Pure clear Liquid Glass with no dark dimming tint. */
+    clear: Boolean = false,
 ): Modifier {
     val jelly = rememberWispJelly()
     return this
@@ -384,7 +386,7 @@ fun Modifier.wispGlassButton(
             role = Role.Button
             onClick { if (enabled) { onClick(); true } else false }
         }
-        .wispGlass(shape, jelly, backdrop, flat = flat, flatFill = flatFill)
+        .wispGlass(shape, jelly, backdrop, flat = flat, flatFill = flatFill, clear = clear)
         .wispGlassTouch(jelly, enabled, onClick)
 }
 
