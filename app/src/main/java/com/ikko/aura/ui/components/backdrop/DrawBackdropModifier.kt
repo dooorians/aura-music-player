@@ -451,9 +451,12 @@ private class DrawBackdropNode(
                 }
             }
 
-            layer.topLeft =
+            val targetTopLeft =
                 if (padding != 0f) IntOffset(-padding.toInt(), -padding.toInt())
                 else IntOffset.Zero
+            if (layer.topLeft != targetTopLeft) {
+                layer.topLeft = targetTopLeft
+            }
             if (scale != 1f) {
                 // Vendored addition: stretch the low resolution layer back over the
                 // full surface; the blur in the effect chain masks the upscaling.
@@ -550,7 +553,17 @@ private class DrawBackdropNode(
         if (!isRenderEffectSupported()) return
 
         effectScope.apply(effects)
-        graphicsLayer?.renderEffect = effectScope.renderEffect
+        graphicsLayer?.let { layer ->
+            val fx = effectScope.renderEffect
+            layer.renderEffect = fx
+            // Cache the post-RenderEffect (AGSL glass shader) output in a tiny downscaled hardware texture
+            // so frozen glass controls blit in ~0.05ms instead of re-running AGSL shaders on every frame.
+            layer.compositingStrategy = if (fx != null) {
+                androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+            } else {
+                androidx.compose.ui.graphics.layer.CompositingStrategy.Auto
+            }
+        }
         padding = effectScope.padding
     }
 

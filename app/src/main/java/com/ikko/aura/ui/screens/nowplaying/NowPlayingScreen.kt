@@ -716,14 +716,15 @@ fun NowPlayingScreen(
     Box(
         Modifier
             .fillMaxSize()
+            // Keep placed offscreen while closed so HWUI RenderNode DisplayLists stay warm in memory
+            // (unplacing via layout(0, 0) discarded them and caused 10-12ms Record View#draw() + 46ms open spikes),
+            // while offscreen placement guarantees invisible controls never intercept page touches.
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
-                if (activeState.value || !warmedUp || sheetCard.prewarming) {
-                    layout(placeable.width, placeable.height) {
-                        placeable.place(0, 0)
-                    }
-                } else {
-                    layout(0, 0) {}
+                val visible = activeState.value || !warmedUp || sheetCard.prewarming
+                layout(placeable.width, placeable.height) {
+                    if (visible) placeable.place(0, 0)
+                    else placeable.place(placeable.width * 2, 0)
                 }
             }
             // Where the card's content sits when the card is at rest (outside its movement), and the content
@@ -766,7 +767,15 @@ fun NowPlayingScreen(
                 } else {
                     clip = false
                 }
-                alpha = if (!isReady) WARMING_ALPHA else cAlpha
+                val targetAlpha = if (!isReady) WARMING_ALPHA else cAlpha
+                alpha = targetAlpha
+                // Card alpha only fades at p=0 (COLOR_MS / UNCOLOR_MS) when only the solid background rect is visible:
+                // ModulateAlpha avoids allocating a full-screen 1080x1240 offscreen FBO on Mali GPU.
+                compositingStrategy = if (targetAlpha < 1f) {
+                    androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                } else {
+                    androidx.compose.ui.graphics.CompositingStrategy.Auto
+                }
             }
             .onSizeChanged { cardHeightPx = it.height }
             .onGloballyPositioned { settle.anchor = it }
@@ -810,6 +819,9 @@ fun NowPlayingScreen(
                     scaleY = coverScale
                     translationY = f.top - (1f - p) * size.height * 0.05f
                     alpha = com.ikko.aura.ui.components.PlayerMorph.coverAlpha(p)
+                    // PlayerCoverGround is a single pre-baked full-screen image: ModulateAlpha skips a
+                    // 1080x1240 offscreen FBO allocation on every frame of the open and close morph.
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                 },
         ) {
             PlayerCoverGround(
@@ -848,6 +860,13 @@ fun NowPlayingScreen(
                 val p = if (sheetCard.owner !== token || e >= 1f) 1f else com.ikko.aura.ui.components.PlayerMorph.progress(e.coerceAtMost(sheetCard.restEdge), sheetCard.restEdge)
                 alpha = com.ikko.aura.ui.components.PlayerMorph.chromeReveal(p, closing = sheetCard.sinking)
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+            }
+            .drawWithContent {
+                val e = if (sheetCard.holding) sheetCard.dragEdge else sheetCard.edge
+                val p = if (sheetCard.owner !== token || e >= 1f) 1f else com.ikko.aura.ui.components.PlayerMorph.progress(e.coerceAtMost(sheetCard.restEdge), sheetCard.restEdge)
+                if (com.ikko.aura.ui.components.PlayerMorph.chromeReveal(p, closing = sheetCard.sinking) > 0.001f) {
+                    drawContent()
+                }
             },
     ) {
     MediaContextHost(navController = navController, playerViewModel = viewModel) { queueMenu ->

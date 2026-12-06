@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -56,6 +57,11 @@ fun Modifier.morphAnchor(key: String, inPill: Boolean): Modifier {
             if (w > 0f && h > 0f) {
                 // Use unclipped layout size + positionInWindow so slide-in arrival never records a window-clipped height.
                 val p = c.positionInWindow()
+                // Ignore offscreen parked positions (NowPlayingScreen is kept placed at width*2 when closed/sideways).
+                if (!inPill) {
+                    val rootW = c.findRootCoordinates().size.width.toFloat()
+                    if (rootW > 0f && p.x >= rootW) return@onGloballyPositioned
+                }
                 val r = Rect(p.x, p.y, p.x + w, p.y + h)
                 if (inPill) {
                     card.pillAnchors[key] = r

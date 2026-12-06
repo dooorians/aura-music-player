@@ -316,8 +316,10 @@ internal fun QueuePanel(
 
     Box(
         modifier
-            // Far off the screen while it is only built ahead.
+            // Far off the screen while it is only built ahead, and skipped in draw so its glass buttons
+            // and LazyColumn never run on the RenderThread during player open/close transitions.
             .offset { if (shown) IntOffset.Zero else IntOffset(QUEUE_AWAY_PX, 0) }
+            .drawWithContent { if (shown) drawContent() }
             .layout { measurable, constraints ->
                 // Taller than its room at both ends: up to the top of the screen (behind the status bar and the heading) and down to the foot (behind the buttons).
                 val above = slide.abovePx

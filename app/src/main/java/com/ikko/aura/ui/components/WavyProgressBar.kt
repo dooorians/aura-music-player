@@ -79,8 +79,7 @@ fun WavyProgressBar(
 
     Column(
         modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen },
+            .fillMaxWidth(),
     ) {
         Box(
             modifier = Modifier

@@ -1355,14 +1355,33 @@ fun MainLayout() {
                 .padding(bottom = dockTotalHeight)
                 .clip(pageCutShape)
                 .drawWithContent {
-                    val coveredByPlayer = sheetCard.owner != null &&
+                    val isPlayerActive = sheetCard.owner != null &&
                         !sheetCard.leavingSideways &&
                         !sheetCard.passing &&
                         playerFullyBack &&
-                        sheetCard.ready &&
+                        sheetCard.ready
+                    val coveredByPlayer = isPlayerActive &&
                         sheetCard.edge <= 0.0005f &&
                         sheetCard.cardAlpha >= 0.999f
-                    if (!coveredByPlayer) {
+                    if (coveredByPlayer) return@drawWithContent
+                    // During the player open/close morph, the underlying page is 100% static (no-page-recede).
+                    // Composite the already-recorded pillBackdrop layer as a single cached GPU texture instead of
+                    // re-executing Home/Library covers, TopBlur, SearchBar glass, and Profile glass on every frame.
+                    val freezePage = isPlayerActive &&
+                        miniPlayerGlass &&
+                        pillBackdrop.version > 0 &&
+                        !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()
+                    if (freezePage) {
+                        val layer = pillBackdrop.graphicsLayer
+                        if (layer.compositingStrategy != androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen) {
+                            layer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+                        }
+                        drawLayer(layer)
+                    } else {
+                        val layer = pillBackdrop.graphicsLayer
+                        if (layer.compositingStrategy != androidx.compose.ui.graphics.layer.CompositingStrategy.Auto) {
+                            layer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Auto
+                        }
                         drawContent()
                     }
                 }
