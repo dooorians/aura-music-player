@@ -22,10 +22,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.PaddingValues
@@ -160,9 +158,8 @@ fun HomeScreen(
     }
     val recentPairs = remember(recent) { recent.chunked(2) }
     val mixes = remember(state.cards) {
-        val preferred = listOf("fav", "disc", "energy", "chill", "night")
-        val ordered = preferred.mapNotNull { id -> state.cards.firstOrNull { it.id == id } }
-        (ordered + state.cards).distinctBy { it.id }
+        val wanted = listOf("fav", "disc").mapNotNull { id -> state.cards.firstOrNull { it.id == id } }
+        (wanted + state.cards).distinctBy { it.id }.take(2)
     }
     // The covers are decoded ahead at their size, so they are there at once.
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -295,7 +292,7 @@ fun HomeScreen(
             }
 
             if (mixes.isNotEmpty()) {
-                item(key = "mixes_header_and_carousel", contentType = "mixes") {
+                item(key = "mixes_header_and_row", contentType = "mixes") {
                     Spacer(Modifier.height(u * 54f))
                     val hero = LocalHero.current
                     val allKey = com.ikko.aura.navigation.settingsTripKey(com.ikko.aura.navigation.AuraDestination.Playlists.route)
@@ -325,16 +322,14 @@ fun HomeScreen(
                         Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = listInk.secondary, modifier = Modifier.size(u * 40f))
                     }
                     Spacer(Modifier.height(u * 24f))
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = u * 40f),
+                    Row(
+                        Modifier.padding(horizontal = u * 40f),
                         horizontalArrangement = Arrangement.spacedBy(u * 20f),
-                        flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                     ) {
-                        items(mixes, key = { it.id }, contentType = { "mix_banner" }) { card ->
+                        mixes.forEach { card ->
                             MixBanner(
                                 card = card,
-                                modifier = Modifier.width(u * 490f),
+                                modifier = Modifier.weight(1f),
                                 onOpen = {
                                     val route = card.content.openRoute
                                     if (route != null) navController.navigate(route)
@@ -343,6 +338,7 @@ fun HomeScreen(
                                 onPlay = { playerViewModel.playQueue(card.content.tracks, card.content.startIndex, context = card.id) },
                             )
                         }
+                        if (mixes.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
