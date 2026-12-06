@@ -83,10 +83,10 @@ private val PillShape = RoundedCornerShape(16.dp)
 // Proportions taken from iOS's mini player, scaled to this screen's width (the two are the same
 // width once the screen margins are the same fraction of it, which is what makes the ratios carry
 // over): a capsule 46dp tall, artwork 30dp, text set at 12sp.
-internal val PILL_HEIGHT = 64.dp
+internal val PILL_HEIGHT = 58.dp
 /** How far above the screen's foot (over the navigation bar's inset) the floating mini player stands. */
-internal val MINI_PLAYER_FOOT_GAP = 10.dp
-private val ART_SIZE = 50.dp
+internal val MINI_PLAYER_FOOT_GAP = 6.dp
+private val ART_SIZE = 44.dp
 private val ART_SHAPE = RoundedCornerShape(12.dp)
 // 7 dp rather than the spec's 5: at 5 the cover's corners ran into the curve of the pill's end and were
 // clipped by it, most of all at the bottom-left, where the pill's rim highlight also lies over them.
@@ -95,7 +95,7 @@ private val ART_TEXT_GAP = 10.dp
 private val END_INSET = 17.7.dp
 
 // The transport glyphs are drawn in a 22dp box, centred, so play and pause sit on the same axis.
-private val GLYPH_SIZE = 30.dp
+private val GLYPH_SIZE = 28.dp
 private val GLYPH_GAP = 22.dp
 
 // The two glyphs are drawn apart, but the taps are not: each keeps a zone as wide as the glyph

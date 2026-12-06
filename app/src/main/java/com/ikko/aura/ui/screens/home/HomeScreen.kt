@@ -104,7 +104,7 @@ internal fun Modifier.underHeaderBlur(): Modifier = this
  * Where the first cards start: the library's four tiles begin at 212 + 36 under the same header; the cards take that place, so the two
  * pages leave the same room under the header.
  */
-private const val HOME_TOP = 248f
+private const val HOME_TOP = 218f
 
 /** White at its own alpha, added to the background (the vibrancy of the design's translucent titles). */
 internal fun Modifier.vibrant(): Modifier = graphicsLayer { blendMode = BlendMode.Plus }
@@ -289,7 +289,7 @@ fun HomeScreen(
 
             // Granular LazyColumn items (one header + one 3-tile row per item instead of a whole 6..9-tile section block)
             // so composition/layout work stays spread across frames during fast vertical flings.
-            shownSectionRows.forEach { (section, albumRows) ->
+            shownSectionRows.forEachIndexed { sectionIndex, (section, albumRows) ->
                 item(key = "sec_head_${section.id}", contentType = "section_header") {
                     HomeSectionHeader(
                         section = section,
@@ -297,6 +297,7 @@ fun HomeScreen(
                         listInk = listInk,
                         headingStyle = headingStyle,
                         subStyle = subStyle,
+                        first = sectionIndex == 0,
                     )
                 }
                 itemsIndexed(
@@ -377,11 +378,12 @@ private fun HomeSectionHeader(
     listInk: com.ikko.aura.ui.theme.ListInk,
     headingStyle: TextStyle,
     subStyle: TextStyle,
+    first: Boolean = false,
 ) {
     val u = designUnit()
     val ink = listInk.title
     val soft = listInk.secondary
-    Spacer(Modifier.height(u * 54f))
+    Spacer(Modifier.height(u * if (first) 44f else 54f))
     // "Plus de <artist>" headings jump straight to that artist's page; other rows open the full section grid.
     val hero = LocalHero.current
     val isPlusArtist = section.id.startsWith("artist:")
@@ -450,7 +452,7 @@ private fun HomeSectionHeader(
         // Where the heading leads: to the whole row, at the right edge.
         Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = soft, modifier = Modifier.size(u * 40f))
     }
-    Spacer(Modifier.height(u * 24f))
+    Spacer(Modifier.height(u * 18f))
 }
 
 /**
