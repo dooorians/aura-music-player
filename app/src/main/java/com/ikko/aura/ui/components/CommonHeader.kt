@@ -51,8 +51,8 @@ object PageHeader {
     const val TAB_GAP = 40f
     const val MARGIN = 40f
     /** The search bar: where its top is, how high it is, and how far in from its left edge its content (the mascot) starts. */
-    const val BAR_TOP = 96f
-    const val BAR_HEIGHT = 88f
+    const val BAR_TOP = 112f
+    const val BAR_HEIGHT = 96f
     const val BAR_CONTENT_START = 26f
     /** Shuffle / sort: a 112 px touch area around a 54 px glyph, centred on the tabs' line. */
     const val ACTION = 112f
@@ -90,7 +90,7 @@ fun CommonHeader(
     val mascot = androidx.compose.runtime.produceState<MascotPicture?>(null, context) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { loadMascot(context) }
     }
-    Box(modifier.fillMaxWidth().height(u * 212f)) {
+    Box(modifier.fillMaxWidth().height(u * 236f)) {
         Row(
             Modifier
                 .offset(x = u * PageHeader.MARGIN, y = u * PageHeader.BAR_TOP)
@@ -118,7 +118,7 @@ fun CommonHeader(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             val shown = mascot.value
-            androidx.compose.foundation.Canvas(Modifier.size(u * 56f)) {
+            androidx.compose.foundation.Canvas(Modifier.size(u * 60f)) {
                 if (shown != null) {
                     drawImage(
                         image = shown.image,
@@ -162,7 +162,7 @@ private fun ProfileOrb(profileUri: String?, onClick: () -> Unit, enabled: Boolea
     val u = designUnit()
     Box(
         modifier
-            .size(u * 72f)
+            .size(u * 80f)
             .semantics { contentDescription = "Profil et réglages"; role = Role.Button }
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.14f))
@@ -179,7 +179,7 @@ private fun ProfileOrb(profileUri: String?, onClick: () -> Unit, enabled: Boolea
         if (profileUri != null) {
             AlbumArt(
                 uri = android.net.Uri.parse(profileUri), contentDescription = null,
-                modifier = Modifier.fillMaxSize(), shape = CircleShape, targetSizeDp = u * 72f,
+                modifier = Modifier.fillMaxSize(), shape = CircleShape, targetSizeDp = u * 80f,
             )
         } else {
             // No picture: the grey avatar.
