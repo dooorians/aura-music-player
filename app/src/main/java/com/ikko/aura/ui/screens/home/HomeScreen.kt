@@ -986,7 +986,7 @@ private fun MixBanner(
     val context = androidx.compose.ui.platform.LocalContext.current
     val hero = LocalHero.current
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val shape = remember { RoundedCornerShape(u * 42f) }
+    val shape = remember { RoundedCornerShape(u * 38f) }
     val tracks = card.content.tracks
     val covers = remember(tracks) {
         tracks.filter { it.artworkUri != null }.distinctBy { it.albumId }.take(3)
@@ -1106,7 +1106,7 @@ private fun MixBanner(
                         uri = leadTrack?.artworkUri,
                         cacheKey = leadTrack?.albumId?.toString(),
                         cover = coverAnchor,
-                        radiusPx = with(density) { (u * 42f).toPx() },
+                        radiusPx = with(density) { (u * 38f).toPx() },
                         title = titleAnchor to HeroText(card.heading, Rect.Zero, titleStyle, Color.White, maxLines = 1),
                         sub = subAnchor to HeroText(artistsLine, Rect.Zero, subStyle, Color.White.copy(alpha = 0.80f), maxLines = 1),
                         drawCover = leadTrack?.artworkUri != null,
