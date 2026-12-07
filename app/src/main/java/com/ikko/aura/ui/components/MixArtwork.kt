@@ -1,47 +1,69 @@
 package com.ikko.aura.ui.components
 
-import android.graphics.SurfaceTexture
-import android.media.MediaPlayer
-import android.view.Surface
-import android.view.TextureView
+import android.content.Context
+import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
-import androidx.annotation.RawRes
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.ui.layout.layout
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.ikko.aura.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
- * The animated picture of a mix: one video for each of the five categories that have one, a loop that does not change with the
- * day. [poster] is a still of it (under the video until it plays, and where the page's colours are taken from).
+ * The animated artwork of a mix: three grainy mesh keyframes ([frameA], [frameB], [frameC]) that
+ * crossfade continuously in a smooth GPU loop with subtle organic breathing motion — zero video
+ * decoders, zero TextureView overhead, and instant resume across screen transitions.
  */
-class MixArtwork(@RawRes val video: Int, @DrawableRes val poster: Int)
+@Immutable
+class MixArtwork(
+    @param:DrawableRes val frameA: Int,
+    @param:DrawableRes val frameB: Int,
+    @param:DrawableRes val frameC: Int,
+) {
+    /** First keyframe, used as static poster and colour extraction source. */
+    @get:DrawableRes val poster: Int get() = frameA
+}
 
-/** The artwork of the mix with this card id ("fav", "disc", "chill", "night", "energy"), or null: the others keep their gradient. */
+/** The animated artwork of the mix with this card id, covering all 8 Wisp mix categories. */
 fun mixArtworkOf(id: String?): MixArtwork? = when (id) {
-    "fav" -> MixArtwork(R.raw.mix_art_favorites, R.drawable.mix_poster_favorites)
-    "disc" -> MixArtwork(R.raw.mix_art_discovery, R.drawable.mix_poster_discovery)
-    "chill" -> MixArtwork(R.raw.mix_art_chill, R.drawable.mix_poster_chill)
-    "night" -> MixArtwork(R.raw.mix_art_night, R.drawable.mix_poster_night)
-    "energy" -> MixArtwork(R.raw.mix_art_energy, R.drawable.mix_poster_energy)
+    "fav" -> MixArtwork(R.drawable.mix_frame_fav_a, R.drawable.mix_frame_fav_b, R.drawable.mix_frame_fav_c)
+    "disc" -> MixArtwork(R.drawable.mix_frame_disc_a, R.drawable.mix_frame_disc_b, R.drawable.mix_frame_disc_c)
+    "chill" -> MixArtwork(R.drawable.mix_frame_chill_a, R.drawable.mix_frame_chill_b, R.drawable.mix_frame_chill_c)
+    "night" -> MixArtwork(R.drawable.mix_frame_night_a, R.drawable.mix_frame_night_b, R.drawable.mix_frame_night_c)
+    "energy" -> MixArtwork(R.drawable.mix_frame_energy_a, R.drawable.mix_frame_energy_b, R.drawable.mix_frame_energy_c)
+    "daily" -> MixArtwork(R.drawable.mix_frame_daily_a, R.drawable.mix_frame_daily_b, R.drawable.mix_frame_daily_c)
+    "new" -> MixArtwork(R.drawable.mix_frame_new_a, R.drawable.mix_frame_new_b, R.drawable.mix_frame_new_c)
+    "style" -> MixArtwork(R.drawable.mix_frame_style_a, R.drawable.mix_frame_style_b, R.drawable.mix_frame_style_c)
     else -> null
 }
 
@@ -83,7 +105,7 @@ fun mixCoverForPlaylist(id: Long, name: String, autoKey: String? = null): Int? {
 }
 
 /**
- * Returns the animated mix artwork for a playlist if it matches one of the 5 categories (by autoKey, id or name).
+ * Returns the animated mix artwork for a playlist if it matches one of the 8 categories (by autoKey, id or name).
  */
 fun mixArtworkForPlaylist(id: Long, name: String, autoKey: String? = null): MixArtwork? {
     if (autoKey != null) {
@@ -93,27 +115,48 @@ fun mixArtworkForPlaylist(id: Long, name: String, autoKey: String? = null): MixA
     val lower = name.trim().lowercase()
     return when {
         lower.contains("favori") || lower.contains("préféré") || lower.contains("prefere") -> mixArtworkOf("fav")
+        lower.contains("nouveaut") || lower.contains("nouveau") || lower.contains("new") -> mixArtworkOf("new")
+        lower.contains("du jour") || lower.contains("quotidien") || lower.contains("daily") -> mixArtworkOf("daily")
         lower.contains("découverte") || lower.contains("decouverte") || lower.contains("discovery") || lower.contains("disc") -> mixArtworkOf("disc")
         lower.contains("bouge") || lower.contains("énerg") || lower.contains("energ") -> mixArtworkOf("energy")
         lower.contains("chill") || lower.contains("détente") || lower.contains("detente") -> mixArtworkOf("chill")
         lower.contains("nuit") || lower.contains("night") -> mixArtworkOf("night")
+        lower.contains("style") || lower.contains("genre") -> mixArtworkOf("style")
         else -> null
     }
 }
 
-/** Its video size, to fill a frame of any shape the way a cover does (cropped, centred). */
-private const val VIDEO_RATIO = 310f / 414f
+/** Duration in seconds for one full A -> B -> C -> A cycle (3.5 s per morph phase). */
+private const val CYCLE_SECONDS = 10.5f
+
+/** Shared process-lifetime cache of decoded 640x640 WebP keyframes so scroll/swipe never re-decodes. */
+private object MixFrameCache {
+    private val cache = ConcurrentHashMap<Int, ImageBitmap>()
+
+    fun peek(@DrawableRes resId: Int): ImageBitmap? = cache[resId]
+
+    suspend fun get(context: Context, @DrawableRes resId: Int): ImageBitmap? {
+        cache[resId]?.let { return it }
+        return withContext(Dispatchers.Default) {
+            cache[resId] ?: runCatching {
+                val bmp = BitmapFactory.decodeResource(context.resources, resId) ?: return@runCatching null
+                bmp.prepareToDraw()
+                bmp.asImageBitmap().also { cache[resId] = it }
+            }.getOrNull()
+        }
+    }
+}
 
 /**
- * [artwork] playing in a loop, silent, filling its frame (cropped, not stretched). The player only exists while the picture
- * is [playing] and the app is on screen: stopped, it is released and the poster shows.
+ * Pure GPU-rendered animated mix artwork: smoothly morphs between [MixArtwork.frameA],
+ * [MixArtwork.frameB], and [MixArtwork.frameC] with gentle organic breathing motion.
+ * Pauses seamlessly in place when [playing] is false or the app is backgrounded, and resumes
+ * from the exact same phase with zero flicker or hardware decoder overhead.
  */
 @Composable
 fun MixArtworkView(artwork: MixArtwork, modifier: Modifier = Modifier, playing: Boolean = true) {
     val context = LocalContext.current
-    // The app's own lifecycle, not the page's (its navigation entry): that one is only "resumed" once the page has finished
-    // coming back, a fifth of a second after it is already in sight, and the artwork stood still for as long.
-    var host: android.content.Context = context
+    var host: Context = context
     while (host is android.content.ContextWrapper && host !is androidx.lifecycle.LifecycleOwner) host = host.baseContext
     val lifecycle = ((host as? androidx.lifecycle.LifecycleOwner) ?: LocalLifecycleOwner.current).lifecycle
     var resumed by remember { mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
@@ -122,150 +165,91 @@ fun MixArtworkView(artwork: MixArtwork, modifier: Modifier = Modifier, playing: 
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val holder = remember(artwork.video) { LoopHolder(context.applicationContext, artwork.video) }
-    holder.wanted = playing && resumed
-    DisposableEffect(holder) { onDispose { holder.release() } }
 
-    Box(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
-        Image(painterResource(artwork.poster), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        AndroidView(
-            modifier = Modifier.layout { measurable, constraints ->
-                val w = maxOf(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat() * VIDEO_RATIO)
-                val h = w / VIDEO_RATIO
-                val placeable = measurable.measure(
-                    androidx.compose.ui.unit.Constraints.fixed(w.toInt(), h.toInt()),
-                )
-                layout(constraints.maxWidth, constraints.maxHeight) {
-                    val x = (constraints.maxWidth - placeable.width) / 2
-                    val y = (constraints.maxHeight - placeable.height) / 2
-                    placeable.place(x, y)
+    val frames by produceState<List<ImageBitmap>?>(
+        initialValue = run {
+            val a = MixFrameCache.peek(artwork.frameA)
+            val b = MixFrameCache.peek(artwork.frameB)
+            val c = MixFrameCache.peek(artwork.frameC)
+            if (a != null && b != null && c != null) listOf(a, b, c) else null
+        },
+        key1 = artwork.frameA,
+        key2 = artwork.frameB,
+        key3 = artwork.frameC,
+    ) {
+        val appCtx = context.applicationContext
+        val a = MixFrameCache.get(appCtx, artwork.frameA)
+        val b = MixFrameCache.get(appCtx, artwork.frameB)
+        val c = MixFrameCache.get(appCtx, artwork.frameC)
+        if (a != null && b != null && c != null) {
+            value = listOf(a, b, c)
+        }
+    }
+
+    // Offset initial phase per artwork so two neighbouring Mix cards on Home never pulse in lockstep.
+    val initialPhase = remember(artwork.frameA) { ((artwork.frameA * 2654435761L ushr 16) % 1000L) / 1000f * CYCLE_SECONDS }
+    val clockSeconds = remember(artwork.frameA) { mutableFloatStateOf(initialPhase) }
+    val shouldAnimate = playing && resumed && frames != null
+
+    LaunchedEffect(shouldAnimate) {
+        if (!shouldAnimate) return@LaunchedEffect
+        var lastNs = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (lastNs != 0L) {
+                    val dt = ((now - lastNs) / 1_000_000_000f).coerceIn(0f, 0.1f)
+                    clockSeconds.floatValue += dt
                 }
-            },
-            factory = { ctx ->
-                TextureView(ctx).apply {
-                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) = holder.surfaceReady(Surface(st))
-                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) = Unit
-                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                            holder.surfaceGone(st)
-                            return false
-                        }
-                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
-                    }
+                lastNs = now
+            }
+        }
+    }
+
+    Box(modifier.clipToBounds()) {
+        Canvas(Modifier.fillMaxSize()) {
+            val list = frames ?: return@Canvas
+            val t = clockSeconds.floatValue
+            val phase = ((t % CYCLE_SECONDS) / CYCLE_SECONDS) * 3f
+            val idx0 = phase.toInt().coerceIn(0, 2)
+            val idx1 = (idx0 + 1) % 3
+            val frac = phase - idx0
+            // Cosine ease-in-out for silk-smooth transitions between the 3 mesh keyframes.
+            val blend = (0.5f - 0.5f * cos(frac * PI)).toFloat()
+
+            // Subtle organic breathing zoom (1.06x..1.12x) and gentle drift so the grainy mesh feels alive.
+            val zoom = 1.09f + 0.03f * sin(t * 0.42f).toFloat()
+            val panX = size.width * 0.028f * sin(t * 0.31f).toFloat()
+            val panY = size.height * 0.028f * cos(t * 0.27f).toFloat()
+
+            withTransform({
+                translate(left = panX, top = panY)
+                scale(scaleX = zoom, scaleY = zoom, pivot = center)
+            }) {
+                drawCroppedFrame(list[idx0], alpha = 1f)
+                if (blend > 0.002f) {
+                    drawCroppedFrame(list[idx1], alpha = blend)
                 }
-            },
-        )
+            }
+        }
     }
 }
 
-/**
- * The media player of one picture, from [MixPlayers]: it is not made again each time the page comes back (preparing a video
- * took about a second, during which the still showed), but kept prepared and paused while the page is away.
- */
-private class LoopHolder(private val context: android.content.Context, @RawRes private val res: Int) {
-    private var surface: Surface? = null
-    private var attached: MediaPlayer? = null
-    var wanted: Boolean = true
-        set(value) { if (field != value) { field = value; refresh() } }
-
-    fun surfaceReady(s: Surface) { surface = s; refresh() }
-    fun surfaceGone(st: SurfaceTexture? = null) {
-        val s = surface
-        surface = null
-        attached = null
-        MixPlayers.detach(res, s, st)
-    }
-    fun release() = surfaceGone(null)
-
-    private fun refresh() {
-        val s = surface
-        if (wanted && s != null) attach(s) else detach()
-    }
-
-    private fun attach(s: Surface) {
-        if (attached != null) return
-        attached = MixPlayers.attach(context, res, s)
-    }
-
-    private fun detach() {
-        if (attached == null) return
-        attached = null
-        // Keep the Surface alive while the TextureView is still attached (e.g. player open or Library tab);
-        // only surfaceGone() / release() tears down and releases the Surface.
-        MixPlayers.pause(res)
-    }
-}
-
-/** The players of the pictures seen lately, prepared and paused when no page shows them, let go of after a while. */
-private object MixPlayers {
-    private class Entry(val player: MediaPlayer) { var prepared = false; var showing = false }
-    private val entries = HashMap<Int, Entry>()
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val releasers = HashMap<Int, Runnable>()
-    private val executor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
-        Thread(r, "MixPlayer-Worker").apply { priority = Thread.NORM_PRIORITY - 1 }
-    }
-    private const val KEEP_MS = 60_000L
-
-    fun attach(context: android.content.Context, res: Int, surface: Surface): MediaPlayer? {
-        releasers.remove(res)?.let(handler::removeCallbacks)
-        val entry = entries[res] ?: create(context, res)?.also { entries[res] = it } ?: return null
-        entry.showing = true
-        executor.execute {
-            if (surface.isValid) {
-                runCatching { entry.player.setSurface(surface) }
-                if (entry.prepared && entry.showing) runCatching { entry.player.start() }
-            }
-        }
-        return entry.player
-    }
-
-    fun pause(res: Int) {
-        val entry = entries[res] ?: return
-        entry.showing = false
-        executor.execute {
-            runCatching { if (entry.prepared && entry.player.isPlaying) entry.player.pause() }
-        }
-    }
-
-    fun detach(res: Int, surfaceToRelease: Surface? = null, surfaceTextureToRelease: SurfaceTexture? = null) {
-        val entry = entries[res] ?: run {
-            if (surfaceToRelease != null || surfaceTextureToRelease != null) {
-                executor.execute {
-                    runCatching { surfaceToRelease?.release() }
-                    runCatching { surfaceTextureToRelease?.release() }
-                }
-            }
-            return
-        }
-        entry.showing = false
-        executor.execute {
-            runCatching { if (entry.prepared) entry.player.pause() }
-            runCatching { entry.player.setSurface(null) }
-            runCatching { surfaceToRelease?.release() }
-            runCatching { surfaceTextureToRelease?.release() }
-        }
-        val letGo = Runnable {
-            executor.execute {
-                entries.remove(res)?.let { e -> runCatching { e.player.release() } }
-                releasers.remove(res)
-            }
-        }
-        releasers[res] = letGo
-        handler.postDelayed(letGo, KEEP_MS)
-    }
-
-    private fun create(context: android.content.Context, res: Int): Entry? = runCatching {
-        val afd = context.resources.openRawResourceFd(res)
-        val mp = MediaPlayer()
-        val entry = Entry(mp)
-        mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-        afd.close()
-        mp.isLooping = true
-        mp.setVolume(0f, 0f)
-        mp.setOnPreparedListener { entry.prepared = true; if (entry.showing) runCatching { it.start() } }
-        mp.setOnErrorListener { p, _, _ -> runCatching { p.release() }; entries.remove(res); true }
-        mp.prepareAsync()
-        entry
-    }.getOrNull()
+private fun DrawScope.drawCroppedFrame(image: ImageBitmap, alpha: Float) {
+    val vw = size.width
+    val vh = size.height
+    if (vw <= 0f || vh <= 0f) return
+    val iw = image.width.toFloat()
+    val ih = image.height.toFloat()
+    val scale = maxOf(vw / iw, vh / ih)
+    val dstW = (iw * scale).roundToInt().coerceAtLeast(1)
+    val dstH = (ih * scale).roundToInt().coerceAtLeast(1)
+    val left = ((vw - dstW) * 0.5f).roundToInt()
+    val top = ((vh - dstH) * 0.5f).roundToInt()
+    drawImage(
+        image = image,
+        dstOffset = IntOffset(left, top),
+        dstSize = IntSize(dstW, dstH),
+        alpha = alpha,
+        filterQuality = FilterQuality.Low,
+    )
 }
