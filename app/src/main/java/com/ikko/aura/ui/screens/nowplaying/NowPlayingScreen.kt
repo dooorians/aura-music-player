@@ -817,13 +817,21 @@ fun NowPlayingScreen(
                     val e = if (sheetCard.holding) sheetCard.dragEdge else sheetCard.edge
                     val isMorphing = sheetCard.owner === token && (e > 0.0005f || sheetCard.landing != 0f)
                     if (!isMorphing) return@graphicsLayer
-                    val f = sheetCard.frame(size.width, size.height)
+                    val baseFrame = sheetCard.frame(size.width, size.height)
                     val p = com.ikko.aura.ui.components.PlayerMorph.progress(e.coerceAtMost(sheetCard.restEdge), sheetCard.restEdge)
-                    val coverScale = (f.width / size.width.coerceAtLeast(1f)) * (0.86f + 0.14f * p)
+                    val press = sheetCard.pillJelly?.press?.value ?: 0f
+                    val pillH = sheetCard.pillFrame?.height ?: baseFrame.height
+                    val js = com.ikko.aura.ui.components.PlayerMorph.jellyScale(press, pillH, density, p)
+                    val f = com.ikko.aura.ui.components.PlayerMorph.scaleFrame(baseFrame, js)
+                    // Fill the morphing card 100% edge-to-edge on every frame (zero side/top/bottom solid bars).
+                    val coverScale = maxOf(
+                        f.width / size.width.coerceAtLeast(1f),
+                        f.height / size.height.coerceAtLeast(1f),
+                    )
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
                     scaleX = coverScale
                     scaleY = coverScale
-                    translationY = f.top - (1f - p) * size.height * 0.05f
+                    translationY = f.top
                     alpha = com.ikko.aura.ui.components.PlayerMorph.coverAlpha(p)
                     // PlayerCoverGround is a single pre-baked full-screen image: ModulateAlpha skips a
                     // 1080x1240 offscreen FBO allocation on every frame of the open and close morph.
