@@ -191,7 +191,9 @@ class HomeWidgetsViewModel @Inject constructor(
                     content = WidgetContent(
                         title = c.heading,
                         subtitle = null,
-                        artwork = emptyList(),
+                        artwork = c.artworkUris.mapNotNull { u ->
+                            u.takeIf(String::isNotBlank)?.let { com.ikko.aura.data.home.WidgetArt(android.net.Uri.parse(it), it) }
+                        },
                         tracks = emptyList(),
                         openRoute = c.openRoute,
                         hue = 0f,
@@ -1205,6 +1207,12 @@ class HomeWidgetsViewModel @Inject constructor(
         poolsCache.writeUiSnapshot(
             resumeAlbums = resumeAlbums,
             cards = cards.map { c ->
+                val coverUris = c.content.tracks
+                    .filter { it.artworkUri != null }
+                    .distinctBy { it.albumId }
+                    .take(3)
+                    .mapNotNull { it.artworkUri?.toString() }
+                    .ifEmpty { c.content.artwork.mapNotNull { it.uri?.toString() }.take(3) }
                 com.ikko.aura.data.home.HomePoolsCache.CachedCard(
                     id = c.id,
                     ambience = c.ambience.name,
@@ -1212,6 +1220,7 @@ class HomeWidgetsViewModel @Inject constructor(
                     kicker = c.kicker,
                     artists = c.artists,
                     openRoute = c.content.openRoute,
+                    artworkUris = coverUris,
                 )
             },
             sections = sections,

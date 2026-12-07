@@ -30,6 +30,7 @@ class HomePoolsCache @Inject constructor(
         val kicker: String,
         val artists: String,
         val openRoute: String?,
+        val artworkUris: List<String> = emptyList(),
     )
 
     data class UiSnapshot(
@@ -268,6 +269,15 @@ class HomePoolsCache @Inject constructor(
                         val id = o.optString("id")
                         val heading = o.optString("h")
                         if (id.isNotEmpty() && heading.isNotEmpty()) {
+                            val awArr = o.optJSONArray("aw")
+                            val awList = if (awArr != null) {
+                                buildList(awArr.length()) {
+                                    for (j in 0 until awArr.length()) {
+                                        val u = awArr.optString(j)
+                                        if (u.isNotEmpty()) add(u)
+                                    }
+                                }
+                            } else emptyList()
                             cards += CachedCard(
                                 id = id,
                                 ambience = o.optString("amb", "DEFAULT"),
@@ -275,6 +285,7 @@ class HomePoolsCache @Inject constructor(
                                 kicker = o.optString("k"),
                                 artists = o.optString("art"),
                                 openRoute = o.optString("r").takeIf { it.isNotEmpty() },
+                                artworkUris = awList,
                             )
                         }
                     }
@@ -326,7 +337,8 @@ class HomePoolsCache @Inject constructor(
                             .put("h", c.heading)
                             .put("k", c.kicker)
                             .put("art", c.artists)
-                            .put("r", c.openRoute.orEmpty()),
+                            .put("r", c.openRoute.orEmpty())
+                            .put("aw", JSONArray(c.artworkUris.take(3))),
                     )
                 }
                 root.put("cards", cardsArr)

@@ -988,22 +988,24 @@ private fun MixBanner(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val shape = remember { RoundedCornerShape(u * 38f) }
     val tracks = card.content.tracks
-    val covers = remember(tracks) {
-        tracks.filter { it.artworkUri != null }.distinctBy { it.albumId }.take(3)
-            .ifEmpty { tracks.distinctBy { it.albumId }.take(3) }
+    val coverUris = remember(tracks, card.content.artwork) {
+        tracks.filter { it.artworkUri != null }
+            .distinctBy { it.albumId }
+            .take(3)
+            .mapNotNull { it.artworkUri }
+            .ifEmpty { card.content.artwork.mapNotNull { it.uri }.take(3) }
     }
-    val leadTrack = covers.firstOrNull()
-    val artistsLine = remember(tracks, card.id) {
+    val leadUri = coverUris.firstOrNull()
+    val artistsLine = remember(tracks, card.artists, card.id) {
         tracks.map { it.artist.substringBefore(',').trim() }
             .filter { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
             .distinct()
             .take(2)
             .joinToString(", ")
-            .ifEmpty { mixLine(card) }
+            .ifEmpty { card.artists.takeIf { it.isNotBlank() } ?: mixLine(card) }
     }
-    val blurKey = remember(covers, layout) {
-        val uris = covers.mapNotNull { it.artworkUri?.toString() }
-        if (uris.isEmpty()) null else "${layout.name}:${uris.joinToString("|")}"
+    val blurKey = remember(coverUris, layout) {
+        if (coverUris.isEmpty()) null else "${layout.name}:${coverUris.joinToString("|") { it.toString() }}"
     }
     val blurredOverlay = remember(blurKey) {
         androidx.compose.runtime.mutableStateOf(blurKey?.let { MIX_PROGRESSIVE_BLUR_CACHE[it] })
@@ -1015,10 +1017,9 @@ private fun MixBanner(
             return@LaunchedEffect
         }
         val bitmaps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            covers.mapNotNull { t ->
-                val uri = t.artworkUri ?: return@mapNotNull null
+            coverUris.mapNotNull { uri ->
                 runCatching {
-                    com.ikko.aura.ui.components.AlbumArtCache.load(context, uri, 160, "mixblur:${t.albumId}")
+                    com.ikko.aura.ui.components.AlbumArtCache.load(context, uri, 160, "mixblur:$uri")
                 }.getOrNull()
             }
         }
@@ -1103,13 +1104,13 @@ private fun MixBanner(
                 if (heroKey == null) onOpen()
                 else if (hero.begin(
                         key = heroKey,
-                        uri = leadTrack?.artworkUri,
-                        cacheKey = leadTrack?.albumId?.toString(),
+                        uri = leadUri,
+                        cacheKey = leadUri?.toString(),
                         cover = coverAnchor,
                         radiusPx = with(density) { (u * 38f).toPx() },
                         title = titleAnchor to HeroText(card.heading, Rect.Zero, titleStyle, Color.White, maxLines = 1),
                         sub = subAnchor to HeroText(artistsLine, Rect.Zero, subStyle, Color.White.copy(alpha = 0.80f), maxLines = 1),
-                        drawCover = leadTrack?.artworkUri != null,
+                        drawCover = leadUri != null,
                         sizeDp = u * 340f,
                         visibleFromY = with(density) { (u * 236f).toPx() },
                     )
@@ -1117,10 +1118,10 @@ private fun MixBanner(
             },
     ) {
         // 1. Edge-to-edge multi-cover composition (Bento 1+2 or 3-strip Triptych)
-        if (covers.isNotEmpty()) {
-            val c0 = covers[0]
-            val c1 = covers.getOrElse(1) { c0 }
-            val c2 = covers.getOrElse(2) { c1 }
+        if (coverUris.isNotEmpty()) {
+            val c0 = coverUris[0]
+            val c1 = coverUris.getOrElse(1) { c0 }
+            val c2 = coverUris.getOrElse(2) { c1 }
             val seamColor = Color(0x8C0A0E12)
             val squareShape = remember { RoundedCornerShape(0.dp) }
             when (layout) {
@@ -1132,14 +1133,14 @@ private fun MixBanner(
                         horizontalArrangement = Arrangement.spacedBy(u * 3f),
                     ) {
                         AlbumArt(
-                            uri = c0.artworkUri,
+                            uri = c0,
                             contentDescription = card.heading,
                             shape = squareShape,
                             modifier = Modifier
                                 .weight(1.45f)
                                 .fillMaxHeight(),
                             targetSizeDp = u * 340f,
-                            cacheKey = c0.albumId.toString(),
+                            cacheKey = c0.toString(),
                             keepLoading = true,
                         )
                         Column(
@@ -1149,25 +1150,25 @@ private fun MixBanner(
                             verticalArrangement = Arrangement.spacedBy(u * 3f),
                         ) {
                             AlbumArt(
-                                uri = c1.artworkUri,
-                                contentDescription = c1.album,
+                                uri = c1,
+                                contentDescription = null,
                                 shape = squareShape,
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth(),
                                 targetSizeDp = u * 200f,
-                                cacheKey = c1.albumId.toString(),
+                                cacheKey = c1.toString(),
                                 keepLoading = true,
                             )
                             AlbumArt(
-                                uri = c2.artworkUri,
-                                contentDescription = c2.album,
+                                uri = c2,
+                                contentDescription = null,
                                 shape = squareShape,
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth(),
                                 targetSizeDp = u * 200f,
-                                cacheKey = c2.albumId.toString(),
+                                cacheKey = c2.toString(),
                                 keepLoading = true,
                             )
                         }
@@ -1181,50 +1182,43 @@ private fun MixBanner(
                         horizontalArrangement = Arrangement.spacedBy(u * 3f),
                     ) {
                         AlbumArt(
-                            uri = c0.artworkUri,
+                            uri = c0,
                             contentDescription = card.heading,
                             shape = squareShape,
                             modifier = Modifier
                                 .weight(1.2f)
                                 .fillMaxHeight(),
                             targetSizeDp = u * 340f,
-                            cacheKey = c0.albumId.toString(),
+                            cacheKey = c0.toString(),
                             keepLoading = true,
                         )
                         AlbumArt(
-                            uri = c1.artworkUri,
-                            contentDescription = c1.album,
+                            uri = c1,
+                            contentDescription = null,
                             shape = squareShape,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
                             targetSizeDp = u * 340f,
-                            cacheKey = c1.albumId.toString(),
+                            cacheKey = c1.toString(),
                             keepLoading = true,
                         )
                         AlbumArt(
-                            uri = c2.artworkUri,
-                            contentDescription = c2.album,
+                            uri = c2,
+                            contentDescription = null,
                             shape = squareShape,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight(),
                             targetSizeDp = u * 340f,
-                            cacheKey = c2.albumId.toString(),
+                            cacheKey = c2.toString(),
                             keepLoading = true,
                         )
                     }
                 }
             }
         } else {
-            val artwork = com.ikko.aura.ui.components.mixArtworkOf(card.id)
-            if (artwork != null) {
-                com.ikko.aura.ui.components.MixArtworkView(
-                    artwork = artwork,
-                    modifier = Modifier.fillMaxSize(),
-                    playing = false,
-                )
-            }
+            Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.06f)))
         }
 
         // 2. Progressive frosted blur of the cover itself over the lower half (zero per-frame blur cost)
