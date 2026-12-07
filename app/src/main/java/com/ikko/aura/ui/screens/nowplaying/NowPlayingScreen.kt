@@ -4,6 +4,7 @@ import androidx.compose.animation.core.VectorConverter
 import com.ikko.aura.ui.components.morphAnchor
 import com.ikko.aura.ui.components.morphChromeMotion
 import com.ikko.aura.ui.components.wispGlassButton
+import com.ikko.aura.ui.components.pressScale
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.AuroraRenderer
 import com.ikko.aura.ui.components.neutralArt
@@ -2300,7 +2301,69 @@ private fun Modifier.androidx_shadow(elevation: Dp, shape: androidx.compose.ui.g
 
 private enum class PlayerMoreMenuPage { ROOT, OUTPUTS, SLEEP_TIMER }
 
-/** The title's two actions: a menu (the like, Automix, sleep timer) and the favourite, each on the dark glass of the pages' round buttons. */
+/** BitChord-style translucent circular disc button: ColorDodge + Plus vibrant chrome fill, top-lit specular glass rim, and pure white glyph. */
+@Composable
+private fun PlayerCircleGlyph(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    active: Boolean = false,
+    iconRotation: Float = 0f,
+    modifier: Modifier = Modifier,
+) {
+    val u = designUnit()
+    val haptics = LocalHapticFeedback.current
+    val discAlpha by animateFloatAsState(
+        targetValue = if (active) 0.34f else 0.18f,
+        animationSpec = tween(durationMillis = 180),
+        label = "playerCircleDisc",
+    )
+    val glassRim = remember {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.42f),
+            1f to Color.White.copy(alpha = 0.14f),
+        )
+    }
+    Box(
+        modifier = modifier
+            .size(u * 88f)
+            .pressScale()
+            .clip(CircleShape)
+            .drawBehind {
+                // BitChord vibrant chrome: 2.5x ColorDodge over the album backdrop + 0.12 Plus floor so it never vanishes on pure black.
+                val inkAlpha = (discAlpha * 2.5f).coerceAtMost(1f)
+                val ink = Color(0xFF999999)
+                drawCircle(color = ink.copy(alpha = inkAlpha * 0.12f), blendMode = androidx.compose.ui.graphics.BlendMode.Plus)
+                drawCircle(color = ink.copy(alpha = inkAlpha), blendMode = androidx.compose.ui.graphics.BlendMode.ColorDodge)
+            }
+            .border(width = 1.dp, brush = glassRim, shape = CircleShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.animation.Crossfade(
+            targetState = icon,
+            animationSpec = tween(durationMillis = 180),
+            label = "playerCircleGlyph",
+        ) { glyph ->
+            Icon(
+                imageVector = glyph,
+                contentDescription = contentDescription,
+                tint = Color.White,
+                modifier = Modifier
+                    .size(u * 46f)
+                    .graphicsLayer { rotationZ = iconRotation },
+            )
+        }
+    }
+}
+
+/** The title's two actions: the favourite star and the ⋯ menu, styled as BitChord's vibrant chrome glass discs. */
 @Composable
 private fun PlayerToolbar(
     automixEnabled: Boolean,
@@ -2336,27 +2399,22 @@ private fun PlayerToolbar(
             .morphChromeMotion(riseDp = 30.dp, minScale = 0.92f)
             .height(u * 112f),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(u * 16f),
+        horizontalArrangement = Arrangement.spacedBy(u * 18f),
     ) {
-        Box(
-            Modifier.glassMenuAnchor(moreMenu).size(u * 96f).wispGlassButton(CircleShape, onClick = { moreMenu.open() }, clear = true),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(CupertinoIcons.MoreVertical, "Plus d'options", tint = accent, modifier = Modifier.size(u * 44f))
-        }
-        Box(
-            Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onFavoriteToggle, clear = true),
-            contentAlignment = Alignment.Center,
-        ) {
-            FillableIcon(
-                outline = CupertinoIcons.Star,
-                filled = CupertinoIcons.StarFilled,
-                active = isFavorite,
-                contentDescription = "Favori",
-                tint = accent,
-                modifier = Modifier.size(u * 44f),
-            )
-        }
+        PlayerCircleGlyph(
+            icon = if (isFavorite) CupertinoIcons.StarFilled else CupertinoIcons.Star,
+            contentDescription = "Favori",
+            active = isFavorite,
+            onClick = onFavoriteToggle,
+        )
+        PlayerCircleGlyph(
+            icon = CupertinoIcons.MoreVertical,
+            contentDescription = "Plus d'options",
+            active = moreMenu.isOpen,
+            iconRotation = 90f,
+            onClick = { moreMenu.open() },
+            modifier = Modifier.glassMenuAnchor(moreMenu),
+        )
     }
     DesignMenu(state = moreMenu, width = 250.dp, shade = 0.24f) {
         val go: (() -> Unit) -> () -> Unit = { action -> { moreMenu.close(); action() } }
