@@ -17,6 +17,7 @@ import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -378,7 +379,22 @@ private class DrawBackdropNode(
 
     private var padding by mutableFloatStateOf(0f)
 
+    /**
+     * Vendored addition. Where this surface was when its picture was last taken on purpose, and whether that is what is running now. A layer keeps
+     * the block it was recorded with, and records it again by itself when its display list was dropped (a surface not drawn for a while: the mini
+     * player while the player covers it). Played again as it was, the block read where the surface stands then: the mini player, in the middle of
+     * its landing bounce, took the page a pixel off, then took it again at rest when the player let go of it, and its glass jumped.
+     */
+    private var recordedAt = Offset.Unspecified
+    private var recording = false
+
     private val recordBackdropBlock: (DrawScope.() -> Unit) = {
+        // Played again by the layer itself: the picture it took, from where it was taken.
+        val replayShift = if (!recording && recordedAt.isSpecified) {
+            layoutCoordinates?.takeIf { it.isAttached }?.positionInWindow()?.let { it - recordedAt } ?: Offset.Zero
+        } else {
+            Offset.Zero
+        }
         val canvas = drawContext.canvas
         val padding = padding
         val scale = backdropScale
@@ -399,7 +415,7 @@ private class DrawBackdropNode(
             } else {
                 Offset.Zero
             }
-            translate(settle.x, settle.y) {
+            translate(settle.x + replayShift.x, settle.y + replayShift.y) {
                 with(backdrop) {
                     drawBackdrop(
                         density = effectScope,
@@ -458,12 +474,18 @@ private class DrawBackdropNode(
                 val alwaysRecord = layerBlock != null || onDrawBackdrop !== DefaultOnDrawBackdrop ||
                     currentValueOf(LocalGlassSettle)?.let { it.offset != Offset.Zero } == true
                 if (BackdropRecording.needsRecord(hasRecordedLayer, version, lastRecordedVersion, recordSize, lastRecordSize, recordDirty, alwaysRecord)) {
-                    recordLayer(
-                        this@DrawBackdropNode,
-                        layer,
-                        size = recordSize,
-                        block = recordBackdropBlock
-                    )
+                    recordedAt = layoutCoordinates?.takeIf { it.isAttached }?.positionInWindow() ?: Offset.Unspecified
+                    recording = true
+                    try {
+                        recordLayer(
+                            this@DrawBackdropNode,
+                            layer,
+                            size = recordSize,
+                            block = recordBackdropBlock
+                        )
+                    } finally {
+                        recording = false
+                    }
                     hasRecordedLayer = true
                     lastRecordedVersion = version
                     lastRecordSize = recordSize
@@ -603,6 +625,7 @@ private class DrawBackdropNode(
         }
 
         hasRecordedLayer = false
+        recordedAt = Offset.Unspecified
         recordDirty = true
         effectScope.reset()
         layoutCoordinates = null
