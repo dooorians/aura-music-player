@@ -1340,7 +1340,7 @@ fun MainLayout() {
                 pauseDrift = { pageMotion.inTransit },
             )
         }
-        val pillBackdropAllowed = rememberUpdatedState(miniPlayerGlass && showPill && !playerOpen)
+        val pillBackdropAllowed = rememberUpdatedState(miniPlayerGlass && showPill && (!playerOpen || playerClosingToPill))
         HeroGlassSettleSync(
             hero = hero,
             pageMotion = pageMotion,
@@ -1350,9 +1350,13 @@ fun MainLayout() {
         )
         val pillBackdropEnabledProvider = remember(sheetCard, pillGlassSettle) {
             {
-                // Keep TrackMesh (aurora background) 100% live, but skip duplicate full-screen pillBackdrop recording
-                // while glass surfaces are settled via heroFrozen during hero trips and Home<->Library swipes.
-                pillBackdropAllowed.value && sheetCard.owner == null && !sheetCard.frozen && !pillGlassSettle.heroFrozen &&
+                // Keep TrackMesh (aurora background) 100% live, skip duplicate full-screen pillBackdrop recording
+                // during hero trips and Home<->Library swipes, and capture one fresh frame while the closing
+                // player card still covers the pill so the glass never snaps to a new backdrop after landing.
+                val preCloseRefresh = sheetCard.sinking && sheetCard.coversPill && sheetCard.edge > 0.0005f
+                pillBackdropAllowed.value &&
+                    (preCloseRefresh || (sheetCard.owner == null && !sheetCard.frozen)) &&
+                    !pillGlassSettle.heroFrozen &&
                     !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()
             }
         }
@@ -1375,6 +1379,7 @@ fun MainLayout() {
                     // Composite the already-recorded pillBackdrop layer as a single cached GPU texture instead of
                     // re-executing Home/Library covers, TopBlur, SearchBar glass, and Profile glass on every frame.
                     val freezePage = isPlayerActive &&
+                        !(sheetCard.sinking && sheetCard.coversPill) &&
                         miniPlayerGlass &&
                         pillBackdrop.version > 0 &&
                         !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()
