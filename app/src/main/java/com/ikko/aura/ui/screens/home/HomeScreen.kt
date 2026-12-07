@@ -338,9 +338,10 @@ fun HomeScreen(
                         Modifier.padding(horizontal = u * 40f),
                         horizontalArrangement = Arrangement.spacedBy(u * 20f),
                     ) {
-                        mixes.forEach { card ->
+                        mixes.forEachIndexed { idx, card ->
                             MixBanner(
                                 card = card,
+                                layout = if (idx == 0) MixCardLayout.BENTO_1_2 else MixCardLayout.TRIPTYCH,
                                 modifier = Modifier.weight(1f),
                                 onOpen = {
                                     val route = card.content.openRoute
@@ -861,7 +862,64 @@ private fun RecentAlbumRect(
     }
 }
 
+private enum class MixCardLayout { BENTO_1_2, TRIPTYCH }
+
 private val MIX_PROGRESSIVE_BLUR_CACHE = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+
+private fun drawCenterCropped(
+    canvas: android.graphics.Canvas,
+    bmp: android.graphics.Bitmap,
+    dst: android.graphics.RectF,
+    paint: android.graphics.Paint,
+) {
+    val srcW = bmp.width.toFloat().coerceAtLeast(1f)
+    val srcH = bmp.height.toFloat().coerceAtLeast(1f)
+    val dstW = dst.width().coerceAtLeast(1f)
+    val dstH = dst.height().coerceAtLeast(1f)
+    val srcAspect = srcW / srcH
+    val dstAspect = dstW / dstH
+    val srcRect = if (srcAspect > dstAspect) {
+        val cropW = srcH * dstAspect
+        val left = (srcW - cropW) * 0.5f
+        android.graphics.Rect(left.toInt(), 0, (left + cropW).toInt(), bmp.height)
+    } else {
+        val cropH = srcW / dstAspect
+        val top = (srcH - cropH) * 0.5f
+        android.graphics.Rect(0, top.toInt(), bmp.width, (top + cropH).toInt())
+    }
+    canvas.drawBitmap(bmp, srcRect, dst, paint)
+}
+
+private fun composeProgressiveBlurredMix(
+    bitmaps: List<android.graphics.Bitmap>,
+    layout: MixCardLayout,
+): androidx.compose.ui.graphics.ImageBitmap {
+    val w = 180
+    val h = 125
+    val composite = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(composite)
+    val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+    val b0 = bitmaps[0]
+    val b1 = bitmaps.getOrElse(1) { b0 }
+    val b2 = bitmaps.getOrElse(2) { b1 }
+    when (layout) {
+        MixCardLayout.BENTO_1_2 -> {
+            val splitX = w * (1.45f / 2.45f)
+            val halfH = h * 0.5f
+            drawCenterCropped(canvas, b0, android.graphics.RectF(0f, 0f, splitX, h.toFloat()), paint)
+            drawCenterCropped(canvas, b1, android.graphics.RectF(splitX, 0f, w.toFloat(), halfH), paint)
+            drawCenterCropped(canvas, b2, android.graphics.RectF(splitX, halfH, w.toFloat(), h.toFloat()), paint)
+        }
+        MixCardLayout.TRIPTYCH -> {
+            val x1 = w * (1.2f / 3.2f)
+            val x2 = w * (2.2f / 3.2f)
+            drawCenterCropped(canvas, b0, android.graphics.RectF(0f, 0f, x1, h.toFloat()), paint)
+            drawCenterCropped(canvas, b1, android.graphics.RectF(x1, 0f, x2, h.toFloat()), paint)
+            drawCenterCropped(canvas, b2, android.graphics.RectF(x2, 0f, w.toFloat(), h.toFloat()), paint)
+        }
+    }
+    return buildProgressiveBlurredCover(composite)
+}
 
 private fun buildProgressiveBlurredCover(src: android.graphics.Bitmap): androidx.compose.ui.graphics.ImageBitmap {
     val w = src.width
@@ -919,6 +977,7 @@ private fun mixBoxBlurAxis(src: IntArray, dst: IntArray, width: Int, height: Int
 @Composable
 private fun MixBanner(
     card: ForYouCard,
+    layout: MixCardLayout,
     modifier: Modifier,
     onOpen: () -> Unit,
     onPlay: () -> Unit,
@@ -929,9 +988,11 @@ private fun MixBanner(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val shape = remember { RoundedCornerShape(u * 42f) }
     val tracks = card.content.tracks
-    val leadTrack = remember(tracks) {
-        tracks.firstOrNull { it.artworkUri != null } ?: tracks.firstOrNull()
+    val covers = remember(tracks) {
+        tracks.filter { it.artworkUri != null }.distinctBy { it.albumId }.take(3)
+            .ifEmpty { tracks.distinctBy { it.albumId }.take(3) }
     }
+    val leadTrack = covers.firstOrNull()
     val artistsLine = remember(tracks, card.id) {
         tracks.map { it.artist.substringBefore(',').trim() }
             .filter { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
@@ -940,24 +1001,30 @@ private fun MixBanner(
             .joinToString(", ")
             .ifEmpty { mixLine(card) }
     }
-    val blurKey = leadTrack?.artworkUri?.toString()
+    val blurKey = remember(covers, layout) {
+        val uris = covers.mapNotNull { it.artworkUri?.toString() }
+        if (uris.isEmpty()) null else "${layout.name}:${uris.joinToString("|")}"
+    }
     val blurredOverlay = remember(blurKey) {
         androidx.compose.runtime.mutableStateOf(blurKey?.let { MIX_PROGRESSIVE_BLUR_CACHE[it] })
     }
     LaunchedEffect(blurKey) {
-        val uri = leadTrack?.artworkUri ?: return@LaunchedEffect
-        val key = uri.toString()
+        val key = blurKey ?: return@LaunchedEffect
         MIX_PROGRESSIVE_BLUR_CACHE[key]?.let {
             blurredOverlay.value = it
             return@LaunchedEffect
         }
-        val raw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                com.ikko.aura.ui.components.AlbumArtCache.load(context, uri, 160, "mixblur:${leadTrack.albumId}")
-            }.getOrNull()
-        } ?: return@LaunchedEffect
+        val bitmaps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            covers.mapNotNull { t ->
+                val uri = t.artworkUri ?: return@mapNotNull null
+                runCatching {
+                    com.ikko.aura.ui.components.AlbumArtCache.load(context, uri, 160, "mixblur:${t.albumId}")
+                }.getOrNull()
+            }
+        }
+        if (bitmaps.isEmpty()) return@LaunchedEffect
         val baked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            buildProgressiveBlurredCover(raw)
+            composeProgressiveBlurredMix(bitmaps, layout)
         }
         MIX_PROGRESSIVE_BLUR_CACHE[key] = baked
         blurredOverlay.value = baked
@@ -1049,17 +1116,106 @@ private fun MixBanner(
                 ) onOpen()
             },
     ) {
-        // 1. Full-bleed hero album artwork (fallback to grainy mesh if tracks haven't loaded yet)
-        if (leadTrack != null) {
-            AlbumArt(
-                uri = leadTrack.artworkUri,
-                contentDescription = card.heading,
-                shape = shape,
-                modifier = Modifier.fillMaxSize(),
-                targetSizeDp = u * 490f,
-                cacheKey = leadTrack.albumId.toString(),
-                keepLoading = true,
-            )
+        // 1. Edge-to-edge multi-cover composition (Bento 1+2 or 3-strip Triptych)
+        if (covers.isNotEmpty()) {
+            val c0 = covers[0]
+            val c1 = covers.getOrElse(1) { c0 }
+            val c2 = covers.getOrElse(2) { c1 }
+            val seamColor = Color(0x8C0A0E12)
+            val squareShape = remember { RoundedCornerShape(0.dp) }
+            when (layout) {
+                MixCardLayout.BENTO_1_2 -> {
+                    Row(
+                        Modifier
+                            .fillMaxSize()
+                            .background(seamColor),
+                        horizontalArrangement = Arrangement.spacedBy(u * 3f),
+                    ) {
+                        AlbumArt(
+                            uri = c0.artworkUri,
+                            contentDescription = card.heading,
+                            shape = squareShape,
+                            modifier = Modifier
+                                .weight(1.45f)
+                                .fillMaxHeight(),
+                            targetSizeDp = u * 340f,
+                            cacheKey = c0.albumId.toString(),
+                            keepLoading = true,
+                        )
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(u * 3f),
+                        ) {
+                            AlbumArt(
+                                uri = c1.artworkUri,
+                                contentDescription = c1.album,
+                                shape = squareShape,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                targetSizeDp = u * 200f,
+                                cacheKey = c1.albumId.toString(),
+                                keepLoading = true,
+                            )
+                            AlbumArt(
+                                uri = c2.artworkUri,
+                                contentDescription = c2.album,
+                                shape = squareShape,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                targetSizeDp = u * 200f,
+                                cacheKey = c2.albumId.toString(),
+                                keepLoading = true,
+                            )
+                        }
+                    }
+                }
+                MixCardLayout.TRIPTYCH -> {
+                    Row(
+                        Modifier
+                            .fillMaxSize()
+                            .background(seamColor),
+                        horizontalArrangement = Arrangement.spacedBy(u * 3f),
+                    ) {
+                        AlbumArt(
+                            uri = c0.artworkUri,
+                            contentDescription = card.heading,
+                            shape = squareShape,
+                            modifier = Modifier
+                                .weight(1.2f)
+                                .fillMaxHeight(),
+                            targetSizeDp = u * 340f,
+                            cacheKey = c0.albumId.toString(),
+                            keepLoading = true,
+                        )
+                        AlbumArt(
+                            uri = c1.artworkUri,
+                            contentDescription = c1.album,
+                            shape = squareShape,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            targetSizeDp = u * 340f,
+                            cacheKey = c1.albumId.toString(),
+                            keepLoading = true,
+                        )
+                        AlbumArt(
+                            uri = c2.artworkUri,
+                            contentDescription = c2.album,
+                            shape = squareShape,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            targetSizeDp = u * 340f,
+                            cacheKey = c2.albumId.toString(),
+                            keepLoading = true,
+                        )
+                    }
+                }
+            }
         } else {
             val artwork = com.ikko.aura.ui.components.mixArtworkOf(card.id)
             if (artwork != null) {
