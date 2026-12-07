@@ -696,8 +696,8 @@ internal fun SectionTile(
     }
     Column(
         modifier
-            .heroRipple(heroKey, pageKey = pageKey)
             .pressScale()
+            .heroRipple(heroKey, pageKey = pageKey)
             .then(warmOnTouch)
             .combinedClickable(onClick = onItemClick, onLongClick = onItemLongClick),
         verticalArrangement = Arrangement.spacedBy(u * 12f),

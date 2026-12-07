@@ -2181,7 +2181,13 @@ fun MainLayout() {
                             .fillMaxWidth()
                             .graphicsLayer {
                                 val pAlpha = pillBaseAlpha()
-                                if (pAlpha <= 0f) {
+                                val preCloseWarm = pAlpha <= 0f &&
+                                    sheetCard.sinking &&
+                                    sheetCard.coversPill &&
+                                    sheetCard.edge > 0.0005f &&
+                                    sheetCard.landing == 0f &&
+                                    arrival.value > 0f
+                                if (pAlpha <= 0f && !preCloseWarm) {
                                     alpha = 0f
                                     return@graphicsLayer
                                 }
@@ -2197,10 +2203,28 @@ fun MainLayout() {
                                     scaleX = com.ikko.aura.ui.components.PlayerMorph.landingScaleX(landing)
                                     scaleY = com.ikko.aura.ui.components.PlayerMorph.landingScaleY(landing)
                                 }
-                                alpha = pAlpha * (1.6f * a).coerceIn(0f, 1f) * searchClear(effectiveSearchPull(), !searchActiveOnTop)
+                                alpha = if (preCloseWarm) 0.001f else pAlpha * (1.6f * a).coerceIn(0f, 1f) * searchClear(effectiveSearchPull(), !searchActiveOnTop)
                             }
                             .drawWithContent {
-                                if (pillBaseAlpha() > 0f && arrival.value > 0f) drawContent()
+                                val pAlpha = pillBaseAlpha()
+                                val preCloseWarm = pAlpha <= 0f &&
+                                    sheetCard.sinking &&
+                                    sheetCard.coversPill &&
+                                    sheetCard.edge > 0.0005f &&
+                                    sheetCard.landing == 0f &&
+                                    arrival.value > 0f
+                                if (preCloseWarm) {
+                                    // Record the pill's resting glass sample while still hidden at alpha=0.001 behind the closing card,
+                                    // so the pill blooms in with its final resting refraction and never snaps when sheetCard releases.
+                                    pillGlassSettle.bypassFreeze = true
+                                    try {
+                                        drawContent()
+                                    } finally {
+                                        pillGlassSettle.bypassFreeze = false
+                                    }
+                                } else if (pAlpha > 0f && arrival.value > 0f) {
+                                    drawContent()
+                                }
                             },
                     )
                 }
@@ -2471,9 +2495,10 @@ private fun PersistentTabsHost(
         hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening ||
             hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
         )
-    // Only top-level Tabs <-> Page hero transitions need PersistentTabsHost visible; nested transitions
-    // (Genres -> Genre, Settings -> SubPage, Artist -> Album, Album -> Artist) must NEVER reveal Tabs underneath.
-    val tabsHeroTransit = inHeroTransit && !hero.hasParentTrip
+    // Only top-level Tabs <-> Page hero transitions (including in-Tabs Library subpages like Albums/Artists/Playlists)
+    // need PersistentTabsHost visible; nested NavHost transitions (Genres -> Genre, Settings -> SubPage, Artist -> Album,
+    // Album -> Artist) must NEVER reveal Tabs underneath.
+    val tabsHeroTransit = inHeroTransit && (!hero.hasParentTrip || hero.parentIsLibraryInTabs)
     val tabsVisible = !hideForPlayer && (
         tabsActive ||
             tabsHeroTransit ||

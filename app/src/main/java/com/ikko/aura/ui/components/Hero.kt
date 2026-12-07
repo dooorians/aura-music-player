@@ -457,6 +457,9 @@ class HeroState {
      * page opened from an album). Home's own trips have none: they come back to a page that is always there, and are moved as they always were.
      */
     internal val hasParentTrip: Boolean get() = savedTrips.isNotEmpty()
+    /** True when the single parent trip underneath is an in-Tabs Library subpage (Tracks/Albums/Artists/Playlists). */
+    internal val parentIsLibraryInTabs: Boolean
+        get() = savedTrips.size == 1 && savedTrips.lastOrNull()?.key?.startsWith("settings:library/") == true
     /** When the current trip started: a page that comes with it times its parts from here, not from its own composition. */
     internal var tripStartNanos = 0L
         private set
@@ -1109,13 +1112,6 @@ fun Modifier.heroRipple(
         val at = if (center[0].isNaN()) hero.srcCover?.center ?: Offset.Zero else Offset(center[0], center[1])
         return hero.rippleOf(at, key != null && hero.matchesSource(key), unitPx, fast, withFirst)
     }
-    // Cleared, it is not drawn at all: at no opacity its own layers (the glass of a tile, redrawn with the background behind it) were still
-    // rendered at every frame of the trip. Derived, so that it is asked at each frame but redraws only as it goes or comes back.
-    val cleared = remember(hero, key, pageKey, fast, withFirst) {
-        androidx.compose.runtime.derivedStateOf {
-            hero.phase != HeroPhase.Idle && !(pageKey != null && hero.matchesTarget(pageKey)) && ripple().first <= 0f
-        }
-    }
     return this
         .onGloballyPositioned {
             if (hero.phase == HeroPhase.Idle) return@onGloballyPositioned
@@ -1141,7 +1137,6 @@ fun Modifier.heroRipple(
             scaleY = s
             if (blend == null) compositingStrategy = fadingStrategy(alpha)
         }
-        .drawWithContent { if (!cleared.value) drawContent() }
 }
 
 /**
@@ -1294,7 +1289,7 @@ private class HeroRiseNode(
 
             // Read only discrete phase/running flags in placement so ticking openClock/contentOut never
             // invalidates layout/placement on every frame — all per-frame animation stays strictly in the layer block.
-            val rising = fromTrip && (phase == HeroPhase.Opening || (hero.openRunning && hero.openClockTripId == myTripId))
+            val rising = fromTrip && ((phase == HeroPhase.Opening && hero.tripId == myTripId) || (hero.openRunning && hero.openClockTripId == myTripId))
             if (!rising && !isClosingMine && !left) {
                 placeable.place(0, 0)
             } else {

@@ -293,7 +293,7 @@ internal fun LibraryRoot(
                         val coverAnchor = remember { HeroAnchor() }
                         val titleAnchor = remember { HeroAnchor() }
                         val subAnchor = remember { HeroAnchor() }
-                        Column(Modifier.weight(1f).heroRipple(heroKey).pressScale(), verticalArrangement = Arrangement.spacedBy(u * 12f)) {
+                        Column(Modifier.weight(1f).pressScale().heroRipple(heroKey), verticalArrangement = Arrangement.spacedBy(u * 12f)) {
                             Box(
                                 Modifier
                                     .fillMaxWidth()

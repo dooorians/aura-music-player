@@ -1508,7 +1508,7 @@ internal fun AlbumGridCell(
                     val subAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
                     val tileDensity = androidx.compose.ui.platform.LocalDensity.current
                     Column(
-                        modifier = Modifier.heroRipple(heroKey, pageKey = pageKey).pressScale(),
+                        modifier = Modifier.pressScale().heroRipple(heroKey, pageKey = pageKey),
                         verticalArrangement = Arrangement.spacedBy(u * 12f),
                     ) { // 316 px cover, 12 px under it
                         Box(

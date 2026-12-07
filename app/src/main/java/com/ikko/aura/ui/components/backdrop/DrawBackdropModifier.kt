@@ -79,6 +79,8 @@ class GlassSettle {
     var isClosing: Boolean = false
     /** When true, a versioned backdrop change (e.g. GroundBackdrop on track switch) may record once while [frozen]. */
     var allowContentRefresh: Boolean = false
+    /** Non-snapshot escape hatch used during invisible pre-close warm draws to refresh a frozen pill at rest. */
+    @JvmField var bypassFreeze: Boolean = false
 
     /**
      * The travelling screen's own content — inside its movement — and where that content's origin sits in
@@ -417,7 +419,7 @@ private class DrawBackdropNode(
             val contentChanged = version != BackdropRecording.UNKNOWN && version != lastRecordedVersion
             // During Hero open/close (heroFrozen), ignore intermediate meshSnapshot colour-fade version bumps
             // so glass buttons do not re-record their full shader+blur chain 6-7 times mid-flight.
-            val frozen = hasRecordedLayer && (
+            val frozen = hasRecordedLayer && settle?.bypassFreeze != true && (
                 settle?.heroFrozen == true ||
                     settle?.scrollFrozen == true ||
                     (settle?.frozen == true && !(contentChanged && settle.allowContentRefresh))
