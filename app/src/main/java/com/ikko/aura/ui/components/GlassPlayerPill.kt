@@ -460,6 +460,10 @@ fun GlassPlayerPill(
                     val shownArtistLine = remember(shown.title, shown.artist, shownCredits) {
                         com.ikko.aura.reco.TrackCredits.libraryLine(shown.title, shown.artist, shownCredits)
                     }
+                    val pillSheet = com.ikko.aura.LocalSheetCard.current
+                    val pillMarquee by remember(pillSheet) {
+                        androidx.compose.runtime.derivedStateOf { pillSheet.owner == null && !pillSheet.holding }
+                    }
                     Text(
                         text = shownTitle,
                         style = LibraryTypography.PlayerTitle,
@@ -467,7 +471,7 @@ fun GlassPlayerPill(
                         maxLines = 1,
                         overflow = TextOverflow.Clip,
                         textAlign = TextAlign.Start,
-                        modifier = Modifier.fillMaxWidth().morphAnchor(MorphAnchor.TITLE, inPill = true).basicMarquee(iterations = 1),
+                        modifier = Modifier.fillMaxWidth().morphAnchor(MorphAnchor.TITLE, inPill = true).basicMarquee(iterations = if (pillMarquee) 1 else 0),
                     )
                     Text(
                         text = shownArtistLine,
@@ -476,7 +480,7 @@ fun GlassPlayerPill(
                         maxLines = 1,
                         overflow = TextOverflow.Clip,
                         textAlign = TextAlign.Start,
-                        modifier = Modifier.fillMaxWidth().morphAnchor(MorphAnchor.ARTIST, inPill = true).basicMarquee(iterations = 1),
+                        modifier = Modifier.fillMaxWidth().morphAnchor(MorphAnchor.ARTIST, inPill = true).basicMarquee(iterations = if (pillMarquee) 1 else 0),
                     )
                 }
             }

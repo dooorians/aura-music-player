@@ -1021,7 +1021,12 @@ fun NowPlayingScreen(
                             }
                         },
                 ) {
-                HeroPanel(
+                    val heroMarqueeActive by remember(active, leavingSideways, sheetCard) {
+                        androidx.compose.runtime.derivedStateOf {
+                            active && !leavingSideways && !sheetCard.holding && sheetCard.edge <= 0.0005f && sheetCard.landing == 0f && !sheetCard.sinking
+                        }
+                    }
+                    HeroPanel(
                     currentTrack = uiState.currentTrack,
                     queueIndex = uiState.queueIndex,
                     isFavorite = uiState.isFavorite,
@@ -1034,6 +1039,7 @@ fun NowPlayingScreen(
                     audioOutput = uiState.audioOutput,
                     onSelectAudioOutput = viewModel::selectAudioOutput,
                     queueOpen = queue.open,
+                    marqueeActive = heroMarqueeActive,
                     onQueueToggle = { if (sheetCard.cardTop <= 10f) toggleQueue() },
                     onShowLyrics = { if (sheetCard.cardTop <= 10f) showLyrics() },
                     onOpenAlbum = HeroPanelOpenAlbum@{ albumId ->
@@ -1953,6 +1959,7 @@ private fun HeroPanel(
     audioOutput: com.ikko.aura.data.model.AudioOutputState,
     onSelectAudioOutput: (Int?) -> Unit,
     queueOpen: Boolean,
+    marqueeActive: Boolean = true,
     onQueueToggle: () -> Unit,
     onShowLyrics: () -> Unit,
 ) {
@@ -2022,7 +2029,7 @@ private fun HeroPanel(
                                 // The line is tall enough for Latin descenders (y, g, p, q, j) while still bounding taller fallback scripts.
                                 .height(designUnit() * 82f)
                                 .clip(RoundedCornerShape(6.dp))
-                                .basicMarquee(iterations = 1),
+                                .basicMarquee(iterations = if (marqueeActive) 1 else 0),
                         )
                         Spacer(Modifier.height(designUnit() * 2f))
                         Text(
@@ -2043,7 +2050,7 @@ private fun HeroPanel(
                                 .glassMenuAnchor(artistMenu)
                                 .clip(RoundedCornerShape(6.dp))
                                 .then(if (shown == null) Modifier else Modifier.clickable { artistMenu.open() })
-                                .basicMarquee(iterations = 1),
+                                .basicMarquee(iterations = if (marqueeActive) 1 else 0),
                         )
                         val kinds = androidx.hilt.navigation.compose.hiltViewModel<com.ikko.aura.viewmodel.ReleaseKindViewModel>()
                         if (shown != null) {
