@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -871,47 +872,54 @@ private fun MixBanner(
     val u = designUnit()
     val hero = LocalHero.current
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val shape = RoundedCornerShape(u * 24f)
-    val artwork = com.ikko.aura.ui.components.mixArtworkOf(card.id)
-    val ambienceArt = if (artwork == null) rememberMixArt(card.ambience, card.content.tracks, 512) else null
-    val pageMotion = LocalPageMotion.current
-    val tabsActive = com.ikko.aura.LocalTabsActive.current
-    val sheetCard = com.ikko.aura.LocalSheetCard.current
-    val homeOnShow by remember(pageMotion, tabsActive, sheetCard) {
-        androidx.compose.runtime.derivedStateOf {
-            val coveredByPlayer = sheetCard.owner != null &&
-                !sheetCard.leavingSideways &&
-                sheetCard.ready &&
-                sheetCard.edge <= 0.0005f &&
-                sheetCard.cardAlpha >= 0.999f
-            // Keep mix videos continuously animated during vertical scroll and horizontal swipe;
-            // pause only once completely off-screen (Library settled) or fully covered by the player.
-            tabsActive && !coveredByPlayer && (pageMotion?.p ?: 0f) < 0.999f
-        }
+    val shape = remember { RoundedCornerShape(u * 38f) }
+    val bigCoverShape = remember { RoundedCornerShape(u * 24f) }
+    val smallCoverShape = remember { RoundedCornerShape(u * 18f) }
+    val accent = mixWrappedAccent(card.id)
+    val tracks = card.content.tracks
+    val covers = remember(tracks) {
+        tracks.filter { it.artworkUri != null }.distinctBy { it.albumId }.take(3)
+            .ifEmpty { tracks.distinctBy { it.albumId }.take(3) }
+    }
+    val artistsLine = remember(tracks, card.id) {
+        tracks.map { it.artist.substringBefore(',').trim() }
+            .filter { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
+            .distinct()
+            .take(3)
+            .joinToString(" · ")
+            .ifEmpty { mixLine(card) }
     }
     val route = card.content.openRoute
     val heroKey = route?.takeIf { it.startsWith("playlist/") }?.let { "playlist:" + it.substringAfter("playlist/") }
     val coverAnchor = remember { HeroAnchor() }
     val titleAnchor = remember { HeroAnchor() }
     val subAnchor = remember { HeroAnchor() }
-    val bannerTitleFontSize = designSp(40f)
-    val bannerTitleLineHeight = designSp(48f)
-    val titleStyle = remember(bannerTitleFontSize, bannerTitleLineHeight) {
-        TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = bannerTitleFontSize, lineHeight = bannerTitleLineHeight)
+    val bannerTitleFontSize = designSp(30f)
+    val bannerTitleLineHeight = designSp(35f)
+    val bannerTitleLetterSpacing = designSp(30f * -0.025f)
+    val titleStyle = remember(bannerTitleFontSize, bannerTitleLineHeight, bannerTitleLetterSpacing) {
+        TextStyle(
+            fontFamily = AuraFontFamily,
+            fontWeight = FontWeight.Black,
+            fontSize = bannerTitleFontSize,
+            lineHeight = bannerTitleLineHeight,
+            letterSpacing = bannerTitleLetterSpacing,
+        )
     }
-    val bannerSubFontSize = designSp(28f)
-    val bannerSubLineHeight = designSp(34f)
+    val bannerSubFontSize = designSp(24f)
+    val bannerSubLineHeight = designSp(29f)
     val subStyle = remember(bannerSubFontSize, bannerSubLineHeight) {
         TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = bannerSubFontSize, lineHeight = bannerSubLineHeight)
     }
-    val line = mixLine(card)
-    Box(
+    val displayTitle = remember(card.heading) { card.heading.uppercase() }
+
+    Column(
         modifier
-            .height(u * 296f)
+            .height(u * 308f)
             .heroRipple(heroKey ?: "mix:${card.id}")
             .pressScale()
+            .wispGlass(shape, tint = accent, tintAlpha = 0.14f)
             .clip(shape)
-            .background(Color(0xFF1A1A20))
             .clickable {
                 if (heroKey == null) onOpen()
                 else if (hero.begin(
@@ -919,76 +927,161 @@ private fun MixBanner(
                         uri = null,
                         cacheKey = null,
                         cover = coverAnchor,
-                        radiusPx = with(density) { (u * 24f).toPx() },
-                        title = titleAnchor to HeroText(card.heading, Rect.Zero, titleStyle, Color.White.copy(alpha = 0.88f), maxLines = 1),
-                        sub = subAnchor to HeroText(line, Rect.Zero, subStyle, Color.White.copy(alpha = 0.78f), maxLines = 1),
+                        radiusPx = with(density) { (u * 38f).toPx() },
+                        title = titleAnchor to HeroText(card.heading, Rect.Zero, titleStyle, Color.White, maxLines = 1),
+                        sub = subAnchor to HeroText(artistsLine, Rect.Zero, subStyle, accent, maxLines = 1),
                         drawCover = false,
                         visibleFromY = with(density) { (u * 236f).toPx() },
                     )
                 ) onOpen()
-            },
+            }
+            .padding(u * 12f),
+        verticalArrangement = Arrangement.spacedBy(u * 12f),
     ) {
-        Box(Modifier.fillMaxSize().then(if (heroKey != null) Modifier.heroAnchor(heroKey, coverAnchor) else Modifier)) {
-            if (artwork != null) {
-                com.ikko.aura.ui.components.MixArtworkView(artwork, Modifier.fillMaxSize(), playing = homeOnShow)
-            } else {
-                androidx.compose.animation.Crossfade(targetState = ambienceArt, animationSpec = androidx.compose.animation.core.tween(300), label = "mix-art") { art ->
-                    if (art != null) {
-                        androidx.compose.foundation.Image(
-                            art.asImageBitmap(), card.heading,
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        // Bento 1+2 album grid (left hero cover + 2 stacked right covers)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .then(if (heroKey != null) Modifier.heroAnchor(heroKey, coverAnchor) else Modifier),
+        ) {
+            if (covers.isNotEmpty()) {
+                val c0 = covers[0]
+                val c1 = covers.getOrElse(1) { c0 }
+                val c2 = covers.getOrElse(2) { c1 }
+                Row(
+                    Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(u * 10f),
+                ) {
+                    Box(
+                        Modifier
+                            .weight(1.35f)
+                            .fillMaxHeight()
+                            .clip(bigCoverShape)
+                            .border(u * 1f, Color.White.copy(alpha = 0.24f), bigCoverShape),
+                    ) {
+                        AlbumArt(
+                            uri = c0.artworkUri,
+                            contentDescription = c0.album,
+                            shape = bigCoverShape,
                             modifier = Modifier.fillMaxSize(),
+                            targetSizeDp = u * 220f,
+                            cacheKey = c0.albumId.toString(),
+                            keepLoading = true,
                         )
                     }
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(u * 10f),
+                    ) {
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .clip(smallCoverShape)
+                                .border(u * 1f, Color.White.copy(alpha = 0.22f), smallCoverShape),
+                        ) {
+                            AlbumArt(
+                                uri = c1.artworkUri,
+                                contentDescription = c1.album,
+                                shape = smallCoverShape,
+                                modifier = Modifier.fillMaxSize(),
+                                targetSizeDp = u * 140f,
+                                cacheKey = c1.albumId.toString(),
+                                keepLoading = true,
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .clip(smallCoverShape)
+                                .border(u * 1f, Color.White.copy(alpha = 0.22f), smallCoverShape),
+                        ) {
+                            AlbumArt(
+                                uri = c2.artworkUri,
+                                contentDescription = c2.album,
+                                shape = smallCoverShape,
+                                modifier = Modifier.fillMaxSize(),
+                                targetSizeDp = u * 140f,
+                                cacheKey = c2.albumId.toString(),
+                                keepLoading = true,
+                            )
+                        }
+                    }
+                }
+            } else {
+                val artwork = com.ikko.aura.ui.components.mixArtworkOf(card.id)
+                if (artwork != null) {
+                    com.ikko.aura.ui.components.MixArtworkView(
+                        artwork = artwork,
+                        modifier = Modifier.fillMaxSize().clip(bigCoverShape),
+                        playing = false,
+                    )
                 }
             }
         }
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
+
+        // Bottom editorial bar: bold Wrapped title + real mix artists + crisp accent Play pill
+        Row(
+            modifier = Modifier
                 .fillMaxWidth()
-                .height(u * 170f)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))),
-        )
-        Column(Modifier.align(Alignment.BottomStart).padding(start = u * 24f, bottom = u * 22f, end = u * 110f)) {
-            Text(
-                card.heading,
-                color = Color.White.copy(alpha = 0.9f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = titleStyle,
-                modifier = if (heroKey != null) Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE) else Modifier,
-            )
-            Text(
-                line,
-                color = Color.White.copy(alpha = 0.78f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = subStyle,
-                modifier = if (heroKey != null) Modifier.heroAnchor(heroKey, subAnchor, HeroState.ROLE_SUB) else Modifier,
-            )
-        }
-        val viewConfiguration = androidx.compose.ui.platform.LocalViewConfiguration.current
-        val exactTouch = remember(viewConfiguration) {
-            object : androidx.compose.ui.platform.ViewConfiguration by viewConfiguration {
-                override val minimumTouchTargetSize = androidx.compose.ui.unit.DpSize.Zero
+                .padding(start = u * 6f, end = u * 2f, bottom = u * 2f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(u * 12f),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(u * 2f)) {
+                Text(
+                    displayTitle,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = titleStyle,
+                    modifier = if (heroKey != null) Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE) else Modifier,
+                )
+                Text(
+                    artistsLine,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = subStyle,
+                    modifier = if (heroKey != null) Modifier.heroAnchor(heroKey, subAnchor, HeroState.ROLE_SUB) else Modifier,
+                )
             }
-        }
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides exactTouch) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = u * 16f, bottom = u * 16f)
-                    .size(u * 80f)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.26f))
-                    .clickable(onClick = onPlay),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(CupertinoIcons.Play, "Lire ${card.heading}", tint = Color.White, modifier = Modifier.size(u * 32f))
+            val viewConfiguration = androidx.compose.ui.platform.LocalViewConfiguration.current
+            val exactTouch = remember(viewConfiguration) {
+                object : androidx.compose.ui.platform.ViewConfiguration by viewConfiguration {
+                    override val minimumTouchTargetSize = androidx.compose.ui.unit.DpSize.Zero
+                }
+            }
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides exactTouch) {
+                Box(
+                    Modifier
+                        .size(u * 64f)
+                        .clip(CircleShape)
+                        .background(accent)
+                        .clickable(onClick = onPlay),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(CupertinoIcons.Play, "Lire ${card.heading}", tint = Color(0xFF1C1C1C), modifier = Modifier.size(u * 26f))
+                }
             }
         }
     }
+}
+
+/** Wrapped '26 accent palette per mix category. */
+private fun mixWrappedAccent(id: String): Color = when (id) {
+    "fav" -> Color(0xFF968EF1)    // Lilac
+    "disc" -> Color(0xFFC9F56C)   // Lime
+    "energy" -> Color(0xFFEB7D81) // Coral
+    "chill" -> Color(0xFF4FC9C3)  // Tier-2 Teal/Mint
+    "night" -> Color(0xFF89B6ED)  // Sky
+    "daily" -> Color(0xFFE9C572)  // Gold
+    "new" -> Color(0xFFEB7D81)    // Coral
+    else -> Color(0xFF968EF1)
 }
 
 private fun mixLine(card: ForYouCard): String = when (card.id) {
