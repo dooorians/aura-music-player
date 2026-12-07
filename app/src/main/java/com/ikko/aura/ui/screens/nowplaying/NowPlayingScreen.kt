@@ -5,6 +5,7 @@ import com.ikko.aura.ui.components.morphAnchor
 import com.ikko.aura.ui.components.morphChromeMotion
 import com.ikko.aura.ui.components.wispGlassButton
 import com.ikko.aura.ui.components.pressScale
+import androidx.compose.foundation.layout.aspectRatio
 import com.ikko.aura.ui.components.heroAnchor
 import com.ikko.aura.ui.components.AuroraRenderer
 import com.ikko.aura.ui.components.neutralArt
@@ -1241,24 +1242,19 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
     val nextKey = nextTrack?.albumId?.toString()
 
     var current by remember { mutableStateOf(groundCache.get(key)) }
-    // What is drawn: the new song's picture in the very composition that brings its title, when it is made already (nearly always: it is made
-    // ahead). Waiting for the effect below to hand it over put it one effect and one more composition behind the title, and on the slow frames
-    // of a skip that was the new title over the old cover for up to a fifth of a second. Only a picture not made yet waits for the effect.
-    val shown = groundCache.get(key) ?: current
-    // The picture of a new song takes the place of the one before at once: no cross-fade (it was 260 ms).
+    var currentKey by remember { mutableStateOf(key) }
+    // Instant hit when pre-baked in groundCache; if we spammed past the warmed window,
+    // NEVER freeze on a stale cover from 10 tracks ago — show the current track's cover immediately
+    // while loadGround bakes the full progressive frosted ground in the background.
+    val shown = groundCache.get(key) ?: if (currentKey == key) current else null
     LaunchedEffect(key) {
         if (track == null) return@LaunchedEffect
-        // Not made yet (a skip past what was ready ahead): after a breath, so that a run of skips makes only the last one
-        // instead of a full-screen picture for each, and the player keeps its frames for the change itself.
-        // Only in a run: a skip on its own goes straight to its picture.
-            // Not made ahead: made at once, even in a run of skips (the pictures no longer dissolve into one another, so a picture that waits for the
-        // run to end is the previous song's cover under the new title). One that a skip cancels is made all the same, and kept for the next.
         val picture = groundCache.get(key) ?: loadGround(context, track, groundW, groundH) ?: return@LaunchedEffect
         if (blur() > 0f && picture.blurred == null) {
             ensureBlurred(picture)
         }
-        if (picture === current) return@LaunchedEffect
         current = picture
+        currentKey = key
     }
     // While this one plays: after the change has settled, so the work is not done in the middle of it.
     LaunchedEffect(nextKey) {
@@ -1287,7 +1283,40 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
             .drawBehind { if (hero.playerGroundAlpha() < 1f && !hero.lyricsMode) drawRect(solid) },
     ) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = hero.playerGroundAlpha() }) {
-            shown?.let { GroundLayer(it, blur) }
+            if (shown != null) {
+                GroundLayer(shown, blur)
+            } else if (track != null) {
+                // Fast-path cover during rapid spam past the pre-baked window: updates on frame 0
+                // so covers NEVER freeze until you stop spamming.
+                val u = designUnit()
+                Box(Modifier.fillMaxSize().background(solid)) {
+                    AlbumArt(
+                        uri = track.artworkUri,
+                        contentDescription = null,
+                        shape = RoundedCornerShape(0.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
+                            .offset(y = u * GROUND_COVER_TOP),
+                        targetSizeDp = u * 540f,
+                        cacheKey = track.albumId.toString(),
+                        keepLoading = true,
+                    )
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.00f to Color.Black.copy(alpha = 0.42f),
+                                    0.22f to Color.Transparent,
+                                    0.44f to Color.Transparent,
+                                    0.72f to solid.copy(alpha = 0.88f),
+                                    1.00f to solid,
+                                ),
+                            ),
+                    )
+                }
+            }
         }
     }
 }

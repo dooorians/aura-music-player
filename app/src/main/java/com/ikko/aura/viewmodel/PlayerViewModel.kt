@@ -1388,13 +1388,14 @@ class PlayerViewModel @Inject constructor(
         paletteJob = viewModelScope.launch {
             var bitmap: Bitmap? = null
             if (ready == null) {
-                // Not yet in paletteCache: compute off-thread right away and publish only if still on this track.
-                bitmap = AlbumArtCache.load(
-                    context = appContext,
-                    uri = artworkUri,
-                    targetSizePx = PALETTE_SIZE_PX,
-                    cacheKey = track.albumId.toString(),
-                )
+                // Not yet in paletteCache: peek RAM cache first (0 ms) before disk/network load, then publish immediately.
+                bitmap = AlbumArtCache.peek(track.albumId.toString(), PALETTE_SIZE_PX, derive = true)
+                    ?: AlbumArtCache.load(
+                        context = appContext,
+                        uri = artworkUri,
+                        targetSizePx = PALETTE_SIZE_PX,
+                        cacheKey = track.albumId.toString(),
+                    )
                 val palette = bitmap?.let { readPalette(it, track.albumId.hashCode()) }?.also { made ->
                     synchronized(paletteCache) { paletteCache[paletteKey(track)] = made }
                 }
@@ -1442,25 +1443,44 @@ class PlayerViewModel @Inject constructor(
      * off the main thread shortly after a track change so skips find cached palettes on frame 0.
      */
     private fun prefetchPalettes() {
-        palettePrefetchJob?.cancel()
+        // Don't cancel an active prefetch loop on every rapid skip: let it finish warming ahead
+        // using the latest queueIndex so spam never starves paletteCache.
+        if (palettePrefetchJob?.isActive == true) return
         palettePrefetchJob = viewModelScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
             delay(PALETTE_PREFETCH_DELAY_MS)
-            val state = _uiState.value
-            val around = listOf(1, -1, 2, -2, 3, -3, 4, 5, 6, 7, 8, -4).mapNotNull {
-                state.queue.getOrNull(state.queueIndex + it)
-            }
-            around.forEachIndexed { idx, next ->
-                val uri = next.artworkUri ?: return@forEachIndexed
-                if (cachedPalette(next) != null) return@forEachIndexed
-                val bitmap = AlbumArtCache.load(
-                    context = appContext,
-                    uri = uri,
-                    targetSizePx = PALETTE_SIZE_PX,
-                    cacheKey = next.albumId.toString(),
-                ) ?: return@forEachIndexed
-                val made = readPalette(bitmap, next.albumId.hashCode())
-                synchronized(paletteCache) { paletteCache[paletteKey(next)] = made }
-                if (idx >= 1) delay(50L)
+            var passes = 0
+            while (passes < 2) {
+                passes++
+                val state = _uiState.value
+                val startIdx = state.queueIndex
+                val offsets = listOf(1, -1, 2, -2, 3, -3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, -4, -5, -6)
+                val around = offsets.mapNotNull { state.queue.getOrNull(startIdx + it) }
+                around.forEachIndexed { idx, next ->
+                    val uri = next.artworkUri ?: return@forEachIndexed
+                    if (cachedPalette(next) != null) return@forEachIndexed
+                    val bitmap = AlbumArtCache.peek(next.albumId.toString(), PALETTE_SIZE_PX, derive = true)
+                        ?: AlbumArtCache.load(
+                            context = appContext,
+                            uri = uri,
+                            targetSizePx = PALETTE_SIZE_PX,
+                            cacheKey = next.albumId.toString(),
+                        ) ?: return@forEachIndexed
+                    val made = readPalette(bitmap, next.albumId.hashCode())
+                    synchronized(paletteCache) { paletteCache[paletteKey(next)] = made }
+                    // If the user just skipped onto this track while we were warming it, publish immediately.
+                    if (_uiState.value.currentTrack?.id == next.id) {
+                        _uiState.update { cur ->
+                            if (cur.currentTrack?.id != next.id) cur
+                            else cur.copy(
+                                meshColors = made.mesh,
+                                primaryColor = made.primary,
+                                albumTheme = made.theme,
+                            )
+                        }
+                    }
+                    if (idx >= 6) delay(12L)
+                }
+                if (_uiState.value.queueIndex == startIdx) break
             }
         }
     }
@@ -1527,8 +1547,8 @@ class PlayerViewModel @Inject constructor(
          * those frames are over, not on them.
          */
         private const val NOTIFICATION_COVER_DELAY_MS = 500L
-        private const val PALETTE_PREFETCH_DELAY_MS = 1_200L
-        private const val PALETTE_CACHE_SIZE = 64
+        private const val PALETTE_PREFETCH_DELAY_MS = 40L
+        private const val PALETTE_CACHE_SIZE = 128
         private const val REFILL_RETRY_MS = 60_000L
         private const val ALBUM_WARM_DELAY_MS = 1_500L
     }
