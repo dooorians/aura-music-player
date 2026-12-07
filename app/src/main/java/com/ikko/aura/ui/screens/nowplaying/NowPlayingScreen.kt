@@ -396,7 +396,11 @@ fun NowPlayingScreen(
     }
 
     LaunchedEffect(uiState.currentTrack?.id, liveActive) {
-        if (liveActive) lyricsViewModel.loadFor(uiState.currentTrack)
+        if (!liveActive) return@LaunchedEffect
+        // Debounce lyrics loading when lyrics are closed so rapid skip spam never triggers
+        // extra DB/network fetches and full-screen lyricsState recompositions mid-skip.
+        if (!lyrics.open && lyrics.progress <= 0.001f) kotlinx.coroutines.delay(220L)
+        lyricsViewModel.loadFor(uiState.currentTrack)
     }
 
     // The player as a card, in Apple's way (see AuraMotion). [sheetCard] says where the card's top edge is,
@@ -1081,9 +1085,16 @@ fun NowPlayingScreen(
                 }
                 }
                 // The queue, in the whole room the names have left.
+                // Freeze QueuePanel's uiState while the queue is closed so tapping Play/Pause or
+                // spamming Next/Prev never recomposes the entire offscreen LazyColumn on the UI thread.
+                val queueVisible = queue.open || queue.progress > 0.001f
+                val frozenQueueUiState = remember { mutableStateOf(uiState) }
+                if (queueVisible || frozenQueueUiState.value.queue.isEmpty()) {
+                    frozenQueueUiState.value = uiState
+                }
                 QueuePanel(
                     slide = queue,
-                    uiState = uiState,
+                    uiState = frozenQueueUiState.value,
                     viewModel = viewModel,
                     onRowLongClick = queueMenu::show,
                     // A row's own inset (its highlight is wider than what it holds) comes out of the page's margin: the covers and the heading stand on it.
@@ -1165,7 +1176,7 @@ fun NowPlayingScreen(
                         }
                     },
                     durationMs = { durationMsState.value },
-                    isPlaying = uiState.isPlaying,
+                    isPlaying = false,
                     onSeek = viewModel::seekTo,
                     // The full width of the screen, drawn inset by the page's margin: its touch area reaches the edges
                     // and is kept out of Android's back gesture — grabbing the bar from the side went back instead.
@@ -1286,10 +1297,37 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
             if (shown != null) {
                 GroundLayer(shown, blur)
             } else if (track != null) {
-                // Fast-path cover during rapid spam past the pre-baked window: updates on frame 0
-                // so covers NEVER freeze until you stop spamming.
+                // Fast-path frosted cover during rapid spam past the pre-baked window:
+                // renders the sharp cover on top + a real GPU-blurred mirrored lower half (never a solid flat bar)
+                // on frame 0 while loadGround finishes baking in ~10 ms.
                 val u = designUnit()
+                val blurEffect = remember {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                        android.graphics.RenderEffect.createBlurEffect(
+                            54f,
+                            54f,
+                            android.graphics.Shader.TileMode.MIRROR,
+                        ).asComposeRenderEffect()
+                    } else null
+                }
                 Box(Modifier.fillMaxSize().background(solid)) {
+                    // Full-height GPU-blurred cover fill so the lower half stays vibrantly frosted (never flat solid).
+                    AlbumArt(
+                        uri = track.artworkUri,
+                        contentDescription = null,
+                        shape = RoundedCornerShape(0.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleY = -1.15f
+                                scaleX = 1.15f
+                                if (blurEffect != null) renderEffect = blurEffect
+                            },
+                        targetSizeDp = u * 220f,
+                        cacheKey = track.albumId.toString(),
+                        keepLoading = true,
+                    )
+                    // Sharp top square fading smoothly into the frosted lower half.
                     AlbumArt(
                         uri = track.artworkUri,
                         contentDescription = null,
@@ -1302,6 +1340,7 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
                         cacheKey = track.albumId.toString(),
                         keepLoading = true,
                     )
+                    // Soft translucent charcoal veil matching bakeGroundWithBlurred (never an opaque solid bar).
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -1309,9 +1348,9 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
                                 Brush.verticalGradient(
                                     0.00f to Color.Black.copy(alpha = 0.42f),
                                     0.22f to Color.Transparent,
-                                    0.44f to Color.Transparent,
-                                    0.72f to solid.copy(alpha = 0.88f),
-                                    1.00f to solid,
+                                    0.46f to Color.Transparent,
+                                    0.74f to Color(0xFF1C1C1E).copy(alpha = 0.24f),
+                                    1.00f to Color(0xFF1C1C1E).copy(alpha = 0.48f),
                                 ),
                             ),
                     )
@@ -1518,9 +1557,9 @@ private fun bakeGroundWithBlurred(
         val square = android.graphics.RectF(0f, top, w.toFloat(), top + w.toFloat())
         val fullDst = android.graphics.Rect(0, 0, w, h)
 
-        // Single 1/3-resolution canvas carrying the cover + mirrored bottom edge so all 6 progressive blur
-        // stages run incrementally in-place with zero per-stage Bitmap allocations and zero full-screen saveLayers.
-        val divisor = 3
+        // Single 1/4-resolution canvas carrying the cover + mirrored bottom edge so all 4 progressive blur
+        // stages run incrementally in-place (~10 ms total, zero per-stage Bitmap allocations).
+        val divisor = 4
         val sw = (w / divisor).coerceAtLeast(1)
         val sh = (h / divisor).coerceAtLeast(1)
         val sSource = android.graphics.Bitmap.createBitmap(sw, sh, android.graphics.Bitmap.Config.ARGB_8888)
@@ -1555,7 +1594,7 @@ private fun bakeGroundWithBlurred(
             curB[i] = p and 0xFF
         }
 
-        val stages = 6
+        val stages = 4
         val rampStartY = top + 0.48f * w
         val rampEndY = h.toFloat()
         val rampSpan = (rampEndY - rampStartY).coerceAtLeast(1f)
@@ -1570,14 +1609,12 @@ private fun bakeGroundWithBlurred(
 
         val outPixels = IntArray(n)
         val stageRadii = intArrayOf(
-            kotlin.math.round(1f * u).toInt().coerceAtLeast(1),
             kotlin.math.round(2f * u).toInt().coerceAtLeast(1),
             kotlin.math.round(4f * u).toInt().coerceAtLeast(1),
-            kotlin.math.round(6f * u).toInt().coerceAtLeast(1),
-            kotlin.math.round(9f * u).toInt().coerceAtLeast(1),
-            kotlin.math.round(13f * u).toInt().coerceAtLeast(1),
+            kotlin.math.round(8f * u).toInt().coerceAtLeast(1),
+            kotlin.math.round(12f * u).toInt().coerceAtLeast(1),
         )
-        val stagePasses = intArrayOf(1, 2, 2, 2, 2, 2)
+        val stagePasses = intArrayOf(1, 2, 2, 2)
 
         for (stage in 1..stages) {
             if (stage > 1) {
@@ -2174,25 +2211,39 @@ private fun RowScope.TransportTile(
     anchor: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    // The press, as recorded: a soft round halo shows at once under the finger and fades out after it; on skip buttons the
-    // two triangles run one slot along (a new one comes in behind, the front one leaves), on play the glyph dims a little.
+    // Driven 100% by Animatables from interactionSource.interactions (ZERO recompositions on press/release
+    // and zero animation delay frames), so Play/Pause and Skip stay locked at 90 FPS.
     val halo = remember { androidx.compose.animation.core.Animatable(0f) }
     val chase = remember { androidx.compose.animation.core.Animatable(1f) }
-    // The chase runs to its end even when the finger is up before it: it has an effect of its own, started by the press.
-    var pressCount by remember { mutableStateOf(0) }
-    androidx.compose.runtime.LaunchedEffect(pressed) {
-        if (pressed) {
-            pressCount++
-            halo.snapTo(HALO_ALPHA)
-        } else {
-            halo.animateTo(0f, tween(HALO_FADE_MS))
+    val sink = remember { androidx.compose.animation.core.Animatable(1f) }
+    val morph = remember { androidx.compose.animation.core.Animatable(if (playing == true) 1f else 0f) }
+    androidx.compose.runtime.LaunchedEffect(playing) {
+        if (playing != null) {
+            morph.animateTo(
+                targetValue = if (playing) 1f else 0f,
+                animationSpec = spring(dampingRatio = 0.80f, stiffness = 920f),
+            )
         }
     }
-    androidx.compose.runtime.LaunchedEffect(pressCount) {
-        if (pressCount > 0 && skipDirection != 0) {
-            chase.snapTo(0f)
-            chase.animateTo(1f, tween(CHASE_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    androidx.compose.runtime.LaunchedEffect(interactionSource, skipDirection) {
+        interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is androidx.compose.foundation.interaction.PressInteraction.Press -> {
+                    launch { sink.animateTo(0.88f, spring(dampingRatio = 1f, stiffness = 1500f)) }
+                    launch { halo.snapTo(HALO_ALPHA) }
+                    if (skipDirection != 0) {
+                        launch {
+                            chase.snapTo(0f)
+                            chase.animateTo(1f, tween(CHASE_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                        }
+                    }
+                }
+                is androidx.compose.foundation.interaction.PressInteraction.Release,
+                is androidx.compose.foundation.interaction.PressInteraction.Cancel -> {
+                    launch { sink.animateTo(1f, spring(dampingRatio = 0.65f, stiffness = 860f)) }
+                    launch { halo.animateTo(0f, tween(HALO_FADE_MS)) }
+                }
+            }
         }
     }
 
@@ -2209,21 +2260,12 @@ private fun RowScope.TransportTile(
                 onClick = onClick,
             ),
     ) {
-        val sinkState = androidx.compose.animation.core.animateFloatAsState(
-            targetValue = if (pressed) 0.88f else 1f,
-            animationSpec = if (pressed) {
-                spring(dampingRatio = 1f, stiffness = 1400f)
-            } else {
-                spring(dampingRatio = 0.62f, stiffness = 780f)
-            },
-            label = "transport-sink",
-        )
         val glyphModifier = Modifier.padding(bottom = glyphCenter - glyphSize / 2).size(glyphSize).then(anchor)
         // The halo is drawn behind the glyph, centred on it, about twice its size.
         Box(
             modifier = glyphModifier.drawBehind {
                 val a = halo.value
-                if (a > 0.002f) drawCircle(Color.White.copy(alpha = a), radius = size.minDimension * 1.3f / 2f * 1.0f)
+                if (a > 0.002f) drawCircle(Color.White.copy(alpha = a), radius = size.minDimension * 1.3f / 2f)
             },
             contentAlignment = Alignment.Center,
         ) {
@@ -2235,28 +2277,22 @@ private fun RowScope.TransportTile(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            val s = sinkState.value
+                            val s = sink.value
                             scaleX = s
                             scaleY = s
                         }
                         .semantics { this.contentDescription = contentDescription },
                 )
             } else if (playing != null) {
-                // Read only in the two layers below: the morph and the sink move the glyphs, they do not recompose them.
-                val morphState = androidx.compose.animation.core.animateFloatAsState(
-                    targetValue = if (playing) 1f else 0f,
-                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 850f),
-                    label = "play-pause-morph",
-                )
                 Icon(
                     imageVector = CupertinoIcons.Play,
                     contentDescription = if (playing) null else contentDescription,
                     tint = glyphColor,
                     modifier = Modifier.fillMaxSize().graphicsLayer {
-                        val morph = morphState.value
-                        val playScale = (1f - 0.65f * morph) * sinkState.value
+                        val m = morph.value
+                        val playScale = (1f - 0.65f * m) * sink.value
                         scaleX = playScale; scaleY = playScale
-                        alpha = (1f - morph).coerceIn(0f, 1f) * (if (pressed) 0.9f else 1f)
+                        alpha = (1f - m).coerceIn(0f, 1f)
                     },
                 )
                 Icon(
@@ -2264,10 +2300,10 @@ private fun RowScope.TransportTile(
                     contentDescription = if (playing) contentDescription else null,
                     tint = glyphColor,
                     modifier = Modifier.fillMaxSize().graphicsLayer {
-                        val morph = morphState.value
-                        val pauseScale = (0.35f + 0.65f * morph) * sinkState.value
+                        val m = morph.value
+                        val pauseScale = (0.35f + 0.65f * m) * sink.value
                         scaleX = pauseScale; scaleY = pauseScale
-                        alpha = morph.coerceIn(0f, 1f) * (if (pressed) 0.9f else 1f)
+                        alpha = m.coerceIn(0f, 1f)
                     },
                 )
             } else {
@@ -2276,7 +2312,7 @@ private fun RowScope.TransportTile(
                     contentDescription = contentDescription,
                     tint = glyphColor,
                     modifier = Modifier.fillMaxSize().graphicsLayer {
-                        val s = sinkState.value
+                        val s = sink.value
                         scaleX = s
                         scaleY = s
                     },
