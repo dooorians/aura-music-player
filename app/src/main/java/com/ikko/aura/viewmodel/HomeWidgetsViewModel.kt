@@ -643,14 +643,30 @@ class HomeWidgetsViewModel @Inject constructor(
     }
 
     /**
-     * The page reference of a Home album: the one the source gave, else the album found by its name, else the album its first
-     * song is on (looked up from the song, which finds albums whose name the search does not match, "<Hyper-Ego>").
+     * The page reference of a Home album: the one the source gave, else the album found by its name (exact then loose edition),
+     * else from the artist's discography on YTM, else the album its first song (or matched song) is on.
      */
     suspend fun albumRefOf(item: com.ikko.aura.data.home.SectionAlbum): String? {
         item.ref?.let { return it }
-        albumRefFor(item.title, item.artist)?.let { return it }
+        // Single find(..., loose = true) checks exact match first and reuses its per-query cache for the loose edition pass.
         albumRefs.find(item.title, item.artist, loose = true)?.let { return it }
-        val track = item.items.firstOrNull()?.let { with(com.ikko.aura.reco.RecoItemTracks) { it.toTrack() } } ?: return null
+        // Fallback 1: check the artist's own discography on YTM (finds albums buried or omitted by searchAlbums).
+        if (item.artist.isNotBlank()) {
+            val primaryArtist = com.ikko.aura.reco.ArtistNames.primary(item.artist, beforeAmpersand = true)
+            val fromArtist = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching {
+                    ytmClient.artistAlbums(primaryArtist)
+                        .mapNotNull { a -> com.ikko.aura.reco.AlbumIdentity.fit(item.title, a.title)?.let { fit -> a to fit } }
+                        .maxByOrNull { it.second }?.first?.id
+                }.getOrNull()
+            }
+            if (!fromArtist.isNullOrBlank()) return fromArtist
+        }
+        // Fallback 2: resolve via the tile's first bundled track, or via the matched YTM song's album metadata.
+        val track = item.items.firstOrNull()?.let { with(com.ikko.aura.reco.RecoItemTracks) { it.toTrack() } }
+            ?: songFor(item.title, item.artist)
+            ?: return null
+        track.remoteAlbumId?.takeIf { it.isNotBlank() }?.let { return it }
         val route = albumResolver.routeOf(track) ?: return null
         val path = route.substringBefore('?').split('/')
         return when (path.firstOrNull()) {

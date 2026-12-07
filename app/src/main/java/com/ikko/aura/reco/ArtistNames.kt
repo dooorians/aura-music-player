@@ -19,9 +19,14 @@ object ArtistNames {
 
     private val KEY_CACHE = java.util.concurrent.ConcurrentHashMap<String, String>()
 
-    /** What separates two artists in a credit line; "/" only when spaced, so "AC/DC" stays one artist. */
+    /**
+     * What separates two artists in a credit line:
+     * - "/" only when spaced, so "AC/DC" stays one artist.
+     * - "x" only as lowercase surrounded by spaces before another artist name (not another separator or "- Topic"),
+     *   so "Allie X", "Lil Nas X", "Allie X & Mitski" and "Lil Nas X feat. Billy Ray Cyrus" keep their trailing "X".
+     */
     private val SEPARATORS = Regex(
-        "\\s*(?:,|;|&|\\+|×|\\s/\\s|\\bx\\b|\\bfeat\\.?|\\bfeaturing\\b|\\bft\\.?|\\bwith\\b|\\bvs\\.?|\\band\\b|\\bet\\b)\\s*",
+        "\\s*(?:,|;|&|\\+|×|\\s/\\s|(?-i:\\s+x\\s+)(?=[\\p{L}\\p{N}])(?!(?:feat\\.?|featuring|ft\\.?|with|vs\\.?|and|et)\\b)|\\bfeat\\.?|\\bfeaturing\\b|\\bft\\.?|\\bwith\\b|\\bvs\\.?|\\band\\b|\\bet\\b)\\s*",
         RegexOption.IGNORE_CASE,
     )
 

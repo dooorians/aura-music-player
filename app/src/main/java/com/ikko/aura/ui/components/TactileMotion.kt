@@ -249,6 +249,10 @@ internal class PressScaleNode(
             animJob?.cancel()
             animJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 scale.animateTo(if (down) targetDown else 1f, if (down) pressSpec else releaseSpec)
+                if (!down && scaleAnim === scale) {
+                    scaleAnim = null
+                    if (isAttached) invalidatePlacement()
+                }
             }
         }
         val glow = if (down) ensureGlowAnim() else glowAnim
@@ -274,6 +278,10 @@ internal class PressScaleNode(
         animJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
             scale.animateTo(targetDown, dipSpec)
             scale.animateTo(1f, releaseSpec)
+            if (scaleAnim === scale) {
+                scaleAnim = null
+                if (isAttached) invalidatePlacement()
+            }
         }
         val glow = ensureGlowAnim()
         if (glow != null) {

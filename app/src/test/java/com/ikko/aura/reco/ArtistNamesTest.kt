@@ -26,6 +26,17 @@ class ArtistNamesTest {
         assertEquals(listOf("a", "b"), ArtistNames.split("A x B"))
     }
 
+    @Test fun `artists ending with X are not stripped by collaboration separator`() {
+        assertEquals(listOf("allie x"), ArtistNames.split("Allie X"))
+        assertEquals(listOf("allie x"), ArtistNames.split("allie x"))
+        assertEquals(listOf("allie x"), ArtistNames.split("Allie X - Topic"))
+        assertEquals(listOf("allie x", "troye sivan"), ArtistNames.split("Allie X, Troye Sivan"))
+        assertEquals(listOf("allie x", "mitski"), ArtistNames.split("Allie X & Mitski"))
+        assertEquals(listOf("lil nas x"), ArtistNames.split("Lil Nas X"))
+        assertEquals(listOf("lil nas x", "billy ray cyrus"), ArtistNames.split("Lil Nas X feat. Billy Ray Cyrus"))
+        assertEquals(listOf("drake", "future"), ArtistNames.split("Drake x Future"))
+    }
+
     @Test fun `featured artists in a title are credits`() {
         assertEquals(listOf("pinkpantheress"), ArtistNames.featuredIn("Wild And Alone (feat. PinkPantheress)"))
         assertEquals(listOf("a", "b"), ArtistNames.featuredIn("Song [ft. A & B]"))
