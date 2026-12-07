@@ -871,9 +871,10 @@ fun MainLayout() {
     val currentRoute = backStackEntry?.destination?.route
     val currentEntryId = backStackEntry?.id
     sheetCard.topRoute = currentRoute
-    // Refresh glass cards sampling meshSnapshot whenever returning to Tabs or after the player finishes closing.
-    LaunchedEffect(playerOpen, sheetCard.frozen, currentRoute, meshSnapshot) {
-        if (!playerOpen && !sheetCard.frozen && currentRoute == AuraDestination.Tabs.route) {
+    // Refresh meshSnapshot as soon as the player starts closing (while still covered by the player card)
+    // or when returning to Tabs from another route, so the glass never snaps abruptly after close finishes.
+    LaunchedEffect(playerClosingToPill, currentRoute, meshSnapshot) {
+        if ((playerClosingToPill || !playerOpen) && currentRoute == AuraDestination.Tabs.route) {
             meshSnapshot.recorded()
         }
     }

@@ -77,6 +77,8 @@ class GlassSettle {
     var scrollFrozen: Boolean by androidx.compose.runtime.mutableStateOf(false)
     val isFrozen: Boolean get() = frozen || heroFrozen || scrollFrozen
     var isClosing: Boolean = false
+    /** When true, a versioned backdrop change (e.g. GroundBackdrop on track switch) may record once while [frozen]. */
+    var allowContentRefresh: Boolean = false
 
     /**
      * The travelling screen's own content — inside its movement — and where that content's origin sits in
@@ -418,7 +420,7 @@ private class DrawBackdropNode(
             val frozen = hasRecordedLayer && (
                 settle?.heroFrozen == true ||
                     settle?.scrollFrozen == true ||
-                    (settle?.frozen == true && !contentChanged)
+                    (settle?.frozen == true && !(contentChanged && settle.allowContentRefresh))
                 )
 
             if (!frozen) {

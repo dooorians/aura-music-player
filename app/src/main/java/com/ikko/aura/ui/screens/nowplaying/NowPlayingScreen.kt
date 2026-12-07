@@ -411,7 +411,7 @@ fun NowPlayingScreen(
     // This screen owns it for as long as it is active, and gives it back when it leaves. One animation
     // drives it, keyed on what the card is doing, so a close started while the open was still running
     // cancels the open rather than fighting it for the same number.
-    val settle = remember { GlassSettle() }
+    val settle = remember { GlassSettle().apply { allowContentRefresh = true } }
     var cardHeightPx by remember { mutableIntStateOf(0) }
     // Set the first time this screen actually draws. Composing the player takes several frames, and a card
     // that started rising before then was an empty grey rectangle for the first of them, filling in
