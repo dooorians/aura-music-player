@@ -259,6 +259,17 @@ fun HomeScreen(
         }
 
         val homeListState = androidx.compose.foundation.lazy.rememberLazyListState()
+        val glassSettle = com.ikko.aura.ui.components.backdrop.LocalGlassSettle.current
+        androidx.compose.runtime.LaunchedEffect(homeListState, glassSettle) {
+            if (glassSettle == null) return@LaunchedEffect
+            try {
+                androidx.compose.runtime.snapshotFlow { homeListState.isScrollInProgress }.collect { scrolling ->
+                    glassSettle.scrollFrozen = scrolling
+                }
+            } finally {
+                glassSettle.scrollFrozen = false
+            }
+        }
         val sharedHomeScroll = com.ikko.aura.LocalHomeScrollPx.current
         val homeScrolled = remember { com.ikko.aura.ui.components.ScrollFromTop() }
         androidx.compose.runtime.LaunchedEffect(homeListState) {
@@ -373,48 +384,29 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(u * 26f),
                     ) {
                         for (slot in 0 until com.ikko.aura.data.home.HomeSections.PER_ROW) {
-                            val slotItem = pair.getOrNull(slot)
-                            androidx.compose.animation.AnimatedContent(
-                                targetState = slotItem,
-                                contentKey = { it?.key ?: "empty_${section.id}_${rowIdx}_$slot" },
-                                transitionSpec = {
-                                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240, delayMillis = 60)) +
-                                        androidx.compose.animation.scaleIn(
-                                            androidx.compose.animation.core.spring(dampingRatio = 0.82f, stiffness = 420f),
-                                            initialScale = 0.88f,
-                                        )) togetherWith
-                                        (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(170)) +
-                                            androidx.compose.animation.scaleOut(
-                                                androidx.compose.animation.core.tween(170),
-                                                targetScale = 0.84f,
-                                            ))
-                                },
-                                modifier = Modifier.weight(1f),
-                                label = "home-tile-slot",
-                            ) { item ->
-                                if (item != null) {
-                                    SectionTile(
-                                        item = item,
-                                        section = section,
-                                        modifier = Modifier.fillMaxWidth(),
-                                        navController = navController,
-                                        playerViewModel = playerViewModel,
-                                        resolveRef = resolveRef,
-                                        onLongPress = onMenuLongPress,
-                                        tracksOf = tracksOf,
-                                        onBlockArtist = viewModel::blockArtist,
-                                        prepareRef = prepareRef,
-                                        resolveSong = resolveSong,
-                                        onUnopenable = viewModel::markUnopenable,
-                                        sharedScope = scope,
-                                        sharedListInk = listInk,
-                                        sharedTitleStyle = titleStyle,
-                                        sharedSubStyle = subStyle,
-                                        sharedOpeningState = openingState,
-                                    )
-                                } else {
-                                    Spacer(Modifier.fillMaxWidth())
-                                }
+                            val item = pair.getOrNull(slot)
+                            if (item != null) {
+                                SectionTile(
+                                    item = item,
+                                    section = section,
+                                    modifier = Modifier.weight(1f),
+                                    navController = navController,
+                                    playerViewModel = playerViewModel,
+                                    resolveRef = resolveRef,
+                                    onLongPress = onMenuLongPress,
+                                    tracksOf = tracksOf,
+                                    onBlockArtist = viewModel::blockArtist,
+                                    prepareRef = prepareRef,
+                                    resolveSong = resolveSong,
+                                    onUnopenable = viewModel::markUnopenable,
+                                    sharedScope = scope,
+                                    sharedListInk = listInk,
+                                    sharedTitleStyle = titleStyle,
+                                    sharedSubStyle = subStyle,
+                                    sharedOpeningState = openingState,
+                                )
+                            } else {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }
@@ -870,7 +862,12 @@ private fun RecentAlbumRect(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MixBanner(card: ForYouCard, modifier: Modifier, onOpen: () -> Unit, onPlay: () -> Unit) {
+private fun MixBanner(
+    card: ForYouCard,
+    modifier: Modifier,
+    onOpen: () -> Unit,
+    onPlay: () -> Unit,
+) {
     val u = designUnit()
     val hero = LocalHero.current
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -887,6 +884,8 @@ private fun MixBanner(card: ForYouCard, modifier: Modifier, onOpen: () -> Unit, 
                 sheetCard.ready &&
                 sheetCard.edge <= 0.0005f &&
                 sheetCard.cardAlpha >= 0.999f
+            // Keep mix videos continuously animated during vertical scroll and horizontal swipe;
+            // pause only once completely off-screen (Library settled) or fully covered by the player.
             tabsActive && !coveredByPlayer && (pageMotion?.p ?: 0f) < 0.999f
         }
     }

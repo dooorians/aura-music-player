@@ -71,11 +71,11 @@ fun Modifier.scrollTopBlur(topInset: Dp = 0.dp, scrolledPx: () -> Float): Modifi
 
 private const val STRENGTH_EPSILON = 0.001f
 
-/** The scale the blurred levels are worked at. */
-private const val DOWNSCALE = 0.5f
+/** The scale the blurred levels are worked at (0.25x = 16x fewer pixels than full-res; 4x faster than 0.5x). */
+private const val DOWNSCALE = 0.25f
 
 /** The radius of each blur level at full strength, in pixels of the downscaled band: the last is the top edge's. */
-private val LEVEL_RADII = floatArrayOf(1.0f, 2.0f, 3.0f, 4.0f, 5.0f)
+private val LEVEL_RADII = floatArrayOf(0.8f, 1.8f, 3.2f)
 private val LEVELS = LEVEL_RADII.size
 
 /** How many stops sample the eased ramp. */
@@ -167,11 +167,13 @@ private class TopBlurNode(var topInset: Dp, var strength: Density.() -> Float) :
         // The page below the band, as it always was.
         clipRect(top = bandHeight) { this@draw.drawContent() }
 
-        // During a stationary tap bounce (PillBackdropFreeze active, immediately unfrozen on any scroll),
-        // the scrolled top band is static: reuse the already-blurred group layer instead of re-recording
-        // 8 GraphicsLayers + 5 BlurEffects + a second full-list drawContent() on every 96Hz bounce frame.
+        // During a stationary tap bounce (PillBackdropFreeze active) or horizontal Home<->Library / Hero transit
+        // (heroFrozen), the scrolled top band is vertically static: reuse the already-blurred group layer instead of
+        // re-recording blur passes + a second full-list drawContent() on every 96Hz frame.
         val cachedGroup = group
-        if (cachedGroup != null && PillBackdropFreeze.isFrozen() && lastGroupKey == key && lastGroupW == width && lastGroupH == height) {
+        val staticTopBand = PillBackdropFreeze.isFrozen() ||
+            currentValueOf(com.ikko.aura.ui.components.backdrop.LocalGlassSettle)?.heroFrozen == true
+        if (cachedGroup != null && staticTopBand && lastGroupKey == key && lastGroupW == width && lastGroupH == height) {
             drawLayer(cachedGroup)
             return
         }

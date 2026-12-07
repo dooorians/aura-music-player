@@ -73,7 +73,9 @@ class GlassSettle {
     var frozen: Boolean by androidx.compose.runtime.mutableStateOf(false)
     /** Independent freeze flag for Hero open/close transitions so it never conflicts with SheetCard's [frozen]. */
     var heroFrozen: Boolean by androidx.compose.runtime.mutableStateOf(false)
-    val isFrozen: Boolean get() = frozen || heroFrozen
+    /** Independent freeze flag during active list scrolling/flinging so glass tiles blit their cached texture. */
+    var scrollFrozen: Boolean by androidx.compose.runtime.mutableStateOf(false)
+    val isFrozen: Boolean get() = frozen || heroFrozen || scrollFrozen
     var isClosing: Boolean = false
 
     /**
@@ -415,6 +417,7 @@ private class DrawBackdropNode(
             // so glass buttons do not re-record their full shader+blur chain 6-7 times mid-flight.
             val frozen = hasRecordedLayer && (
                 settle?.heroFrozen == true ||
+                    settle?.scrollFrozen == true ||
                     (settle?.frozen == true && !contentChanged)
                 )
 

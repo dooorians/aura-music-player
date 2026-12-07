@@ -1340,13 +1340,19 @@ fun MainLayout() {
             )
         }
         val pillBackdropAllowed = rememberUpdatedState(miniPlayerGlass && showPill && !playerOpen)
-        HeroGlassSettleSync(hero, pagesGlassSettle, pillGlassSettle, playerSidewaysAnimating = !playerFullyBack)
-        val pillBackdropEnabledProvider = remember(sheetCard, pageMotion, pillGlassSettle) {
+        HeroGlassSettleSync(
+            hero = hero,
+            pageMotion = pageMotion,
+            pagesGlassSettle = pagesGlassSettle,
+            pillGlassSettle = pillGlassSettle,
+            playerSidewaysAnimating = !playerFullyBack,
+        )
+        val pillBackdropEnabledProvider = remember(sheetCard, pillGlassSettle) {
             {
                 // Keep TrackMesh (aurora background) 100% live, but skip duplicate full-screen pillBackdrop recording
-                // while glass surfaces are settled via heroFrozen during hero open/close trips.
+                // while glass surfaces are settled via heroFrozen during hero trips and Home<->Library swipes.
                 pillBackdropAllowed.value && sheetCard.owner == null && !sheetCard.frozen && !pillGlassSettle.heroFrozen &&
-                    (pageMotion.inTransit || !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen())
+                    !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()
             }
         }
         Box(
@@ -2925,6 +2931,7 @@ private fun TrackArtBackground(
 @Composable
 private fun HeroGlassSettleSync(
     hero: com.ikko.aura.ui.components.HeroState,
+    pageMotion: PageMotionState,
     pagesGlassSettle: GlassSettle,
     pillGlassSettle: GlassSettle,
     playerSidewaysAnimating: Boolean = false,
@@ -2932,7 +2939,8 @@ private fun HeroGlassSettleSync(
     val inHeroTransit = hero.phase == com.ikko.aura.ui.components.HeroPhase.Opening ||
         hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing ||
         hero.openRunning ||
-        playerSidewaysAnimating
+        playerSidewaysAnimating ||
+        pageMotion.inTransit
     LaunchedEffect(inHeroTransit) {
         pagesGlassSettle.heroFrozen = inHeroTransit
         pillGlassSettle.heroFrozen = inHeroTransit
