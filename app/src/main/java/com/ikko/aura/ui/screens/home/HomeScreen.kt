@@ -305,7 +305,7 @@ fun HomeScreen(
 
             if (mixes.isNotEmpty()) {
                 item(key = "mixes_header_and_row", contentType = "mixes") {
-                    Spacer(Modifier.height(u * 54f))
+                    Spacer(Modifier.height(u * 38f))
                     val hero = LocalHero.current
                     val allKey = com.ikko.aura.navigation.settingsTripKey(com.ikko.aura.navigation.AuraDestination.Playlists.route)
                     val allAnchor = remember { HeroAnchor() }
@@ -333,7 +333,7 @@ fun HomeScreen(
                         )
                         Icon(CupertinoIcons.ChevronRight, contentDescription = null, tint = listInk.secondary, modifier = Modifier.size(u * 40f))
                     }
-                    Spacer(Modifier.height(u * 24f))
+                    Spacer(Modifier.height(u * 18f))
                     Row(
                         Modifier.padding(horizontal = u * 40f),
                         horizontalArrangement = Arrangement.spacedBy(u * 20f),
@@ -861,6 +861,60 @@ private fun RecentAlbumRect(
     }
 }
 
+private val MIX_PROGRESSIVE_BLUR_CACHE = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+
+private fun buildProgressiveBlurredCover(src: android.graphics.Bitmap): androidx.compose.ui.graphics.ImageBitmap {
+    val w = src.width
+    val h = src.height
+    if (w <= 1 || h <= 1) return src.asImageBitmap()
+    val pixels = IntArray(w * h)
+    src.getPixels(pixels, 0, w, 0, 0, w, h)
+    val scratch = IntArray(w * h)
+    val radius = 8.coerceAtMost((w.coerceAtMost(h) - 1).coerceAtLeast(1))
+    repeat(3) {
+        mixBoxBlurAxis(pixels, scratch, w, h, radius)
+        mixBoxBlurAxis(scratch, pixels, h, w, radius)
+    }
+    // Bake a smooth vertical progressive alpha fade into the lower 60% of the blurred bitmap
+    // so it renders as a single zero-FBO quad with no per-frame blur cost while scrolling.
+    for (y in 0 until h) {
+        val frac = y.toFloat() / (h - 1).coerceAtLeast(1)
+        val t = ((frac - 0.38f) / 0.44f).coerceIn(0f, 1f)
+        val smooth = t * t * (3f - 2f * t)
+        val alpha = (smooth * 255f).toInt().coerceIn(0, 255)
+        val alphaMask = alpha shl 24
+        val row = y * w
+        for (x in 0 until w) {
+            pixels[row + x] = (pixels[row + x] and 0x00FFFFFF) or alphaMask
+        }
+    }
+    return android.graphics.Bitmap.createBitmap(pixels, w, h, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+private fun mixBoxBlurAxis(src: IntArray, dst: IntArray, width: Int, height: Int, radius: Int) {
+    val window = radius * 2 + 1
+    for (y in 0 until height) {
+        val row = y * width
+        var r = 0
+        var g = 0
+        var b = 0
+        for (i in -radius..radius) {
+            val c = src[row + i.coerceIn(0, width - 1)]
+            r += (c shr 16) and 0xFF
+            g += (c shr 8) and 0xFF
+            b += c and 0xFF
+        }
+        for (x in 0 until width) {
+            dst[x * height + y] = (0xFF shl 24) or ((r / window) shl 16) or ((g / window) shl 8) or (b / window)
+            val add = src[row + (x + radius + 1).coerceAtMost(width - 1)]
+            val sub = src[row + (x - radius).coerceAtLeast(0)]
+            r += ((add shr 16) and 0xFF) - ((sub shr 16) and 0xFF)
+            g += ((add shr 8) and 0xFF) - ((sub shr 8) and 0xFF)
+            b += (add and 0xFF) - (sub and 0xFF)
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MixBanner(
@@ -870,171 +924,182 @@ private fun MixBanner(
     onPlay: () -> Unit,
 ) {
     val u = designUnit()
+    val context = androidx.compose.ui.platform.LocalContext.current
     val hero = LocalHero.current
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val shape = remember { RoundedCornerShape(u * 38f) }
-    val bigCoverShape = remember { RoundedCornerShape(u * 24f) }
-    val smallCoverShape = remember { RoundedCornerShape(u * 18f) }
-    val accent = mixWrappedAccent(card.id)
+    val shape = remember { RoundedCornerShape(u * 42f) }
     val tracks = card.content.tracks
-    val covers = remember(tracks) {
-        tracks.filter { it.artworkUri != null }.distinctBy { it.albumId }.take(3)
-            .ifEmpty { tracks.distinctBy { it.albumId }.take(3) }
+    val leadTrack = remember(tracks) {
+        tracks.firstOrNull { it.artworkUri != null } ?: tracks.firstOrNull()
     }
     val artistsLine = remember(tracks, card.id) {
         tracks.map { it.artist.substringBefore(',').trim() }
             .filter { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
             .distinct()
-            .take(3)
-            .joinToString(" · ")
+            .take(2)
+            .joinToString(", ")
             .ifEmpty { mixLine(card) }
     }
+    val blurKey = leadTrack?.artworkUri?.toString()
+    val blurredOverlay = remember(blurKey) {
+        androidx.compose.runtime.mutableStateOf(blurKey?.let { MIX_PROGRESSIVE_BLUR_CACHE[it] })
+    }
+    LaunchedEffect(blurKey) {
+        val uri = leadTrack?.artworkUri ?: return@LaunchedEffect
+        val key = uri.toString()
+        MIX_PROGRESSIVE_BLUR_CACHE[key]?.let {
+            blurredOverlay.value = it
+            return@LaunchedEffect
+        }
+        val raw = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                com.ikko.aura.ui.components.AlbumArtCache.load(context, uri, 160, "mixblur:${leadTrack.albumId}")
+            }.getOrNull()
+        } ?: return@LaunchedEffect
+        val baked = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            buildProgressiveBlurredCover(raw)
+        }
+        MIX_PROGRESSIVE_BLUR_CACHE[key] = baked
+        blurredOverlay.value = baked
+    }
+
     val route = card.content.openRoute
     val heroKey = route?.takeIf { it.startsWith("playlist/") }?.let { "playlist:" + it.substringAfter("playlist/") }
     val coverAnchor = remember { HeroAnchor() }
     val titleAnchor = remember { HeroAnchor() }
     val subAnchor = remember { HeroAnchor() }
-    val bannerTitleFontSize = designSp(30f)
-    val bannerTitleLineHeight = designSp(35f)
-    val bannerTitleLetterSpacing = designSp(30f * -0.025f)
+    val bannerTitleFontSize = designSp(42f)
+    val bannerTitleLineHeight = designSp(46f)
+    val bannerTitleLetterSpacing = designSp(42f * -0.02f)
     val titleStyle = remember(bannerTitleFontSize, bannerTitleLineHeight, bannerTitleLetterSpacing) {
         TextStyle(
             fontFamily = AuraFontFamily,
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.ExtraBold,
             fontSize = bannerTitleFontSize,
             lineHeight = bannerTitleLineHeight,
             letterSpacing = bannerTitleLetterSpacing,
+            shadow = androidx.compose.ui.graphics.Shadow(
+                color = Color.Black.copy(alpha = 0.30f),
+                offset = androidx.compose.ui.geometry.Offset(0f, 2f),
+                blurRadius = 12f,
+            ),
         )
     }
-    val bannerSubFontSize = designSp(24f)
-    val bannerSubLineHeight = designSp(29f)
+    val bannerSubFontSize = designSp(27f)
+    val bannerSubLineHeight = designSp(33f)
     val subStyle = remember(bannerSubFontSize, bannerSubLineHeight) {
-        TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = bannerSubFontSize, lineHeight = bannerSubLineHeight)
+        TextStyle(
+            fontFamily = AuraFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = bannerSubFontSize,
+            lineHeight = bannerSubLineHeight,
+        )
     }
-    val displayTitle = remember(card.heading) { card.heading.uppercase() }
+    val glassBevel = remember {
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0.00f to Color.White.copy(alpha = 0.46f),
+                0.32f to Color.White.copy(alpha = 0.14f),
+                0.60f to Color.White.copy(alpha = 0.05f),
+                1.00f to Color.White.copy(alpha = 0.24f),
+            ),
+        )
+    }
+    val playBorder = remember {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.48f),
+                Color.White.copy(alpha = 0.18f),
+                Color.White.copy(alpha = 0.32f),
+            ),
+        )
+    }
+    val progressiveScrim = remember {
+        Brush.verticalGradient(
+            colorStops = arrayOf(
+                0.00f to Color.Transparent,
+                0.42f to Color.Transparent,
+                0.70f to Color.Black.copy(alpha = 0.30f),
+                1.00f to Color.Black.copy(alpha = 0.68f),
+            ),
+        )
+    }
 
-    Column(
+    Box(
         modifier
-            .height(u * 308f)
+            .height(u * 340f)
             .heroRipple(heroKey ?: "mix:${card.id}")
             .pressScale()
-            .wispGlass(shape, tint = accent, tintAlpha = 0.14f)
+            .then(if (heroKey != null) Modifier.heroAnchor(heroKey, coverAnchor) else Modifier)
             .clip(shape)
             .clickable {
                 if (heroKey == null) onOpen()
                 else if (hero.begin(
                         key = heroKey,
-                        uri = null,
-                        cacheKey = null,
+                        uri = leadTrack?.artworkUri,
+                        cacheKey = leadTrack?.albumId?.toString(),
                         cover = coverAnchor,
-                        radiusPx = with(density) { (u * 38f).toPx() },
+                        radiusPx = with(density) { (u * 42f).toPx() },
                         title = titleAnchor to HeroText(card.heading, Rect.Zero, titleStyle, Color.White, maxLines = 1),
-                        sub = subAnchor to HeroText(artistsLine, Rect.Zero, subStyle, accent, maxLines = 1),
-                        drawCover = false,
+                        sub = subAnchor to HeroText(artistsLine, Rect.Zero, subStyle, Color.White.copy(alpha = 0.80f), maxLines = 1),
+                        drawCover = leadTrack?.artworkUri != null,
+                        sizeDp = u * 340f,
                         visibleFromY = with(density) { (u * 236f).toPx() },
                     )
                 ) onOpen()
-            }
-            .padding(u * 12f),
-        verticalArrangement = Arrangement.spacedBy(u * 12f),
+            },
     ) {
-        // Bento 1+2 album grid (left hero cover + 2 stacked right covers)
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .then(if (heroKey != null) Modifier.heroAnchor(heroKey, coverAnchor) else Modifier),
-        ) {
-            if (covers.isNotEmpty()) {
-                val c0 = covers[0]
-                val c1 = covers.getOrElse(1) { c0 }
-                val c2 = covers.getOrElse(2) { c1 }
-                Row(
-                    Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(u * 10f),
-                ) {
-                    Box(
-                        Modifier
-                            .weight(1.35f)
-                            .fillMaxHeight()
-                            .clip(bigCoverShape)
-                            .border(u * 1f, Color.White.copy(alpha = 0.24f), bigCoverShape),
-                    ) {
-                        AlbumArt(
-                            uri = c0.artworkUri,
-                            contentDescription = c0.album,
-                            shape = bigCoverShape,
-                            modifier = Modifier.fillMaxSize(),
-                            targetSizeDp = u * 220f,
-                            cacheKey = c0.albumId.toString(),
-                            keepLoading = true,
-                        )
-                    }
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(u * 10f),
-                    ) {
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .clip(smallCoverShape)
-                                .border(u * 1f, Color.White.copy(alpha = 0.22f), smallCoverShape),
-                        ) {
-                            AlbumArt(
-                                uri = c1.artworkUri,
-                                contentDescription = c1.album,
-                                shape = smallCoverShape,
-                                modifier = Modifier.fillMaxSize(),
-                                targetSizeDp = u * 140f,
-                                cacheKey = c1.albumId.toString(),
-                                keepLoading = true,
-                            )
-                        }
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .clip(smallCoverShape)
-                                .border(u * 1f, Color.White.copy(alpha = 0.22f), smallCoverShape),
-                        ) {
-                            AlbumArt(
-                                uri = c2.artworkUri,
-                                contentDescription = c2.album,
-                                shape = smallCoverShape,
-                                modifier = Modifier.fillMaxSize(),
-                                targetSizeDp = u * 140f,
-                                cacheKey = c2.albumId.toString(),
-                                keepLoading = true,
-                            )
-                        }
-                    }
-                }
-            } else {
-                val artwork = com.ikko.aura.ui.components.mixArtworkOf(card.id)
-                if (artwork != null) {
-                    com.ikko.aura.ui.components.MixArtworkView(
-                        artwork = artwork,
-                        modifier = Modifier.fillMaxSize().clip(bigCoverShape),
-                        playing = false,
-                    )
-                }
+        // 1. Full-bleed hero album artwork (fallback to grainy mesh if tracks haven't loaded yet)
+        if (leadTrack != null) {
+            AlbumArt(
+                uri = leadTrack.artworkUri,
+                contentDescription = card.heading,
+                shape = shape,
+                modifier = Modifier.fillMaxSize(),
+                targetSizeDp = u * 490f,
+                cacheKey = leadTrack.albumId.toString(),
+                keepLoading = true,
+            )
+        } else {
+            val artwork = com.ikko.aura.ui.components.mixArtworkOf(card.id)
+            if (artwork != null) {
+                com.ikko.aura.ui.components.MixArtworkView(
+                    artwork = artwork,
+                    modifier = Modifier.fillMaxSize(),
+                    playing = false,
+                )
             }
         }
 
-        // Bottom editorial bar: bold Wrapped title + real mix artists + crisp accent Play pill
+        // 2. Progressive frosted blur of the cover itself over the lower half (zero per-frame blur cost)
+        blurredOverlay.value?.let { blurBmp ->
+            androidx.compose.foundation.Image(
+                bitmap = blurBmp,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        // 3. Soft luminance scrim matching NowPlayingScreen legibility
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(progressiveScrim),
+        )
+
+        // 4. Bottom-left Aura typography + bottom-right Liquid Glass Play button
         Row(
             modifier = Modifier
+                .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(start = u * 6f, end = u * 2f, bottom = u * 2f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(u * 12f),
+                .padding(start = u * 26f, end = u * 22f, bottom = u * 24f),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(u * 16f),
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(u * 2f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(u * 4f)) {
                 Text(
-                    displayTitle,
+                    card.heading,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1043,7 +1108,7 @@ private fun MixBanner(
                 )
                 Text(
                     artistsLine,
-                    color = accent,
+                    color = Color.White.copy(alpha = 0.80f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = subStyle,
@@ -1059,29 +1124,30 @@ private fun MixBanner(
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides exactTouch) {
                 Box(
                     Modifier
-                        .size(u * 64f)
+                        .size(u * 76f)
                         .clip(CircleShape)
-                        .background(accent)
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .border(u * 1.5f, playBorder, CircleShape)
                         .clickable(onClick = onPlay),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(CupertinoIcons.Play, "Lire ${card.heading}", tint = Color(0xFF1C1C1C), modifier = Modifier.size(u * 26f))
+                    Icon(
+                        CupertinoIcons.Play,
+                        "Lire ${card.heading}",
+                        tint = Color.White,
+                        modifier = Modifier.size(u * 30f),
+                    )
                 }
             }
         }
-    }
-}
 
-/** Wrapped '26 accent palette per mix category. */
-private fun mixWrappedAccent(id: String): Color = when (id) {
-    "fav" -> Color(0xFF968EF1)    // Lilac
-    "disc" -> Color(0xFFC9F56C)   // Lime
-    "energy" -> Color(0xFFEB7D81) // Coral
-    "chill" -> Color(0xFF4FC9C3)  // Tier-2 Teal/Mint
-    "night" -> Color(0xFF89B6ED)  // Sky
-    "daily" -> Color(0xFFE9C572)  // Gold
-    "new" -> Color(0xFFEB7D81)    // Coral
-    else -> Color(0xFF968EF1)
+        // 5. Crisp Liquid Glass specular outer rim
+        Box(
+            Modifier
+                .fillMaxSize()
+                .border(u * 2f, glassBevel, shape),
+        )
+    }
 }
 
 private fun mixLine(card: ForYouCard): String = when (card.id) {
