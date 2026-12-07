@@ -1098,7 +1098,7 @@ fun NowPlayingScreen(
                     lyricsState = lyricsState,
                     track = uiState.currentTrack,
                     livePosition = viewModel::livePositionMs,
-                    isPlaying = uiState.isPlaying,
+                    isPlaying = if (lyrics.open || lyrics.progress > 0f) uiState.isPlaying else false,
                     onSeek = viewModel::seekTo,
                     modifier = Modifier.padding(horizontal = SCREEN_PADDING - QUEUE_ROW_INSET),
                     // As far down as the screen goes: the words run behind the bar and the buttons, on a dark that deepens towards them.
@@ -1347,7 +1347,11 @@ private suspend fun ensureBlurred(picture: GroundPicture) {
  * made opening and closing the player stutter. As one bitmap it is a single textured quad.
  */
 @androidx.compose.runtime.Stable
-private class GroundPicture(val baked: androidx.compose.ui.graphics.ImageBitmap) {
+private class GroundPicture(
+    val baked: androidx.compose.ui.graphics.ImageBitmap,
+    val fullWidth: Int,
+    val fullHeight: Int,
+) {
     /** Which picture this is, for [GroundBackdrop.version]: every picture made has a number of its own. */
     val serial: Int = groundSerials.incrementAndGet() and Int.MAX_VALUE
     /**
@@ -1384,14 +1388,21 @@ private class GroundBackdrop(
         val shown = picture.value ?: return
         val image = shown.baked
         val at = coordinates?.takeIf { it.isAttached }?.positionInWindow() ?: return
-        drawImage(image, topLeft = androidx.compose.ui.geometry.Offset(-at.x, -at.y))
+        val fullDst = androidx.compose.ui.unit.IntSize(shown.fullWidth, shown.fullHeight)
+        val dstOff = androidx.compose.ui.unit.IntOffset(-at.x.toInt(), -at.y.toInt())
+        drawImage(
+            image,
+            dstOffset = dstOff,
+            dstSize = fullDst,
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+        )
         val amount = blur()
         val blurred = shown.blurred
         if (amount > 0f && blurred != null) {
             drawImage(
                 blurred,
-                dstOffset = androidx.compose.ui.unit.IntOffset(-at.x.toInt(), -at.y.toInt()),
-                dstSize = androidx.compose.ui.unit.IntSize(image.width, image.height),
+                dstOffset = dstOff,
+                dstSize = fullDst,
                 alpha = amount.coerceAtMost(1f),
                 filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
             )
@@ -1426,12 +1437,14 @@ private suspend fun loadGround(context: android.content.Context, track: Track, w
             // Only load the 192 px fallback art when no cover exists at all (avoids a redundant second decode/lookup).
             val art = if (cover == null) AlbumArtCache.load(context, track.artworkUri, AURORA_ART_PX, key) else null
             val (baked, preBlurred) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                bakeGroundWithBlurred(art, cover, width, height)
+                val bw = (width * GROUND_BAKE_SCALE).toInt().coerceAtLeast(1)
+                val bh = (height * GROUND_BAKE_SCALE).toInt().coerceAtLeast(1)
+                bakeGroundWithBlurred(art, cover, bw, bh)
             }
             // Handed to the GPU now, off the main thread, rather than at the first frame that draws it — inside the opening.
             baked.prepareToDraw()
             preBlurred?.prepareToDraw()
-            GroundPicture(baked.asImageBitmap()).also { pic ->
+            GroundPicture(baked.asImageBitmap(), width, height).also { pic ->
                 if (preBlurred != null) {
                     pic.blurred = preBlurred.asImageBitmap()
                 } else {
@@ -1806,12 +1819,14 @@ private val groundCache = object {
 }
 
 /** Long enough that the work is not done in the middle of a track change. */
-private const val GROUND_PREFETCH_DELAY_MS = 300L
+private const val GROUND_PREFETCH_DELAY_MS = 60L
 
-/** How long the player has been open before the pictures ahead are made: longer than its opening animation. */
-// On the soft spring the card settles about a second after a tap: at 900 ms the pictures were made while it was still landing.
-private const val GROUND_OPEN_SETTLE_MS = 1300L
-private const val GROUND_WARM_GAP_MS = 25L
+/** How long the player has been open before the pictures ahead are made: clears the opening spring, then warms fast. */
+private const val GROUND_OPEN_SETTLE_MS = 400L
+private const val GROUND_WARM_GAP_MS = 16L
+
+/** 0.75x screen resolution cuts bitmap memory, CPU blur, and GPU texture upload by 44% while staying razor-sharp. */
+private const val GROUND_BAKE_SCALE = 0.75f
 
 /** How long after the player closes the pictures made ahead are given up, and how many are kept then. */
 private const val GROUND_TRIM_DELAY_MS = 3_000L
@@ -2168,9 +2183,9 @@ private fun RowScope.TransportTile(
         val sinkState = androidx.compose.animation.core.animateFloatAsState(
             targetValue = if (pressed) 0.88f else 1f,
             animationSpec = if (pressed) {
-                spring(dampingRatio = 1f, stiffness = 1200f)
+                spring(dampingRatio = 1f, stiffness = 1400f)
             } else {
-                spring(dampingRatio = 0.55f, stiffness = 520f)
+                spring(dampingRatio = 0.62f, stiffness = 780f)
             },
             label = "transport-sink",
         )
@@ -2201,7 +2216,7 @@ private fun RowScope.TransportTile(
                 // Read only in the two layers below: the morph and the sink move the glyphs, they do not recompose them.
                 val morphState = androidx.compose.animation.core.animateFloatAsState(
                     targetValue = if (playing) 1f else 0f,
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 540f),
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 850f),
                     label = "play-pause-morph",
                 )
                 Icon(

@@ -495,11 +495,22 @@ class PlayerViewModel @Inject constructor(
     /** The song a queue just asked for, until the player names it: what it names before is the old song (see [PendingQueueGuard]). */
     private val queueGuard = PendingQueueGuard()
     private val skipGuard = SkipRegressionGuard()
+    /** Short optimistic window after a user Play/Pause tap so the morph starts on frame 0 without bouncing on stale IPC. */
+    private var optimisticPlayingUntilMs = 0L
+    private var optimisticPlayingValue = false
     private fun nowMs() = android.os.SystemClock.elapsedRealtime()
 
     /** What the screens show of "playing": not interrupted by the moment the player loads the next song (see [shownAsPlaying]). */
     private fun syncShownPlaying(player: Player, isPlaying: Boolean) {
         val shown = shownAsPlaying(isPlaying, player.playWhenReady, player.playbackState) || queueGuard.isExpecting(nowMs())
+        val now = nowMs()
+        if (now < optimisticPlayingUntilMs) {
+            if (shown == optimisticPlayingValue) {
+                optimisticPlayingUntilMs = 0L
+            } else {
+                return
+            }
+        }
         _uiState.update { if (it.isPlaying == shown) it else it.copy(isPlaying = shown) }
     }
 
@@ -922,19 +933,66 @@ class PlayerViewModel @Inject constructor(
         playQueue(tracks, start, shuffle = true, context = context)
     }
 
+    private fun applyOptimisticTrackSwitch(targetIndex: Int): Track? {
+        val state = _uiState.value
+        val track = state.queue.getOrNull(targetIndex) ?: return null
+        queueGuard.expect(track.id, nowMs())
+        _uiState.update {
+            it.copy(
+                currentTrack = track,
+                queueIndex = targetIndex.coerceIn(0, (it.queue.size - 1).coerceAtLeast(0)),
+            ).withTrackPalette(track)
+        }
+        _positionMs.value = 0L
+        _durationMs.value = track.durationMs.coerceAtLeast(0L)
+        refillIfNeeded()
+        extractPalette(track, recordPlayed = true)
+        return track
+    }
+
     fun togglePlayPause() {
         queueGuard.clear()
+        val targetPlaying = !_uiState.value.isPlaying
+        optimisticPlayingValue = targetPlaying
+        optimisticPlayingUntilMs = nowMs() + 450L
+        _uiState.update { it.copy(isPlaying = targetPlaying) }
         playerController.togglePlayPause()
     }
     fun skipNext() {
+        val state = _uiState.value
+        val nextIndex = when {
+            state.queueIndex + 1 < state.queue.size -> state.queueIndex + 1
+            state.repeatMode == RepeatMode.ALL && state.queue.isNotEmpty() -> 0
+            else -> -1
+        }
         skipGuard.pressedNext(nowMs())
-        playerController.skipNext()
+        if (nextIndex >= 0 && applyOptimisticTrackSwitch(nextIndex) != null && playerController.hasQueueSize(state.queue.size)) {
+            playerController.seekToQueueIndex(nextIndex)
+        } else {
+            playerController.skipNext()
+        }
     }
 
     fun skipPrevious() {
         // A press that only starts the song again (past the first seconds) goes nowhere: nothing to guard.
-        if (playerController.previousRestartsSong()) skipGuard.pressedOther() else skipGuard.pressedPrevious(nowMs())
-        playerController.skipPrevious()
+        if (playerController.previousRestartsSong()) {
+            skipGuard.pressedOther()
+            _positionMs.value = 0L
+            playerController.skipPrevious()
+            return
+        }
+        val state = _uiState.value
+        val prevIndex = when {
+            state.queueIndex > 0 -> state.queueIndex - 1
+            state.repeatMode == RepeatMode.ALL && state.queue.isNotEmpty() -> state.queue.lastIndex
+            else -> -1
+        }
+        skipGuard.pressedPrevious(nowMs())
+        if (prevIndex >= 0 && applyOptimisticTrackSwitch(prevIndex) != null && playerController.hasQueueSize(state.queue.size)) {
+            playerController.seekToQueueIndex(prevIndex)
+        } else {
+            playerController.skipPrevious()
+        }
     }
     fun seekTo(positionMs: Long) {
         // Against the player's own length for the track now loaded, not the one last copied into the UI state.
@@ -1034,6 +1092,9 @@ class PlayerViewModel @Inject constructor(
 
     fun jumpToQueueIndex(index: Int) {
         skipGuard.pressedOther()
+        if (index in _uiState.value.queue.indices) {
+            applyOptimisticTrackSwitch(index)
+        }
         playerController.seekToQueueIndex(index)
     }
 
