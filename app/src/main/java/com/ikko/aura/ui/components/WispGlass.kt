@@ -258,6 +258,7 @@ fun Modifier.wispGlass(
      * default) parts nothing and reads the backdrop once; above it, the bending rim reads it once a colour.
      */
     dispersion: Float = 0f,
+    resolutionScale: Float = WISP_GLASS_SCALE,
 ): Modifier {
     if (LocalAuraBatterySaver.current || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return this.glassSurface(shape)
     val density = LocalDensity.current
@@ -301,7 +302,7 @@ fun Modifier.wispGlass(
     // Instead of chaining a separate RenderEffect blur (2 extra FBO passes H+V per glass surface per frame),
     // the ~1 dp frosted softening runs inline as a 4-tap bilinear Kawase sample inside WispGlassShader (0 extra FBOs).
     // Crisp rims (pillEdge) and all foreground text/icons still render at 100% native resolution on top.
-    val scale = WISP_GLASS_SCALE
+    val scale = resolutionScale.coerceIn(0.25f, 1f)
     val sd = d * scale
     return this
         .then(if (jelly != null) Modifier.graphicsLayer { deform(jelly, density) } else Modifier)
