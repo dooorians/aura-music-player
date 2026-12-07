@@ -81,6 +81,8 @@ class GlassSettle {
     var allowContentRefresh: Boolean = false
     /** Non-snapshot escape hatch used during invisible pre-close warm draws to refresh a frozen pill at rest. */
     @JvmField var bypassFreeze: Boolean = false
+    /** Snapshot tick read in [DrawBackdropNode] draw pass so pre-close warm draws invalidate clean child RenderNodes. */
+    var warmTick: Int by androidx.compose.runtime.mutableIntStateOf(0)
 
     /**
      * The travelling screen's own content — inside its movement — and where that content's origin sits in
@@ -170,6 +172,8 @@ fun Modifier.drawBackdrop(
     // surface whose effects draw their own antialiased edge and whose content uses no blend mode of its own (the clip then cuts one operation
     // at the edge, as the layer did): the layer was one more offscreen pass for every redraw of the glass.
     isolate: Boolean = true,
+    /** When true, temporary press-swell ancestor transforms (WispJelly) do not mark coordinates dirty or shift the lens sample. */
+    positionFrozenProvider: (() -> Boolean)? = null,
 ): Modifier {
     val shapeProvider = ShapeProvider(shape)
     return this
@@ -223,6 +227,7 @@ fun Modifier.drawBackdrop(
                 onDrawFront = onDrawFront,
                 backdropScale = backdropScale.coerceIn(0.05f, 1f),
                 isolate = isolate,
+                positionFrozenProvider = positionFrozenProvider,
             )
         )
 }
@@ -239,6 +244,7 @@ private class DrawBackdropElement(
     val onDrawFront: (DrawScope.() -> Unit)?,
     val backdropScale: Float,
     val isolate: Boolean = true,
+    val positionFrozenProvider: (() -> Boolean)? = null,
 ) : ModifierNodeElement<DrawBackdropNode>() {
 
     override fun create(): DrawBackdropNode {
@@ -254,6 +260,7 @@ private class DrawBackdropElement(
             onDrawFront = onDrawFront,
             backdropScale = backdropScale,
             isolate = isolate,
+            positionFrozenProvider = positionFrozenProvider,
         )
     }
 
@@ -272,6 +279,7 @@ private class DrawBackdropElement(
         node.onDrawFront = onDrawFront
         node.backdropScale = backdropScale
         node.isolate = isolate
+        node.positionFrozenProvider = positionFrozenProvider
         node.invalidateDrawCache()
     }
 
@@ -303,6 +311,7 @@ private class DrawBackdropElement(
         if (onDrawFront != other.onDrawFront) return false
         if (backdropScale != other.backdropScale) return false
         if (isolate != other.isolate) return false
+        if (positionFrozenProvider != other.positionFrozenProvider) return false
 
         return true
     }
@@ -319,6 +328,7 @@ private class DrawBackdropElement(
         result = 31 * result + (onDrawFront?.hashCode() ?: 0)
         result = 31 * result + backdropScale.hashCode()
         result = 31 * result + isolate.hashCode()
+        result = 31 * result + (positionFrozenProvider?.hashCode() ?: 0)
         return result
     }
 }
@@ -335,6 +345,7 @@ private class DrawBackdropNode(
     var onDrawFront: (DrawScope.() -> Unit)?,
     var backdropScale: Float,
     var isolate: Boolean = true,
+    var positionFrozenProvider: (() -> Boolean)? = null,
 ) : LayoutModifierNode, DrawModifierNode, GlobalPositionAwareModifierNode, ObserverModifierNode, CompositionLocalConsumerModifierNode, Modifier.Node() {
 
     private val effectScope =
@@ -412,6 +423,8 @@ private class DrawBackdropNode(
             val padding = padding
             val scale = backdropScale
             val settle = currentValueOf(LocalGlassSettle)
+            @Suppress("UNUSED_VARIABLE")
+            val warmTick = settle?.warmTick ?: 0
             val version = backdrop.version
             // If a versioned backdrop (e.g. GroundBackdrop after a track change while the player was closed)
             // changed since the last record, allow one single record even while frozen so glass buttons
@@ -428,7 +441,8 @@ private class DrawBackdropNode(
             if (!frozen) {
                 // Detect ancestor graphicsLayer translations (e.g. PagedContainer sliding Home from -width to 0)
                 // which move the node in window coordinates without firing onGloballyPositioned.
-                val livePosition = if (backdrop.isCoordinatesDependent) {
+                val positionFrozen = hasRecordedLayer && settle?.bypassFreeze != true && positionFrozenProvider?.invoke() == true
+                val livePosition = if (backdrop.isCoordinatesDependent && !positionFrozen) {
                     layoutCoordinates?.takeIf { it.isAttached }?.positionInWindow()
                 } else {
                     null
@@ -514,7 +528,7 @@ private class DrawBackdropNode(
                 // Held still while the whole screen travels: the picture it has is the one it will rest with,
                 // so working it out again, every frame, would cost a great deal to change nothing.
                 val settle = currentValueOf(LocalGlassSettle)
-                val frozen = settle?.isFrozen == true
+                val frozen = settle?.isFrozen == true || (hasRecordedLayer && positionFrozenProvider?.invoke() == true)
                 if (!(frozen && layoutCoordinates != null)) {
                     val disableCache = settle != null && settle.isClosing
                     if (disableCache) {

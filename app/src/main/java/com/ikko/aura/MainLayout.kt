@@ -321,6 +321,13 @@ class SheetCard {
     var sinking by mutableStateOf(false)
         internal set
 
+    /** True for 1 pre-close frame at edge=0 while the opaque player card still covers the screen, refreshing all glass at rest. */
+    var closeWarmActive by mutableStateOf(false)
+        internal set
+
+    /** Suppresses UnderSheet's black dimming overlay while recording the resting un-dimmed pillBackdrop during [closeWarmActive]. */
+    @JvmField var capturingRestBackdrop: Boolean = false
+
     /**
      * How opaque the card is: fully, except on its way down, where it clears over the last of the way (from
      * SHEET_CLEAR_FROM to the mini player) as the pill takes its place. The cover's wash behind it clears with
@@ -352,6 +359,8 @@ class SheetCard {
             edge = 1f
             ready = true
             sinking = false
+            closeWarmActive = false
+            capturingRestBackdrop = false
             frozen = false
             landing = 0f
             fade = 1f
@@ -616,7 +625,7 @@ private fun UnderSheet(content: @Composable () -> Unit) {
             Modifier
                 .matchParentSize()
                 .drawBehind {
-                    val d = if (isUnderPlayerEntry) dim() else 0f
+                    val d = if (isUnderPlayerEntry && !card.capturingRestBackdrop) dim() else 0f
                     if (d > 0.001f) drawRect(Color.Black, alpha = d)
                 },
         )
@@ -871,13 +880,6 @@ fun MainLayout() {
     val currentRoute = backStackEntry?.destination?.route
     val currentEntryId = backStackEntry?.id
     sheetCard.topRoute = currentRoute
-    // Refresh meshSnapshot as soon as the player starts closing (while still covered by the player card)
-    // or when returning to Tabs from another route, so the glass never snaps abruptly after close finishes.
-    LaunchedEffect(playerClosingToPill, currentRoute, meshSnapshot) {
-        if ((playerClosingToPill || !playerOpen) && currentRoute == AuraDestination.Tabs.route) {
-            meshSnapshot.recorded()
-        }
-    }
 
     val backStack by navController.currentBackStack.collectAsStateWithLifecycle()
     LaunchedEffect(backStack, playerHostEntryId, playerOpen) {
@@ -1221,7 +1223,8 @@ fun MainLayout() {
         val meshHeld = remember { arrayOf(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { ectoPaletteState.value }) }
         // A page opened from the player is a page like any other: the player is only under it, so the background takes that page's colours and
         // moves as it does anywhere else. It was held at the colours it had before (and still), which is the grey top the pages opened from the player had.
-        val behindPlayer = playerOpen && !playerLeavingSideways
+        val behindPlayer = playerOpen && !playerClosingToPill && !playerLeavingSideways
+        val effectiveMeshFadeMs = if (playerClosingToPill) 0 else meshFadeMs
         // Read where the mesh is drawn (see TrackMesh): held while the player is over the pages, the current palette otherwise.
         val meshPalette: () -> com.ikko.aura.ui.components.EctoPalette = {
             if (!behindPlayer) meshHeld[0] = ectoPaletteState.value
@@ -1234,7 +1237,7 @@ fun MainLayout() {
             TrackMesh(
                 meshPalette,
                 drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes,
-                fadeMs = meshFadeMs,
+                fadeMs = effectiveMeshFadeMs,
                 pauseDrift = { pageMotion.inTransit },
             )
         }
@@ -1334,7 +1337,7 @@ fun MainLayout() {
         if (albumAuroraVisible && miniPlayerGlass) {
             TrackMesh(
                 meshPalette,
-                fadeMs = meshFadeMs,
+                fadeMs = effectiveMeshFadeMs,
                 snapshot = meshSnapshot,
                 drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes,
                 pauseDrift = { pageMotion.inTransit },
@@ -1351,11 +1354,11 @@ fun MainLayout() {
         val pillBackdropEnabledProvider = remember(sheetCard, pillGlassSettle) {
             {
                 // Keep TrackMesh (aurora background) 100% live, skip duplicate full-screen pillBackdrop recording
-                // during hero trips and Home<->Library swipes, and capture one fresh frame while the closing
-                // player card still covers the pill so the glass never snaps to a new backdrop after landing.
-                val preCloseRefresh = sheetCard.sinking && sheetCard.coversPill && sheetCard.edge > 0.0005f
+                // during hero trips and Home<->Library swipes, and capture one clean un-dimmed resting frame on
+                // [closeWarmActive] before the player card starts descending so glass never resets after landing.
+                val warmActive = sheetCard.closeWarmActive
                 pillBackdropAllowed.value &&
-                    (preCloseRefresh || (sheetCard.owner == null && !sheetCard.frozen)) &&
+                    (warmActive || (sheetCard.owner == null && !sheetCard.frozen)) &&
                     !pillGlassSettle.heroFrozen &&
                     !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()
             }
@@ -1366,20 +1369,22 @@ fun MainLayout() {
                 .padding(bottom = dockTotalHeight)
                 .clip(pageCutShape)
                 .drawWithContent {
+                    val warmActive = sheetCard.closeWarmActive
                     val isPlayerActive = sheetCard.owner != null &&
                         !sheetCard.leavingSideways &&
                         !sheetCard.passing &&
                         playerFullyBack &&
                         sheetCard.ready
-                    val coveredByPlayer = isPlayerActive &&
+                    val coveredByPlayer = !warmActive &&
+                        isPlayerActive &&
                         sheetCard.edge <= 0.0005f &&
                         sheetCard.cardAlpha >= 0.999f
                     if (coveredByPlayer) return@drawWithContent
                     // During the player open/close morph, the underlying page is 100% static (no-page-recede).
                     // Composite the already-recorded pillBackdrop layer as a single cached GPU texture instead of
                     // re-executing Home/Library covers, TopBlur, SearchBar glass, and Profile glass on every frame.
-                    val freezePage = isPlayerActive &&
-                        !(sheetCard.sinking && sheetCard.coversPill) &&
+                    val freezePage = !warmActive &&
+                        isPlayerActive &&
                         miniPlayerGlass &&
                         pillBackdrop.version > 0 &&
                         !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()
@@ -1394,7 +1399,19 @@ fun MainLayout() {
                         if (layer.compositingStrategy != androidx.compose.ui.graphics.layer.CompositingStrategy.Auto) {
                             layer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Auto
                         }
-                        drawContent()
+                        if (warmActive) {
+                            sheetCard.capturingRestBackdrop = true
+                            pagesGlassSettle.bypassFreeze = true
+                            try {
+                                drawContent()
+                            } finally {
+                                pagesGlassSettle.bypassFreeze = false
+                                sheetCard.capturingRestBackdrop = false
+                            }
+                            pillBackdrop.suppressNextChanged = true
+                        } else {
+                            drawContent()
+                        }
                     }
                 }
                 // What the glass pastille looks through: the page, recorded only while it is on show and nothing moves it.
@@ -1833,7 +1850,9 @@ fun MainLayout() {
             // it over the other's, and the header (the search bar, the profile picture) was replaced by the buttons.
             val headerRecede: (androidx.compose.ui.graphics.layer.GraphicsLayer) -> Modifier = { headerLayer -> Modifier
                 .graphicsLayer {
-                    alpha = headerHostAlphaState.value
+                    val warmActive = sheetCard.closeWarmActive
+                    val hAlpha = headerHostAlphaState.value
+                    alpha = if (warmActive && currentRoute == AuraDestination.Tabs.route && hAlpha < 0.01f) 0.01f else hAlpha
                     val t = if (!PAGE_RECEDES_UNDER_PLAYER || sheetCard.leavingSideways) 0f else sheetCard.openProgress
                     if (t > 0.001f) {
                         val s = 1f - 0.055f * t
@@ -1856,12 +1875,25 @@ fun MainLayout() {
                     }
                 }
                 .drawWithContent {
-                    if (headerLayer.colorFilter == null && headerLayer.compositingStrategy == androidx.compose.ui.graphics.layer.CompositingStrategy.Auto) {
-                        // Resting state (player closed): skip recording an extra full-screen 1080x1240 offscreen GraphicsLayer every frame.
-                        drawContent()
+                    val warmActive = sheetCard.closeWarmActive
+                    val drawHeader: () -> Unit = {
+                        if (headerLayer.colorFilter == null && headerLayer.compositingStrategy == androidx.compose.ui.graphics.layer.CompositingStrategy.Auto) {
+                            // Resting state (player closed): skip recording an extra full-screen 1080x1240 offscreen GraphicsLayer every frame.
+                            drawContent()
+                        } else {
+                            headerLayer.record { this@drawWithContent.drawContent() }
+                            drawLayer(headerLayer)
+                        }
+                    }
+                    if (warmActive) {
+                        pagesGlassSettle.bypassFreeze = true
+                        try {
+                            drawHeader()
+                        } finally {
+                            pagesGlassSettle.bypassFreeze = false
+                        }
                     } else {
-                        headerLayer.record { this@drawWithContent.drawContent() }
-                        drawLayer(headerLayer)
+                        drawHeader()
                     }
                 } }
             val headerOwnLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
@@ -1873,7 +1905,7 @@ fun MainLayout() {
             }
             buttonsSlot.value?.let { buttonsContent ->
                 Box(Modifier.fillMaxSize().then(headerRecede(buttonsOwnLayer))) {
-                    CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop) { buttonsContent() }
+                    CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop, com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides pagesGlassSettle) { buttonsContent() }
                 }
             }
 
@@ -2180,19 +2212,15 @@ fun MainLayout() {
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .graphicsLayer {
+                                val warmActive = sheetCard.closeWarmActive
+                                val a = arrival.value
                                 val pAlpha = pillBaseAlpha()
-                                val preCloseWarm = pAlpha <= 0f &&
-                                    sheetCard.sinking &&
-                                    sheetCard.coversPill &&
-                                    sheetCard.edge > 0.0005f &&
-                                    sheetCard.landing == 0f &&
-                                    arrival.value > 0f
+                                val preCloseWarm = warmActive && pAlpha <= 0.001f && a > 0f
                                 if (pAlpha <= 0f && !preCloseWarm) {
                                     alpha = 0f
                                     return@graphicsLayer
                                 }
-                                val a = arrival.value
-                                val landing = if (sheetCard.owner != null) sheetCard.landing else 0f
+                                val landing = if (!preCloseWarm && sheetCard.owner != null) sheetCard.landing else 0f
                                 val landingDrop = if (landing != 0f) {
                                     val pillBottom = sheetCard.pillFrame?.bottom ?: sheetCard.screenHeightPx
                                     landing * com.ikko.aura.ui.components.PlayerMorph.safeLandingDropPx(pillBottom, sheetCard.screenHeightPx)
@@ -2203,18 +2231,15 @@ fun MainLayout() {
                                     scaleX = com.ikko.aura.ui.components.PlayerMorph.landingScaleX(landing)
                                     scaleY = com.ikko.aura.ui.components.PlayerMorph.landingScaleY(landing)
                                 }
-                                alpha = if (preCloseWarm) 0.001f else pAlpha * (1.6f * a).coerceIn(0f, 1f) * searchClear(effectiveSearchPull(), !searchActiveOnTop)
+                                // Must be >= 0.01f (matching WARMING_ALPHA) so Android HWUI does not cull the RenderNode draw pass during preCloseWarm.
+                                alpha = if (preCloseWarm) 0.01f else pAlpha * (1.6f * a).coerceIn(0f, 1f) * searchClear(effectiveSearchPull(), !searchActiveOnTop)
                             }
                             .drawWithContent {
+                                val warmActive = sheetCard.closeWarmActive
+                                val a = arrival.value
                                 val pAlpha = pillBaseAlpha()
-                                val preCloseWarm = pAlpha <= 0f &&
-                                    sheetCard.sinking &&
-                                    sheetCard.coversPill &&
-                                    sheetCard.edge > 0.0005f &&
-                                    sheetCard.landing == 0f &&
-                                    arrival.value > 0f
-                                if (preCloseWarm) {
-                                    // Record the pill's resting glass sample while still hidden at alpha=0.001 behind the closing card,
+                                if (warmActive && pAlpha <= 0.001f && a > 0f) {
+                                    // Record the pill's resting glass sample while hidden at 1/255 alpha before descent starts,
                                     // so the pill blooms in with its final resting refraction and never snaps when sheetCard releases.
                                     pillGlassSettle.bypassFreeze = true
                                     try {
@@ -2222,7 +2247,7 @@ fun MainLayout() {
                                     } finally {
                                         pillGlassSettle.bypassFreeze = false
                                     }
-                                } else if (pAlpha > 0f && arrival.value > 0f) {
+                                } else if (pAlpha > 0f && a > 0f) {
                                     drawContent()
                                 }
                             },

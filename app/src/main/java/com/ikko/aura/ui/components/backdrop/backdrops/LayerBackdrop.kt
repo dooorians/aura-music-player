@@ -50,11 +50,19 @@ class LayerBackdrop internal constructor(
     override val isCoordinatesDependent: Boolean = true
 
     private var recordings = 0
+    /** When true, skips bumping [recordings] on the single handoff frame returning from a pre-warmed frozen layer. */
+    @JvmField internal var suppressNextChanged: Boolean = false
 
     /** Another number each time the layer was recorded again or the place it is at changed: what a surface sees through it is not the same. */
     override val version: Int get() = recordings
 
-    internal fun changed() { recordings++ }
+    internal fun changed() {
+        if (suppressNextChanged) {
+            suppressNextChanged = false
+            return
+        }
+        recordings++
+    }
 
     internal var layerCoordinates: LayoutCoordinates? by mutableStateOf(null)
     internal var invalidateTick: Int by mutableIntStateOf(0)

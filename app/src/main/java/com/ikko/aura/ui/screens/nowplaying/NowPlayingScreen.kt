@@ -537,6 +537,20 @@ fun NowPlayingScreen(
                 }
                 settle.frozen = true
                 sheetCard.frozen = true
+                sheetCard.pillJelly?.snapToRest()
+                if (sheetCard.fade >= 0.999f) {
+                    sheetCard.closeWarmActive = true
+                    sheetCard.pageSettle?.let { it.warmTick++ }
+                    sheetCard.pagesSettle?.let { it.warmTick++ }
+                    try {
+                        // First withFrameNanos enters Frame N's animation phase; Frame N's draw pass then records
+                        // the resting glass; second withFrameNanos resumes at the start of Frame N+1 right after draw.
+                        withFrameNanos { }
+                        withFrameNanos { }
+                    } finally {
+                        sheetCard.closeWarmActive = false
+                    }
+                }
                 frozenPositionState.longValue = lastLivePositionRef[0]
                 val handedVelocity = sheetCard.releaseVelocity
                 sheetCard.releaseVelocity = 0f

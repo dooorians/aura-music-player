@@ -93,6 +93,20 @@ class WispJelly internal constructor(private val scope: CoroutineScope) {
     private var startY = 0f
     private var pressedAt = 0L
 
+    /** True while the press swell or drag lean is deforming the control's graphicsLayer. */
+    val isDeformed: Boolean
+        get() = press.value > 0.001f || abs(dragX.value) > 0.05f || abs(dragY.value) > 0.05f
+
+    /** Immediately snaps all press/drag/glow springs back to rest (used once the full-screen player covers the pill). */
+    fun snapToRest() {
+        scope.launch {
+            press.snapTo(0f)
+            glow.snapTo(0f)
+            dragX.snapTo(0f)
+            dragY.snapTo(0f)
+        }
+    }
+
     fun down(at: Offset) {
         startX = at.x
         startY = at.y
@@ -310,6 +324,7 @@ fun Modifier.wispGlass(
             backdrop = backdrop,
             shape = { shape },
             backdropScale = scale,
+            positionFrozenProvider = if (jelly != null) ({ jelly.isDeformed }) else null,
             effects = {
                 val w = size.width
                 val h = size.height

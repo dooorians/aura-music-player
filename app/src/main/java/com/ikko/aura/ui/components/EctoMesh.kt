@@ -157,6 +157,7 @@ fun EctoMesh(
     pauseDrift: () -> Boolean = { false },
 ) {
     val fade = tween<Color>(fadeMs)
+    val fadeMsNow by androidx.compose.runtime.rememberUpdatedState(fadeMs)
     // Held as State<Color> and read only in drawBehind / takePicture / snapshotFlow so the 450ms open and 150ms close
     // colour fades never recompose EctoMesh on every animation frame.
     val groundState = animateColorAsState(palette.ground, fade, label = "mesh-ground")
@@ -174,10 +175,9 @@ fun EctoMesh(
     // Takes the glass's picture of the background (see MeshSnapshot). [coloursMove]: the colours are changing, and the picture then keeps the place the
     // drift was at, so that only its colours go: taken at the drift's live place at every step of a change, the glass of the bar and of the mini
     // player had the background start moving again behind them, and stop again when the colours had settled.
-    val takePicture = { coloursMove: Boolean ->
+    val takePictureWith = { colours: List<Color>, coloursMove: Boolean ->
         val px = screen.value
         if (snapshot != null && pictureShader != null && px.width > 0 && px.height > 0) {
-            val colours = listOf(groundState.value, m0State.value, m1State.value, m2State.value, m3State.value, m4State.value)
             val t = if (coloursMove && snapshot.lastMs != 0L) snapshot.phase else MeshClock.seconds.floatValue
             snapshot.phase = t
             snapshot.graphicsLayer.record(
@@ -190,6 +190,20 @@ fun EctoMesh(
             snapshot.shownColours = colours
             snapshot.lastMs = android.os.SystemClock.uptimeMillis()
             snapshot.recorded()
+        }
+    }
+    val takePicture = { coloursMove: Boolean ->
+        takePictureWith(
+            listOf(groundState.value, m0State.value, m1State.value, m2State.value, m3State.value, m4State.value),
+            coloursMove,
+        )
+    }
+    if (fadeMs == 0 && snapshot != null && pictureShader != null) {
+        androidx.compose.runtime.SideEffect {
+            val targetColours = listOf(palette.ground, palette.mesh[0], palette.mesh[1], palette.mesh[2], palette.mesh[3], palette.mesh[4])
+            if (targetColours != snapshot.shownColours) {
+                takePictureWith(targetColours, snapshot.shownColours != null)
+            }
         }
     }
     val takePictureNow by androidx.compose.runtime.rememberUpdatedState(takePicture)
@@ -237,8 +251,8 @@ fun EctoMesh(
                 // when it fell inside that interval, and nothing took it again once the colours had stopped: the glass kept looking through a colour
                 // half way from the page that had just been left (a brown album page, and a bar and a mini player brown over a grey Home).
                 val wait = snapshot.lastMs + MeshSnapshot.COLOURS_MS - android.os.SystemClock.uptimeMillis()
-                if (snapshot.lastMs != 0L && wait > 0L) kotlinx.coroutines.delay(wait)
-                takePictureNow(snapshot.shownColours != null)
+                if (fadeMsNow > 0 && snapshot.lastMs != 0L && wait > 0L) kotlinx.coroutines.delay(wait)
+                takePictureNow(fadeMsNow > 0 && snapshot.shownColours != null)
             }
         }
     }
@@ -270,12 +284,13 @@ fun EctoMesh(
                 scaleY = MESH_DOWN.toFloat()
             }
             .drawBehind {
-                val g = groundState.value
-                val c0 = m0State.value
-                val c1 = m1State.value
-                val c2 = m2State.value
-                val c3 = m3State.value
-                val c4 = m4State.value
+                val snapNow = fadeMsNow == 0
+                val g = if (snapNow) palette.ground else groundState.value
+                val c0 = if (snapNow) palette.mesh[0] else m0State.value
+                val c1 = if (snapNow) palette.mesh[1] else m1State.value
+                val c2 = if (snapNow) palette.mesh[2] else m2State.value
+                val c3 = if (snapNow) palette.mesh[3] else m3State.value
+                val c4 = if (snapNow) palette.mesh[4] else m4State.value
                 if (shader != null && android.os.Build.VERSION.SDK_INT >= 33) {
                     // Redrawn on every frame of the drift: the colours go in one by one (unboxed), so a frame allocates nothing.
                     shader.update(size.width, size.height, MeshClock.seconds.floatValue, g, c0, c1, c2, c3, c4)
