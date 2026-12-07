@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -305,6 +306,7 @@ private fun TextTraveller(
         from.width
     }
     val invScale = (1f / endScale.coerceAtLeast(0.1f))
+    val playerSlotW = card.playerAnchors[key]?.width?.takeIf { it > 0f } ?: (pillSlotW * endScale)
     // 1. Pill-styled text: leaves pill at 0.0px match, fades out smoothly mid-flight.
     Box(
         Modifier
@@ -337,14 +339,16 @@ private fun TextTraveller(
                 scaleX = s
                 scaleY = s
                 alpha = a
-            },
+            }
+            .clipToBounds(),
     ) {
-        Text(text, style = pillStyle, color = color, maxLines = 1, overflow = TextOverflow.Clip)
+        Text(text, style = pillStyle, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
     }
     // 2. HeroPanel-styled text: fades in mid-flight and lands at scale=1.0 on to.left/to.top (0.0px handover).
     Box(
         Modifier
             .wrapContentSize(Alignment.TopStart, unbounded = true)
+            .width(with(density) { playerSlotW.toDp() })
             .height(playerHeight)
             .graphicsLayer {
                 val to: Rect? = card.playerAnchors[key]
@@ -372,9 +376,10 @@ private fun TextTraveller(
                 scaleX = s
                 scaleY = s
                 alpha = a
-            },
+            }
+            .clipToBounds(),
     ) {
-        Text(text, style = playerStyle, color = color, maxLines = 1, overflow = TextOverflow.Clip)
+        Text(text, style = playerStyle, color = color, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
     }
 }
 

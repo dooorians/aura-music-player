@@ -1927,6 +1927,7 @@ private fun HeroPanel(
                             maxLines = 1,
                             overflow = TextOverflow.Clip,
                             modifier = Modifier
+                                .fillMaxWidth()
                                 .then(Modifier.morphAnchor(com.ikko.aura.ui.components.MorphAnchor.TITLE, inPill = false))
                                 // The line is tall enough for Latin descenders (y, g, p, q, j) while still bounding taller fallback scripts.
                                 .height(designUnit() * 82f)
@@ -1946,6 +1947,7 @@ private fun HeroPanel(
                             maxLines = 1,
                             overflow = TextOverflow.Clip,
                             modifier = Modifier
+                                .fillMaxWidth()
                                 .then(Modifier.morphAnchor(com.ikko.aura.ui.components.MorphAnchor.ARTIST, inPill = false))
                                 .height(designUnit() * 60f)
                                 .glassMenuAnchor(artistMenu)
