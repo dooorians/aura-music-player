@@ -1351,15 +1351,18 @@ fun MainLayout() {
             pillGlassSettle = pillGlassSettle,
             playerSidewaysAnimating = !playerFullyBack,
         )
-        val pillBackdropEnabledProvider = remember(sheetCard, pillGlassSettle) {
+        val pillBackdropEnabledProvider = remember(sheetCard, pillGlassSettle, hero) {
             {
                 // Keep TrackMesh (aurora background) 100% live, skip duplicate full-screen pillBackdrop recording
                 // during hero trips and Home<->Library swipes, and capture one clean un-dimmed resting frame on
                 // [closeWarmActive] before the player card starts descending so glass never resets after landing.
                 val warmActive = sheetCard.closeWarmActive
+                // Except on the way back from a page: what the glass of the bar and the mini player looks through then is the list coming back,
+                // and held, it showed the page that had just been left until the list was still, then jumped to the list (~0.8 s after Back).
+                val returning = hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
                 pillBackdropAllowed.value &&
                     (warmActive || (sheetCard.owner == null && !sheetCard.frozen)) &&
-                    !pillGlassSettle.heroFrozen &&
+                    (!pillGlassSettle.heroFrozen || returning) &&
                     !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()
             }
         }
@@ -2997,9 +3000,13 @@ private fun HeroGlassSettleSync(
         hero.openRunning ||
         playerSidewaysAnimating ||
         pageMotion.inTransit
-    LaunchedEffect(inHeroTransit) {
-        pagesGlassSettle.heroFrozen = inHeroTransit
-        pillGlassSettle.heroFrozen = inHeroTransit
+    // Not on the way back from a page: the list grows back in place (96 % to 100 %) and the bar over it with it, and glass held then kept a picture
+    // taken a little off, and took it again once the trip was over (~0.8 s after Back), where it showed as a jump.
+    val returning = hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
+    val frozen = inHeroTransit && !returning
+    LaunchedEffect(frozen) {
+        pagesGlassSettle.heroFrozen = frozen
+        pillGlassSettle.heroFrozen = frozen
     }
 }
 
