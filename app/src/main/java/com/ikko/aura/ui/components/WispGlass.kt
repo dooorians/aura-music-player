@@ -247,6 +247,9 @@ private const val LIGHT_POOL = .07f
 private const val LIGHT_RIM_LIFT = .3f
 /** Full resolution: the shader draws the glass's edge itself (its rim, in the colours behind it), and a 1 px line drawn at 0.4x and enlarged is blurred. */
 private const val WISP_GLASS_SCALE = 1f
+/** The rim's width, in dp (the menus' is 1), and the white it takes on over the colours behind it: enough to read over a dark page. */
+private const val RIM_WIDTH_DP = 1.5f
+private const val RIM_BOOST = .22f
 
 /**
  * Draws this composable as the glass of the repository's control, over [backdrop]: the field of its rounded shape, the lens that bends what is
@@ -360,6 +363,8 @@ fun Modifier.wispGlass(
                     // The menus' values: a lit arc on the light's side and a rim all round, both the colours behind the glass, made brighter.
                     setFloatUniform("highlightAlpha", 1f)
                     setFloatUniform("lightAngle", lightAngle)
+                    setFloatUniform("rimWidth", RIM_WIDTH_DP * sd)
+                    setFloatUniform("rimBoost", RIM_BOOST)
                     setFloatUniform("rimAlpha", if (dark) 1f else .55f)
                     setFloatUniform("surfaceOpacity", 1f)
                     setFloatUniform("dispersion", dispersion)
@@ -532,6 +537,8 @@ uniform float4 tint;
 uniform float keyThreshold;
 uniform float highlightAlpha;
 uniform float lightAngle;
+uniform float rimWidth;
+uniform float rimBoost;
 uniform float rimAlpha;
 uniform float surfaceOpacity;
 uniform float4 press;
@@ -648,13 +655,13 @@ half4 main(float2 coord) {
     float strip = 0.0;
     if (drawShaderEdge && depth < 9.0 * density) {
         float aa = max(abs(field.y) + abs(field.z), .0001);
-        strip = nativeHighlightStrip(depth, density, .75, aa);
-        float directional = nativeCasdfHighlightCoverage(field.x, field.yz, density, lightAngle, .75) * highlightAlpha;
+        strip = nativeHighlightStrip(depth, rimWidth, .75, aa);
+        float directional = nativeCasdfHighlightCoverage(field.x, field.yz, rimWidth, lightAngle, .75) * highlightAlpha;
         mask = clamp(max(directional, strip * rimAlpha), 0.0, 1.0);
     }
     if (mask > 0.0) {
         half3 actual = covered.rgb + (1.0 - covered.a) * original;
-        half3 light = flatMode > 0.5 ? half3(.34) : clamp(glassVibrant(actual), half3(-.75), half3(1.2));
+        half3 light = flatMode > 0.5 ? half3(.34) : clamp(glassVibrant(actual) + half(rimBoost), half3(-.75), half3(1.2));
         covered = half4(light * mask + covered.rgb * (1.0 - mask), mask + covered.a * (1.0 - mask));
         covered.rgb += (rimLift * (.45 + .55 * pool)) * strip;
     }
