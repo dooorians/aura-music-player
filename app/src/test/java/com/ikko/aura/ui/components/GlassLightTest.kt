@@ -44,4 +44,22 @@ class GlassLightTest {
         assertEquals(TiltLight.rounded(0.0101f), TiltLight.rounded(0.0099f), 0f)
         assertEquals(Math.toRadians(10.0).toFloat(), TiltLight.rounded(Math.toRadians(10.2).toFloat()), 1e-4f)
     }
+
+    @Test
+    fun topTippedBelowTheHorizonDoesNotSwingSideToSide() {
+        // Top lower than the bottom, the phone almost level across: hand noise on x must not throw the light from one end to the other.
+        val a = TiltLight.target(0.1f, -5f, 8.4f)
+        val b = TiltLight.target(-0.1f, -5f, 8.4f)
+        assertTrue("a=$a b=$b", kotlin.math.abs(a - b) < 0.05f)
+    }
+
+    @Test
+    fun aDegreeIsCrossedOnlyWhenTheLightHasReallyMoved() {
+        val deg = (Math.PI / 180.0).toFloat()
+        assertEquals(0f, TiltLight.shown(0f, 0.6f * deg), 1e-6f)
+        assertEquals(deg, TiltLight.shown(0f, 0.8f * deg), 1e-6f)
+        // Drifting about the half degree between 1 and 0 stays at 1.
+        assertEquals(deg, TiltLight.shown(deg, 0.4f * deg), 1e-6f)
+        assertEquals(deg, TiltLight.shown(deg, 1.6f * deg), 1e-6f)
+    }
 }

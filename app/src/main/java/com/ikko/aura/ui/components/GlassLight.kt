@@ -38,6 +38,7 @@ internal object TiltLight {
     private const val UPRIGHT_FROM = 0.12f
     private const val SMOOTHING_MS = 120f
     private const val STEP = (PI / 180.0).toFloat()
+    private const val HOLD = STEP * .75f
 
     /**
      * The angle the light goes to for the sky's direction [gx], [gy], [gz] in the phone's frame (the gravity sensor: x to the right of the screen,
@@ -47,7 +48,8 @@ internal object TiltLight {
         val g = kotlin.math.sqrt(gx * gx + gy * gy + gz * gz)
         if (g < 0.1f) return 0f
         val upright = ((hypot(gx, gy) / g - UPRIGHT_FROM) / (1f - UPRIGHT_FROM)).coerceIn(0f, 1f)
-        val roll = atan2(gx, gy)
+        // abs(gy): with the top below the horizon the sky is still on the side x says; atan2 of a negative y would swing between +π and -π.
+        val roll = atan2(gx, kotlin.math.abs(gy))
         return (roll * upright).coerceIn(-MAX_ANGLE, MAX_ANGLE)
     }
 
@@ -59,6 +61,13 @@ internal object TiltLight {
 
     /** To the degree: the glass is built again only when the light moves by one. */
     fun rounded(angle: Float): Float = (angle / STEP).roundToInt() * STEP
+
+    /**
+     * The degree shown for the [smoothed] light when [current] is shown: kept until the light is three quarters of a degree past it, so a hand
+     * that holds the phone about a half degree does not build the glass again at every sensor event.
+     */
+    fun shown(current: Float, smoothed: Float): Float =
+        if (kotlin.math.abs(smoothed - current) > HOLD) rounded(smoothed) else current
 }
 
 /** The light all the glass of the app shares (see [TiltLight]). Read where the glass is drawn: a change redraws it, nothing is composed again. */
@@ -92,7 +101,7 @@ fun rememberGlassLight(): GlassLight {
                 val target = TiltLight.target(event.values[0], event.values[1], event.values[2])
                 smoothed = if (lastAt == 0L) target else TiltLight.smooth(smoothed, target, now - lastAt)
                 lastAt = now
-                val shown = TiltLight.rounded(smoothed)
+                val shown = TiltLight.shown(light.angle, smoothed)
                 // At most about 30 times a second, and only when it has moved by a degree.
                 if (shown != light.angle && now - lastWritten >= WRITE_EVERY_MS) {
                     light.angle = shown

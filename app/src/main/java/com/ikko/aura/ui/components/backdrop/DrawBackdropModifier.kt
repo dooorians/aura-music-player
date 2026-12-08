@@ -36,6 +36,7 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ObserverModifierNode
@@ -582,6 +583,9 @@ private class DrawBackdropNode(
 
     override fun onObservedReadsChanged() {
         invalidateDrawCache()
+        // A new effect on the layer is not a frame by itself: over a still page (the light moved by the tilt) nothing else would ask for one.
+        // The draw re-records nothing unless the backdrop changed.
+        invalidateDraw()
     }
 
     fun invalidateDrawCache() {
