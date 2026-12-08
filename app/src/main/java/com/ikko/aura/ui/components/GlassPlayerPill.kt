@@ -240,17 +240,16 @@ fun GlassPlayerPill(
                             val playZoneStart = size.width - PLAY_ZONE.toPx()
                             detectTapGestures(
                                 onPress = { offset ->
+                                    PillBackdropFreeze.freezeFor(420L)
                                     val zone = when {
                                         offset.x >= nextZoneStart -> 2
                                         offset.x >= playZoneStart -> 1
                                         else -> 0
                                     }
                                     if (zone == 1) {
-                                        PillBackdropFreeze.freezeFor(420L)
                                         scope.launch { playHalo.snapTo(HALO_ALPHA) }
                                     }
                                     if (zone == 2) {
-                                        PillBackdropFreeze.freezeFor(420L)
                                         scope.launch { nextHalo.snapTo(HALO_ALPHA) }
                                         scope.launch {
                                             chase.snapTo(0f)

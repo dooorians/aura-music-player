@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -97,9 +98,10 @@ class WispJelly internal constructor(private val scope: CoroutineScope) {
     private var releaseJob: kotlinx.coroutines.Job? = null
     private var moveJob: kotlinx.coroutines.Job? = null
 
-    /** True while the press swell or drag lean is deforming the control's graphicsLayer. */
+    /** True while the press swell or drag lean is deforming the control's graphicsLayer (including underdamped bounce overshoot). */
     val isDeformed: Boolean
-        get() = press.value > 0.001f || abs(dragX.value) > 0.05f || abs(dragY.value) > 0.05f
+        get() = abs(press.value) > 0.0005f || abs(dragX.value) > 0.05f || abs(dragY.value) > 0.05f ||
+            press.isRunning || dragX.isRunning || dragY.isRunning
 
     /** Immediately snaps all press/drag/glow springs back to rest (used once the full-screen player covers the pill). */
     fun snapToRest() {
@@ -395,32 +397,45 @@ fun Modifier.wispGlass(
                     setFloatUniform("flatFill", flatFill.red, flatFill.green, flatFill.blue, flatFill.alpha)
                 }
             },
-            onDrawSurface = if (jelly != null) {
-                {
-                    val glow = jelly.glow.value.coerceIn(0f, 1f)
-                    if (glow > 0.001f) {
-                        val lx = jelly.lightX.value
-                        val ly = jelly.lightY.value
-                        val radiusPx = (LIGHT_RADIUS_DP * d).coerceAtLeast(1f)
-                        drawRect(Color.White.copy(alpha = (LIGHT_LIFT * glow).coerceIn(0f, 1f)))
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = (LIGHT_POOL * glow).coerceIn(0f, 1f)),
-                                    Color.Transparent,
-                                ),
-                                center = Offset(lx, ly),
-                                radius = radiusPx,
-                            ),
-                        )
-                    }
-                }
-            } else null,
+            // Press light is drawn in a separate lightweight overlay modifier below so jelly.glow
+            // animations never invalidate DrawBackdropNode.draw() on every frame.
+            onDrawSurface = null,
             highlight = null,
             shadow = null,
             // The shader draws its own antialiased edge (its coverage of the shape) and nothing else is drawn with it: the clip needs no
             // offscreen layer of its own, which was a second offscreen pass at every redraw of each button (30 a second over the background).
             isolate = false,
+        )
+        .then(
+            if (jelly != null) {
+                Modifier.drawWithCache {
+                    val radiusPx = (LIGHT_RADIUS_DP * d).coerceAtLeast(1f)
+                    val outline = shape.createOutline(size, layoutDirection, this)
+                    onDrawWithContent {
+                        drawContent()
+                        val glow = jelly.glow.value.coerceIn(0f, 1f)
+                        if (glow > 0.001f) {
+                            val lx = jelly.lightX.value
+                            val ly = jelly.lightY.value
+                            drawOutline(
+                                outline = outline,
+                                color = Color.White.copy(alpha = (LIGHT_LIFT * glow).coerceIn(0f, 1f)),
+                            )
+                            drawOutline(
+                                outline = outline,
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        Color.White.copy(alpha = (LIGHT_POOL * glow).coerceIn(0f, 1f)),
+                                        Color.Transparent,
+                                    ),
+                                    center = Offset(lx, ly),
+                                    radius = radiusPx,
+                                ),
+                            )
+                        }
+                    }
+                }
+            } else Modifier,
         )
         // No white line over the edge any more: the shader's rim is the edge, on every surface of this glass alike.
 }
