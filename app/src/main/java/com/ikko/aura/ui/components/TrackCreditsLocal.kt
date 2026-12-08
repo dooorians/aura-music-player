@@ -23,7 +23,11 @@ fun rememberCredits(track: Track?): List<String>? {
     // + derivedStateOf completely for local device tracks.
     if (track == null || !track.id.startsWith("ytm:")) return null
     val store = LocalTrackCredits.current ?: return null
-    LaunchedEffect(track.id) { store.want(track.id) }
+    LaunchedEffect(track.id) {
+        // Coalesce credit requests during rapid track spam so flicking past 20 songs doesn't queue 20 lookups.
+        kotlinx.coroutines.delay(250L)
+        store.want(track.id)
+    }
     val all by store.credits.collectAsState()
     // Read for this song only: a row recomposes when its own credits come, not when another song's do.
     val mine by remember(track.id) { derivedStateOf { all[track.id] } }

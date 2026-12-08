@@ -449,7 +449,9 @@ fun GlassPlayerPill(
                     contentDescription = shown.album,
                     shape = ART_SHAPE,
                     modifier = Modifier.size(ART_SIZE).morphAnchor(MorphAnchor.ART, inPill = true),
-                    targetSizeDp = ART_SIZE,
+                    // Match PlayerViewModel's PALETTE_SIZE_PX (192px) so pill cover & palette extraction
+                    // share the exact same SingleFlight + RAM cache entry (zero double-decodes during spam).
+                    targetSizeDp = with(density) { 192.toDp() },
                     cacheKey = shown.albumId.toString(),
                     allowDerive = true,
                 )

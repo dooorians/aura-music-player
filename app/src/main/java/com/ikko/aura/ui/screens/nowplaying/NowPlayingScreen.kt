@@ -1904,20 +1904,26 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
         // opening animation needs (a tenth of its frames late, against one in fifty with them ready).
         kotlinx.coroutines.delay(GROUND_OPEN_SETTLE_MS)
         androidx.compose.runtime.snapshotFlow { tracks }.conflate().collectLatest { (_, _, ahead) ->
-            // Warm surrounding covers right away using at most 2 concurrent workers:
-            // - stays ahead of rapid Next/Previous spam (no 500 ms touch block!)
-            // - never launches 16 simultaneous full-screen bakes on a far jump down the queue.
-            val limiter = kotlinx.coroutines.sync.Semaphore(2)
+            // Single background worker so deep pre-warming never fights UI/RenderThread or triggers
+            // 1,000-object LOS GC storms during long spam sessions inside the fullscreen player.
+            val limiter = kotlinx.coroutines.sync.Semaphore(1)
             kotlinx.coroutines.coroutineScope {
                 ahead.forEachIndexed { i, track ->
                     if (groundCache.get(track.albumId.toString()) != null) return@forEachIndexed
                     launch {
                         limiter.acquire()
                         try {
+                            if (i >= 2) {
+                                while (true) {
+                                    val touchAge = android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt
+                                    if (touchAge >= 350L) break
+                                    kotlinx.coroutines.delay((350L - touchAge).coerceAtLeast(60L))
+                                }
+                            }
                             if (groundCache.get(track.albumId.toString()) == null) {
                                 loadGround(context, track, metrics.widthPixels, metrics.heightPixels)
                             }
-                            if (i >= 4) kotlinx.coroutines.delay(GROUND_WARM_GAP_MS)
+                            if (i >= 2) kotlinx.coroutines.delay(GROUND_WARM_GAP_MS)
                         } finally {
                             limiter.release()
                         }

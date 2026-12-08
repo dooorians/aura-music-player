@@ -202,7 +202,7 @@ fun EctoMesh(
         // glass shaders don't re-bake 8 times/second during spam, while always landing on the final track.
         androidx.compose.runtime.SideEffect {
             val now = android.os.SystemClock.uptimeMillis()
-            val readyNow = fadeMs == 0 || snapshot.lastMs == 0L || now - snapshot.lastMs >= 220L
+            val readyNow = fadeMs == 0 || snapshot.lastMs == 0L || now - snapshot.lastMs >= 380L
             if (readyNow && targetColours != snapshot.shownColours && screen.value.width > 0 && screen.value.height > 0) {
                 takePictureWith(targetColours, snapshot.shownColours != null)
             }
@@ -246,7 +246,7 @@ fun EctoMesh(
             androidx.compose.runtime.snapshotFlow { screen.value to targetColoursNow }
                 .collectLatest { (px, colours) ->
                     if (px.width <= 0 || px.height <= 0 || colours == snapshot.shownColours) return@collectLatest
-                    val wait = snapshot.lastMs + 220L - android.os.SystemClock.uptimeMillis()
+                    val wait = snapshot.lastMs + 380L - android.os.SystemClock.uptimeMillis()
                     if (fadeMsNow > 0 && snapshot.lastMs != 0L && wait > 0L) kotlinx.coroutines.delay(wait)
                     if (colours != snapshot.shownColours) {
                         takePictureWithNow(colours, snapshot.shownColours != null)

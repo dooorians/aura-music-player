@@ -191,6 +191,7 @@ class PlayerViewModel @Inject constructor(
 
     private var paletteJob: Job? = null
     private var palettePrefetchJob: Job? = null
+    private var lastPaletteExtractMs: Long = 0L
 
     /**
      * The palettes of the covers seen or about to be (the neighbours of the track playing are made ahead): a track that changes has its colours
@@ -1385,9 +1386,16 @@ class PlayerViewModel @Inject constructor(
         // the notification's cover, and the neighbours' palettes.
         paletteJob?.cancel()
         val ready = cachedPalette(track)
+        val nowExtract = nowMs()
+        val isSpamMiss = ready == null && (nowExtract - lastPaletteExtractMs) < 200L
+        lastPaletteExtractMs = nowExtract
         paletteJob = viewModelScope.launch {
             var bitmap: Bitmap? = null
             if (ready == null) {
+                // On rapid spam past the +12/-4 pre-cached window, wait 70ms before disk decode + Palette.generate()
+                // so tracks flicked past in <70ms cancel cleanly without piling up background decodes/GC.
+                // Single skips and all cached tracks still apply colors in 0ms.
+                if (isSpamMiss) delay(70L)
                 // Not yet in paletteCache: peek RAM cache first (0 ms) before disk/network load, then publish immediately.
                 bitmap = AlbumArtCache.peek(track.albumId.toString(), PALETTE_SIZE_PX, derive = true)
                     ?: AlbumArtCache.load(
