@@ -197,11 +197,13 @@ fun EctoMesh(
     val targetColoursNow by androidx.compose.runtime.rememberUpdatedState(targetColours)
     val takePictureWithNow by androidx.compose.runtime.rememberUpdatedState(takePictureWith)
     if (snapshot != null && pictureShader != null) {
-        // Snap the glass backdrop snapshot ONCE to the new track's target palette immediately on frame 0
-        // (instead of 5 separate full-screen 7-shader AGSL + pillBackdrop re-bakes every 100ms during the
-        // 265ms track-switch slide animation): glass colour changes instantaneously with zero mid-slide stalls!
+        // Single-tap track switch: snap glass backdrop immediately at 0ms (no 5x 100ms mid-slide re-bakes).
+        // Rapid spam (<= 220ms between switches): coalesce in the LaunchedEffect below so 7 full-screen AGSL
+        // glass shaders don't re-bake 8 times/second during spam, while always landing on the final track.
         androidx.compose.runtime.SideEffect {
-            if (targetColours != snapshot.shownColours && screen.value.width > 0 && screen.value.height > 0) {
+            val now = android.os.SystemClock.uptimeMillis()
+            val readyNow = fadeMs == 0 || snapshot.lastMs == 0L || now - snapshot.lastMs >= 220L
+            if (readyNow && targetColours != snapshot.shownColours && screen.value.width > 0 && screen.value.height > 0) {
                 takePictureWith(targetColours, snapshot.shownColours != null)
             }
         }
@@ -240,10 +242,13 @@ fun EctoMesh(
     }
     if (snapshot != null && android.os.Build.VERSION.SDK_INT >= 33) {
         androidx.compose.runtime.LaunchedEffect(snapshot) {
-            // Catch the initial layout measurement when screen.value transitions from Zero -> real size.
+            // Catch initial layout measurement AND any spam-coalesced target palette once the 220ms window clears.
             androidx.compose.runtime.snapshotFlow { screen.value to targetColoursNow }
-                .collect { (px, colours) ->
-                    if (px.width > 0 && px.height > 0 && colours != snapshot.shownColours) {
+                .collectLatest { (px, colours) ->
+                    if (px.width <= 0 || px.height <= 0 || colours == snapshot.shownColours) return@collectLatest
+                    val wait = snapshot.lastMs + 220L - android.os.SystemClock.uptimeMillis()
+                    if (fadeMsNow > 0 && snapshot.lastMs != 0L && wait > 0L) kotlinx.coroutines.delay(wait)
+                    if (colours != snapshot.shownColours) {
                         takePictureWithNow(colours, snapshot.shownColours != null)
                     }
                 }

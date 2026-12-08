@@ -1449,7 +1449,7 @@ class PlayerViewModel @Inject constructor(
             delay(PALETTE_PREFETCH_DELAY_MS)
             val state = _uiState.value
             val startIdx = state.queueIndex
-            val offsets = listOf(1, -1, 2, -2, 3, -3, 4, 5)
+            val offsets = listOf(1, -1, 2, -2, 3, -3, 4, 5, 6, 7, 8, -4, 9, 10, 11, 12)
             val around = offsets.mapNotNull { state.queue.getOrNull(startIdx + it) }
             around.forEach { next ->
                 // Never decode neighbor bitmaps while the user is actively tapping/swiping or animating.

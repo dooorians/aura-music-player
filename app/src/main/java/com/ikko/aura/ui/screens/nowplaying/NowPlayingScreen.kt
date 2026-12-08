@@ -1354,8 +1354,17 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
                         targetSizeDp = u * 220f,
                         cacheKey = track.albumId.toString(),
                         keepLoading = true,
+                        allowDerive = true,
                     )
-                    // Sharp top square fading smoothly into the frosted lower half.
+                    // Sharp top square fading smoothly into the frosted lower half via DstIn alpha mask
+                    // (never a hard horizontal cut between cover and blurred lower half).
+                    val topMask = remember {
+                        Brush.verticalGradient(
+                            0.00f to Color.Black,
+                            0.52f to Color.Black,
+                            1.00f to Color.Transparent,
+                        )
+                    }
                     AlbumArt(
                         uri = track.artworkUri,
                         contentDescription = null,
@@ -1363,10 +1372,16 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(1f)
-                            .offset(y = u * GROUND_COVER_TOP),
+                            .offset(y = u * GROUND_COVER_TOP)
+                            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(topMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                            },
                         targetSizeDp = u * 540f,
                         cacheKey = track.albumId.toString(),
                         keepLoading = true,
+                        allowDerive = true,
                     )
                     // Soft translucent charcoal veil matching bakeGroundWithBlurred (never an opaque solid bar).
                     Box(

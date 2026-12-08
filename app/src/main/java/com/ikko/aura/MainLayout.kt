@@ -1418,8 +1418,15 @@ fun MainLayout() {
                         val leavingPillFreeze = wasPillPageFrozen[0] && !pillFrozen && !isPlayerActive
                         if (!pillFrozen) wasPillPageFrozen[0] = false
                         val layer = pillBackdrop.graphicsLayer
-                        if (layer.compositingStrategy != androidx.compose.ui.graphics.layer.CompositingStrategy.Auto) {
-                            layer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Auto
+                        // Keep Offscreen strategy while pillFrozen is active during a meshColourRefresh
+                        // so we update the existing FBO in-place instead of destroying & reallocating 1080x1240.
+                        val targetStrategy = if (pillFrozen) {
+                            androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+                        } else {
+                            androidx.compose.ui.graphics.layer.CompositingStrategy.Auto
+                        }
+                        if (layer.compositingStrategy != targetStrategy) {
+                            layer.compositingStrategy = targetStrategy
                         }
                         if (warmActive) {
                             sheetCard.capturingRestBackdrop = true

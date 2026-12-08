@@ -377,34 +377,44 @@ fun GlassPlayerPill(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Pure GPU sub-pixel track transition (zero AnimatedContent tear-down/recreation, zero IntOffset
-        // integer-pixel staircase stepping, zero per-frame layout passes): outgoing track glides out to
-        // alpha 0, swaps in-place with zero text overlap, and glides in with sub-pixel float translationX.
+        // integer-pixel staircase stepping, zero per-frame layout passes).
+        // Single skip: snappy 45ms fade-slide out -> clean in-place swap -> silky 96Hz sub-pixel spring in.
+        // Rapid spam (<= 220ms between skips): skip exit completely so the new track appears on frame 0
+        // (never stays invisible at alpha 0 during spam) with a crisp directional nudge.
         var shown by remember { mutableStateOf(track) }
         val trackOffsetX = remember { Animatable(0f) }
         val trackAlpha = remember { Animatable(1f) }
+        val lastSwitchAt = remember { longArrayOf(0L) }
         val density = androidx.compose.ui.platform.LocalDensity.current
         androidx.compose.runtime.LaunchedEffect(track.id) {
             if (shown.id == track.id) {
                 shown = track
                 return@LaunchedEffect
             }
+            val now = android.os.SystemClock.uptimeMillis()
+            val isSpam = now - lastSwitchAt[0] <= 240L
+            lastSwitchAt[0] = now
             val dir = slideDir[0].toFloat()
-            val travelPx = with(density) { 26.dp.toPx() }
-            if (trackAlpha.value > 0.35f) {
+            val travelPx = with(density) { (if (isSpam) 18.dp else 24.dp).toPx() }
+            if (!isSpam && trackAlpha.value > 0.5f) {
                 kotlinx.coroutines.coroutineScope {
-                    launch { trackAlpha.animateTo(0f, tween(65, easing = androidx.compose.animation.core.FastOutLinearInEasing)) }
-                    launch { trackOffsetX.animateTo(-dir * travelPx * 0.65f, tween(65, easing = androidx.compose.animation.core.FastOutLinearInEasing)) }
+                    launch { trackAlpha.animateTo(0.12f, tween(45, easing = androidx.compose.animation.core.FastOutLinearInEasing)) }
+                    launch { trackOffsetX.animateTo(-dir * travelPx * 0.55f, tween(45, easing = androidx.compose.animation.core.FastOutLinearInEasing)) }
                 }
             }
             shown = track
             trackOffsetX.snapTo(dir * travelPx)
-            trackAlpha.snapTo(0f)
+            trackAlpha.snapTo(if (isSpam) 0.85f else 0.12f)
             kotlinx.coroutines.coroutineScope {
-                launch { trackAlpha.animateTo(1f, tween(140, easing = LinearOutSlowInEasing)) }
+                launch { trackAlpha.animateTo(1f, tween(if (isSpam) 95 else 130, easing = LinearOutSlowInEasing)) }
                 launch {
                     trackOffsetX.animateTo(
                         0f,
-                        spring(dampingRatio = 0.88f, stiffness = 420f, visibilityThreshold = 0.1f),
+                        spring(
+                            dampingRatio = 0.90f,
+                            stiffness = if (isSpam) 560f else 460f,
+                            visibilityThreshold = 0.08f,
+                        ),
                     )
                 }
             }
