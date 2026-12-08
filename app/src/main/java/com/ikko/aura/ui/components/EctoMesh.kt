@@ -218,8 +218,8 @@ fun EctoMesh(
                         last = now
                     } else {
                         val touchAgeMs = android.os.SystemClock.uptimeMillis() - AuroraPace.lastTouchAt
-                        if (pauseDriftNow() || touchAgeMs < 220L) {
-                            // Pause the 70s slow drift during active gestures/swipes so the mesh shader never steals GPU frames.
+                        if (pauseDriftNow() || touchAgeMs < 600L) {
+                            // Pause the 70s slow drift during active gestures/swipes/taps so RenderThread stays 100% free for 96Hz UI animations.
                             last = now
                         } else {
                             // The field is a slow, soft drift: it is moved thirty times a second (twenty while the screen is being touched, when the
