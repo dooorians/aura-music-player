@@ -1355,7 +1355,8 @@ fun MainLayout() {
             pillGlassSettle = pillGlassSettle,
             playerSidewaysAnimating = !playerFullyBack,
         )
-        val pillBackdropEnabledProvider = remember(sheetCard, pillGlassSettle, hero) {
+        val lastFrozenMeshVersion = remember { intArrayOf(-1) }
+        val pillBackdropEnabledProvider = remember(sheetCard, pillGlassSettle, hero, meshSnapshot) {
             {
                 // Keep TrackMesh (aurora background) 100% live, skip duplicate full-screen pillBackdrop recording
                 // during hero trips and Home<->Library swipes, and capture one clean un-dimmed resting frame on
@@ -1364,10 +1365,12 @@ fun MainLayout() {
                 // Except on the way back from a page: what the glass of the bar and the mini player looks through then is the list coming back,
                 // and held, it showed the page that had just been left until the list was still, then jumped to the list (~0.8 s after Back).
                 val returning = hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
+                val meshColourRefresh = com.ikko.aura.ui.components.PillPageFreeze.active &&
+                    meshSnapshot.version != lastFrozenMeshVersion[0]
                 pillBackdropAllowed.value &&
                     (warmActive || (sheetCard.owner == null && !sheetCard.frozen)) &&
                     (!pillGlassSettle.heroFrozen || returning) &&
-                    !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()
+                    (!com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen() || meshColourRefresh)
             }
         }
         val wasPillPageFrozen = remember { booleanArrayOf(false) }
@@ -1392,14 +1395,18 @@ fun MainLayout() {
                     // its jelly bounce / track slide over a static page, composite the already-recorded
                     // pillBackdrop layer as a single cached GPU texture instead of re-executing Home/Library
                     // covers, Quick-Pick glass cards, ForYou cards, and TopBlur at 96Hz.
+                    // Whenever meshSnapshot updates (track colour change), let a single refresh frame pass
+                    // immediately so glass cards on the page change colour in lockstep with the aurora.
+                    val meshVer = meshSnapshot.version
                     val pillFrozen = !isPlayerActive &&
                         sheetCard.owner == null &&
                         !sheetCard.frozen &&
                         com.ikko.aura.ui.components.PillPageFreeze.active
+                    val meshColourRefresh = pillFrozen && meshVer != lastFrozenMeshVersion[0]
                     val freezePage = !warmActive &&
                         miniPlayerGlass &&
                         pillBackdrop.version > 0 &&
-                        (pillFrozen || (isPlayerActive && !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()))
+                        ((pillFrozen && !meshColourRefresh) || (isPlayerActive && !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()))
                     if (freezePage) {
                         wasPillPageFrozen[0] = pillFrozen
                         val layer = pillBackdrop.graphicsLayer
@@ -1409,7 +1416,7 @@ fun MainLayout() {
                         drawLayer(layer)
                     } else {
                         val leavingPillFreeze = wasPillPageFrozen[0] && !pillFrozen && !isPlayerActive
-                        wasPillPageFrozen[0] = false
+                        if (!pillFrozen) wasPillPageFrozen[0] = false
                         val layer = pillBackdrop.graphicsLayer
                         if (layer.compositingStrategy != androidx.compose.ui.graphics.layer.CompositingStrategy.Auto) {
                             layer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Auto
@@ -1429,6 +1436,9 @@ fun MainLayout() {
                                 pillBackdrop.suppressNextChanged = true
                             }
                             drawContent()
+                            if (meshColourRefresh || !pillFrozen) {
+                                lastFrozenMeshVersion[0] = meshVer
+                            }
                         }
                     }
                 }
@@ -2311,7 +2321,6 @@ private data class BackdropState(
 @Composable
 private fun rememberBackdropState(playerViewModel: PlayerViewModel): State<BackdropState> {
     val flow = remember(playerViewModel) {
-        var prevHasTrack = false
         playerViewModel.uiState
             .map {
                 BackdropState(
@@ -2324,11 +2333,6 @@ private fun rememberBackdropState(playerViewModel: PlayerViewModel): State<Backd
                 )
             }
             .distinctUntilChanged()
-            .debounce { state ->
-                val delayMs = if (state.hasTrack && prevHasTrack) 110L else 0L
-                prevHasTrack = state.hasTrack
-                delayMs
-            }
     }
     return flow.collectAsStateWithLifecycle(
         BackdropState(null, null, AuraColors.DefaultMesh, AuraColors.DefaultPrimary, AlbumTheme.Neutral, false),

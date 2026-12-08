@@ -458,11 +458,13 @@ private class DrawBackdropNode(
                     (settle?.frozen == true && !(contentChanged && settle.allowContentRefresh))
                 )
 
-            val positionFrozen = hasRecordedLayer && settle?.bypassFreeze != true && positionFrozenProvider?.invoke() == true
-            if (!frozen && !positionFrozen) {
+            if (!frozen) {
                 // Detect ancestor graphicsLayer translations (e.g. PagedContainer sliding Home from -width to 0)
                 // which move the node in window coordinates without firing onGloballyPositioned.
-                val livePosition = if (backdrop.isCoordinatesDependent) {
+                // While positionFrozen (e.g. WispJelly scale/bounce), ignore position shifts so scale/overshoot
+                // never re-bakes the shader, while still allowing backdrop.version (track colour) updates immediately.
+                val positionFrozen = hasRecordedLayer && settle?.bypassFreeze != true && positionFrozenProvider?.invoke() == true
+                val livePosition = if (backdrop.isCoordinatesDependent && !positionFrozen) {
                     layoutCoordinates?.takeIf { it.isAttached }?.positionInWindow()
                 } else {
                     null
