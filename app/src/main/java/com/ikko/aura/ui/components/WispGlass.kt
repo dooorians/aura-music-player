@@ -312,6 +312,7 @@ fun Modifier.wispGlass(
     // the pass is left out (1.3 to 1.5 ms of a frame less on Home and an album page, on the Mali-G57); over anything with detail
     // (the player's cover) it is kept.
     val softBlur = backdrop !== LocalMeshBackdrop.current
+    val light = LocalGlassLight.current
     // Render the glass backdrop + AGSL shader at 0.4x per axis (6.25x fewer GPU pixels).
     // Instead of chaining a separate RenderEffect blur (2 extra FBO passes H+V per glass surface per frame),
     // the ~1 dp frosted softening runs inline as a 4-tap bilinear Kawase sample inside WispGlassShader (0 extra FBOs).
@@ -336,6 +337,8 @@ fun Modifier.wispGlass(
                 val innerAmount = min(extent * .5f, 60f) * sd
                 val outerHeight = max(16f, extent * .2f) * sd
                 val outerAmount = max(16f, extent * .25f) * sd
+                // Read here so a new angle rebuilds the effect: the glass is redrawn with its light moved.
+                val lightAngle = light.angle
                 val glow = jelly?.glow?.value?.coerceIn(0f, 1f) ?: 0f
                 val lx = jelly?.lightX?.value?.times(scale) ?: (w / 2f)
                 val ly = jelly?.lightY?.value?.times(scale) ?: (h / 2f)
@@ -357,6 +360,7 @@ fun Modifier.wispGlass(
                     // Edge rim and anti-aliased clipping run at 100% native resolution (DrawBackdrop clip + pillEdge),
                     // never inside the 0.4x shader layer where a 1 px stroke upscaled 2.5x looks blurry/jagged.
                     setFloatUniform("highlightAlpha", 0f)
+                    setFloatUniform("lightAngle", lightAngle)
                     setFloatUniform("rimAlpha", 0f)
                     setFloatUniform("surfaceOpacity", 1f)
                     setFloatUniform("dispersion", dispersion)
@@ -530,6 +534,7 @@ uniform float4 faceFill;
 uniform float4 tint;
 uniform float keyThreshold;
 uniform float highlightAlpha;
+uniform float lightAngle;
 uniform float rimAlpha;
 uniform float surfaceOpacity;
 uniform float4 press;
@@ -647,7 +652,7 @@ half4 main(float2 coord) {
     if (drawShaderEdge && depth < 9.0 * density) {
         float aa = max(abs(field.y) + abs(field.z), .0001);
         strip = nativeHighlightStrip(depth, density, .75, aa);
-        float directional = nativeCasdfHighlightCoverage(field.x, field.yz, density, 0.0, .75) * highlightAlpha;
+        float directional = nativeCasdfHighlightCoverage(field.x, field.yz, density, lightAngle, .75) * highlightAlpha;
         mask = clamp(max(directional, strip * rimAlpha), 0.0, 1.0);
     }
     if (mask > 0.0) {

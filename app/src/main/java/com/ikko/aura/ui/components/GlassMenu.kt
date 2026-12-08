@@ -47,7 +47,7 @@ private tailrec fun Context.activity(): ComponentActivity? = when (this) {
  * window (the repository's overlay); this only asks it to open and close.
  */
 @Stable
-class GlassMenuState internal constructor(private val context: Context) {
+class GlassMenuState internal constructor(private val context: Context, private val light: GlassLight) {
     /** The button's rectangle in the window, kept up to date by [glassMenuAnchor]. */
     var anchor: Rect by mutableStateOf(Rect.Zero)
         internal set
@@ -137,6 +137,7 @@ class GlassMenuState internal constructor(private val context: Context) {
         if (isOpen || items.isEmpty() || anchor == Rect.Zero) return
         val root = context.activity()?.window?.decorView as? ViewGroup ?: return
         val a = wisp ?: WispMenuAnchor(context).also { wisp = it }
+        a.light = light
         a.rect.set(anchor.left, anchor.top, anchor.right, anchor.bottom)
         a.menuWidth = widthDp
         a.alignment = if (alignStart) "start" else "auto"
@@ -228,7 +229,8 @@ class GlassMenuState internal constructor(private val context: Context) {
 @Composable
 fun rememberGlassMenuState(): GlassMenuState {
     val context = LocalContext.current
-    return remember(context) { GlassMenuState(context) }
+    val light = LocalGlassLight.current
+    return remember(context, light) { GlassMenuState(context, light) }
 }
 
 /**

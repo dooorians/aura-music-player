@@ -168,6 +168,7 @@ uniform float4 faceFill;
 uniform float4 tint;
 uniform float keyThreshold;
 uniform float highlightAlpha;
+uniform float lightAngle;
 uniform float rimAlpha;
 uniform float surfaceOpacity;
 uniform float4 press;
@@ -255,7 +256,7 @@ half4 main(float2 coord) {
     float strip = 0.0;
     if (depth < 9.0 * density) {
         strip = nativeHighlightStrip(depth, density, .75, aa);
-        float directional = nativeCasdfHighlightCoverage(field.x, field.yz, density, 0.0, .75) * highlightAlpha;
+        float directional = nativeCasdfHighlightCoverage(field.x, field.yz, density, lightAngle, .75) * highlightAlpha;
         mask = clamp(max(directional, strip * rimAlpha), 0.0, 1.0);
     }
     if (mask > 0.0) {

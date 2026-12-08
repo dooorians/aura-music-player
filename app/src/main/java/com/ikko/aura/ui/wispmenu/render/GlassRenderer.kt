@@ -22,6 +22,8 @@ import kotlin.math.roundToInt
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal class GlassRenderer(private val density: Float, private val minimumFieldStep: Float) {
+  /** Where the light comes from, in radians off the top (see GlassLight): set before each draw. */
+  var lightAngle = 0f
   private val material = RuntimeShader(GlassMaterialShader)
   private val shadow = RuntimeShader(GlassShadowShader)
   private val shadowPaint = Paint().apply { shader = shadow }
@@ -195,6 +197,7 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     // grey of its demo) it read as slivers and steps along the contour. Off (a threshold no normal reaches): the edge is the rim and its glow.
     material.setFloatUniform("keyThreshold", 1f)
     material.setFloatUniform("highlightAlpha", 1f)
+    material.setFloatUniform("lightAngle", lightAngle)
     material.setFloatUniform("rimAlpha", ((if (state.dark) RimAlphaDark else RimAlphaLight) * mix(trigger.rim, config.rim)).coerceIn(0f, 1f))
     material.setFloatUniform("surfaceOpacity", state.surfaceOpacity)
     material.setFloatUniform("press", state.pressX, state.pressY, state.pressRadius, state.poolGain)

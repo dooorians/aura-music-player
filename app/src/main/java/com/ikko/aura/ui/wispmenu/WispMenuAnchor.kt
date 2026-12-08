@@ -63,6 +63,9 @@ internal class WispMenuAnchor(private val context: Context) {
    */
   var onSourcePose: (opacity: Float, scale: Float, dx: Float, dy: Float) -> Unit = { _, _, _, _ -> }
 
+  /** The app's light: the menu's highlight comes from where it is at each draw. */
+  var light: com.ikko.aura.ui.components.GlassLight? = null
+
   private var glassRenderer: Any? = null
   private var contentNode: Any? = null
 
@@ -129,7 +132,8 @@ internal class WispMenuAnchor(private val context: Context) {
   }
 
   fun renderer(pixelDensity: Float): GlassRenderer =
-    glassRenderer as? GlassRenderer ?: GlassRenderer(pixelDensity, pixelDensity * FieldStep).also { glassRenderer = it }
+    (glassRenderer as? GlassRenderer ?: GlassRenderer(pixelDensity, pixelDensity * FieldStep).also { glassRenderer = it })
+      .also { it.lightAngle = light?.angle ?: 0f }
 
   fun applyLight(state: GlassSurfaceState, origin: RectF, opacity: Float) {
     val glow = jelly.glowValue * opacity * triggerConfig.shine
