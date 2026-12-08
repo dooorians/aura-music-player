@@ -1417,11 +1417,12 @@ class PlayerViewModel @Inject constructor(
                 }
             }
             prefetchPalettes()
-            // After the player's ground has finished changing: wait until the user stops scrolling/tapping
-            // before recording plays (which triggers HomeWidgetsViewModel / HomeRotation) and building the notification cover.
+            // After the player's ground has finished changing: wait until the user has been idle for 2s
+            // before recording plays (which triggers HomeWidgetsViewModel / HomeScreen recomposition)
+            // and encoding the notification cover, so post-spam single skips never collide with them.
             delay(NOTIFICATION_COVER_DELAY_MS)
-            while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 900L) {
-                delay(200)
+            while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 2_000L) {
+                delay(250)
             }
             if (recordPlayed) recentlyPlayedTracker.recordPlayed(track.albumForPlays(), track.id)
             // The notification's and lock screen's cover is not the palette's 192 px picture (which made it soft whatever the
@@ -1452,7 +1453,9 @@ class PlayerViewModel @Inject constructor(
      * without triggering 70MB/s bitmap-decode GC storms mid-animation.
      */
     private fun prefetchPalettes() {
-        if (palettePrefetchJob?.isActive == true) return
+        // Cancel any stale prefetch still warming around an old queueIndex from before a spam burst
+        // so the immediate neighbors (+1/-1..+12) of the *current* track are always pre-cached in RAM.
+        palettePrefetchJob?.cancel()
         palettePrefetchJob = viewModelScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
             delay(PALETTE_PREFETCH_DELAY_MS)
             val state = _uiState.value
@@ -1463,8 +1466,8 @@ class PlayerViewModel @Inject constructor(
                 // Never decode neighbor bitmaps while the user is actively tapping/swiping or animating.
                 while (true) {
                     val touchAge = android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt
-                    if (touchAge >= 450L) break
-                    delay((450L - touchAge).coerceAtLeast(60L))
+                    if (touchAge >= 600L) break
+                    delay((600L - touchAge).coerceAtLeast(60L))
                 }
                 val uri = next.artworkUri ?: return@forEach
                 if (cachedPalette(next) != null) return@forEach
@@ -1546,8 +1549,8 @@ class PlayerViewModel @Inject constructor(
          */
         private const val PALETTE_SIZE_PX = 192
 
-        /** What the notification's cover is read at: the largest the system draws it (a lock screen's, full width). */
-        private const val NOTIFICATION_COVER_PX = 1024
+        /** What the notification's cover is read at: crisp on lock screen while 4x faster to decode/JPEG-encode than 1024px. */
+        private const val NOTIFICATION_COVER_PX = 512
 
         /**
          * After the player's ground has finished changing: its settle in a run of skips (140 ms), its dissolve (260 ms), and a

@@ -1365,7 +1365,9 @@ fun MainLayout() {
                 // Except on the way back from a page: what the glass of the bar and the mini player looks through then is the list coming back,
                 // and held, it showed the page that had just been left until the list was still, then jumped to the list (~0.8 s after Back).
                 val returning = hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
+                val slideQuiet = android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.PillPageFreeze.lastFreezeAtMs >= 210L
                 val meshColourRefresh = com.ikko.aura.ui.components.PillPageFreeze.active &&
+                    slideQuiet &&
                     meshSnapshot.version != lastFrozenMeshVersion[0]
                 pillBackdropAllowed.value &&
                     (warmActive || (sheetCard.owner == null && !sheetCard.frozen)) &&
@@ -1402,7 +1404,8 @@ fun MainLayout() {
                         sheetCard.owner == null &&
                         !sheetCard.frozen &&
                         com.ikko.aura.ui.components.PillPageFreeze.active
-                    val meshColourRefresh = pillFrozen && meshVer != lastFrozenMeshVersion[0]
+                    val slideQuiet = android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.PillPageFreeze.lastFreezeAtMs >= 210L
+                    val meshColourRefresh = pillFrozen && slideQuiet && meshVer != lastFrozenMeshVersion[0]
                     val freezePage = !warmActive &&
                         miniPlayerGlass &&
                         pillBackdrop.version > 0 &&

@@ -122,12 +122,15 @@ internal object PillBackdropFreeze {
 internal object PillPageFreeze {
     private val _active = androidx.compose.runtime.mutableStateOf(false)
     val active: Boolean get() = _active.value
+    @Volatile var lastFreezeAtMs: Long = 0L
+        private set
 
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val release = Runnable { _active.value = false }
 
     fun freezeFor(durationMs: Long = 450L) {
         PillBackdropFreeze.freezeFor(durationMs)
+        lastFreezeAtMs = android.os.SystemClock.uptimeMillis()
         handler.removeCallbacks(release)
         if (!_active.value) _active.value = true
         handler.postDelayed(release, durationMs)
