@@ -51,14 +51,8 @@ class AlbumTheme(
      * a pastel: the background took its saturation from the accent, and such a cover had a grey one.
      */
     val coverSaturation: Float? = null,
-    /**
-     * How light the cover is under the full-screen player's star and ⋯ (see [controlGroundLuma]), 0..1; null before a cover is read. Read with the
-     * theme, off the main thread, so the discs change look in the very frame the cover does.
-     */
-    val controlGroundLuma: Float? = null,
 ) {
-    fun withArt(seed: Int, art: Bitmap) =
-        AlbumTheme(accent, accentSoft, onAccent, solid, glows, seed, art, hue, sourceSwatches, isAchromatic, coverSaturation, controlGroundLumaOf(art))
+    fun withArt(seed: Int, art: Bitmap) = AlbumTheme(accent, accentSoft, onAccent, solid, glows, seed, art, hue, sourceSwatches, isAchromatic, coverSaturation)
 
     /**
      * Whether this theme lights the background exactly as [other] does. Every track change builds a new theme object,
@@ -205,38 +199,6 @@ fun albumThemeFromBitmap(bitmap: Bitmap, seed: Int): AlbumTheme {
         coverSaturation = FloatArray(3).also { ColorUtils.colorToHSL(primaryColor.toArgb(), it) }[1] * groundChromaScale.toFloat(),
     ).withArt(seed, bitmap)
 }
-
-/** The side of the thumbnail the cover's light is read on. */
-private const val GROUND_SIDE = 24
-
-private fun controlGroundLumaOf(art: Bitmap): Float {
-    val small = if (art.width == GROUND_SIDE && art.height == GROUND_SIDE) art else Bitmap.createScaledBitmap(art, GROUND_SIDE, GROUND_SIDE, true)
-    val pixels = IntArray(GROUND_SIDE * GROUND_SIDE)
-    small.getPixels(pixels, 0, GROUND_SIDE, 0, 0, GROUND_SIDE, GROUND_SIDE)
-    if (small !== art) small.recycle()
-    return controlGroundLuma(pixels, GROUND_SIDE)
-}
-
-/**
- * The mean light (0..1) of the patch of a cover the full-screen player's star and ⋯ sit on: its lower right, the player drawing the cover
- * full width from just above the screen's top (rows 0.75 to 0.92 of it, the right quarter). [pixels] is a [side]-square ARGB thumbnail.
- */
-internal fun controlGroundLuma(pixels: IntArray, side: Int): Float {
-    val y0 = (side * .75f).toInt(); val y1 = (side * .92f).toInt()
-    val x0 = (side * .75f).toInt()
-    var sum = 0.0; var n = 0
-    for (y in y0 until y1) for (x in x0 until side) {
-        val px = pixels[y * side + x]
-        sum += (0.2126 * ((px ushr 16) and 0xFF) + 0.7152 * ((px ushr 8) and 0xFF) + 0.0722 * (px and 0xFF)) / 255.0
-        n++
-    }
-    return if (n == 0) 0f else (sum / n).toFloat()
-}
-
-/** Over a cover this light the discs that lighten what is behind them turn white on white: they darken it instead. */
-internal fun controlsOnLight(luma: Float?): Boolean = luma != null && luma > CONTROLS_LIGHT_FROM
-
-private const val CONTROLS_LIGHT_FROM = .55f
 
 private class CoverStats(val meanLuma: Float, val tintHue: Float?, val tintChroma: Double, val tintSample: Color?)
 

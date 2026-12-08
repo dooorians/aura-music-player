@@ -1443,11 +1443,22 @@ private suspend fun ensureBlurred(picture: GroundPicture) {
  * made opening and closing the player stutter. As one bitmap it is a single textured quad.
  */
 @androidx.compose.runtime.Stable
-private class GroundPicture(
+internal class GroundPicture(
     val baked: androidx.compose.ui.graphics.ImageBitmap,
     val fullWidth: Int,
     val fullHeight: Int,
+    /** The light of the picture by cells of [GROUND_LUMA_CELL] baked pixels (see [groundLumaGrid]), [lumaColumns] to a row; empty if not read. */
+    private val luma: FloatArray = FloatArray(0),
+    private val lumaColumns: Int = 0,
 ) {
+    /** How light the picture is at a point of the window (0..1); 0 where it was not read. */
+    fun lumaAt(windowX: Float, windowY: Float): Float {
+        if (lumaColumns == 0 || fullWidth <= 0) return 0f
+        val toBaked = baked.width.toFloat() / fullWidth
+        val col = (windowX * toBaked / GROUND_LUMA_CELL).toInt().coerceIn(0, lumaColumns - 1)
+        val row = (windowY * toBaked / GROUND_LUMA_CELL).toInt().coerceIn(0, luma.size / lumaColumns - 1)
+        return luma[row * lumaColumns + col]
+    }
     /** Which picture this is, for [GroundBackdrop.version]: every picture made has a number of its own. */
     val serial: Int = groundSerials.incrementAndGet() and Int.MAX_VALUE
     /**
@@ -1540,7 +1551,18 @@ private suspend fun loadGround(context: android.content.Context, track: Track, w
             // Handed to the GPU now, off the main thread, rather than at the first frame that draws it — inside the opening.
             baked.prepareToDraw()
             preBlurred?.prepareToDraw()
-            GroundPicture(baked.asImageBitmap(), width, height).also { pic ->
+            // Its light, read here with the bake (a few hundred thousand pixels, off the main thread): the star and ⋯ choose their disc from it.
+            val luma = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                // Shrunk to a pixel a cell first (filtered: the mean of the cell), so only a few thousand pixels are read.
+                val gw = (baked.width + GROUND_LUMA_CELL - 1) / GROUND_LUMA_CELL
+                val gh = (baked.height + GROUND_LUMA_CELL - 1) / GROUND_LUMA_CELL
+                val small = android.graphics.Bitmap.createScaledBitmap(baked, gw, gh, true)
+                val px = IntArray(gw * gh)
+                small.getPixels(px, 0, gw, 0, 0, gw, gh)
+                if (small !== baked) small.recycle()
+                groundLumaGrid(px, gw, gh, 1)
+            }
+            GroundPicture(baked.asImageBitmap(), width, height, luma, (baked.width + GROUND_LUMA_CELL - 1) / GROUND_LUMA_CELL).also { pic ->
                 if (preBlurred != null) {
                     pic.blurred = preBlurred.asImageBitmap()
                 } else {
@@ -2359,7 +2381,7 @@ private fun RowScope.TransportTile(
 private val LocalPlayerGlassTint = androidx.compose.runtime.compositionLocalOf { Color(0x52081824) }
 
 /** The ground picture now showing, so the two round buttons can look through to a blurred piece of it. */
-private val LocalGroundPicture = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<GroundPicture?>?> { null }
+internal val LocalGroundPicture = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<GroundPicture?>?> { null }
 
 private val FrostedWhiteGradient = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.08f)))
 
@@ -2418,8 +2440,6 @@ private fun PlayerCircleGlyph(
     onClick: () -> Unit,
     active: Boolean = false,
     iconRotation: Float = 0f,
-    /** Over a pale cover: the disc darkens what is behind it instead of lightening it (white on white could not be read). */
-    onLight: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val u = designUnit()
@@ -2440,18 +2460,7 @@ private fun PlayerCircleGlyph(
             .size(u * 88f)
             .pressScale()
             .clip(CircleShape)
-            .drawBehind {
-                if (onLight) {
-                    // A pale cover: a shade under the white glyph, deeper when it is on, as the dodge is brighter.
-                    drawCircle(color = Color.Black.copy(alpha = discAlpha + .08f))
-                    return@drawBehind
-                }
-                // BitChord vibrant chrome: 2.5x ColorDodge over the album backdrop + 0.12 Plus floor so it never vanishes on pure black.
-                val inkAlpha = (discAlpha * 2.5f).coerceAtMost(1f)
-                val ink = Color(0xFF999999)
-                drawCircle(color = ink.copy(alpha = inkAlpha * 0.12f), blendMode = androidx.compose.ui.graphics.BlendMode.Plus)
-                drawCircle(color = ink.copy(alpha = inkAlpha), blendMode = androidx.compose.ui.graphics.BlendMode.ColorDodge)
-            }
+            .playerChromeDisc { discAlpha }
             .border(width = 1.dp, brush = glassRim, shape = CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -2499,11 +2508,6 @@ private fun PlayerToolbar(
     val u = designUnit()
     val accent = rememberPlayerInk()
     val moreMenu = rememberGlassMenuState()
-    // How the two discs are drawn follows the cover under them; read so that only a change of that look composes this again (a skip does not).
-    val playingTheme = com.ikko.aura.ui.theme.LocalNowPlayingTheme.current
-    val onLight by remember(playingTheme) {
-        androidx.compose.runtime.derivedStateOf { com.ikko.aura.ui.components.controlsOnLight(playingTheme.value.controlGroundLuma) }
-    }
     val sleepVm: com.ikko.aura.viewmodel.SleepTimerViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val sleepStatus by sleepVm.status.collectAsStateWithLifecycle()
     val sleepActive = sleepStatus !is com.ikko.aura.viewmodel.SleepTimerViewModel.Status.Off
@@ -2526,7 +2530,6 @@ private fun PlayerToolbar(
             icon = if (isFavorite) CupertinoIcons.StarFilled else CupertinoIcons.Star,
             contentDescription = "Favori",
             active = isFavorite,
-            onLight = onLight,
             onClick = onFavoriteToggle,
         )
         PlayerCircleGlyph(
@@ -2534,7 +2537,6 @@ private fun PlayerToolbar(
             contentDescription = "Plus d'options",
             active = moreMenu.isOpen,
             iconRotation = 90f,
-            onLight = onLight,
             onClick = { moreMenu.open() },
             modifier = Modifier.glassMenuAnchor(moreMenu),
         )
