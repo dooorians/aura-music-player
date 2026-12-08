@@ -193,21 +193,19 @@ fun EctoMesh(
             snapshot.recorded()
         }
     }
-    val takePicture = { coloursMove: Boolean ->
-        takePictureWith(
-            listOf(groundState.value, m0State.value, m1State.value, m2State.value, m3State.value, m4State.value),
-            coloursMove,
-        )
-    }
-    if (fadeMs == 0 && snapshot != null && pictureShader != null) {
+    val targetColours = listOf(palette.ground, palette.mesh[0], palette.mesh[1], palette.mesh[2], palette.mesh[3], palette.mesh[4])
+    val targetColoursNow by androidx.compose.runtime.rememberUpdatedState(targetColours)
+    val takePictureWithNow by androidx.compose.runtime.rememberUpdatedState(takePictureWith)
+    if (snapshot != null && pictureShader != null) {
+        // Snap the glass backdrop snapshot ONCE to the new track's target palette immediately on frame 0
+        // (instead of 5 separate full-screen 7-shader AGSL + pillBackdrop re-bakes every 100ms during the
+        // 265ms track-switch slide animation): glass colour changes instantaneously with zero mid-slide stalls!
         androidx.compose.runtime.SideEffect {
-            val targetColours = listOf(palette.ground, palette.mesh[0], palette.mesh[1], palette.mesh[2], palette.mesh[3], palette.mesh[4])
-            if (targetColours != snapshot.shownColours) {
+            if (targetColours != snapshot.shownColours && screen.value.width > 0 && screen.value.height > 0) {
                 takePictureWith(targetColours, snapshot.shownColours != null)
             }
         }
     }
-    val takePictureNow by androidx.compose.runtime.rememberUpdatedState(takePicture)
     val pauseDriftNow by androidx.compose.runtime.rememberUpdatedState(pauseDrift)
     if (drifting) {
         androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -242,19 +240,13 @@ fun EctoMesh(
     }
     if (snapshot != null && android.os.Build.VERSION.SDK_INT >= 33) {
         androidx.compose.runtime.LaunchedEffect(snapshot) {
-            // The picture is taken when the colours change (the glass looks through it, and a lens over a picture that moved thirty times a second is
-            // a shader run again that often): not at every step of the drift.
-            androidx.compose.runtime.snapshotFlow {
-                listOf(groundState.value, m0State.value, m1State.value, m2State.value, m3State.value, m4State.value)
-            }.collectLatest { seen ->
-                if (seen == snapshot.shownColours) return@collectLatest
-                // The colours are on the move (or are not yet shown): a picture every few frames, and the last one is always taken. It was dropped
-                // when it fell inside that interval, and nothing took it again once the colours had stopped: the glass kept looking through a colour
-                // half way from the page that had just been left (a brown album page, and a bar and a mini player brown over a grey Home).
-                val wait = snapshot.lastMs + MeshSnapshot.COLOURS_MS - android.os.SystemClock.uptimeMillis()
-                if (fadeMsNow > 0 && snapshot.lastMs != 0L && wait > 0L) kotlinx.coroutines.delay(wait)
-                takePictureNow(fadeMsNow > 0 && snapshot.shownColours != null)
-            }
+            // Catch the initial layout measurement when screen.value transitions from Zero -> real size.
+            androidx.compose.runtime.snapshotFlow { screen.value to targetColoursNow }
+                .collect { (px, colours) ->
+                    if (px.width > 0 && px.height > 0 && colours != snapshot.shownColours) {
+                        takePictureWithNow(colours, snapshot.shownColours != null)
+                    }
+                }
         }
     }
     // Drawn a quarter of the screen's size into a layer of its own, then enlarged: the field has no detail to lose, and the

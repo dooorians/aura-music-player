@@ -376,28 +376,62 @@ fun GlassPlayerPill(
         modifier = Modifier.fillMaxSize().padding(start = START_INSET, end = END_INSET),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val pillEaseOut = remember { androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
-        val pillEaseIn = remember { androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 1f, 1f) }
-        AnimatedContent(
-            targetState = track,
-            contentKey = { it.id },
-            transitionSpec = {
-                val dir = slideDir[0]
-                // Fast clean exit (85ms) + staggered enter (55ms delay) so outgoing and incoming titles never overlap.
-                (androidx.compose.animation.fadeIn(tween(180, delayMillis = 55, easing = pillEaseOut)) +
-                    androidx.compose.animation.slideInHorizontally(tween(210, delayMillis = 55, easing = pillEaseOut)) { width ->
-                        dir * (width * 0.14f).toInt().coerceIn(24, 56)
-                    }) togetherWith
-                    (androidx.compose.animation.fadeOut(tween(85, easing = pillEaseIn)) +
-                        androidx.compose.animation.slideOutHorizontally(tween(95, easing = pillEaseIn)) { width ->
-                            -dir * (width * 0.14f).toInt().coerceIn(24, 56)
-                        }) using SizeTransform(clip = false) { _, _ -> snap() }
-            },
-            modifier = Modifier.weight(1f).clip(androidx.compose.ui.graphics.RectangleShape),
-            label = "pill-track",
-        ) { shown ->
+        // Pure GPU sub-pixel track transition (zero AnimatedContent tear-down/recreation, zero IntOffset
+        // integer-pixel staircase stepping, zero per-frame layout passes): outgoing track glides out to
+        // alpha 0, swaps in-place with zero text overlap, and glides in with sub-pixel float translationX.
+        var shown by remember { mutableStateOf(track) }
+        val trackOffsetX = remember { Animatable(0f) }
+        val trackAlpha = remember { Animatable(1f) }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        androidx.compose.runtime.LaunchedEffect(track.id) {
+            if (shown.id == track.id) {
+                shown = track
+                return@LaunchedEffect
+            }
+            val dir = slideDir[0].toFloat()
+            val travelPx = with(density) { 26.dp.toPx() }
+            if (trackAlpha.value > 0.35f) {
+                kotlinx.coroutines.coroutineScope {
+                    launch { trackAlpha.animateTo(0f, tween(65, easing = androidx.compose.animation.core.FastOutLinearInEasing)) }
+                    launch { trackOffsetX.animateTo(-dir * travelPx * 0.65f, tween(65, easing = androidx.compose.animation.core.FastOutLinearInEasing)) }
+                }
+            }
+            shown = track
+            trackOffsetX.snapTo(dir * travelPx)
+            trackAlpha.snapTo(0f)
+            kotlinx.coroutines.coroutineScope {
+                launch { trackAlpha.animateTo(1f, tween(140, easing = LinearOutSlowInEasing)) }
+                launch {
+                    trackOffsetX.animateTo(
+                        0f,
+                        spring(dampingRatio = 0.88f, stiffness = 420f, visibilityThreshold = 0.1f),
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(androidx.compose.ui.graphics.RectangleShape),
+            contentAlignment = Alignment.CenterStart,
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val ox = trackOffsetX.value
+                        val a = trackAlpha.value
+                        translationX = ox
+                        alpha = a
+                        // Sub-pixel bilinear GPU texture blit while sliding or scaling so glyphs & cover
+                        // glide at true 96Hz without FreeType re-rasterization or integer pixel snapping.
+                        val animating = abs(ox) > 0.05f || a < 0.999f || jelly.isDeformed
+                        compositingStrategy = if (animating) {
+                            androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                        } else {
+                            androidx.compose.ui.graphics.CompositingStrategy.Auto
+                        }
+                    },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AlbumArt(
@@ -412,16 +446,7 @@ fun GlassPlayerPill(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(start = ART_TEXT_GAP, end = ART_TEXT_GAP)
-                        .graphicsLayer {
-                            // Cache title/artist glyphs as a GPU texture while scaling in WispJelly so Skia
-                            // never re-rasterizes FreeType glyphs & uploads new textures on every 96Hz scale step.
-                            compositingStrategy = if (jelly.isDeformed) {
-                                androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                            } else {
-                                androidx.compose.ui.graphics.CompositingStrategy.Auto
-                            }
-                        },
+                        .padding(start = ART_TEXT_GAP, end = ART_TEXT_GAP),
                     horizontalAlignment = Alignment.Start,
                     verticalArrangement = Arrangement.Center,
                 ) {
