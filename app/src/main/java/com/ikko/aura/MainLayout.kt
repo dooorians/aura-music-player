@@ -1889,11 +1889,11 @@ fun MainLayout() {
                         }
                     }
                     if (warmActive) {
-                        pagesGlassSettle.bypassFreeze = true
+                        pillGlassSettle.bypassFreeze = true
                         try {
                             drawHeader()
                         } finally {
-                            pagesGlassSettle.bypassFreeze = false
+                            pillGlassSettle.bypassFreeze = false
                         }
                     } else {
                         drawHeader()
@@ -1903,12 +1903,12 @@ fun MainLayout() {
             val buttonsOwnLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             headerSlot.value?.let { headerContent ->
                 Box(Modifier.fillMaxSize().then(headerRecede(headerOwnLayer))) {
-                    CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop, com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides pagesGlassSettle) { headerContent() }
+                    CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop, com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides pillGlassSettle) { headerContent() }
                 }
             }
             buttonsSlot.value?.let { buttonsContent ->
                 Box(Modifier.fillMaxSize().then(headerRecede(buttonsOwnLayer))) {
-                    CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop, com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides pagesGlassSettle) { buttonsContent() }
+                    CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop, com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides pillGlassSettle) { buttonsContent() }
                 }
             }
 
