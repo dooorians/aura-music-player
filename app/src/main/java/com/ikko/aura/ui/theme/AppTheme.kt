@@ -86,6 +86,8 @@ fun AuraTheme(
         com.ikko.aura.ui.components.LocalDesignUnit provides unit,
         // Every list and row gives at its ends as on an iPhone (see GlideScroll).
         androidx.compose.foundation.LocalOverscrollFactory provides com.ikko.aura.ui.components.GlideEdges,
+        // Where the light on every glass comes from: the top, or the sky's side as the phone tilts (see GlassLight).
+        com.ikko.aura.ui.components.LocalGlassLight provides com.ikko.aura.ui.components.rememberGlassLight(),
     ) {
         MaterialTheme(
             colorScheme = AuraDarkColorScheme,
