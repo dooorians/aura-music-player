@@ -161,26 +161,26 @@ fun GlassPlayerPill(
 ) {
     val view = androidx.compose.ui.platform.LocalView.current
     val scope = rememberCoroutineScope()
-    // Whether the player was started on the finger-down, and has not yet been confirmed by a tap or an upward swipe.
-    var prewarmed by remember { mutableStateOf(false) }
-    // How far the finger has travelled since it went down, in pixels. Read at the moment the player would be started:
-    // a finger that is already moving is on its way to a swipe, not to a tap. Not snapshot state: nothing draws from it.
+    // Non-snapshot refs: read strictly inside gesture handlers so press/drag never triggers full pill recompositions.
+    val prewarmed = remember { booleanArrayOf(false) }
     val travel = remember { floatArrayOf(0f) }
+    val dragging = remember { booleanArrayOf(false) }
+    // Direction of the last track switch (+1 = next / swipe left, -1 = previous / swipe right).
+    val slideDir = remember { intArrayOf(1) }
+    val prevQueueIndex = remember { intArrayOf(queueIndex) }
+    if (queueIndex != prevQueueIndex[0]) {
+        if (queueIndex > prevQueueIndex[0]) slideDir[0] = 1
+        else if (queueIndex < prevQueueIndex[0]) slideDir[0] = -1
+        prevQueueIndex[0] = queueIndex
+    }
 
-    var haloCenter by remember { mutableStateOf(Offset.Unspecified) }
-    val halo = remember { Animatable(1f) }
     // The press of every glass control of the app (the buttons, the search bar): it swells and lights up under the finger, leans and
     // stretches towards a finger that drags it, and springs back when let go.
     val jelly = rememberWispJelly()
     val pillSheetCard = com.ikko.aura.LocalSheetCard.current
     androidx.compose.runtime.SideEffect { pillSheetCard.pillJelly = jelly }
-    var dragging by remember { mutableStateOf(false) }
-    val scale = remember { Animatable(1f) }
-    var touchPivot by remember { mutableStateOf(TransformOrigin.Center) }
-    var pressAnimJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     val motion = LocalPageMotion.current
-    val cover = LocalCoverColors.current
     // The recorded press of the transport glyphs, on the pill's two: a soft round halo under the finger and, on "next", the
     // two triangles running one slot along; the play / pause glyph sinks a little and morphs.
     val playHalo = remember { Animatable(0f) }
@@ -192,7 +192,11 @@ fun GlassPlayerPill(
         label = "pill-play-morph",
     )
     // Match the full-screen player's vibrant ink immediately (0 ms delay, zero color-fade lag) from the playing track's theme.
-    val liveThemeState = remember(albumTheme) { mutableStateOf<AlbumTheme?>(albumTheme) }
+    // Keep a single stable MutableState holder so track changes never invalidate rememberPageVibrantInk's cache.
+    val liveThemeState = remember { mutableStateOf<AlbumTheme?>(albumTheme) }
+    androidx.compose.runtime.SideEffect {
+        if (liveThemeState.value != albumTheme) liveThemeState.value = albumTheme
+    }
     val pillInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(liveThemeState, waiting = false)
     val accent = pillInk.title
     val subtitleColor = pillInk.subtitle
@@ -204,10 +208,10 @@ fun GlassPlayerPill(
             .graphicsLayer {
                 val w = motion?.takeIf { !it.reduceMotion }
                     ?.let { min(abs(it.velocity) / PageMotionSpec.PLAYER_STRETCH_FULL_AT_PAGES_S, 1f) } ?: 0f
-                val s = scale.value
-                scaleX = s * (1f + PageMotionSpec.PLAYER_STRETCH_X * w)
-                scaleY = s * (1f - PageMotionSpec.PLAYER_STRETCH_Y * w)
-                transformOrigin = touchPivot
+                if (w > 0.001f) {
+                    scaleX = 1f + PageMotionSpec.PLAYER_STRETCH_X * w
+                    scaleY = 1f - PageMotionSpec.PLAYER_STRETCH_Y * w
+                }
             }
             .wispGlass(PillShape, jelly = jelly, backdrop = LocalAuraBackdrop.current, resolutionScale = 1f)
             .clip(PillShape)
@@ -216,42 +220,6 @@ fun GlassPlayerPill(
                 position = { val p = motion?.p ?: 0f; 1.3f - 1.7f * (p - kotlin.math.floor(p)).coerceIn(-0.2f, 1.2f) },
                 strength = { val m = motion; if (m == null || m.reduceMotion || !m.inTransit) 0f else 1f },
             )
-            // A radial gradient rather than a flat disc, so the halo has no visible rim: it is
-            // brightest under the finger and dissolves to nothing at its edge. Drawn after the
-            // content and clipped by the pill's own shape, it spreads out from where you touched
-            // and is cut cleanly at the rounded edge.
-            .drawWithCache {
-                // The halo's gradient at its full reach, made once per size: a frame of the spread scales it down to the
-                // radius of the moment around the finger, and its strength is the brush's alpha (the stops' alphas were
-                // the strength times 1 and 0.5): the same disc, without a brush and a native shader on every frame.
-                val reach = hypot(size.width, size.height)
-                val haloBrush = Brush.radialGradient(
-                    colorStops = arrayOf(
-                        0.0f to AuraColors.TextPrimary,
-                        0.55f to AuraColors.TextPrimary.copy(alpha = 0.5f),
-                        1.0f to Color.Transparent,
-                    ),
-                    center = Offset.Zero,
-                    radius = reach,
-                )
-                onDrawWithContent {
-                    drawContent()
-                    val centre = haloCenter
-                    val progress = halo.value
-                    if (centre == Offset.Unspecified || progress >= 1f) return@onDrawWithContent
-                    val radius = reach * progress
-                    if (radius <= 0f) return@onDrawWithContent
-                    // Squared falloff: holds its presence through the spread, then lets go gently
-                    // instead of cutting out.
-                    val strength = 0.20f * (1f - progress) * (1f - progress)
-                    withTransform({
-                        translate(centre.x, centre.y)
-                        scale(progress, progress, Offset.Zero)
-                    }) {
-                        drawCircle(brush = haloBrush, radius = reach, center = Offset.Zero, alpha = strength)
-                    }
-                }
-            }
             .then(
                 if (enabled) {
                     Modifier
@@ -272,16 +240,6 @@ fun GlassPlayerPill(
                             val playZoneStart = size.width - PLAY_ZONE.toPx()
                             detectTapGestures(
                                 onPress = { offset ->
-                                    val pressStart = System.currentTimeMillis()
-                                    val w = size.width.toFloat()
-                                    val h = size.height.toFloat()
-                                    if (w > 0f && h > 0f) {
-                                        touchPivot = TransformOrigin(
-                                            (offset.x / w).coerceIn(0f, 1f),
-                                            (offset.y / h).coerceIn(0f, 1f),
-                                        )
-                                    }
-                                    haloCenter = offset
                                     val zone = when {
                                         offset.x >= nextZoneStart -> 2
                                         offset.x >= playZoneStart -> 1
@@ -300,8 +258,8 @@ fun GlassPlayerPill(
                                     val prewarm = if (offset.x < playZoneStart) {
                                         scope.launch {
                                             kotlinx.coroutines.delay(PREWARM_AFTER_MS)
-                                            if (travel[0] <= PREWARM_MAX_TRAVEL.toPx()) {
-                                                prewarmed = true
+                                            if (!dragging[0] && travel[0] <= PREWARM_MAX_TRAVEL.toPx()) {
+                                                prewarmed[0] = true
                                                 onPrewarm()
                                             }
                                         }
@@ -309,50 +267,17 @@ fun GlassPlayerPill(
                                     // The glass's own press (the jelly) in place of the pill's former shrink and halo: one press, as on
                                     // every glass control.
                                     jelly.down(offset)
-                                    val spread = scope.launch { }
                                     val released = tryAwaitRelease()
                                     // Let go here, or (the finger went on into a swipe) by the swipe when it ends.
-                                    if (released || !dragging) jelly.release()
+                                    if (released || !dragging[0]) jelly.release()
                                     prewarm?.cancel()
-                                    scope.launch { playHalo.animateTo(0f, tween(HALO_FADE_MS)) }
-                                    scope.launch { nextHalo.animateTo(0f, tween(HALO_FADE_MS)) }
-                                    if (released && zone == 0) {
-                                        spread.cancel()
-                                        halo.snapTo(1f)
-                                        pressAnimJob?.cancel()
-                                        scale.snapTo(1f)
-                                    } else if (released) {
-                                        pressAnimJob?.cancel()
-                                        pressAnimJob = scope.launch {
-                                            scale.animateTo(
-                                                targetValue = 1f,
-                                                animationSpec = spring(
-                                                    dampingRatio = 0.52f,
-                                                    stiffness = 150f,
-                                                    visibilityThreshold = 0.0004f,
-                                                ),
-                                            )
-                                        }
-                                    } else {
-                                        spread.cancel()
-                                        halo.snapTo(1f)
-                                        pressAnimJob?.cancel()
-                                        pressAnimJob = scope.launch {
-                                            scale.animateTo(
-                                                targetValue = 1f,
-                                                animationSpec = spring(
-                                                    dampingRatio = 0.82f,
-                                                    stiffness = 160f,
-                                                    visibilityThreshold = 0.0004f,
-                                                ),
-                                            )
-                                        }
-                                    }
+                                    if (zone == 1) scope.launch { playHalo.animateTo(0f, tween(HALO_FADE_MS)) }
+                                    if (zone == 2) scope.launch { nextHalo.animateTo(0f, tween(HALO_FADE_MS)) }
                                 },
                                 onTap = { offset ->
-                                    prewarmed = false // a tap on the opening part confirms what the press began
+                                    prewarmed[0] = false // a tap on the opening part confirms what the press began
                                     when {
-                                        offset.x >= nextZoneStart -> onNext()
+                                        offset.x >= nextZoneStart -> { slideDir[0] = 1; onNext() }
                                         offset.x >= playZoneStart -> onTogglePlay()
                                         else -> onOpen()
                                     }
@@ -374,33 +299,39 @@ fun GlassPlayerPill(
                             var pulling = false
                             val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                             detectDragGestures(
-                                onDragStart = { dx = 0f; dy = 0f; vertical = null; pulling = false; tracker.resetTracking(); dragging = true },
+                                onDragStart = { dx = 0f; dy = 0f; vertical = null; pulling = false; tracker.resetTracking(); dragging[0] = true },
                                 onDragEnd = {
-                                    dragging = false
+                                    dragging[0] = false
                                     jelly.release()
-                                    val wasPrewarmed = prewarmed
-                                    prewarmed = false
+                                    val wasPrewarmed = prewarmed[0]
+                                    prewarmed[0] = false
                                     if (pulling) {
                                         val vy = tracker.calculateVelocity().y
                                         pulling = false
-                                        pressAnimJob?.cancel()
-                                        scope.launch { halo.snapTo(1f); scale.snapTo(1f) }
                                         val up = -dy
                                         onOpenDragEnd(up >= commitDistance || (vy < -FLICK_PX_S && up >= flickMin), vy)
                                         return@detectDragGestures
                                     }
                                     val vx = tracker.calculateVelocity().x
                                     when {
-                                        vertical == false && (dx <= -threshold || (vx <= -flickVelX && dx <= -flickMinX)) -> { if (wasPrewarmed) onPrewarmCancel(); onNext() }
-                                        vertical == false && (dx >= threshold || (vx >= flickVelX && dx >= flickMinX)) -> { if (wasPrewarmed) onPrewarmCancel(); onPrevious() }
+                                        vertical == false && (dx <= -threshold || (vx <= -flickVelX && dx <= -flickMinX)) -> {
+                                            if (wasPrewarmed) onPrewarmCancel()
+                                            slideDir[0] = 1
+                                            onNext()
+                                        }
+                                        vertical == false && (dx >= threshold || (vx >= flickVelX && dx >= flickMinX)) -> {
+                                            if (wasPrewarmed) onPrewarmCancel()
+                                            slideDir[0] = -1
+                                            onPrevious()
+                                        }
                                         else -> if (wasPrewarmed) onPrewarmCancel()
                                     }
                                 },
                                 onDragCancel = {
-                                    dragging = false
+                                    dragging[0] = false
                                     jelly.release()
                                     if (pulling) { pulling = false; onOpenDragEnd(false, 0f) }
-                                    if (prewarmed) { prewarmed = false; onPrewarmCancel() }
+                                    if (prewarmed[0]) { prewarmed[0] = false; onPrewarmCancel() }
                                 },
                             ) { change, drag ->
                                 dx += drag.x
@@ -408,7 +339,14 @@ fun GlassPlayerPill(
                                 tracker.addPointerInputChange(change)
                                 // The glass leans and stretches towards the finger, whichever way it goes.
                                 jelly.move(change.position)
-                                if (vertical == null && hypot(dx, dy) > slop) vertical = abs(dy) > abs(dx)
+                                if (vertical == null && hypot(dx, dy) > slop) {
+                                    vertical = abs(dy) > abs(dx)
+                                    // Cancel full-screen player prewarm immediately on horizontal track swipe so NowPlaying never wakes up offscreen.
+                                    if (vertical == false && prewarmed[0]) {
+                                        prewarmed[0] = false
+                                        onPrewarmCancel()
+                                    }
+                                }
                                 if (vertical == true && dy < 0f) {
                                     if (!pulling) {
                                         pulling = true
@@ -428,14 +366,23 @@ fun GlassPlayerPill(
         modifier = Modifier.fillMaxSize().padding(start = START_INSET, end = END_INSET),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val pillEaseOut = remember { androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
+        val pillEaseIn = remember { androidx.compose.animation.core.CubicBezierEasing(0.32f, 0f, 0.67f, 0f) }
         AnimatedContent(
             targetState = track,
             contentKey = { it.id },
             transitionSpec = {
-                (fadeIn(tween(150)) togetherWith fadeOut(tween(150)))
-                    .using(SizeTransform(clip = false) { _, _ -> snap() })
+                val dir = slideDir[0]
+                (androidx.compose.animation.fadeIn(tween(200, easing = pillEaseOut)) +
+                    androidx.compose.animation.slideInHorizontally(tween(230, easing = pillEaseOut)) { width ->
+                        dir * (width * 0.12f).toInt().coerceIn(18, 44)
+                    }) togetherWith
+                    (androidx.compose.animation.fadeOut(tween(120, easing = pillEaseIn)) +
+                        androidx.compose.animation.slideOutHorizontally(tween(150, easing = pillEaseIn)) { width ->
+                            -dir * (width * 0.10f).toInt().coerceIn(14, 36)
+                        }) using SizeTransform(clip = false) { _, _ -> snap() }
             },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).clip(androidx.compose.ui.graphics.RectangleShape),
             label = "pill-track",
         ) { shown ->
             Row(
