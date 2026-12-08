@@ -276,12 +276,14 @@ internal fun LibraryFoldersRoot(
     tracks: List<Track>,
     artists: List<Artist>,
     albums: List<Album>,
+    favoriteAlbums: List<Album>,
+    favoritePlaylists: List<PlaylistSummary>,
     genres: List<GenreEntry>,
     onOpen: (LibraryFilter, Rect) -> Unit,
     onOpenStats: () -> Unit,
     menuAnchors: LibraryMenuAnchors,
     scrollState: androidx.compose.foundation.ScrollState,
-    /** For "Ajoutés récemment" under the folders: an album opens by its trip, a long press shows its sheet. */
+    /** For "Favoris" under the folders: an album or playlist opens by its trip, a long press on an album shows its sheet. */
     navController: androidx.navigation.NavHostController,
     onAlbumLongPress: (Album) -> Unit,
 ) {
@@ -454,9 +456,18 @@ internal fun LibraryFoldersRoot(
                 genreCards, genreCoverSig,
             )
         }
-        // The albums added last, under the folders (the column already has the page's margins and the folders' gap above).
-        if (albums.isNotEmpty()) {
-            RecentlyAddedSection(albums, navController, onAlbumLongPress, topGap = u * (54f - FOLDER_GAP), inset = 0.dp)
+        // Favourite albums and favourite playlists, under the folders (the column already has the page's margins and the folders' gap above).
+        if (favoriteAlbums.isNotEmpty() || favoritePlaylists.isNotEmpty()) {
+            LibraryFavoritesSection(
+                favoriteAlbums = favoriteAlbums,
+                favoritePlaylists = favoritePlaylists,
+                customArtworks = customArtworks,
+                tracksById = tracksById,
+                navController = navController,
+                onAlbumLongPress = onAlbumLongPress,
+                topGap = u * (54f - FOLDER_GAP),
+                inset = 0.dp,
+            )
         }
     }
 }

@@ -420,12 +420,15 @@ fun PlaylistScreen(
                         }
                         Spacer(Modifier.height(u * 40f))
                         val hasTracks = current.tracks.isNotEmpty()
+                        val isPlaylistFavorite by playlistDetailViewModel.isFavorite.collectAsStateWithLifecycle()
                         // Favoris is kept (no renaming or deleting it, so no menu), and a playlist with no song has nothing to play.
                         if (hasTracks || !isFavorites) com.ikko.aura.ui.components.ActionBar(
                             online = false,
                             onSource = {},
                             source = false,
                             playback = hasTracks,
+                            favorite = if (isFavorites) null else isPlaylistFavorite,
+                            onFavorite = playlistDetailViewModel::toggleFavorite,
                             onShuffle = { playerViewModel.playShuffled(current.tracks, context = autoKey) },
                             onPlay = { playerViewModel.playQueue(current.tracks, 0, context = autoKey) },
                             modifier = Modifier.heroRise(1),
@@ -434,6 +437,15 @@ fun PlaylistScreen(
                                     com.ikko.aura.ui.components.MoreButton(onClick = { menuState.open() })
                                     // The design's playlist menu (600 px wide, the page's colour at 24 %).
                                     DesignMenu(state = menuState, width = 240.dp, shade = 0.24f) {
+                                        DesignMenuRow(
+                                            label = if (isPlaylistFavorite) "Retirer des favoris" else "Ajouter aux favoris",
+                                            onClick = {
+                                                menuState.close()
+                                                playlistDetailViewModel.toggleFavorite()
+                                            },
+                                            icon = if (isPlaylistFavorite) CupertinoIcons.StarFilled else CupertinoIcons.Star,
+                                        )
+                                        DesignMenuDivider()
                                         val isPersonal = autoKey == null
                                         if (isPersonal) {
                                             DesignMenuRow(

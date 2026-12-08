@@ -168,7 +168,10 @@ private const val LIBRARY_ROW_MIN = 112f
 @Composable
 internal fun LibraryRoot(
     counts: List<Pair<LibraryFilter, Int>>,
-    recent: List<Album>,
+    favoriteAlbums: List<Album>,
+    favoritePlaylists: List<com.ikko.aura.data.playlist.PlaylistSummary>,
+    customArtworks: Map<Long, String>,
+    tracksById: Map<String, com.ikko.aura.data.model.Track>,
     navController: androidx.navigation.NavHostController,
     onAlbumLongPress: (Album) -> Unit,
     onOpen: (LibraryFilter, Rect) -> Unit,
@@ -270,8 +273,17 @@ internal fun LibraryRoot(
             }
         }
 
-        if (!LIBRARY_ONE_SCREEN && recent.isNotEmpty()) {
-            RecentlyAddedSection(recent, navController, onAlbumLongPress, topGap = u * RECENT_GAP, inset = u * 40f)
+        if (!LIBRARY_ONE_SCREEN && (favoriteAlbums.isNotEmpty() || favoritePlaylists.isNotEmpty())) {
+            LibraryFavoritesSection(
+                favoriteAlbums = favoriteAlbums,
+                favoritePlaylists = favoritePlaylists,
+                customArtworks = customArtworks,
+                tracksById = tracksById,
+                navController = navController,
+                onAlbumLongPress = onAlbumLongPress,
+                topGap = u * RECENT_GAP,
+                inset = u * 40f,
+            )
         }
     }
     }
@@ -552,13 +564,22 @@ internal fun LibraryPageSearchBar(
     }
 }
 
+private sealed interface LibraryFavoriteTile {
+    data class AlbumTile(val album: Album) : LibraryFavoriteTile
+    data class PlaylistTile(val playlist: com.ikko.aura.data.playlist.PlaylistSummary) : LibraryFavoriteTile
+}
+
 /**
- * "Ajoutés récemment": the twelve albums added last, three by three, under its title; a cover opens its album by the trip. Under the list's rows,
- * and under the folders. [inset] is the page's margin when the column around has none of its own.
+ * "Favoris": the user's favourite albums and favourite playlists, three by three, under its title;
+ * tapping an album or playlist opens its page via the hero trip. Under the folders / list rows.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun RecentlyAddedSection(
-    recent: List<Album>,
+internal fun LibraryFavoritesSection(
+    favoriteAlbums: List<Album>,
+    favoritePlaylists: List<com.ikko.aura.data.playlist.PlaylistSummary>,
+    customArtworks: Map<Long, String>,
+    tracksById: Map<String, com.ikko.aura.data.model.Track>,
     navController: androidx.navigation.NavHostController,
     onAlbumLongPress: (Album) -> Unit,
     topGap: Dp,
@@ -567,14 +588,20 @@ internal fun RecentlyAddedSection(
     val u = designUnit()
     val hero = LocalHero.current
     val tileDensity = androidx.compose.ui.platform.LocalDensity.current
+    val items = remember(favoriteAlbums, favoritePlaylists) {
+        buildList(favoriteAlbums.size + favoritePlaylists.size) {
+            favoriteAlbums.forEach { add(LibraryFavoriteTile.AlbumTile(it)) }
+            favoritePlaylists.forEach { add(LibraryFavoriteTile.PlaylistTile(it)) }
+        }
+    }
+    if (items.isEmpty()) return
     Column {
         Text(
-            "Ajoutés récemment", color = com.ikko.aura.ui.theme.rememberListInk().title,
+            "Favoris", color = com.ikko.aura.ui.theme.rememberListInk().title,
             // The size of Home's headings ("Mixes pour toi"), and their room: 54 over, 24 under.
             style = ts(46f, 54f, FontWeight.ExtraBold, spacingEm = -.02f),
             maxLines = 1,
-            // Goes with the rest of the page when an album is opened from below it (and comes back with it).
-            // Close under the list: the last row already leaves about 55 under its words (its own height), which 56 more made a hole.
+            // Goes with the rest of the page when an album or playlist is opened from below it (and comes back with it).
             modifier = Modifier.heroRipple(fast = true).padding(start = inset, top = topGap, bottom = u * 24f),
         )
         val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
@@ -582,55 +609,120 @@ internal fun RecentlyAddedSection(
         val listInk = com.ikko.aura.ui.theme.rememberListInk()
         val titleStyle = ts(34f, 42f, FontWeight.ExtraBold)
         val artistStyle = ts(30f, 38f, FontWeight.SemiBold)
-        recent.take(12).chunked(3).forEachIndexed { row, trio ->
+        items.chunked(3).forEachIndexed { row, trio ->
             if (row > 0) Spacer(Modifier.height(u * 32f))
             Row(Modifier.padding(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(u * 26f)) {
-                trio.forEach { album ->
-                    val heroKey = "album:${album.id}"
-                    val coverAnchor = remember { HeroAnchor() }
-                    val titleAnchor = remember { HeroAnchor() }
-                    val subAnchor = remember { HeroAnchor() }
-                    Column(Modifier.weight(1f).pressScale().heroRipple(heroKey), verticalArrangement = Arrangement.spacedBy(u * 12f)) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1f)
-                                .heroAnchor(heroKey, coverAnchor)
-                                .clip(coverShape)
-                                .combinedClickable(
-                                    onClick = {
+                trio.forEach { entry ->
+                    when (entry) {
+                        is LibraryFavoriteTile.AlbumTile -> {
+                            val album = entry.album
+                            val heroKey = "album:${album.id}"
+                            val coverAnchor = remember(heroKey) { HeroAnchor() }
+                            val titleAnchor = remember(heroKey) { HeroAnchor() }
+                            val subAnchor = remember(heroKey) { HeroAnchor() }
+                            Column(Modifier.weight(1f).pressScale().heroRipple(heroKey), verticalArrangement = Arrangement.spacedBy(u * 12f)) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f)
+                                        .heroAnchor(heroKey, coverAnchor)
+                                        .clip(coverShape)
+                                        .combinedClickable(
+                                            onClick = {
+                                                if (hero.begin(
+                                                        key = heroKey,
+                                                        uri = album.artworkUri,
+                                                        cacheKey = album.id.toString(),
+                                                        cover = coverAnchor,
+                                                        radiusPx = with(tileDensity) { 8.dp.toPx() },
+                                                        title = titleAnchor to HeroText(album.title, Rect.Zero, titleStyle, listInk.title),
+                                                        sub = subAnchor to HeroText(album.artist, Rect.Zero, artistStyle, listInk.secondary),
+                                                        sizeDp = u * 316f,
+                                                        visibleFromY = with(tileDensity) { (u * 236f).toPx() },
+                                                    )
+                                                ) navController.navigate(album.route())
+                                            },
+                                            onLongClick = { onAlbumLongPress(album) },
+                                        ),
+                                ) {
+                                    AlbumArt(
+                                        uri = album.artworkUri, contentDescription = album.title, shape = coverShape,
+                                        modifier = Modifier.fillMaxSize(), targetSizeDp = u * 316f, cacheKey = album.id.toString(),
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        album.title, color = listInk.title, style = titleStyle, maxLines = 1,
+                                        softWrap = false, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
+                                    )
+                                    Text(
+                                        album.artist, color = listInk.secondary, style = artistStyle, maxLines = 1,
+                                        softWrap = false, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.heroAnchor(heroKey, subAnchor, HeroState.ROLE_SUB),
+                                    )
+                                }
+                            }
+                        }
+                        is LibraryFavoriteTile.PlaylistTile -> {
+                            val playlist = entry.playlist
+                            val heroKey = "playlist:${playlist.id}"
+                            val coverAnchor = remember(heroKey) { HeroAnchor() }
+                            val titleAnchor = remember(heroKey) { HeroAnchor() }
+                            val subAnchor = remember(heroKey) { HeroAnchor() }
+                            val countText = "${playlist.trackCount} titre${if (playlist.trackCount > 1) "s" else ""}"
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .pressScale()
+                                    .heroRipple(heroKey)
+                                    .clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null,
+                                    ) {
                                         if (hero.begin(
                                                 key = heroKey,
-                                                uri = album.artworkUri,
-                                                cacheKey = album.id.toString(),
+                                                uri = null,
+                                                cacheKey = null,
                                                 cover = coverAnchor,
                                                 radiusPx = with(tileDensity) { 8.dp.toPx() },
-                                                title = titleAnchor to HeroText(album.title, Rect.Zero, titleStyle, listInk.title),
-                                                sub = subAnchor to HeroText(album.artist, Rect.Zero, artistStyle, listInk.secondary),
-                                                sizeDp = u * 316f,
+                                                title = titleAnchor to HeroText(playlist.name, Rect.Zero, titleStyle, listInk.title),
+                                                sub = subAnchor to HeroText(countText, Rect.Zero, artistStyle, listInk.secondary),
+                                                drawCover = false,
                                                 visibleFromY = with(tileDensity) { (u * 236f).toPx() },
                                             )
-                                        ) navController.navigate(album.route())
+                                        ) navController.navigate(com.ikko.aura.navigation.AuraDestination.PlaylistPattern.route(playlist.id.toString()))
                                     },
-                                    onLongClick = { onAlbumLongPress(album) },
-                                ),
-                        ) {
-                            AlbumArt(
-                                uri = album.artworkUri, contentDescription = album.title, shape = coverShape,
-                                modifier = Modifier.fillMaxSize(), targetSizeDp = u * 316f, cacheKey = album.id.toString(),
-                            )
-                        }
-                        Column {
-                            Text(
-                                album.title, color = listInk.title, style = titleStyle, maxLines = 1,
-                                softWrap = false, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
-                            )
-                            Text(
-                                album.artist, color = listInk.secondary, style = artistStyle, maxLines = 1,
-                                softWrap = false, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.heroAnchor(heroKey, subAnchor, HeroState.ROLE_SUB),
-                            )
+                                verticalArrangement = Arrangement.spacedBy(u * 12f),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f)
+                                        .heroAnchor(heroKey, coverAnchor)
+                                        .clip(coverShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    com.ikko.aura.ui.components.PlaylistSquareCover(
+                                        playlist = playlist,
+                                        tracksById = tracksById,
+                                        customArtworkUri = customArtworks[playlist.id],
+                                        playing = false,
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        playlist.name, color = listInk.title, style = titleStyle, maxLines = 1,
+                                        softWrap = false, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
+                                    )
+                                    Text(
+                                        countText, color = listInk.secondary, style = artistStyle, maxLines = 1,
+                                        softWrap = false, overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.heroAnchor(heroKey, subAnchor, HeroState.ROLE_SUB),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

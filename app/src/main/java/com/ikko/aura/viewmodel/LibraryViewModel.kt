@@ -90,10 +90,21 @@ class LibraryViewModel @Inject constructor(
     private val trackMetaDao: com.ikko.aura.reco.TrackMetaDao,
     private val playlistRepository: com.ikko.aura.data.playlist.PlaylistRepository,
     private val trackCredits: com.ikko.aura.data.credits.TrackCreditsStore,
+    private val favoritesStore: com.ikko.aura.data.FavoritesStore,
 ) : ViewModel() {
 
     /** All library tracks keyed by id, computed off the main thread by [PlaylistRepository]. */
     val tracksById: StateFlow<Map<String, Track>> = playlistRepository.tracksById
+
+    /** Starred albums (both on-device and streamed/YTM) for the Library "Favoris" section. */
+    val favoriteAlbums: StateFlow<List<Album>> = combine(
+        repository.albums,
+        ytmLibrary.observeKnown(),
+        ytmLibrary.observeKept(),
+        favoritesStore.favoriteAlbumIds,
+    ) { albums, known, kept, favoriteIds ->
+        favoriteAlbumsOf(albums, known, kept, favoriteIds)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
      * Builds a shuffled queue sequenced so consecutive tracks are ones Automix can mix — see

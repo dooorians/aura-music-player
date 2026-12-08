@@ -540,6 +540,11 @@ fun LibraryScreen(
                     else if (scanning) {
                         ScanningState()
                     } else {
+                        val favoriteAlbums by libraryViewModel.favoriteAlbums.collectAsStateWithLifecycle()
+                        val favoritePlaylistIds by playlistsViewModel.favoritePlaylistIds.collectAsStateWithLifecycle()
+                        val favoritePlaylists = remember(playlists, favoritePlaylistIds) {
+                            playlists.filter { !it.isFavorites && it.id in favoritePlaylistIds }
+                        }
                         if (LIBRARY_STYLE == LibraryStyle.FOLDERS) {
                             val favorites = remember(playlists) { playlists.firstOrNull { it.isFavorites } }
                             val menuAnchors = remember(rowBounds, rowAnchors) { LibraryMenuAnchors(rowBounds, rowAnchors) }
@@ -565,6 +570,8 @@ fun LibraryScreen(
                                 tracks = uiState.tracks,
                                 artists = uiState.artists,
                                 albums = uiState.recentlyAdded,
+                                favoriteAlbums = favoriteAlbums,
+                                favoritePlaylists = favoritePlaylists,
                                 genres = genres,
                                 onOpen = stableOpenPage,
                                 onOpenStats = stableOpenStats,
@@ -593,7 +600,10 @@ fun LibraryScreen(
                         } else {
                             LibraryRoot(
                                 counts = counts,
-                                recent = uiState.recentlyAdded,
+                                favoriteAlbums = favoriteAlbums,
+                                favoritePlaylists = favoritePlaylists,
+                                customArtworks = customArtworks,
+                                tracksById = tracksById,
                                 navController = navController,
                                 onAlbumLongPress = { album ->
                                     context.show(LibraryContextTarget.AlbumTarget(album, albumTracksInOrder(uiState.tracks, album.id)))

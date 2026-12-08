@@ -9,6 +9,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -28,9 +29,18 @@ class PlaylistDetailViewModel @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val recommendations: com.ikko.aura.reco.RecommendationEngine,
     private val uriAccessGuard: com.ikko.aura.data.UriAccessGuard,
+    private val favoritesStore: com.ikko.aura.data.FavoritesStore,
 ) : ViewModel() {
 
     private val playlistId: Long = savedStateHandle.get<String>("playlistId")?.toLongOrNull() ?: -1L
+
+    val isFavorite: StateFlow<Boolean> = favoritesStore.favoritePlaylistIds
+        .map { playlistId in it }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), playlistId in favoritesStore.favoritePlaylistIds.value)
+
+    fun toggleFavorite() {
+        favoritesStore.togglePlaylist(playlistId)
+    }
 
     val detail: StateFlow<PlaylistDetail?> = playlistRepository.playlistDetail(playlistId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

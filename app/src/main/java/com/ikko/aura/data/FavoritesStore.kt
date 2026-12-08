@@ -31,6 +31,7 @@ class FavoritesStore @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val key = stringSetPreferencesKey("favorite_album_ids")
+    private val playlistKey = stringSetPreferencesKey("favorite_playlist_ids")
 
     /**
      * Kept hot for the app's lifetime ([SharingStarted.Eagerly]) rather than while subscribed:
@@ -41,6 +42,10 @@ class FavoritesStore @Inject constructor(
         .map { prefs -> prefs[key]?.mapNotNullTo(mutableSetOf()) { it.toLongOrNull() } ?: emptySet() }
         .stateIn(scope, SharingStarted.Eagerly, emptySet())
 
+    val favoritePlaylistIds: StateFlow<Set<Long>> = context.settingsDataStore.data
+        .map { prefs -> prefs[playlistKey]?.mapNotNullTo(mutableSetOf()) { it.toLongOrNull() } ?: emptySet() }
+        .stateIn(scope, SharingStarted.Eagerly, emptySet())
+
     fun toggle(albumId: Long) {
         // 0 is "no album". Negative ids are valid: a streamed album's id is negative by design (never a MediaStore id).
         if (albumId == 0L) return
@@ -49,6 +54,17 @@ class FavoritesStore @Inject constructor(
                 val current = prefs[key].orEmpty()
                 val id = albumId.toString()
                 prefs[key] = if (id in current) current - id else current + id
+            }
+        }
+    }
+
+    fun togglePlaylist(playlistId: Long) {
+        if (playlistId <= 0L) return
+        scope.launch {
+            context.settingsDataStore.edit { prefs ->
+                val current = prefs[playlistKey].orEmpty()
+                val id = playlistId.toString()
+                prefs[playlistKey] = if (id in current) current - id else current + id
             }
         }
     }

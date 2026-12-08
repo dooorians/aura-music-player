@@ -17,7 +17,14 @@ class PlaylistsViewModel @Inject constructor(
     private val settingsStore: com.ikko.aura.data.SettingsStore,
     private val uriAccessGuard: com.ikko.aura.data.UriAccessGuard,
     private val wispDeck: com.ikko.aura.ai.deck.WispDeck,
+    private val favoritesStore: com.ikko.aura.data.FavoritesStore,
 ) : ViewModel() {
+
+    val favoritePlaylistIds: StateFlow<Set<Long>> = favoritesStore.favoritePlaylistIds
+
+    fun toggleFavorite(playlistId: Long) {
+        favoritesStore.togglePlaylist(playlistId)
+    }
 
     val recentIds: StateFlow<List<Long>> = settingsStore.recentPlaylistIds
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
