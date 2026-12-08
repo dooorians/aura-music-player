@@ -240,7 +240,7 @@ fun GlassPlayerPill(
                             val playZoneStart = size.width - PLAY_ZONE.toPx()
                             detectTapGestures(
                                 onPress = { offset ->
-                                    PillBackdropFreeze.freezeFor(420L)
+                                    PillPageFreeze.freezeFor(900L)
                                     val zone = when {
                                         offset.x >= nextZoneStart -> 2
                                         offset.x >= playZoneStart -> 1
@@ -272,7 +272,10 @@ fun GlassPlayerPill(
                                     jelly.down(offset)
                                     val released = tryAwaitRelease()
                                     // Let go here, or (the finger went on into a swipe) by the swipe when it ends.
-                                    if (released || !dragging[0]) jelly.release()
+                                    if (released || !dragging[0]) {
+                                        if (zone != 0 || dragging[0]) PillPageFreeze.freezeFor(900L)
+                                        jelly.release()
+                                    }
                                     prewarm?.cancel()
                                     if (zone == 1) scope.launch { playHalo.animateTo(0f, tween(HALO_FADE_MS)) }
                                     if (zone == 2) scope.launch { nextHalo.animateTo(0f, tween(HALO_FADE_MS)) }
@@ -280,9 +283,9 @@ fun GlassPlayerPill(
                                 onTap = { offset ->
                                     prewarmed[0] = false // a tap on the opening part confirms what the press began
                                     when {
-                                        offset.x >= nextZoneStart -> { PillBackdropFreeze.freezeFor(420L); slideDir[0] = 1; onNext() }
-                                        offset.x >= playZoneStart -> { PillBackdropFreeze.freezeFor(420L); onTogglePlay() }
-                                        else -> onOpen()
+                                        offset.x >= nextZoneStart -> { PillPageFreeze.freezeFor(900L); slideDir[0] = 1; onNext() }
+                                        offset.x >= playZoneStart -> { PillPageFreeze.freezeFor(900L); onTogglePlay() }
+                                        else -> { PillPageFreeze.unfreeze(); onOpen() }
                                     }
                                 },
                             )
@@ -302,9 +305,10 @@ fun GlassPlayerPill(
                             var pulling = false
                             val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                             detectDragGestures(
-                                onDragStart = { dx = 0f; dy = 0f; vertical = null; pulling = false; tracker.resetTracking(); dragging[0] = true },
+                                onDragStart = { PillPageFreeze.freezeFor(900L); dx = 0f; dy = 0f; vertical = null; pulling = false; tracker.resetTracking(); dragging[0] = true },
                                 onDragEnd = {
                                     dragging[0] = false
+                                    if (!pulling) PillPageFreeze.freezeFor(900L)
                                     jelly.release()
                                     val wasPrewarmed = prewarmed[0]
                                     prewarmed[0] = false
@@ -319,13 +323,13 @@ fun GlassPlayerPill(
                                     when {
                                         vertical == false && (dx <= -threshold || (vx <= -flickVelX && dx <= -flickMinX)) -> {
                                             if (wasPrewarmed) onPrewarmCancel()
-                                            PillBackdropFreeze.freezeFor(420L)
+                                            PillPageFreeze.freezeFor(900L)
                                             slideDir[0] = 1
                                             onNext()
                                         }
                                         vertical == false && (dx >= threshold || (vx >= flickVelX && dx >= flickMinX)) -> {
                                             if (wasPrewarmed) onPrewarmCancel()
-                                            PillBackdropFreeze.freezeFor(420L)
+                                            PillPageFreeze.freezeFor(900L)
                                             slideDir[0] = -1
                                             onPrevious()
                                         }
@@ -355,6 +359,7 @@ fun GlassPlayerPill(
                                 if (vertical == true && dy < 0f) {
                                     if (!pulling) {
                                         pulling = true
+                                        PillPageFreeze.unfreeze()
                                         onOpenDragStart()
                                     }
                                     onOpenDrag(-dy / view.height.coerceAtLeast(1).toFloat())
@@ -405,7 +410,18 @@ fun GlassPlayerPill(
                     allowDerive = true,
                 )
                 Column(
-                    modifier = Modifier.weight(1f).padding(start = ART_TEXT_GAP, end = ART_TEXT_GAP).graphicsLayer(),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = ART_TEXT_GAP, end = ART_TEXT_GAP)
+                        .graphicsLayer {
+                            // Cache title/artist glyphs as a GPU texture while scaling in WispJelly so Skia
+                            // never re-rasterizes FreeType glyphs & uploads new textures on every 96Hz scale step.
+                            compositingStrategy = if (jelly.isDeformed) {
+                                androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                            } else {
+                                androidx.compose.ui.graphics.CompositingStrategy.Auto
+                            }
+                        },
                     horizontalAlignment = Alignment.Start,
                     verticalArrangement = Arrangement.Center,
                 ) {

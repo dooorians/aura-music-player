@@ -1141,8 +1141,12 @@ fun MainLayout() {
                 // Seen, not taken: it only tells the aurora that somebody is using the screen (see AuroraPace).
                 awaitPointerEventScope {
                     while (true) {
-                        awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                         com.ikko.aura.ui.components.AuroraPace.touched()
+                        val y = ev.changes.firstOrNull()?.position?.y
+                        if (y != null && y < size.height - 130.dp.toPx() && com.ikko.aura.ui.components.PillPageFreeze.active) {
+                            com.ikko.aura.ui.components.PillPageFreeze.unfreeze()
+                        }
                     }
                 }
             },
@@ -1366,6 +1370,7 @@ fun MainLayout() {
                     !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()
             }
         }
+        val wasPillPageFrozen = remember { booleanArrayOf(false) }
         Box(
             Modifier
                 .fillMaxSize()
@@ -1383,21 +1388,28 @@ fun MainLayout() {
                         sheetCard.edge <= 0.0005f &&
                         sheetCard.cardAlpha >= 0.999f
                     if (coveredByPlayer) return@drawWithContent
-                    // During the player open/close morph, the underlying page is 100% static (no-page-recede).
-                    // Composite the already-recorded pillBackdrop layer as a single cached GPU texture instead of
-                    // re-executing Home/Library covers, TopBlur, SearchBar glass, and Profile glass on every frame.
+                    // During the player open/close morph OR while the floating mini-player pill animates
+                    // its jelly bounce / track slide over a static page, composite the already-recorded
+                    // pillBackdrop layer as a single cached GPU texture instead of re-executing Home/Library
+                    // covers, Quick-Pick glass cards, ForYou cards, and TopBlur at 96Hz.
+                    val pillFrozen = !isPlayerActive &&
+                        sheetCard.owner == null &&
+                        !sheetCard.frozen &&
+                        com.ikko.aura.ui.components.PillPageFreeze.active
                     val freezePage = !warmActive &&
-                        isPlayerActive &&
                         miniPlayerGlass &&
                         pillBackdrop.version > 0 &&
-                        !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()
+                        (pillFrozen || (isPlayerActive && !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()))
                     if (freezePage) {
+                        wasPillPageFrozen[0] = pillFrozen
                         val layer = pillBackdrop.graphicsLayer
                         if (layer.compositingStrategy != androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen) {
                             layer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
                         }
                         drawLayer(layer)
                     } else {
+                        val leavingPillFreeze = wasPillPageFrozen[0] && !pillFrozen && !isPlayerActive
+                        wasPillPageFrozen[0] = false
                         val layer = pillBackdrop.graphicsLayer
                         if (layer.compositingStrategy != androidx.compose.ui.graphics.layer.CompositingStrategy.Auto) {
                             layer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Auto
@@ -1413,6 +1425,9 @@ fun MainLayout() {
                             }
                             pillBackdrop.suppressNextChanged = true
                         } else {
+                            if (leavingPillFreeze) {
+                                pillBackdrop.suppressNextChanged = true
+                            }
                             drawContent()
                         }
                     }
