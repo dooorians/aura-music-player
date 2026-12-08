@@ -102,8 +102,11 @@ fun rememberGlassLight(): GlassLight {
                 smoothed = if (lastAt == 0L) target else TiltLight.smooth(smoothed, target, now - lastAt)
                 lastAt = now
                 val shown = TiltLight.shown(light.angle, smoothed)
+                // Pause tilt-light shader re-bakes while the user is actively tapping/swiping so hand vibration
+                // during taps or rapid track skips never forces all 6 glass surfaces to re-bake mid-animation.
+                val touching = now - AuroraPace.lastTouchAt < 500L
                 // At most about 30 times a second, and only when it has moved by a degree.
-                if (shown != light.angle && now - lastWritten >= WRITE_EVERY_MS) {
+                if (!touching && shown != light.angle && now - lastWritten >= WRITE_EVERY_MS) {
                     light.angle = shown
                     lastWritten = now
                 }

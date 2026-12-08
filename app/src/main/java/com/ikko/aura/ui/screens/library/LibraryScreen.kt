@@ -452,12 +452,6 @@ fun LibraryScreen(
             LibraryFilter.GENRES to genres.size,
         )
     }
-    val nowPlayingState = remember(playerViewModel) {
-        playerViewModel.uiState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(
-        initialValue = playerViewModel.uiState.value.let { it.currentTrack?.id to it.isPlaying },
-    )
-
     MediaContextHost(
         navController = navController,
         playerViewModel = playerViewModel,
@@ -706,6 +700,11 @@ fun LibraryScreen(
                                 { index -> playerViewModel.playQueue(currentTracksState.value, index) }
                             }
                             val onTrackLongPress: (Track) -> Unit = remember(context) { { context.show(it) } }
+                            val nowPlayingState = remember(playerViewModel) {
+                                playerViewModel.uiState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
+                            }.collectAsStateWithLifecycle(
+                                initialValue = playerViewModel.uiState.value.let { it.currentTrack?.id to it.isPlaying },
+                            )
                             val nowPlayingProvider: () -> Pair<String?, Boolean> = remember(nowPlayingState) { { nowPlayingState.value } }
                             when (page) {
                                 LibraryFilter.TRACKS -> TrackList(

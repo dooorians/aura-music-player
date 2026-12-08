@@ -245,8 +245,12 @@ fun GlassPlayerPill(
                                         offset.x >= playZoneStart -> 1
                                         else -> 0
                                     }
-                                    if (zone == 1) scope.launch { playHalo.snapTo(HALO_ALPHA) }
+                                    if (zone == 1) {
+                                        PillBackdropFreeze.freezeFor(350L)
+                                        scope.launch { playHalo.snapTo(HALO_ALPHA) }
+                                    }
                                     if (zone == 2) {
+                                        PillBackdropFreeze.freezeFor(350L)
                                         scope.launch { nextHalo.snapTo(HALO_ALPHA) }
                                         scope.launch {
                                             chase.snapTo(0f)
@@ -277,8 +281,8 @@ fun GlassPlayerPill(
                                 onTap = { offset ->
                                     prewarmed[0] = false // a tap on the opening part confirms what the press began
                                     when {
-                                        offset.x >= nextZoneStart -> { slideDir[0] = 1; onNext() }
-                                        offset.x >= playZoneStart -> onTogglePlay()
+                                        offset.x >= nextZoneStart -> { PillBackdropFreeze.freezeFor(350L); slideDir[0] = 1; onNext() }
+                                        offset.x >= playZoneStart -> { PillBackdropFreeze.freezeFor(350L); onTogglePlay() }
                                         else -> onOpen()
                                     }
                                 },
@@ -316,11 +320,13 @@ fun GlassPlayerPill(
                                     when {
                                         vertical == false && (dx <= -threshold || (vx <= -flickVelX && dx <= -flickMinX)) -> {
                                             if (wasPrewarmed) onPrewarmCancel()
+                                            PillBackdropFreeze.freezeFor(350L)
                                             slideDir[0] = 1
                                             onNext()
                                         }
                                         vertical == false && (dx >= threshold || (vx >= flickVelX && dx >= flickMinX)) -> {
                                             if (wasPrewarmed) onPrewarmCancel()
+                                            PillBackdropFreeze.freezeFor(350L)
                                             slideDir[0] = -1
                                             onPrevious()
                                         }
@@ -487,7 +493,7 @@ fun GlassPlayerPill(
 private const val FLICK_PX_S = 350f
 
 /** How long a finger stays on the opening part of the pill before the player starts to be built. */
-private const val PREWARM_AFTER_MS = 40L
+private const val PREWARM_AFTER_MS = 120L
 
 /** A finger that has moved more than this by then is going somewhere else, and the player is not started. */
 private val PREWARM_MAX_TRAVEL = 3.dp
