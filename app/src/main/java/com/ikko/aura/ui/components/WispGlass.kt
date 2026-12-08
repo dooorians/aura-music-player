@@ -62,19 +62,21 @@ val LocalMeshBackdrop = compositionLocalOf<Backdrop?> { null }
 
 /** A spring as the repository gives it: a damping ratio and a response (the period of the free oscillation, in seconds). */
 private fun jellySpring(dampingRatio: Float, response: Float) =
-    spring<Float>(dampingRatio = dampingRatio, stiffness = ((2.0 * PI / response) * (2.0 * PI / response)).toFloat(), visibilityThreshold = 0.002f)
+    spring<Float>(dampingRatio = dampingRatio, stiffness = ((2.0 * PI / response) * (2.0 * PI / response)).toFloat(), visibilityThreshold = 0.0005f)
 
-private val JellySpring = jellySpring(.5f, .45f)
+private val JellySpring = jellySpring(.62f, .24f)
 private val DragFollow = jellySpring(.65f, .18f)
-private val LightFollow = jellySpring(.8f, .16f)
-private val GlowIn = jellySpring(1f, .1f)
-private val GlowOut = jellySpring(1f, .5f)
+private val LightFollow = jellySpring(.8f, .14f)
+private val GlowIn = jellySpring(1f, .08f)
+private val GlowOut = jellySpring(1f, .26f)
 
 /** A tap shorter than this still shows the whole swell: it is held for this long before it is let go. */
-private const val MIN_HOLD_MS = 90L
+private const val MIN_HOLD_MS = 55L
 
 /** How far a control swells, in dp, and how much a dragging finger leans it (ControlLift and DragLean of the repository). */
 private const val CONTROL_LIFT_DP = 4f
+/** Max horizontal expansion (total, in dp) so wide controls like the mini-player pill stay crisp and never clip past screen margins. */
+private const val MAX_WIDE_EXPAND_DP = 11f
 private const val DRAG_LEAN = .05f
 
 /**
@@ -177,11 +179,13 @@ private fun androidx.compose.ui.graphics.GraphicsLayerScope.deform(jelly: WispJe
     val dx = jelly.dragX.value
     val dy = jelly.dragY.value
     val lift = CONTROL_LIFT_DP * density.density
-    val scale = 1f + press * lift / h
+    val maxWideExpand = MAX_WIDE_EXPAND_DP * density.density
+    val scaleDelta = min(lift / h, maxWideExpand / w)
+    val scale = 1f + press * scaleDelta
     val longest = max(w, h)
     val shortest = min(w, h)
     val angle = atan2(dy, dx)
-    val stretch = lift / h
+    val stretch = scaleDelta
     scaleX = scale + stretch * abs(cos(angle) * dx / longest) * min(w / h, 1f)
     scaleY = scale + stretch * abs(sin(angle) * dy / longest) * min(h / w, 1f)
     translationX = shortest * tanh(DRAG_LEAN * dx / shortest)
