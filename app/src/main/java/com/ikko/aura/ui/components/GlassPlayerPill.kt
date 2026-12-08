@@ -367,19 +367,20 @@ fun GlassPlayerPill(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val pillEaseOut = remember { androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
-        val pillEaseIn = remember { androidx.compose.animation.core.CubicBezierEasing(0.32f, 0f, 0.67f, 0f) }
+        val pillEaseIn = remember { androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 1f, 1f) }
         AnimatedContent(
             targetState = track,
             contentKey = { it.id },
             transitionSpec = {
                 val dir = slideDir[0]
-                (androidx.compose.animation.fadeIn(tween(200, easing = pillEaseOut)) +
-                    androidx.compose.animation.slideInHorizontally(tween(230, easing = pillEaseOut)) { width ->
-                        dir * (width * 0.12f).toInt().coerceIn(18, 44)
+                // Fast clean exit (85ms) + staggered enter (55ms delay) so outgoing and incoming titles never overlap.
+                (androidx.compose.animation.fadeIn(tween(180, delayMillis = 55, easing = pillEaseOut)) +
+                    androidx.compose.animation.slideInHorizontally(tween(210, delayMillis = 55, easing = pillEaseOut)) { width ->
+                        dir * (width * 0.14f).toInt().coerceIn(24, 56)
                     }) togetherWith
-                    (androidx.compose.animation.fadeOut(tween(120, easing = pillEaseIn)) +
-                        androidx.compose.animation.slideOutHorizontally(tween(150, easing = pillEaseIn)) { width ->
-                            -dir * (width * 0.10f).toInt().coerceIn(14, 36)
+                    (androidx.compose.animation.fadeOut(tween(85, easing = pillEaseIn)) +
+                        androidx.compose.animation.slideOutHorizontally(tween(95, easing = pillEaseIn)) { width ->
+                            -dir * (width * 0.14f).toInt().coerceIn(24, 56)
                         }) using SizeTransform(clip = false) { _, _ -> snap() }
             },
             modifier = Modifier.weight(1f).clip(androidx.compose.ui.graphics.RectangleShape),
