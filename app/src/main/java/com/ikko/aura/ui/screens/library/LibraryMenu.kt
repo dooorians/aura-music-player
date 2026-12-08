@@ -271,75 +271,7 @@ internal fun LibraryRoot(
         }
 
         if (!LIBRARY_ONE_SCREEN && recent.isNotEmpty()) {
-            Text(
-                "Ajoutés récemment", color = com.ikko.aura.ui.theme.rememberListInk().title,
-                // Over the rows' 54, so that it reads as the title of what is under it and not as one more line (Home's 46 was lost under them).
-                style = ts(60f, 70f, FontWeight.ExtraBold),
-                maxLines = 1,
-                // Goes with the rest of the page when an album is opened from below it (and comes back with it).
-                // Close under the list: the last row already leaves about 55 under its words (its own height), which 56 more made a hole.
-                modifier = Modifier.heroRipple(fast = true).padding(start = u * 40f, top = u * RECENT_GAP, bottom = u * 24f),
-            )
-            val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
-            // The tiles' inks, and the very ones the words that fly to the page start from.
-            val listInk = com.ikko.aura.ui.theme.rememberListInk()
-            val titleStyle = ts(34f, 42f, FontWeight.ExtraBold)
-            val artistStyle = ts(30f, 38f, FontWeight.SemiBold)
-            recent.take(12).chunked(3).forEachIndexed { row, trio ->
-                if (row > 0) Spacer(Modifier.height(u * 32f))
-                Row(Modifier.padding(horizontal = u * 40f), horizontalArrangement = Arrangement.spacedBy(u * 26f)) {
-                    trio.forEach { album ->
-                        val heroKey = "album:${album.id}"
-                        val coverAnchor = remember { HeroAnchor() }
-                        val titleAnchor = remember { HeroAnchor() }
-                        val subAnchor = remember { HeroAnchor() }
-                        Column(Modifier.weight(1f).pressScale().heroRipple(heroKey), verticalArrangement = Arrangement.spacedBy(u * 12f)) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(1f)
-                                    .heroAnchor(heroKey, coverAnchor)
-                                    .clip(coverShape)
-                                    .combinedClickable(
-                                        onClick = {
-                                            if (hero.begin(
-                                                    key = heroKey,
-                                                    uri = album.artworkUri,
-                                                    cacheKey = album.id.toString(),
-                                                    cover = coverAnchor,
-                                                    radiusPx = with(tileDensity) { 8.dp.toPx() },
-                                                    title = titleAnchor to HeroText(album.title, Rect.Zero, titleStyle, listInk.title),
-                                                    sub = subAnchor to HeroText(album.artist, Rect.Zero, artistStyle, listInk.secondary),
-                                                    sizeDp = u * 316f,
-                                                    visibleFromY = with(tileDensity) { (u * 236f).toPx() },
-                                                )
-                                            ) navController.navigate(album.route())
-                                        },
-                                        onLongClick = { onAlbumLongPress(album) },
-                                    ),
-                            ) {
-                                AlbumArt(
-                                    uri = album.artworkUri, contentDescription = album.title, shape = coverShape,
-                                    modifier = Modifier.fillMaxSize(), targetSizeDp = u * 316f, cacheKey = album.id.toString(),
-                                )
-                            }
-                            Column {
-                                Text(
-                                    album.title, color = listInk.title, style = titleStyle, maxLines = 1,
-                                    softWrap = false, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
-                                )
-                                Text(
-                                    album.artist, color = listInk.secondary, style = artistStyle, maxLines = 1,
-                                    softWrap = false, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.heroAnchor(heroKey, subAnchor, HeroState.ROLE_SUB),
-                                )
-                            }
-                        }
-                    }
-                    repeat(3 - trio.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
+            RecentlyAddedSection(recent, navController, onAlbumLongPress, topGap = u * RECENT_GAP, inset = u * 40f)
         }
     }
     }
@@ -615,6 +547,94 @@ internal fun LibraryPageSearchBar(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(CupertinoIcons.Close, contentDescription = "Effacer", tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(u * 36f))
+            }
+        }
+    }
+}
+
+/**
+ * "Ajoutés récemment": the twelve albums added last, three by three, under its title; a cover opens its album by the trip. Under the list's rows,
+ * and under the folders. [inset] is the page's margin when the column around has none of its own.
+ */
+@Composable
+internal fun RecentlyAddedSection(
+    recent: List<Album>,
+    navController: androidx.navigation.NavHostController,
+    onAlbumLongPress: (Album) -> Unit,
+    topGap: Dp,
+    inset: Dp,
+) {
+    val u = designUnit()
+    val hero = LocalHero.current
+    val tileDensity = androidx.compose.ui.platform.LocalDensity.current
+    Column {
+        Text(
+            "Ajoutés récemment", color = com.ikko.aura.ui.theme.rememberListInk().title,
+            // Over the rows' 54, so that it reads as the title of what is under it and not as one more line (Home's 46 was lost under them).
+            style = ts(60f, 70f, FontWeight.ExtraBold),
+            maxLines = 1,
+            // Goes with the rest of the page when an album is opened from below it (and comes back with it).
+            // Close under the list: the last row already leaves about 55 under its words (its own height), which 56 more made a hole.
+            modifier = Modifier.heroRipple(fast = true).padding(start = inset, top = topGap, bottom = u * 24f),
+        )
+        val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
+        // The tiles' inks, and the very ones the words that fly to the page start from.
+        val listInk = com.ikko.aura.ui.theme.rememberListInk()
+        val titleStyle = ts(34f, 42f, FontWeight.ExtraBold)
+        val artistStyle = ts(30f, 38f, FontWeight.SemiBold)
+        recent.take(12).chunked(3).forEachIndexed { row, trio ->
+            if (row > 0) Spacer(Modifier.height(u * 32f))
+            Row(Modifier.padding(horizontal = inset), horizontalArrangement = Arrangement.spacedBy(u * 26f)) {
+                trio.forEach { album ->
+                    val heroKey = "album:${album.id}"
+                    val coverAnchor = remember { HeroAnchor() }
+                    val titleAnchor = remember { HeroAnchor() }
+                    val subAnchor = remember { HeroAnchor() }
+                    Column(Modifier.weight(1f).pressScale().heroRipple(heroKey), verticalArrangement = Arrangement.spacedBy(u * 12f)) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .heroAnchor(heroKey, coverAnchor)
+                                .clip(coverShape)
+                                .combinedClickable(
+                                    onClick = {
+                                        if (hero.begin(
+                                                key = heroKey,
+                                                uri = album.artworkUri,
+                                                cacheKey = album.id.toString(),
+                                                cover = coverAnchor,
+                                                radiusPx = with(tileDensity) { 8.dp.toPx() },
+                                                title = titleAnchor to HeroText(album.title, Rect.Zero, titleStyle, listInk.title),
+                                                sub = subAnchor to HeroText(album.artist, Rect.Zero, artistStyle, listInk.secondary),
+                                                sizeDp = u * 316f,
+                                                visibleFromY = with(tileDensity) { (u * 236f).toPx() },
+                                            )
+                                        ) navController.navigate(album.route())
+                                    },
+                                    onLongClick = { onAlbumLongPress(album) },
+                                ),
+                        ) {
+                            AlbumArt(
+                                uri = album.artworkUri, contentDescription = album.title, shape = coverShape,
+                                modifier = Modifier.fillMaxSize(), targetSizeDp = u * 316f, cacheKey = album.id.toString(),
+                            )
+                        }
+                        Column {
+                            Text(
+                                album.title, color = listInk.title, style = titleStyle, maxLines = 1,
+                                softWrap = false, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.heroAnchor(heroKey, titleAnchor, HeroState.ROLE_TITLE),
+                            )
+                            Text(
+                                album.artist, color = listInk.secondary, style = artistStyle, maxLines = 1,
+                                softWrap = false, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.heroAnchor(heroKey, subAnchor, HeroState.ROLE_SUB),
+                            )
+                        }
+                    }
+                }
+                repeat(3 - trio.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

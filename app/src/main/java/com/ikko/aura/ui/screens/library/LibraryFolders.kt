@@ -281,6 +281,9 @@ internal fun LibraryFoldersRoot(
     onOpenStats: () -> Unit,
     menuAnchors: LibraryMenuAnchors,
     scrollState: androidx.compose.foundation.ScrollState,
+    /** For "Ajoutés récemment" under the folders: an album opens by its trip, a long press shows its sheet. */
+    navController: androidx.navigation.NavHostController,
+    onAlbumLongPress: (Album) -> Unit,
 ) {
     val u = designUnit()
     fun count(filter: LibraryFilter) = counts.firstOrNull { it.first == filter }?.second ?: 0
@@ -450,6 +453,10 @@ internal fun LibraryFoldersRoot(
                 LibraryFilter.GENRES, Modifier.weight(1f), many(count(LibraryFilter.GENRES), "genre", "genres"), CupertinoIcons.Headphones,
                 genreCards, genreCoverSig,
             )
+        }
+        // The albums added last, under the folders (the column already has the page's margins and the folders' gap above).
+        if (albums.isNotEmpty()) {
+            RecentlyAddedSection(albums, navController, onAlbumLongPress, topGap = 0.dp, inset = 0.dp)
         }
     }
 }

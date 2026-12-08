@@ -551,6 +551,10 @@ fun LibraryScreen(
                                 navController.navigate(AuraDestination.LibraryPagePattern.route("stats")) { launchSingleTop = true }
                             }
                             val stableOpenStats: () -> Unit = remember { { latestOpenStats() } }
+                            val latestAlbumLongPress by androidx.compose.runtime.rememberUpdatedState { album: Album ->
+                                context.show(LibraryContextTarget.AlbumTarget(album, albumTracksInOrder(uiState.tracks, album.id)))
+                            }
+                            val stableAlbumLongPress: (Album) -> Unit = remember { { album -> latestAlbumLongPress(album) } }
                             LibraryFoldersRoot(
                                 counts = counts,
                                 favorites = favorites,
@@ -566,6 +570,8 @@ fun LibraryScreen(
                                 onOpenStats = stableOpenStats,
                                 menuAnchors = menuAnchors,
                                 scrollState = rootScrollState,
+                                navController = navController,
+                                onAlbumLongPress = stableAlbumLongPress,
                             )
                         } else if (LIBRARY_STYLE == LibraryStyle.TILES) {
                             val favorites = playlists.firstOrNull { it.isFavorites }
