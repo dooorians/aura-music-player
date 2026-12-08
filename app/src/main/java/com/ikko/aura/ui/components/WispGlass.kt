@@ -339,9 +339,6 @@ fun Modifier.wispGlass(
                 val outerAmount = max(16f, extent * .25f) * sd
                 // Read here so a new angle rebuilds the effect: the glass is redrawn with its light moved.
                 val lightAngle = light.angle
-                val glow = jelly?.glow?.value?.coerceIn(0f, 1f) ?: 0f
-                val lx = jelly?.lightX?.value?.times(scale) ?: (w / 2f)
-                val ly = jelly?.lightY?.value?.times(scale) ?: (h / 2f)
                 runtimeShaderEffect("WispGlass", WispGlassShader, "content") {
                     setFloatUniform("nodeOrigin", -padding, -padding)
                     setFloatUniform("sampleExtent", w + 2f * padding, h + 2f * padding)
@@ -364,14 +361,37 @@ fun Modifier.wispGlass(
                     setFloatUniform("surfaceOpacity", 1f)
                     setFloatUniform("dispersion", dispersion)
                     setFloatUniform("softBlur", if (softBlur) 1f else 0f)
-                    setFloatUniform("press", lx, ly, LIGHT_RADIUS_DP * sd, LIGHT_POOL * glow)
-                    setFloatUniform("pressLift", LIGHT_LIFT * glow)
-                    setFloatUniform("rimLift", LIGHT_RIM_LIFT * glow)
+                    // Press light is drawn in onDrawSurface below so jelly touch/swipe springs never rebuild
+                    // or re-execute the full-resolution AGSL refraction shader every frame.
+                    setFloatUniform("press", w / 2f, h / 2f, LIGHT_RADIUS_DP * sd, 0f)
+                    setFloatUniform("pressLift", 0f)
+                    setFloatUniform("rimLift", 0f)
                     setFloatUniform("ground", GROUND.red, GROUND.green, GROUND.blue, 1f)
                     setFloatUniform("flatMode", if (flat) 1f else 0f)
                     setFloatUniform("flatFill", flatFill.red, flatFill.green, flatFill.blue, flatFill.alpha)
                 }
             },
+            onDrawSurface = if (jelly != null) {
+                {
+                    val glow = jelly.glow.value.coerceIn(0f, 1f)
+                    if (glow > 0.001f) {
+                        val lx = jelly.lightX.value
+                        val ly = jelly.lightY.value
+                        val radiusPx = (LIGHT_RADIUS_DP * d).coerceAtLeast(1f)
+                        drawRect(Color.White.copy(alpha = (LIGHT_LIFT * glow).coerceIn(0f, 1f)))
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = (LIGHT_POOL * glow).coerceIn(0f, 1f)),
+                                    Color.Transparent,
+                                ),
+                                center = Offset(lx, ly),
+                                radius = radiusPx,
+                            ),
+                        )
+                    }
+                }
+            } else null,
             highlight = null,
             shadow = null,
             // The shader draws its own antialiased edge (its coverage of the shape) and nothing else is drawn with it: the clip needs no

@@ -2164,19 +2164,10 @@ fun MainLayout() {
                 }
 
                 if (backdropHasTrack && sheetCard.pillAnchorsReady) {
-                    // Pre-composed once pill anchors exist (zero frame-1 composition or thumbnail decode hitch on open);
-                    // stays idle at alpha = 0f in graphicsLayer when the player is closed or settled.
-                    val travelTrack by playerViewModel.currentTrack.collectAsStateWithLifecycle()
-                    val travelPlayback by playerViewModel.playback.collectAsStateWithLifecycle()
-                    val travelLook by playerViewModel.look.collectAsStateWithLifecycle()
-                    travelTrack?.let { t ->
-                        com.ikko.aura.ui.components.MorphTravellers(
-                            track = t,
-                            isPlaying = travelPlayback.isPlaying,
-                            credits = com.ikko.aura.ui.components.rememberCredits(t),
-                            albumTheme = travelLook.albumTheme,
-                        )
-                    }
+                    MorphTravellersHost(
+                        playerViewModel = playerViewModel,
+                        active = sheetCard.owner != null || sheetCard.prewarming || sheetCard.holding,
+                    )
                 }
                 if (backdropHasTrack) {
                     // Also while the finger is pulling the player up from it: the player opens under the finger, and the bar keeps its gesture.
@@ -2327,6 +2318,39 @@ private fun rememberBackdropState(playerViewModel: PlayerViewModel): State<Backd
     return flow.collectAsStateWithLifecycle(
         BackdropState(null, null, AuraColors.DefaultMesh, AuraColors.DefaultPrimary, AlbumTheme.Neutral, false),
     )
+}
+
+/**
+ * Isolated host for [MorphTravellers] so track/playback/look changes never recompose MainLayout's root body,
+ * and skips recomposing hidden travellers while the player is closed and idle during mini-player track skips.
+ */
+@Composable
+private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectWhileActive(active: Boolean): State<T> {
+    val state = remember(this) { mutableStateOf(value) }
+    LaunchedEffect(this, active) {
+        if (active) {
+            collect { state.value = it }
+        }
+    }
+    return state
+}
+
+@Composable
+private fun MorphTravellersHost(
+    playerViewModel: PlayerViewModel,
+    active: Boolean,
+) {
+    val travelTrack by playerViewModel.currentTrack.collectWhileActive(active)
+    val travelPlayback by playerViewModel.playback.collectWhileActive(active)
+    val travelLook by playerViewModel.look.collectWhileActive(active)
+    travelTrack?.let { t ->
+        com.ikko.aura.ui.components.MorphTravellers(
+            track = t,
+            isPlaying = travelPlayback.isPlaying,
+            credits = com.ikko.aura.ui.components.rememberCredits(t),
+            albumTheme = travelLook.albumTheme,
+        )
+    }
 }
 
 /**
