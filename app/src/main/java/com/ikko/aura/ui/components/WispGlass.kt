@@ -245,8 +245,8 @@ private const val LIGHT_RADIUS_DP = 38f
 private const val LIGHT_LIFT = .055f
 private const val LIGHT_POOL = .07f
 private const val LIGHT_RIM_LIFT = .3f
-/** 0.4x per axis (6.25x fewer GPU pixels) for the glass backdrop + single-pass Kawase frosted AGSL shader. */
-private const val WISP_GLASS_SCALE = 0.4f
+/** Full resolution: the shader draws the glass's edge itself (its rim, in the colours behind it), and a 1 px line drawn at 0.4x and enlarged is blurred. */
+private const val WISP_GLASS_SCALE = 1f
 
 /**
  * Draws this composable as the glass of the repository's control, over [backdrop]: the field of its rounded shape, the lens that bends what is
@@ -313,10 +313,10 @@ fun Modifier.wispGlass(
     // (the player's cover) it is kept.
     val softBlur = backdrop !== LocalMeshBackdrop.current
     val light = LocalGlassLight.current
-    // Render the glass backdrop + AGSL shader at 0.4x per axis (6.25x fewer GPU pixels).
+    // The glass backdrop + AGSL shader, at full resolution unless the caller asks for less.
     // Instead of chaining a separate RenderEffect blur (2 extra FBO passes H+V per glass surface per frame),
     // the ~1 dp frosted softening runs inline as a 4-tap bilinear Kawase sample inside WispGlassShader (0 extra FBOs).
-    // Crisp rims (pillEdge) and all foreground text/icons still render at 100% native resolution on top.
+    // The edge is the shader's own: a rim that takes the colours behind it, lit from where the phone's tilt puts the light (GlassLight).
     val scale = resolutionScale.coerceIn(0.25f, 1f)
     val sd = d * scale
     return this
@@ -357,11 +357,10 @@ fun Modifier.wispGlass(
                     setFloatUniform("outerHeight", outerHeight)
                     setFloatUniform("outerAmount", -outerAmount)
                     setFloatUniform("keyThreshold", if (dark) .2588f else -.2756f)
-                    // Edge rim and anti-aliased clipping run at 100% native resolution (DrawBackdrop clip + pillEdge),
-                    // never inside the 0.4x shader layer where a 1 px stroke upscaled 2.5x looks blurry/jagged.
-                    setFloatUniform("highlightAlpha", 0f)
+                    // The menus' values: a lit arc on the light's side and a rim all round, both the colours behind the glass, made brighter.
+                    setFloatUniform("highlightAlpha", 1f)
                     setFloatUniform("lightAngle", lightAngle)
-                    setFloatUniform("rimAlpha", 0f)
+                    setFloatUniform("rimAlpha", if (dark) 1f else .55f)
                     setFloatUniform("surfaceOpacity", 1f)
                     setFloatUniform("dispersion", dispersion)
                     setFloatUniform("softBlur", if (softBlur) 1f else 0f)
@@ -379,9 +378,7 @@ fun Modifier.wispGlass(
             // offscreen layer of its own, which was a second offscreen pass at every redraw of each button (30 a second over the background).
             isolate = false,
         )
-        // The lit line of the edge (see pillEdge), over the glass and under what it carries, on every surface of this glass: the mini player's had
-        // it alone, and the bar and the buttons beside it looked like another glass. A filled button (the page's accent) has its own double rim.
-        .then(if (flat) Modifier else Modifier.pillEdge(shape))
+        // No white line over the edge any more: the shader's rim is the edge, on every surface of this glass alike.
 }
 
 /**
