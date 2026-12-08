@@ -357,7 +357,10 @@ private class DrawBackdropNode(
         }
 
     private var graphicsLayer: GraphicsLayer? = null
+    /** Persistent offscreen layer with renderEffect == null that caches the POST-RenderEffect (AGSL glass) pixels. */
+    private var bakedLayer: GraphicsLayer? = null
     private var hasRecordedLayer = false
+    private var bakedDirty = true
 
     // What the last recording was made from (see BackdropRecording): the backdrop's version, the layer's size, and whether this surface moved or
     // changed its effects since.
@@ -488,6 +491,7 @@ private class DrawBackdropNode(
                         recording = false
                     }
                     hasRecordedLayer = true
+                    bakedDirty = true
                     lastRecordedVersion = version
                     lastRecordSize = recordSize
                     if (livePosition != null) lastRecordedPositionInWindow = livePosition
@@ -498,17 +502,30 @@ private class DrawBackdropNode(
             val targetTopLeft =
                 if (padding != 0f) IntOffset(-padding.toInt(), -padding.toInt())
                 else IntOffset.Zero
-            if (layer.topLeft != targetTopLeft) {
-                layer.topLeft = targetTopLeft
+            val baked = bakedLayer
+            val drawnLayer = if (baked != null && hasRecordedLayer && layer.renderEffect != null && lastRecordSize.width > 0 && lastRecordSize.height > 0) {
+                if (bakedDirty || baked.size != lastRecordSize) {
+                    layer.topLeft = IntOffset.Zero
+                    baked.record(size = lastRecordSize) {
+                        drawLayer(layer)
+                    }
+                    bakedDirty = false
+                }
+                baked
+            } else {
+                layer
+            }
+            if (drawnLayer.topLeft != targetTopLeft) {
+                drawnLayer.topLeft = targetTopLeft
             }
             if (scale != 1f) {
                 // Vendored addition: stretch the low resolution layer back over the
                 // full surface; the blur in the effect chain masks the upscaling.
                 scale(1f / scale, pivot = Offset.Zero) {
-                    drawLayer(layer)
+                    drawLayer(drawnLayer)
                 }
             } else {
-                drawLayer(layer)
+                drawLayer(drawnLayer)
             }
         }
     }
@@ -603,13 +620,9 @@ private class DrawBackdropNode(
         graphicsLayer?.let { layer ->
             val fx = effectScope.renderEffect
             layer.renderEffect = fx
-            // Cache the post-RenderEffect (AGSL glass shader) output in a tiny downscaled hardware texture
-            // so frozen glass controls blit in ~0.05ms instead of re-running AGSL shaders on every frame.
-            layer.compositingStrategy = if (fx != null) {
-                androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
-            } else {
-                androidx.compose.ui.graphics.layer.CompositingStrategy.Auto
-            }
+            // Keep source layer Auto; bakedLayer (Offscreen, renderEffect = null) caches the post-AGSL output.
+            layer.compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Auto
+            bakedDirty = true
         }
         padding = effectScope.padding
     }
@@ -617,6 +630,10 @@ private class DrawBackdropNode(
     override fun onAttach() {
         val graphicsContext = requireGraphicsContext()
         graphicsLayer = graphicsContext.createGraphicsLayer()
+        bakedLayer = graphicsContext.createGraphicsLayer().apply {
+            compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
+        }
+        bakedDirty = true
 
         observeEffects()
     }
@@ -627,8 +644,13 @@ private class DrawBackdropNode(
             graphicsContext.releaseGraphicsLayer(layer)
             graphicsLayer = null
         }
+        bakedLayer?.let { layer ->
+            graphicsContext.releaseGraphicsLayer(layer)
+            bakedLayer = null
+        }
 
         hasRecordedLayer = false
+        bakedDirty = true
         recordedAt = Offset.Unspecified
         recordDirty = true
         effectScope.reset()

@@ -92,6 +92,8 @@ class WispJelly internal constructor(private val scope: CoroutineScope) {
     private var startX = 0f
     private var startY = 0f
     private var pressedAt = 0L
+    private var releaseJob: kotlinx.coroutines.Job? = null
+    private var moveJob: kotlinx.coroutines.Job? = null
 
     /** True while the press swell or drag lean is deforming the control's graphicsLayer. */
     val isDeformed: Boolean
@@ -99,6 +101,8 @@ class WispJelly internal constructor(private val scope: CoroutineScope) {
 
     /** Immediately snaps all press/drag/glow springs back to rest (used once the full-screen player covers the pill). */
     fun snapToRest() {
+        releaseJob?.cancel()
+        moveJob?.cancel()
         scope.launch {
             press.snapTo(0f)
             glow.snapTo(0f)
@@ -108,6 +112,11 @@ class WispJelly internal constructor(private val scope: CoroutineScope) {
     }
 
     fun down(at: Offset) {
+        // Cancel any pending delayed release from a previous tap so rapid spam taps never fight each other.
+        releaseJob?.cancel()
+        releaseJob = null
+        moveJob?.cancel()
+        moveJob = null
         startX = at.x
         startY = at.y
         pressedAt = System.currentTimeMillis()
@@ -125,15 +134,26 @@ class WispJelly internal constructor(private val scope: CoroutineScope) {
     }
 
     fun move(at: Offset) {
-        scope.launch { dragX.animateTo(at.x - startX, DragFollow) }
-        scope.launch { dragY.animateTo(at.y - startY, DragFollow) }
-        scope.launch { lightX.animateTo(at.x, LightFollow) }
-        scope.launch { lightY.animateTo(at.y, LightFollow) }
+        releaseJob?.cancel()
+        releaseJob = null
+        moveJob?.cancel()
+        val tx = at.x - startX
+        val ty = at.y - startY
+        // Track the finger 1:1 with a single lightweight job instead of spawning 4 spring coroutines per 120Hz touch sample.
+        moveJob = scope.launch {
+            dragX.snapTo(tx)
+            dragY.snapTo(ty)
+            lightX.snapTo(at.x)
+            lightY.snapTo(at.y)
+        }
     }
 
     fun release() {
+        moveJob?.cancel()
+        moveJob = null
+        releaseJob?.cancel()
         val held = System.currentTimeMillis() - pressedAt
-        scope.launch {
+        releaseJob = scope.launch {
             if (held < MIN_HOLD_MS) delay(MIN_HOLD_MS - held)
             launch { press.animateTo(0f, JellySpring) }
             launch { glow.animateTo(0f, GlowOut) }

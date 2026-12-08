@@ -253,6 +253,14 @@ fun EctoMesh(
                 // half way from the page that had just been left (a brown album page, and a bar and a mini player brown over a grey Home).
                 val wait = snapshot.lastMs + MeshSnapshot.COLOURS_MS - android.os.SystemClock.uptimeMillis()
                 if (fadeMsNow > 0 && snapshot.lastMs != 0L && wait > 0L) kotlinx.coroutines.delay(wait)
+                if (fadeMsNow > 0 && snapshot.lastMs != 0L) {
+                    // Defer glass-tint re-bakes while the user is actively tapping/spamming controls so 96fps animations stay uninterrupted.
+                    while (true) {
+                        val touchAge = android.os.SystemClock.uptimeMillis() - AuroraPace.lastTouchAt
+                        if (touchAge >= 260L) break
+                        kotlinx.coroutines.delay((260L - touchAge).coerceAtLeast(30L))
+                    }
+                }
                 takePictureNow(fadeMsNow > 0 && snapshot.shownColours != null)
             }
         }
