@@ -8,6 +8,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -21,6 +22,23 @@ class PlaylistsViewModel @Inject constructor(
 ) : ViewModel() {
 
     val favoritePlaylistIds: StateFlow<Set<Long>> = favoritesStore.favoritePlaylistIds
+
+    val playlistLayoutMode: StateFlow<com.ikko.aura.data.AlbumLayoutMode> = settingsStore.currentPlaylistLayoutMode
+
+    private fun parseSort(name: String?): LibrarySort =
+        name?.let { runCatching { LibrarySort.valueOf(it) }.getOrNull() } ?: LibrarySort.NAME
+
+    val sort: StateFlow<LibrarySort> = settingsStore.currentLibrarySortName
+        .map(::parseSort)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), parseSort(settingsStore.currentLibrarySortName.value))
+
+    fun setSort(newSort: LibrarySort) {
+        viewModelScope.launch { settingsStore.setLibrarySortName(newSort.name) }
+    }
+
+    fun setPlaylistLayoutMode(mode: com.ikko.aura.data.AlbumLayoutMode) {
+        viewModelScope.launch { settingsStore.setPlaylistLayoutMode(mode) }
+    }
 
     fun toggleFavorite(playlistId: Long) {
         favoritesStore.togglePlaylist(playlistId)

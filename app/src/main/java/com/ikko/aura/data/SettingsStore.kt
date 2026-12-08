@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
 /** Shared with [FavoritesStore]: one store for everything small the app has to remember. */
 // A corrupted file is replaced by empty settings (every one at its default) instead of failing every read.
@@ -53,6 +54,7 @@ enum class ArtistLayoutMode(val label: String) {
 class SettingsStore @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) {
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
     private val albumLayoutKey = stringPreferencesKey("library_album_layout")
     private val trackLayoutKey = stringPreferencesKey("library_track_layout")
     private val artistLayoutKey = stringPreferencesKey("library_artist_layout")
@@ -179,6 +181,8 @@ class SettingsStore @Inject constructor(
             runCatching { AlbumLayoutMode.valueOf(name) }.getOrNull()
         } ?: AlbumLayoutMode.GRID_3
     }
+    val currentPlaylistLayoutMode: kotlinx.coroutines.flow.StateFlow<AlbumLayoutMode> =
+        playlistLayoutMode.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, AlbumLayoutMode.GRID_3)
 
     suspend fun setArtistLayoutMode(mode: ArtistLayoutMode) {
         context.settingsDataStore.edit { it[artistLayoutKey] = mode.name }
@@ -190,6 +194,8 @@ class SettingsStore @Inject constructor(
 
     /** The library's sort (by name, artist or date added), kept across launches. Read as a name: the enum lives with the library's view model. */
     val librarySortName = setting { prefs -> prefs[stringPreferencesKey("library_sort")] }
+    val currentLibrarySortName: kotlinx.coroutines.flow.StateFlow<String?> =
+        librarySortName.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, null)
 
     suspend fun setLibrarySortName(name: String) {
         context.settingsDataStore.edit { it[stringPreferencesKey("library_sort")] = name }

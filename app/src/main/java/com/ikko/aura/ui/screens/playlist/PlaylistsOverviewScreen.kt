@@ -47,7 +47,6 @@ import com.ikko.aura.ui.theme.CupertinoIcons
 import com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord
 import com.ikko.aura.viewmodel.LibraryFilter
 import com.ikko.aura.viewmodel.LibrarySort
-import com.ikko.aura.viewmodel.LibraryViewModel
 import com.ikko.aura.viewmodel.PlayerViewModel
 import com.ikko.aura.viewmodel.PlaylistsViewModel
 import kotlinx.coroutines.launch
@@ -57,10 +56,10 @@ fun PlaylistsOverviewScreen(
     navController: NavHostController,
     playerViewModel: PlayerViewModel,
     playlistsViewModel: PlaylistsViewModel = hiltViewModel(),
-    libraryViewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val u = designUnit()
-    val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+    val currentSort by playlistsViewModel.sort.collectAsStateWithLifecycle()
+    val playlistLayoutMode by playlistsViewModel.playlistLayoutMode.collectAsStateWithLifecycle()
     val playlists by playlistsViewModel.playlists.collectAsStateWithLifecycle()
     val isLoaded by playlistsViewModel.isLoaded.collectAsStateWithLifecycle()
     val customArtworks by playlistsViewModel.customArtworks.collectAsStateWithLifecycle()
@@ -124,8 +123,8 @@ fun PlaylistsOverviewScreen(
                 ) {
                     PlaylistsList(
                         playlists = shownPlaylists,
-                        sort = uiState.sort,
-                        layoutMode = uiState.playlistLayoutMode,
+                        sort = currentSort,
+                        layoutMode = playlistLayoutMode,
                         customArtworks = customArtworks,
                         tracksById = tracksById,
                         listState = listState,
@@ -156,7 +155,7 @@ fun PlaylistsOverviewScreen(
                 LibraryPageHeader(
                     filter = LibraryFilter.PLAYLISTS,
                     count = shownPlaylists.size,
-                    sort = uiState.sort,
+                    sort = currentSort,
                     sortMenu = sortMenu,
                     onBack = { navController.popBackStack() },
                     query = pageQuery,
@@ -189,7 +188,6 @@ fun PlaylistsOverviewScreen(
 
     var menuSubPage by remember { mutableStateOf(0) }
     LaunchedEffect(sortMenu.isOpen) { if (!sortMenu.isOpen) menuSubPage = 0 }
-    val currentSort = uiState.sort
     val sortLabel = if (currentSort == LibrarySort.DATE_ADDED) "Ajoutés récemment" else "Nom"
 
     DesignMenu(
@@ -208,16 +206,16 @@ fun PlaylistsOverviewScreen(
             DesignMenuDivider()
             DesignMenuRow(
                 label = "Nom",
-                onClick = { libraryViewModel.setSort(LibrarySort.NAME); sortMenu.close() },
+                onClick = { playlistsViewModel.setSort(LibrarySort.NAME); sortMenu.close() },
                 selected = currentSort != LibrarySort.DATE_ADDED,
             )
             DesignMenuRow(
                 label = "Ajoutés récemment",
-                onClick = { libraryViewModel.setSort(LibrarySort.DATE_ADDED); sortMenu.close() },
+                onClick = { playlistsViewModel.setSort(LibrarySort.DATE_ADDED); sortMenu.close() },
                 selected = currentSort == LibrarySort.DATE_ADDED,
             )
         } else {
-            val mode = uiState.playlistLayoutMode
+            val mode = playlistLayoutMode
             DesignMenuTiles(
                 listOf(
                     GlassMenuTileRecord(
@@ -226,7 +224,7 @@ fun PlaylistsOverviewScreen(
                         icon = "list",
                         selected = mode == AlbumLayoutMode.LIST,
                         keepOpen = true,
-                        onSelect = { libraryViewModel.setPlaylistLayoutMode(AlbumLayoutMode.LIST) },
+                        onSelect = { playlistsViewModel.setPlaylistLayoutMode(AlbumLayoutMode.LIST) },
                     ),
                     GlassMenuTileRecord(
                         id = "playlist_grid2",
@@ -234,7 +232,7 @@ fun PlaylistsOverviewScreen(
                         icon = "grid",
                         selected = mode == AlbumLayoutMode.GRID_2,
                         keepOpen = true,
-                        onSelect = { libraryViewModel.setPlaylistLayoutMode(AlbumLayoutMode.GRID_2) },
+                        onSelect = { playlistsViewModel.setPlaylistLayoutMode(AlbumLayoutMode.GRID_2) },
                     ),
                     GlassMenuTileRecord(
                         id = "playlist_grid3",
@@ -242,7 +240,7 @@ fun PlaylistsOverviewScreen(
                         icon = "grid3",
                         selected = mode == AlbumLayoutMode.GRID_3,
                         keepOpen = true,
-                        onSelect = { libraryViewModel.setPlaylistLayoutMode(AlbumLayoutMode.GRID_3) },
+                        onSelect = { playlistsViewModel.setPlaylistLayoutMode(AlbumLayoutMode.GRID_3) },
                     ),
                 ),
             )
