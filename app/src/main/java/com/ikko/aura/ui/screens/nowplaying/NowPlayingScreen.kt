@@ -2418,6 +2418,8 @@ private fun PlayerCircleGlyph(
     onClick: () -> Unit,
     active: Boolean = false,
     iconRotation: Float = 0f,
+    /** Over a pale cover: the disc darkens what is behind it instead of lightening it (white on white could not be read). */
+    onLight: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val u = designUnit()
@@ -2439,6 +2441,11 @@ private fun PlayerCircleGlyph(
             .pressScale()
             .clip(CircleShape)
             .drawBehind {
+                if (onLight) {
+                    // A pale cover: a shade under the white glyph, deeper when it is on, as the dodge is brighter.
+                    drawCircle(color = Color.Black.copy(alpha = discAlpha + .08f))
+                    return@drawBehind
+                }
                 // BitChord vibrant chrome: 2.5x ColorDodge over the album backdrop + 0.12 Plus floor so it never vanishes on pure black.
                 val inkAlpha = (discAlpha * 2.5f).coerceAtMost(1f)
                 val ink = Color(0xFF999999)
@@ -2492,6 +2499,11 @@ private fun PlayerToolbar(
     val u = designUnit()
     val accent = rememberPlayerInk()
     val moreMenu = rememberGlassMenuState()
+    // How the two discs are drawn follows the cover under them; read so that only a change of that look composes this again (a skip does not).
+    val playingTheme = com.ikko.aura.ui.theme.LocalNowPlayingTheme.current
+    val onLight by remember(playingTheme) {
+        androidx.compose.runtime.derivedStateOf { com.ikko.aura.ui.components.controlsOnLight(playingTheme.value.controlGroundLuma) }
+    }
     val sleepVm: com.ikko.aura.viewmodel.SleepTimerViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     val sleepStatus by sleepVm.status.collectAsStateWithLifecycle()
     val sleepActive = sleepStatus !is com.ikko.aura.viewmodel.SleepTimerViewModel.Status.Off
@@ -2514,6 +2526,7 @@ private fun PlayerToolbar(
             icon = if (isFavorite) CupertinoIcons.StarFilled else CupertinoIcons.Star,
             contentDescription = "Favori",
             active = isFavorite,
+            onLight = onLight,
             onClick = onFavoriteToggle,
         )
         PlayerCircleGlyph(
@@ -2521,6 +2534,7 @@ private fun PlayerToolbar(
             contentDescription = "Plus d'options",
             active = moreMenu.isOpen,
             iconRotation = 90f,
+            onLight = onLight,
             onClick = { moreMenu.open() },
             modifier = Modifier.glassMenuAnchor(moreMenu),
         )
