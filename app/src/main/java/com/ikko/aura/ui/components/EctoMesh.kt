@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.layout
@@ -259,7 +260,11 @@ fun EctoMesh(
     // Drawn a quarter of the screen's size into a layer of its own, then enlarged: the field has no detail to lose, and the
     // shader runs for one pixel in sixteen (at full size it took the GPU 14 ms a frame on this device).
     Box(
-        modifier.fillMaxSize().then(
+        modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .drawBehind { drawRect(if (fadeMsNow == 0) palette.ground else groundState.value) }
+            .then(
             if (snapshot != null) {
                 Modifier
                     .onSizeChanged { screen.value = it }
@@ -272,7 +277,8 @@ fun EctoMesh(
             .layout { measurable, constraints ->
                 val p = measurable.measure(
                     androidx.compose.ui.unit.Constraints.fixed(
-                        (constraints.maxWidth / MESH_DOWN).coerceAtLeast(1), (constraints.maxHeight / MESH_DOWN).coerceAtLeast(1),
+                        ((constraints.maxWidth + MESH_DOWN - 1) / MESH_DOWN).coerceAtLeast(1),
+                        ((constraints.maxHeight + MESH_DOWN - 1) / MESH_DOWN).coerceAtLeast(1),
                     ),
                 )
                 layout(constraints.maxWidth, constraints.maxHeight) { p.place(0, 0) }

@@ -1841,6 +1841,11 @@ fun MainLayout() {
                 animationSpec = tween(160),
                 label = "header-host",
             )
+            val buttonsHostAlphaState = androidx.compose.animation.core.animateFloatAsState(
+                targetValue = if ((currentRoute == AuraDestination.Tabs.route || currentRoute == AuraDestination.Playlists.route) && !headerUnderPlayer) 1f else 0f,
+                animationSpec = tween(160),
+                label = "buttons-host",
+            )
             // The header goes back with the page as the player opens over it (and comes forward as it closes), as everything of the page does
             // (UnderSheet: a 5.5 % shrink from the top middle, 14 dp down, and the card's dimming); drawn here, outside the page, it stayed put.
             val recedeShiftPx = with(androidx.compose.ui.platform.LocalDensity.current) { 14.dp.toPx() }
@@ -1851,11 +1856,11 @@ fun MainLayout() {
             // when the header changes, not when the dimming does.
             // One layer per box it is put on (the header, the buttons): with a single layer shared by both, each box recorded its content into
             // it over the other's, and the header (the search bar, the profile picture) was replaced by the buttons.
-            val headerRecede: (androidx.compose.ui.graphics.layer.GraphicsLayer) -> Modifier = { headerLayer -> Modifier
+            val headerRecede: (androidx.compose.ui.graphics.layer.GraphicsLayer, androidx.compose.runtime.State<Float>) -> Modifier = { headerLayer, hostAlphaState -> Modifier
                 .graphicsLayer {
                     val warmActive = sheetCard.closeWarmActive
-                    val hAlpha = headerHostAlphaState.value
-                    alpha = if (warmActive && currentRoute == AuraDestination.Tabs.route && hAlpha < 0.01f) 0.01f else hAlpha
+                    val hAlpha = hostAlphaState.value
+                    alpha = if (warmActive && (currentRoute == AuraDestination.Tabs.route || currentRoute == AuraDestination.Playlists.route) && hAlpha < 0.01f) 0.01f else hAlpha
                     val t = if (!PAGE_RECEDES_UNDER_PLAYER || sheetCard.leavingSideways) 0f else sheetCard.openProgress
                     if (t > 0.001f) {
                         val s = 1f - 0.055f * t
@@ -1902,12 +1907,12 @@ fun MainLayout() {
             val headerOwnLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             val buttonsOwnLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             headerSlot.value?.let { headerContent ->
-                Box(Modifier.fillMaxSize().then(headerRecede(headerOwnLayer))) {
+                Box(Modifier.fillMaxSize().then(headerRecede(headerOwnLayer, headerHostAlphaState))) {
                     CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop, com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides pillGlassSettle) { headerContent() }
                 }
             }
             buttonsSlot.value?.let { buttonsContent ->
-                Box(Modifier.fillMaxSize().then(headerRecede(buttonsOwnLayer))) {
+                Box(Modifier.fillMaxSize().then(headerRecede(buttonsOwnLayer, buttonsHostAlphaState))) {
                     CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop, com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides pillGlassSettle) { buttonsContent() }
                 }
             }
@@ -2025,18 +2030,20 @@ fun MainLayout() {
                 derivedStateOf { searchPull.value > 0f }
             }
             if (searchVisible) {
-                SearchOverlay(
-                    progressProvider = { searchPull.value },
-                    pageAlphaProvider = { searchPageAlpha.value },
-                    placed = searchPageShows,
-                    open = searchOpen,
-                    covered = searchCovered,
-                    onDismiss = ::closeSearch,
-                    onOpenPage = ::openDestinationFromSearch,
-                    navController = navController,
-                    playerViewModel = playerViewModel,
-                    searchBarJelly = searchBarJelly,
-                )
+                CompositionLocalProvider(com.ikko.aura.ui.components.LocalEctoPalette provides ectoPaletteState.value) {
+                    SearchOverlay(
+                        progressProvider = { searchPull.value },
+                        pageAlphaProvider = { searchPageAlpha.value },
+                        placed = searchPageShows,
+                        open = searchOpen,
+                        covered = searchCovered,
+                        onDismiss = ::closeSearch,
+                        onOpenPage = ::openDestinationFromSearch,
+                        navController = navController,
+                        playerViewModel = playerViewModel,
+                        searchBarJelly = searchBarJelly,
+                    )
+                }
             }
 
             // Hero overlay sits above Search so trips originating from Search items never render underneath it.
@@ -2820,17 +2827,19 @@ private fun SearchOverlay(
             },
         content = {
             Box(Modifier.fillMaxSize()) {
+                val searchPalette = com.ikko.aura.ui.components.LocalEctoPalette.current
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { alpha = progressProvider() }
+                        .background(searchPalette.ground)
                         // Tapping what is left of the page puts it back — the same way the gesture came.
                         .pointerInput(covered) {
                             if (!covered) detectTapGestures { onDismiss() }
                         },
                 ) {
                     // The app's own ground under the search, as every page has it (the search's glass reads over it), and not a black plate.
-                    com.ikko.aura.ui.components.EctoMesh(com.ikko.aura.ui.components.LocalEctoPalette.current, drifting = false)
+                    com.ikko.aura.ui.components.EctoMesh(searchPalette, drifting = false)
                 }
 
                 Box(
