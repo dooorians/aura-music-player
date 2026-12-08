@@ -2457,7 +2457,7 @@ private fun PlayerCircleGlyph(
     }
     Box(
         modifier = modifier
-            .size(u * 88f)
+            .size(u * 96f)
             .pressScale()
             .clip(CircleShape)
             .playerChromeDisc { discAlpha }
@@ -2524,7 +2524,7 @@ private fun PlayerToolbar(
             .morphChromeMotion(riseDp = 30.dp, minScale = 0.92f)
             .height(u * 112f),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(u * 18f),
+        horizontalArrangement = Arrangement.spacedBy(u * 16f),
     ) {
         PlayerCircleGlyph(
             icon = if (isFavorite) CupertinoIcons.StarFilled else CupertinoIcons.Star,
