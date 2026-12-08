@@ -1865,12 +1865,12 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
         // Once the track change has settled, and while the player is closed never bake
         // full-screen software ground bitmaps while the user is still tapping or scrolling a list.
         kotlinx.coroutines.delay(GROUND_PREFETCH_DELAY_MS)
-        while (!deepAhead && android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 850L) {
+        while (!deepAhead && android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 1_400L) {
             kotlinx.coroutines.delay(220)
         }
         tracks.current?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels) }
         if (!deepAhead) kotlinx.coroutines.delay(1_800L)
-        while (!deepAhead && android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 850L) {
+        while (!deepAhead && android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 1_400L) {
             kotlinx.coroutines.delay(220)
         }
         tracks.next?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels) }

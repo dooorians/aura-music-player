@@ -101,6 +101,12 @@ interface CatalogDao {
     @Query("SELECT * FROM catalog_tracks WHERE `key` LIKE '%:%' AND inLibrary = 1")
     fun observeSaved(): Flow<List<CatalogTrackEntity>>
 
+    @Query(
+        "SELECT `key`, title, artist, album, durationMs, substr(artworkUrl, 1, 1024) AS artworkUrl, inLibrary, albumRef " +
+            "FROM catalog_tracks WHERE `key` = :key LIMIT 1",
+    )
+    suspend fun trackByKey(key: String): CatalogTrackEntity?
+
     /**
      * Streamed songs the app keeps or still references (in the library, in a playlist, downloaded, in a recommendation,
      * or among the most recently met), bounded so the result never overflows Android's 2 MB CursorWindow.

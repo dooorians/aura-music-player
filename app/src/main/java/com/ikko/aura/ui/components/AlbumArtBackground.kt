@@ -89,27 +89,6 @@ fun AlbumArtBackground(
     // Holding the previous bitmap until its replacement is ready lets the two cross-fade instead.
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(artworkKey) {
-        // The backdrop waits for the track change to finish before it moves.
-        //
-        // Swapping it is the single most expensive frame the player has: the recorded layer is
-        // new, so all six glass surfaces re-record it and push it through their colour matrix,
-        // blur and lens in one go — traced at 22ms of draw on the UI thread. Landing that in the
-        // same 280ms as the artwork slide, the title slide, the lyric capsule resizing and the
-        // up-next row shifting is what made a track change feel choppy; landing it just after,
-        // when nothing else is moving, costs the same milliseconds where there is room for them.
-        //
-        // It also coalesces a fast swipe for free: each new track cancels this effect before the
-        // delay is out, so flicking through ten tracks decodes, blurs and swaps one backdrop —
-        // the one you stopped on — instead of ten.
-        //
-        // Invisible, because the backdrop is a heavily blurred wash that then cross-fades over
-        // 280ms anyway. Skipped on the very first cover, where there is nothing to wait for.
-        if (bitmap != null && !forceArtwork) delay(BACKDROP_SETTLE_MS)
-        val source = AlbumArtCache.load(context, artworkUri, BACKDROP_SIZE_PX, artworkKey)
-        bitmap = source?.let { withContext(Dispatchers.Default) { boxBlurred(it) } }
-    }
-
     // The cover is for the player alone. Everywhere else the background is the atmosphere, and this
     // stops being drawn (and its pan stops costing anything) once the atmosphere has covered it.
     val blackedOut = !forceArtwork
@@ -130,6 +109,15 @@ fun AlbumArtBackground(
     // whose answer changes once, when the black has finished covering it.
     val stillBlackedOut by rememberUpdatedState(blackedOut)
     val artComposed by remember { derivedStateOf { !stillBlackedOut || blackAlpha.value < 1f } }
+
+    LaunchedEffect(artworkKey, artComposed) {
+        // Never decode or box-blur a hidden backdrop while on Home/Library (player closed):
+        // skipping tracks on the mini-player was triggering full bitmap decodes + CPU box blurs for an invisible layer.
+        if (!artComposed) return@LaunchedEffect
+        if (bitmap != null && !forceArtwork) delay(BACKDROP_SETTLE_MS)
+        val source = AlbumArtCache.load(context, artworkUri, BACKDROP_SIZE_PX, artworkKey)
+        bitmap = source?.let { withContext(Dispatchers.Default) { boxBlurred(it) } }
+    }
 
     // Frozen under the player. The pan is a slow drift nobody watches directly, but every frame
     // of it re-records the backdrop layer, and the player has six liquid glass surfaces sampling

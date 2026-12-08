@@ -141,7 +141,7 @@ class YtmDownloads @Inject constructor(
         }
     }
 
-    private suspend fun titleOf(key: String): String = library.known().firstOrNull { it.id == key }?.title.orEmpty()
+    private suspend fun titleOf(key: String): String = library.findById(key)?.title.orEmpty()
 
     private data class ResolvedStream(val url: String, val mime: String?, val fallbackUrl: String? = null)
 

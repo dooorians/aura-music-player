@@ -103,6 +103,9 @@ class YtmLibrary @Inject constructor(
 
     suspend fun known(): List<Track> = observeKnown().first()
 
+    /** Direct primary-key lookup for a single streamed track without loading the full catalog. */
+    suspend fun findById(id: String): Track? = dao.trackByKey(id)?.let(::trackOf)
+
     /** The keys of the songs that are files of the device (downloaded). */
     fun observeDoneKeys(): Flow<List<String>> = downloads.observeDoneKeys()
 

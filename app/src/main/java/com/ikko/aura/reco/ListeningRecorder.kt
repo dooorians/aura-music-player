@@ -11,7 +11,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -29,11 +31,13 @@ class ListeningRecorder @Inject constructor(
 ) : ListenSink {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val written = AtomicInteger()
+    private var nowPlayingJob: Job? = null
 
     private suspend fun resolveTrack(mediaId: String, title: String, artist: String, album: String, durationMs: Long = 0L): Track {
         val local = musicRepository.tracks.value.firstOrNull { it.id == mediaId }
         if (local != null) return if (local.durationMs <= 0L && durationMs > 0L) local.copy(durationMs = durationMs) else local
-        val streamed = runCatching { ytmLibrary.known().firstOrNull { it.id == mediaId } }.getOrNull()
+        // Direct PK lookup (0.05 ms) instead of ytmLibrary.known() which loaded 1,500 rows + 5 Flows on every skip.
+        val streamed = runCatching { ytmLibrary.findById(mediaId) }.getOrNull()
         if (streamed != null) return if (streamed.durationMs <= 0L && durationMs > 0L) streamed.copy(durationMs = durationMs) else streamed
         return Track(
             id = mediaId,
@@ -49,7 +53,10 @@ class ListeningRecorder @Inject constructor(
     }
 
     override fun started(mediaId: String, title: String, artist: String, album: String) {
-        scope.launch {
+        // Debounce now-playing scrobble notifications so rapid track skips don't flood HTTP/TLS sockets.
+        nowPlayingJob?.cancel()
+        nowPlayingJob = scope.launch {
+            delay(NOW_PLAYING_DEBOUNCE_MS)
             runCatching { songStarted(resolveTrack(mediaId, title, artist, album)) }
         }
     }
@@ -105,5 +112,6 @@ class ListeningRecorder @Inject constructor(
     private companion object {
         const val PRUNE_EVERY = 200
         const val KEEP = 6_000
+        const val NOW_PLAYING_DEBOUNCE_MS = 2_000L
     }
 }

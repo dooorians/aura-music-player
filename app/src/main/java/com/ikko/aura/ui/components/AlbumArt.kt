@@ -528,6 +528,7 @@ fun AlbumArt(
     // its card is thrown away, and the card is found empty on the way back. With this on, the decode finishes into
     // the cache whatever happens to the card. Off for dense grids, where wasted decodes would cost the scroll.
     keepLoading: Boolean = false,
+    allowDerive: Boolean = false,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -542,7 +543,7 @@ fun AlbumArt(
     // twice the work per item, and a visible flicker, for a bitmap that was already in memory.
     // Big covers (the hero on an album page, a carousel card) are derived from a larger cached copy
     // right here if need be; small thumbnails in a scrolling grid are not, so a fling never pays for it.
-    val derive = targetSizePx >= DERIVE_FROM_PX
+    val derive = allowDerive || targetSizePx >= DERIVE_FROM_PX
     val seeded = remember(effectiveKey, targetSizePx) { AlbumArtCache.peek(effectiveKey, targetSizePx, derive) }
     val previewSeed = remember(effectiveKey, targetSizePx, seeded) {
         if (seeded != null) null else AlbumArtCache.peekSmaller(effectiveKey, targetSizePx)

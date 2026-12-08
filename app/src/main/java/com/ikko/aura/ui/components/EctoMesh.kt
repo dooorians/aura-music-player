@@ -257,8 +257,8 @@ fun EctoMesh(
                     // Defer glass-tint re-bakes while the user is actively tapping/spamming controls so 96fps animations stay uninterrupted.
                     while (true) {
                         val touchAge = android.os.SystemClock.uptimeMillis() - AuroraPace.lastTouchAt
-                        if (touchAge >= 260L) break
-                        kotlinx.coroutines.delay((260L - touchAge).coerceAtLeast(30L))
+                        if (touchAge >= 420L) break
+                        kotlinx.coroutines.delay((420L - touchAge).coerceAtLeast(30L))
                     }
                 }
                 takePictureNow(fadeMsNow > 0 && snapshot.shownColours != null)

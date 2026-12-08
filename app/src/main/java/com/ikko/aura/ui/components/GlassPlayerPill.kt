@@ -246,11 +246,11 @@ fun GlassPlayerPill(
                                         else -> 0
                                     }
                                     if (zone == 1) {
-                                        PillBackdropFreeze.freezeFor(350L)
+                                        PillBackdropFreeze.freezeFor(420L)
                                         scope.launch { playHalo.snapTo(HALO_ALPHA) }
                                     }
                                     if (zone == 2) {
-                                        PillBackdropFreeze.freezeFor(350L)
+                                        PillBackdropFreeze.freezeFor(420L)
                                         scope.launch { nextHalo.snapTo(HALO_ALPHA) }
                                         scope.launch {
                                             chase.snapTo(0f)
@@ -281,8 +281,8 @@ fun GlassPlayerPill(
                                 onTap = { offset ->
                                     prewarmed[0] = false // a tap on the opening part confirms what the press began
                                     when {
-                                        offset.x >= nextZoneStart -> { PillBackdropFreeze.freezeFor(350L); slideDir[0] = 1; onNext() }
-                                        offset.x >= playZoneStart -> { PillBackdropFreeze.freezeFor(350L); onTogglePlay() }
+                                        offset.x >= nextZoneStart -> { PillBackdropFreeze.freezeFor(420L); slideDir[0] = 1; onNext() }
+                                        offset.x >= playZoneStart -> { PillBackdropFreeze.freezeFor(420L); onTogglePlay() }
                                         else -> onOpen()
                                     }
                                 },
@@ -320,13 +320,13 @@ fun GlassPlayerPill(
                                     when {
                                         vertical == false && (dx <= -threshold || (vx <= -flickVelX && dx <= -flickMinX)) -> {
                                             if (wasPrewarmed) onPrewarmCancel()
-                                            PillBackdropFreeze.freezeFor(350L)
+                                            PillBackdropFreeze.freezeFor(420L)
                                             slideDir[0] = 1
                                             onNext()
                                         }
                                         vertical == false && (dx >= threshold || (vx >= flickVelX && dx >= flickMinX)) -> {
                                             if (wasPrewarmed) onPrewarmCancel()
-                                            PillBackdropFreeze.freezeFor(350L)
+                                            PillBackdropFreeze.freezeFor(420L)
                                             slideDir[0] = -1
                                             onPrevious()
                                         }
@@ -403,6 +403,7 @@ fun GlassPlayerPill(
                     modifier = Modifier.size(ART_SIZE).morphAnchor(MorphAnchor.ART, inPill = true),
                     targetSizeDp = ART_SIZE,
                     cacheKey = shown.albumId.toString(),
+                    allowDerive = true,
                 )
                 Column(
                     modifier = Modifier.weight(1f).padding(start = ART_TEXT_GAP, end = ART_TEXT_GAP).graphicsLayer(),
