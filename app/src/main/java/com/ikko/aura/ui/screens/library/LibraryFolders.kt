@@ -456,7 +456,7 @@ internal fun LibraryFoldersRoot(
         }
         // The albums added last, under the folders (the column already has the page's margins and the folders' gap above).
         if (albums.isNotEmpty()) {
-            RecentlyAddedSection(albums, navController, onAlbumLongPress, topGap = 0.dp, inset = 0.dp)
+            RecentlyAddedSection(albums, navController, onAlbumLongPress, topGap = u * (54f - FOLDER_GAP), inset = 0.dp)
         }
     }
 }
