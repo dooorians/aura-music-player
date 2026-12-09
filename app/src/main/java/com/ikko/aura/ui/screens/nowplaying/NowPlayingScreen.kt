@@ -2117,6 +2117,10 @@ private fun HeroPanel(
                             overflow = TextOverflow.Clip,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                // Close under the title, as Apple Music sets it (about 0.6 of the title's capital between the two, from about 1):
+                                // drawn 14 higher, the room it takes unchanged, so nothing under it moves. Before the anchor, so the
+                                // travelling artist lands where it is drawn.
+                                .offset(y = designUnit() * -14f)
                                 .then(Modifier.morphAnchor(com.ikko.aura.ui.components.MorphAnchor.ARTIST, inPill = false))
                                 .height(designUnit() * 60f)
                                 .glassMenuAnchor(artistMenu)
