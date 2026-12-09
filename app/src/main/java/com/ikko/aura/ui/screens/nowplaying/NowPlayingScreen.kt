@@ -1378,7 +1378,9 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
                                 drawContent()
                                 drawRect(topMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                             },
-                        targetSizeDp = u * 540f,
+                        // Full width: read near the screen's size (540 was half of it, the top looked pixelated), and under the 1024 px
+                        // copy the ground is baked from, which it is then derived from rather than decoded again.
+                        targetSizeDp = u * 1000f,
                         cacheKey = track.albumId.toString(),
                         keepLoading = true,
                         allowDerive = true,
@@ -1622,9 +1624,9 @@ private fun bakeGroundWithBlurred(
         val square = android.graphics.RectF(0f, top, w.toFloat(), top + w.toFloat())
         val fullDst = android.graphics.Rect(0, 0, w, h)
 
-        // Single 1/4-resolution canvas carrying the cover + mirrored bottom edge so all 4 progressive blur
-        // stages run incrementally in-place (~10 ms total, zero per-stage Bitmap allocations).
-        val divisor = 4
+        // Single 1/3-resolution canvas carrying the cover + mirrored bottom edge so all 6 progressive blur stages run incrementally in-place
+        // (zero per-stage Bitmap allocations). A quarter and 4 stages (7d4a44f0) left the frost visibly pixelated and stepped: kept at a third.
+        val divisor = 3
         val sw = (w / divisor).coerceAtLeast(1)
         val sh = (h / divisor).coerceAtLeast(1)
         val sSource = android.graphics.Bitmap.createBitmap(sw, sh, android.graphics.Bitmap.Config.ARGB_8888)
@@ -1659,7 +1661,7 @@ private fun bakeGroundWithBlurred(
             curB[i] = p and 0xFF
         }
 
-        val stages = 4
+        val stages = 6
         val rampStartY = top + 0.48f * w
         val rampEndY = h.toFloat()
         val rampSpan = (rampEndY - rampStartY).coerceAtLeast(1f)
@@ -1674,12 +1676,14 @@ private fun bakeGroundWithBlurred(
 
         val outPixels = IntArray(n)
         val stageRadii = intArrayOf(
+            kotlin.math.round(1f * u).toInt().coerceAtLeast(1),
             kotlin.math.round(2f * u).toInt().coerceAtLeast(1),
             kotlin.math.round(4f * u).toInt().coerceAtLeast(1),
-            kotlin.math.round(8f * u).toInt().coerceAtLeast(1),
-            kotlin.math.round(12f * u).toInt().coerceAtLeast(1),
+            kotlin.math.round(6f * u).toInt().coerceAtLeast(1),
+            kotlin.math.round(9f * u).toInt().coerceAtLeast(1),
+            kotlin.math.round(13f * u).toInt().coerceAtLeast(1),
         )
-        val stagePasses = intArrayOf(1, 2, 2, 2)
+        val stagePasses = intArrayOf(1, 2, 2, 2, 2, 2)
 
         for (stage in 1..stages) {
             if (stage > 1) {
@@ -1962,8 +1966,11 @@ private const val GROUND_PREFETCH_DELAY_MS = 60L
 private const val GROUND_OPEN_SETTLE_MS = 400L
 private const val GROUND_WARM_GAP_MS = 16L
 
-/** 0.75x screen resolution cuts bitmap memory, CPU blur, and GPU texture upload by 44% while staying razor-sharp. */
-private const val GROUND_BAKE_SCALE = 0.75f
+/**
+ * The ground is baked at the screen's own resolution: at 0.75 (9c887483) the sharp cover across the top was enlarged by a third on screen
+ * and read soft and jagged. The bake runs off the main thread, once per record.
+ */
+private const val GROUND_BAKE_SCALE = 1f
 
 /** How long after the player closes the pictures made ahead are given up, and how many are kept then. */
 private const val GROUND_TRIM_DELAY_MS = 3_000L
