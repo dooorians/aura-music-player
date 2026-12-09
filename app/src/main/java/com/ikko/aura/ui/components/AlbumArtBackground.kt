@@ -168,8 +168,13 @@ fun AlbumArtBackground(
                             .fillMaxSize()
                             .background(
                                 remember(fallbackColors) {
+                                    // A gradient needs two colours: one alone (a cover with a single swatch) threw at the first draw.
                                     androidx.compose.ui.graphics.Brush.linearGradient(
-                                        fallbackColors.ifEmpty { AuraColors.DefaultMesh },
+                                        when (fallbackColors.size) {
+                                            0 -> AuraColors.DefaultMesh
+                                            1 -> listOf(fallbackColors[0], fallbackColors[0])
+                                            else -> fallbackColors
+                                        },
                                     )
                                 },
                             ),
