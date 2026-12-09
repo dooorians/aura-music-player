@@ -193,21 +193,21 @@ fun EctoMesh(
             snapshot.recorded()
         }
     }
-    val targetColours = listOf(palette.ground, palette.mesh[0], palette.mesh[1], palette.mesh[2], palette.mesh[3], palette.mesh[4])
-    val targetColoursNow by androidx.compose.runtime.rememberUpdatedState(targetColours)
-    val takePictureWithNow by androidx.compose.runtime.rememberUpdatedState(takePictureWith)
-    if (snapshot != null && pictureShader != null) {
-        // Single-tap track switch: snap glass backdrop immediately at 0ms (no 5x 100ms mid-slide re-bakes).
-        // Rapid spam (<= 220ms between switches): coalesce in the LaunchedEffect below so 7 full-screen AGSL
-        // glass shaders don't re-bake 8 times/second during spam, while always landing on the final track.
+    val takePicture = { coloursMove: Boolean ->
+        takePictureWith(
+            listOf(groundState.value, m0State.value, m1State.value, m2State.value, m3State.value, m4State.value),
+            coloursMove,
+        )
+    }
+    if (fadeMs == 0 && snapshot != null && pictureShader != null) {
         androidx.compose.runtime.SideEffect {
-            val now = android.os.SystemClock.uptimeMillis()
-            val readyNow = fadeMs == 0 || snapshot.lastMs == 0L || now - snapshot.lastMs >= 380L
-            if (readyNow && targetColours != snapshot.shownColours && screen.value.width > 0 && screen.value.height > 0) {
+            val targetColours = listOf(palette.ground, palette.mesh[0], palette.mesh[1], palette.mesh[2], palette.mesh[3], palette.mesh[4])
+            if (targetColours != snapshot.shownColours && screen.value.width > 0 && screen.value.height > 0) {
                 takePictureWith(targetColours, snapshot.shownColours != null)
             }
         }
     }
+    val takePictureNow by androidx.compose.runtime.rememberUpdatedState(takePicture)
     val pauseDriftNow by androidx.compose.runtime.rememberUpdatedState(pauseDrift)
     if (drifting) {
         androidx.compose.runtime.LaunchedEffect(Unit) {
@@ -242,16 +242,16 @@ fun EctoMesh(
     }
     if (snapshot != null && android.os.Build.VERSION.SDK_INT >= 33) {
         androidx.compose.runtime.LaunchedEffect(snapshot) {
-            // Catch initial layout measurement AND any spam-coalesced target palette once the 220ms window clears.
-            androidx.compose.runtime.snapshotFlow { screen.value to targetColoursNow }
-                .collectLatest { (px, colours) ->
-                    if (px.width <= 0 || px.height <= 0 || colours == snapshot.shownColours) return@collectLatest
-                    val wait = snapshot.lastMs + 380L - android.os.SystemClock.uptimeMillis()
-                    if (fadeMsNow > 0 && snapshot.lastMs != 0L && wait > 0L) kotlinx.coroutines.delay(wait)
-                    if (colours != snapshot.shownColours) {
-                        takePictureWithNow(colours, snapshot.shownColours != null)
-                    }
-                }
+            // Sample the smoothly interpolated aurora colours every COLOURS_MS (100ms) so all glass surfaces
+            // dissolve smoothly in lockstep with the background aurora instead of hard-jumping in one step.
+            androidx.compose.runtime.snapshotFlow {
+                screen.value to listOf(groundState.value, m0State.value, m1State.value, m2State.value, m3State.value, m4State.value)
+            }.collectLatest { (px, seen) ->
+                if (px.width <= 0 || px.height <= 0 || seen == snapshot.shownColours) return@collectLatest
+                val wait = snapshot.lastMs + MeshSnapshot.COLOURS_MS - android.os.SystemClock.uptimeMillis()
+                if (fadeMsNow > 0 && snapshot.lastMs != 0L && wait > 0L) kotlinx.coroutines.delay(wait)
+                takePictureNow(fadeMsNow > 0 && snapshot.shownColours != null)
+            }
         }
     }
     // Drawn a quarter of the screen's size into a layer of its own, then enlarged: the field has no detail to lose, and the
