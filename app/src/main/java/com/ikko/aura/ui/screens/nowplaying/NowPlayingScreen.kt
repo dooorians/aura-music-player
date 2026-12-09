@@ -1184,6 +1184,8 @@ fun NowPlayingScreen(
                     // A touch on the bar's room is not the list's, behind it.
                     .blockTouchesBehind(queue.open || lyrics.open)
                     .offset(y = TRANSPORT_EXTRA)
+                    // Carried by the card while it grows, as the other controls are (see morphChromeMotion).
+                    .morphChromeMotion()
                     .graphicsLayer {
                         // They leave with the queue's own progress: faded out, and sunk a little towards the buttons (and the same way for the lyrics' full screen).
                         val a = heroState.playerUiAlpha() * (1f - queue.progress) * (1f - fullP.value)
@@ -1194,18 +1196,7 @@ fun NowPlayingScreen(
                         } else {
                             androidx.compose.ui.graphics.CompositingStrategy.Auto
                         }
-                        val e = if (sheetCard.holding) sheetCard.dragEdge else sheetCard.edge
-                        val travelling = sheetCard.owner === token && sheetCard.ready && (sheetCard.landing != 0f || e > 0.0005f)
-                        val chromeM = if (travelling) {
-                            val p = com.ikko.aura.ui.components.PlayerMorph.progress(e.coerceAtMost(sheetCard.restEdge), sheetCard.restEdge)
-                            com.ikko.aura.ui.components.PlayerMorph.chromeMotion(p)
-                        } else 1f
-                        translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx() + fullP.value * LYRICS_FULL_DROP.toPx() + (1f - chromeM) * 26.dp.toPx()
-                        if (chromeM < 1f) {
-                            val s = 0.96f + 0.04f * chromeM
-                            scaleX = s
-                            scaleY = s
-                        }
+                        translationY = heroState.playerUiRise() * 12.dp.toPx() + queue.progress * QUEUE_BARS_DROP.toPx() + fullP.value * LYRICS_FULL_DROP.toPx()
                     },
             ) {
                 WavyProgressBar(

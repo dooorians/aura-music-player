@@ -136,4 +136,19 @@ class PlayerMorphTest {
             assertEquals(p, PlayerMorph.chromeReveal(p, closing = true), 1e-6f)
         }
     }
+
+    @Test
+    fun theControlsAreLaidIntoTheGrowingCard() {
+        val w = 1080f; val h = 1240f
+        // Full screen: where they are.
+        assertEquals(PlayerMorph.ChromePlace(0f, 0f, 1f), PlayerMorph.chromePlace(540f, 1180f, PlayerMorph.Frame(0f, 0f, w, h, 0f), w, h))
+        // Half way up a card from 620 to the foot: half their size, their place inside it kept in proportion.
+        val half = PlayerMorph.chromePlace(540f, 1180f, PlayerMorph.Frame(0f, 620f, w, h, 0f), w, h)
+        assertEquals(0.5f, half.scale, 1e-5f)
+        assertEquals(620f + 1180f * 0.5f, 1180f + half.dy, 1e-3f)
+        assertEquals(0f, half.dx, 1e-3f)
+        // Their order is kept: a control above another stays above it.
+        val star = PlayerMorph.chromePlace(980f, 850f, PlayerMorph.Frame(0f, 620f, w, h, 0f), w, h)
+        assertTrue(850f + star.dy < 1180f + half.dy)
+    }
 }

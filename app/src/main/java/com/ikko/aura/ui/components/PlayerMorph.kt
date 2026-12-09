@@ -249,6 +249,21 @@ object PlayerMorph {
      */
     fun chromeMotion(p: Float): Float = p.coerceIn(0f, 1f)
 
+    /** Where a control of the player is moved and how much it is scaled while the card grows: see [chromePlace]. */
+    data class ChromePlace(val dx: Float, val dy: Float, val scale: Float)
+
+    /**
+     * A control that does not travel (its centre at [x], [y] in the full-screen player of [width] × [height]) carried by the card [card]:
+     * the player is laid into the card as it grows, scaled by the card's height from its top and around its centre, so the controls rise
+     * with it, in their order and in proportion, and settle as it does. The card full screen leaves them where they are.
+     */
+    fun chromePlace(x: Float, y: Float, card: Frame, width: Float, height: Float): ChromePlace {
+        if (width <= 0f || height <= 0f) return ChromePlace(0f, 0f, 1f)
+        val s = ((card.bottom - card.top) / height).coerceIn(0.05f, 1f)
+        val cx = (card.left + card.right) * 0.5f
+        return ChromePlace(cx + (x - width * 0.5f) * s - x, card.top + y * s - y, s)
+    }
+
     /**
      * Visibility of the 4 travelling destination anchors (TITLE, ARTIST, PLAY, NEXT): swapped with the copies in one frame at
      * [HANDOVER_P], so the words are never seen twice.

@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -98,21 +99,35 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
  */
 @Composable
 fun Modifier.morphChromeMotion(
-    riseDp: androidx.compose.ui.unit.Dp = 24.dp,
-    minScale: Float = 0.92f,
+    @Suppress("UNUSED_PARAMETER") riseDp: androidx.compose.ui.unit.Dp = 24.dp,
+    @Suppress("UNUSED_PARAMETER") minScale: Float = 0.92f,
 ): Modifier {
     val card = LocalSheetCard.current
-    return this.graphicsLayer {
-        val e = if (card.holding) card.dragEdge else card.edge
-        val travelling = card.owner != null && card.ready && (card.landing != 0f || e > 0.0005f)
-        if (!travelling) return@graphicsLayer
-        val p = PlayerMorph.progress(e.coerceAtMost(card.restEdge), card.restEdge)
-        val m = PlayerMorph.chromeMotion(p)
-        translationY = (1f - m) * riseDp.toPx()
-        val s = minScale + (1f - minScale) * m
-        scaleX = s
-        scaleY = s
-    }
+    // Where the control rests in the full-screen player (its centre), and the screen's size: read before its own layer, so the move
+    // below is never in it. The player parked aside when closed is put back on the screen by folding its x.
+    val home = androidx.compose.runtime.remember { FloatArray(4) }
+    return this
+        .onGloballyPositioned { c ->
+            val root = c.findRootCoordinates().size
+            val w = root.width.toFloat()
+            if (w <= 0f) return@onGloballyPositioned
+            val at = c.positionInRoot()
+            home[0] = ((at.x % w) + w) % w + c.size.width * 0.5f
+            home[1] = at.y + c.size.height * 0.5f
+            home[2] = w
+            home[3] = root.height.toFloat()
+        }
+        .graphicsLayer {
+            val e = if (card.holding) card.dragEdge else card.edge
+            val travelling = card.owner != null && card.ready && (card.landing != 0f || e > 0.0005f)
+            if (!travelling || home[2] <= 0f) return@graphicsLayer
+            // Laid into the growing card with the rest of the player: it rises with the card, in its place, and settles with it.
+            val place = PlayerMorph.chromePlace(home[0], home[1], card.frame(home[2], home[3]), home[2], home[3])
+            translationX = place.dx
+            translationY = place.dy
+            scaleX = place.scale
+            scaleY = place.scale
+        }
 }
 
 private val PillArtShape = RoundedCornerShape(12.dp)
