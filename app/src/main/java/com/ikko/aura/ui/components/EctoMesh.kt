@@ -110,9 +110,7 @@ val LocalEctoPalette = androidx.compose.runtime.compositionLocalOf { ectoPalette
  * own colours while the page of an album had them at once (its fade is hidden by the cover's trip).
  */
 internal object MeshFade {
-    // Instant (0ms) track colour switch keeps aurora, all glass surfaces, and pill ink 100% synchronized
-    // in a single frame with zero visible multi-step glass recalculations and zero mid-slide AGSL stalls.
-    const val TRACK = 0
+    const val TRACK = 450
     const val RETURN = 150
 
     fun of(returning: Boolean): Int = if (returning) RETURN else TRACK
@@ -204,9 +202,7 @@ fun EctoMesh(
     if (fadeMs == 0 && snapshot != null && pictureShader != null) {
         androidx.compose.runtime.SideEffect {
             val targetColours = listOf(palette.ground, palette.mesh[0], palette.mesh[1], palette.mesh[2], palette.mesh[3], palette.mesh[4])
-            val now = android.os.SystemClock.uptimeMillis()
-            val allowNow = snapshot.lastMs == 0L || now - snapshot.lastMs >= 260L
-            if (allowNow && targetColours != snapshot.shownColours && screen.value.width > 0 && screen.value.height > 0) {
+            if (targetColours != snapshot.shownColours && screen.value.width > 0 && screen.value.height > 0) {
                 takePictureWith(targetColours, snapshot.shownColours != null)
             }
         }
@@ -250,9 +246,8 @@ fun EctoMesh(
                 screen.value to listOf(groundState.value, m0State.value, m1State.value, m2State.value, m3State.value, m4State.value)
             }.collectLatest { (px, seen) ->
                 if (px.width <= 0 || px.height <= 0 || seen == snapshot.shownColours) return@collectLatest
-                val interval = if (fadeMsNow == 0) 260L else MeshSnapshot.COLOURS_MS
-                val wait = snapshot.lastMs + interval - android.os.SystemClock.uptimeMillis()
-                if (snapshot.lastMs != 0L && wait > 0L) kotlinx.coroutines.delay(wait)
+                val wait = snapshot.lastMs + MeshSnapshot.COLOURS_MS - android.os.SystemClock.uptimeMillis()
+                if (fadeMsNow > 0 && snapshot.lastMs != 0L && wait > 0L) kotlinx.coroutines.delay(wait)
                 if (seen != snapshot.shownColours) {
                     takePictureNow(fadeMsNow > 0 && snapshot.shownColours != null)
                 }

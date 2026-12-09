@@ -87,8 +87,8 @@ class MeshSnapshot internal constructor(internal val graphicsLayer: GraphicsLaye
         // Once a second at most when nothing changes (see the flow in EctoMesh: the picture is taken when the colours change), and every tenth of a second
         // while they do.
         const val EVERY_MS = 1000L
-        /** Minimum interval between colour-fade glass snapshots (~18Hz micro-steps over 300ms for a seamless dissolve). */
-        const val COLOURS_MS = 55L
+        /** Minimum interval between colour-fade glass snapshots (~12Hz smooth dissolve over 450ms fade). */
+        const val COLOURS_MS = 85L
 
         /** Whether a picture is to be taken now: the first one at once, then once a second, and every tenth of a second while the colours change. */
         fun due(nowMs: Long, lastMs: Long, coloursChanged: Boolean): Boolean =

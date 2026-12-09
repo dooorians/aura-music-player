@@ -1365,12 +1365,10 @@ fun MainLayout() {
                 // Except on the way back from a page: what the glass of the bar and the mini player looks through then is the list coming back,
                 // and held, it showed the page that had just been left until the list was still, then jumped to the list (~0.8 s after Back).
                 val returning = hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing
-                val meshColourRefresh = com.ikko.aura.ui.components.PillPageFreeze.active &&
-                    meshSnapshot.version != lastFrozenMeshVersion[0]
                 pillBackdropAllowed.value &&
                     (warmActive || (sheetCard.owner == null && !sheetCard.frozen)) &&
                     (!pillGlassSettle.heroFrozen || returning) &&
-                    (!com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen() || meshColourRefresh)
+                    !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()
             }
         }
         val wasPillPageFrozen = remember { booleanArrayOf(false) }
@@ -1397,16 +1395,14 @@ fun MainLayout() {
                     // covers, Quick-Pick glass cards, ForYou cards, and TopBlur at 96Hz.
                     // Whenever meshSnapshot updates (track colour change), let a single refresh frame pass
                     // immediately so glass cards on the page change colour in lockstep with the aurora.
-                    val meshVer = meshSnapshot.version
                     val pillFrozen = !isPlayerActive &&
                         sheetCard.owner == null &&
                         !sheetCard.frozen &&
                         com.ikko.aura.ui.components.PillPageFreeze.active
-                    val meshColourRefresh = pillFrozen && meshVer != lastFrozenMeshVersion[0]
                     val freezePage = !warmActive &&
                         miniPlayerGlass &&
                         pillBackdrop.version > 0 &&
-                        ((pillFrozen && !meshColourRefresh) || (isPlayerActive && !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()))
+                        (pillFrozen || (isPlayerActive && !com.ikko.aura.ui.components.PillBackdropFreeze.isFrozen()))
                     if (freezePage) {
                         wasPillPageFrozen[0] = pillFrozen
                         val layer = pillBackdrop.graphicsLayer
@@ -1443,9 +1439,6 @@ fun MainLayout() {
                                 pillBackdrop.suppressNextChanged = true
                             }
                             drawContent()
-                            if (meshColourRefresh || !pillFrozen) {
-                                lastFrozenMeshVersion[0] = meshVer
-                            }
                         }
                     }
                 }

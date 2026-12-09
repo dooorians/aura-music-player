@@ -240,7 +240,7 @@ fun GlassPlayerPill(
                             val playZoneStart = size.width - PLAY_ZONE.toPx()
                             detectTapGestures(
                                 onPress = { offset ->
-                                    PillPageFreeze.freezeFor(900L)
+                                    PillPageFreeze.freezeFor(280L)
                                     val zone = when {
                                         offset.x >= nextZoneStart -> 2
                                         offset.x >= playZoneStart -> 1
@@ -273,7 +273,7 @@ fun GlassPlayerPill(
                                     val released = tryAwaitRelease()
                                     // Let go here, or (the finger went on into a swipe) by the swipe when it ends.
                                     if (released || !dragging[0]) {
-                                        if (zone != 0 || dragging[0]) PillPageFreeze.freezeFor(900L)
+                                        if (zone != 0 || dragging[0]) PillPageFreeze.freezeFor(280L)
                                         jelly.release()
                                     }
                                     prewarm?.cancel()
@@ -283,8 +283,8 @@ fun GlassPlayerPill(
                                 onTap = { offset ->
                                     prewarmed[0] = false // a tap on the opening part confirms what the press began
                                     when {
-                                        offset.x >= nextZoneStart -> { PillPageFreeze.freezeFor(900L); slideDir[0] = 1; onNext() }
-                                        offset.x >= playZoneStart -> { PillPageFreeze.freezeFor(900L); onTogglePlay() }
+                                        offset.x >= nextZoneStart -> { PillPageFreeze.freezeFor(280L); slideDir[0] = 1; onNext() }
+                                        offset.x >= playZoneStart -> { PillPageFreeze.freezeFor(280L); onTogglePlay() }
                                         else -> { PillPageFreeze.unfreeze(); onOpen() }
                                     }
                                 },
@@ -305,10 +305,10 @@ fun GlassPlayerPill(
                             var pulling = false
                             val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                             detectDragGestures(
-                                onDragStart = { PillPageFreeze.freezeFor(900L); dx = 0f; dy = 0f; vertical = null; pulling = false; tracker.resetTracking(); dragging[0] = true },
+                                onDragStart = { PillPageFreeze.freezeFor(280L); dx = 0f; dy = 0f; vertical = null; pulling = false; tracker.resetTracking(); dragging[0] = true },
                                 onDragEnd = {
                                     dragging[0] = false
-                                    if (!pulling) PillPageFreeze.freezeFor(900L)
+                                    if (!pulling) PillPageFreeze.freezeFor(280L)
                                     jelly.release()
                                     val wasPrewarmed = prewarmed[0]
                                     prewarmed[0] = false
@@ -323,13 +323,13 @@ fun GlassPlayerPill(
                                     when {
                                         vertical == false && (dx <= -threshold || (vx <= -flickVelX && dx <= -flickMinX)) -> {
                                             if (wasPrewarmed) onPrewarmCancel()
-                                            PillPageFreeze.freezeFor(900L)
+                                            PillPageFreeze.freezeFor(280L)
                                             slideDir[0] = 1
                                             onNext()
                                         }
                                         vertical == false && (dx >= threshold || (vx >= flickVelX && dx >= flickMinX)) -> {
                                             if (wasPrewarmed) onPrewarmCancel()
-                                            PillPageFreeze.freezeFor(900L)
+                                            PillPageFreeze.freezeFor(280L)
                                             slideDir[0] = -1
                                             onPrevious()
                                         }
