@@ -1394,9 +1394,10 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
                                 drawContent()
                                 drawRect(topMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
                             },
-                        // Full width: read near the screen's size (540 was half of it, the top looked pixelated), and under the 1024 px
-                        // copy the ground is baked from, which it is then derived from rather than decoded again.
-                        targetSizeDp = u * 1000f,
+                        // 540: a size a copy already in memory answers at once while songs are skipped fast. At 1000 (cc82ef1a) it was decoded
+                        // on its own almost every time, and the empty cover's grey showed over the top until it came: a veil, then the cover.
+                        // This stand-in only shows until the ground is baked, at full resolution.
+                        targetSizeDp = u * 540f,
                         cacheKey = track.albumId.toString(),
                         keepLoading = true,
                         allowDerive = true,
