@@ -127,4 +127,13 @@ class PlayerMorphTest {
         assertEquals(1f + jellySwellDelta(1000f, 150f, density), pill, 1e-5f)
         assertEquals(1f + 11f * density / 1000f, pill, 1e-5f)
     }
+
+    @Test
+    fun theOtherControlsRideTheCoversCurveToTheEnd() {
+        for (p in listOf(0f, 0.3f, 0.68f, 0.9f, 0.98f, 1f)) {
+            assertEquals(p, PlayerMorph.chromeMotion(p), 1e-6f)
+            assertEquals(p, PlayerMorph.chromeReveal(p, closing = false), 1e-6f)
+            assertEquals(p, PlayerMorph.chromeReveal(p, closing = true), 1e-6f)
+        }
+    }
 }

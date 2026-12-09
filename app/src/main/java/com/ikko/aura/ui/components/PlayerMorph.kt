@@ -238,15 +238,16 @@ object PlayerMorph {
         if (closing) smoothstep(0.88f, 0.96f, p) else smoothstep(0.92f, 0.96f, p)
 
     /**
-     * Gradual, organic visibility of the non-travelling player UI (progress bar, timestamps, ⋮ / ☆,
-     * Shuffle / Prev / Repeat) so the whole interface blooms smoothly as the card rises instead of
-     * popping in abruptly at the end.
+     * Visibility of the player's own controls that do not travel (progress bar, timestamps, ☆ / ⋯, shuffle / previous / repeat, the
+     * bars below): 1:1 with the cover, as the travelling ones are, so they come in over the whole rise and settle with it.
      */
-    fun chromeReveal(p: Float, closing: Boolean): Float =
-        if (closing) smoothstep(0.55f, 0.92f, p) else smoothstep(0.45f, 0.92f, p)
+    fun chromeReveal(p: Float, @Suppress("UNUSED_PARAMETER") closing: Boolean): Float = p.coerceIn(0f, 1f)
 
-    /** Smooth spatial motion curve (0 = below/compact, 1 = settled) for non-travelling player controls. */
-    fun chromeMotion(p: Float): Float = smoothstep(0.32f, 0.96f, p)
+    /**
+     * Their rise and growth into place (0 below and smaller, 1 settled): on the cover's own curve, to the end, so they slide in and
+     * slow down into place as play and the title do, rather than being settled at a third of the way and stopping short.
+     */
+    fun chromeMotion(p: Float): Float = p.coerceIn(0f, 1f)
 
     /**
      * Visibility of the 4 travelling destination anchors (TITLE, ARTIST, PLAY, NEXT): swapped with the copies in one frame at
