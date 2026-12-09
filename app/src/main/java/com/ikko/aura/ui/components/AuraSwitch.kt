@@ -15,9 +15,11 @@ import com.ikko.aura.ui.theme.LocalCoverColors
 @Composable
 fun AuraSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier) {
     val accent = LocalCoverColors.current.accent
+    val haptics = rememberHaptics()
     Switch(
         checked = checked,
-        onCheckedChange = onCheckedChange,
+        // Switched on or off, felt as such.
+        onCheckedChange = onCheckedChange?.let { change -> { on: Boolean -> haptics.perform(if (on) Haptic.ToggleOn else Haptic.ToggleOff); change(on) } },
         modifier = modifier,
         colors = SwitchDefaults.colors(
             checkedThumbColor = Color.White,

@@ -84,6 +84,7 @@ fun GlassSegmentedSwitch(
     val coroutines = rememberCoroutineScope()
     val currentSelected by rememberUpdatedState(selected)
     val currentOnSelect by rememberUpdatedState(onSelect)
+    val segmentHaptics = rememberHaptics()
     val currentEnabled by rememberUpdatedState(enabled)
     // Where the pill is, in sides (0 to count - 1); how lifted it is (0 the pill, 1 the lens; under 0 as it lands, the pill bulging); how
     // swollen the capsule is under the finger.
@@ -211,7 +212,10 @@ fun GlassSegmentedSwitch(
                     coroutines.launch { swell.animateTo(0f, SEGMENT_UNSWELL) }
                     coroutines.launch { x.animateTo(to.toFloat(), SEGMENT_TRAVEL) }
                     land(to)
-                    if (to != cur) currentOnSelect(to)
+                    if (to != cur) {
+                        segmentHaptics.perform(Haptic.Segment)
+                        currentOnSelect(to)
+                    }
                 }
             },
     ) {

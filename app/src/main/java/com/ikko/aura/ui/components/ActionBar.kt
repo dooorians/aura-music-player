@@ -135,7 +135,8 @@ fun ActionBar(
                 if (isCheck && check != null) check()
                 else SourceSwitch(online, onSource, onlineAvailable, localAvailable)
             }
-            if (favorite != null) GlassCircle(onFavorite) {
+            // A favourite kept is felt as kept; taken back, as switched off.
+            if (favorite != null) GlassCircle(onFavorite, haptic = if (favorite) Haptic.ToggleOff else Haptic.Confirm) {
                 FillableIcon(
                     outline = CupertinoIcons.Star, filled = CupertinoIcons.StarFilled, active = favorite,
                     contentDescription = "Favori", tint = colors.secondaryContent, modifier = Modifier.size(u * 52f),
@@ -151,14 +152,14 @@ fun ActionBar(
                     androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(120, easing = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)), targetScale = 0.92f),
             ) { lastDownload?.invoke() }
             Box(Modifier.weight(1f))
-            if (playback) GlassCircle(onShuffle) {
+            if (playback) GlassCircle(onShuffle, haptic = Haptic.Play) {
                 Icon(CupertinoIcons.Shuffle, contentDescription = "Aléatoire", tint = colors.secondaryContent, modifier = Modifier.size(u * 52f * LocalGlyphScale.current))
             }
             if (playback) Box(
                 modifier = Modifier
                     .size(u * PLAY_U * LocalButtonScale.current)
                     // The page's accent, with the lit rim and the swell of the buttons beside it.
-                    .wispGlassButton(CircleShape, onClick = onPlay, flat = true, flatFill = colors.primaryFill),
+                    .wispGlassButton(CircleShape, onClick = onPlay, flat = true, flatFill = colors.primaryFill, haptic = Haptic.Play),
                 contentAlignment = Alignment.Center,
             ) {
                 DoubleRim(colors.primaryFill)
@@ -245,12 +246,12 @@ fun AddButton(onClick: () -> Unit) {
 
 /** One round button of dark glass, the size of the app's header buttons. */
 @Composable
-fun GlassCircle(onClick: () -> Unit, content: @Composable () -> Unit) {
+fun GlassCircle(onClick: () -> Unit, haptic: Haptic = Haptic.Tap, content: @Composable () -> Unit) {
     val u = designUnit()
     Box(
         modifier = Modifier
             .size(u * BUTTON_U * LocalButtonScale.current)
-            .wispGlassButton(CircleShape, onClick = onClick),
+            .wispGlassButton(CircleShape, onClick = onClick, haptic = haptic),
         contentAlignment = Alignment.Center,
     ) { content() }
 }

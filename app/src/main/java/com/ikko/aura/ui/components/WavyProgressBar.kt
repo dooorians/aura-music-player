@@ -56,7 +56,8 @@ fun WavyProgressBar(
     transitionWindow: () -> com.ikko.aura.player.smart.TransitionWindow? = { null },
 ) {
     val accent = rememberPlayerInk()
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    // The first touch on the bar is felt as taking it, its two ends as a small step, and letting go as the end of the gesture.
+    val haptics = rememberHaptics()
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     val safeDuration = durationMs().coerceAtLeast(1L)
@@ -98,7 +99,7 @@ fun WavyProgressBar(
                         var current = fractionAt(down.position.x)
                         var atEdge = current <= 0.001f || current >= 0.999f
                         dragFraction = current
-                        haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                        haptics.perform(Haptic.SeekStart)
 
                         while (true) {
                             val event = awaitPointerEvent()
@@ -112,12 +113,13 @@ fun WavyProgressBar(
                                 dragFraction = current
                                 val nowAtEdge = current <= 0.001f || current >= 0.999f
                                 if (nowAtEdge && !atEdge) {
-                                    haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                    haptics.perform(Haptic.Tick)
                                 }
                                 atEdge = nowAtEdge
                                 pointer.consume()
                             }
                         }
+                        haptics.perform(Haptic.SeekEnd)
                         onSeek((current * safeDuration).toLong())
                         dragging = false
                         dragFraction = null

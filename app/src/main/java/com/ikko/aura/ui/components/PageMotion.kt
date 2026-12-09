@@ -148,9 +148,16 @@ class PageMotionState(val pageCount: Int, val reduceMotion: Boolean) {
     /** Where the finger has taken the pages, without the resistance past the ends: what the drag adds up to. */
     private var fingerPosition = 0f
 
+    /** The page a drag began on, to feel the turn when it ends on another. */
+    private var dragFrom = 0
+
+    /** Called when a swipe turns the page (the container gives it a vibration). */
+    var onTurn: (() -> Unit)? = null
+
     fun dragBy(pages: Float) {
         val last = (pageCount - 1).toFloat()
         if (!dragging) {
+            dragFrom = kotlin.math.round(p).toInt().coerceIn(0, pageCount - 1)
             // A new drag starts from where the pages are — which may be past an end, settling back.
             fingerPosition = when {
                 p < 0f -> GlidePhysics.pullOf(p, 1f)
@@ -172,7 +179,9 @@ class PageMotionState(val pageCount: Int, val reduceMotion: Boolean) {
     /** Lets go: a flick turns the page its way, a slow release settles on the nearest. [pagesPerSecond] is the drag's velocity in p. */
     fun release(scope: kotlinx.coroutines.CoroutineScope, pagesPerSecond: Float) {
         dragging = false
-        goTo(scope, GlidePhysics.pageAfter(p, pagesPerSecond, pageCount), pagesPerSecond)
+        val target = GlidePhysics.pageAfter(p, pagesPerSecond, pageCount)
+        if (target != dragFrom) onTurn?.invoke()
+        goTo(scope, target, pagesPerSecond)
     }
 
     /**
@@ -265,6 +274,12 @@ fun PagedContainer(
     pages: List<@Composable () -> Unit>,
 ) {
     val scope = rememberCoroutineScope()
+    // A swipe that turns the page (Accueil, Bibliothèque) is felt as a step.
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(state, view) {
+        state.onTurn = { view.haptic(Haptic.Segment) }
+        onDispose { state.onTurn = null }
+    }
     val connection = remember(state) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {

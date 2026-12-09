@@ -205,8 +205,17 @@ private fun androidx.compose.ui.graphics.GraphicsLayerScope.deform(jelly: WispJe
  * The touch of a glass control: down starts the swell and the light, a move leans it, up lets it go and calls [onClick] when the finger
  * is still on the control. A touch a parent takes (a list that scrolls) lets it go quietly.
  */
-fun Modifier.wispGlassTouch(jelly: WispJelly, enabled: Boolean = true, onClick: () -> Unit): Modifier =
-    if (!enabled) this else this.pointerInput(jelly) {
+@Composable
+fun Modifier.wispGlassTouch(
+    jelly: WispJelly,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    /** What the press feels like when it acts (null: nothing); a light tap for a plain button. */
+    haptic: Haptic? = Haptic.Tap,
+): Modifier {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val feel = androidx.compose.runtime.rememberUpdatedState(haptic)
+    return if (!enabled) this else this.pointerInput(jelly) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             jelly.down(down.position)
@@ -222,6 +231,7 @@ fun Modifier.wispGlassTouch(jelly: WispJelly, enabled: Boolean = true, onClick: 
                     jelly.release()
                     if (inside) {
                         change.consume()
+                        feel.value?.let { view.haptic(it) }
                         onClick()
                     }
                     return@awaitEachGesture
@@ -236,6 +246,7 @@ fun Modifier.wispGlassTouch(jelly: WispJelly, enabled: Boolean = true, onClick: 
             }
         }
     }
+}
 
 private const val TOUCH_MARGIN = 24f
 
@@ -460,6 +471,8 @@ fun Modifier.wispGlassButton(
     flatFill: Color = Color.Black.copy(alpha = 0.26f),
     /** Pure clear Liquid Glass with no dark dimming tint. */
     clear: Boolean = false,
+    /** What a press feels like: a light tap, or the action's own (playback starting for a play button). */
+    haptic: Haptic? = Haptic.Tap,
 ): Modifier {
     val jelly = rememberWispJelly()
     return this
@@ -468,7 +481,7 @@ fun Modifier.wispGlassButton(
             onClick { if (enabled) { onClick(); true } else false }
         }
         .wispGlass(shape, jelly, backdrop, flat = flat, flatFill = flatFill, clear = clear)
-        .wispGlassTouch(jelly, enabled, onClick)
+        .wispGlassTouch(jelly, enabled, onClick, haptic)
 }
 
 // ---- the shader: GlassShaders.kt of the repository, for a lone control (no second shape to merge into, no smoothed field) ----

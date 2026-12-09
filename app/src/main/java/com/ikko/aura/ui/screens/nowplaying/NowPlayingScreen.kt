@@ -913,6 +913,8 @@ fun NowPlayingScreen(
                 }
             },
     ) {
+    // A swipe across the player changes the song: it is felt as the next and previous buttons are.
+    val swipeHaptics = com.ikko.aura.ui.components.rememberHaptics()
     MediaContextHost(navController = navController, playerViewModel = viewModel) { queueMenu ->
     GradientScreenScaffold(applyContentInsets = true) {
         Column(
@@ -970,6 +972,7 @@ fun NowPlayingScreen(
                                     followClose = true
                                     val downward = tracker.calculateVelocity().y.coerceAtLeast(0f)
                                     sheetCard.releaseVelocity = downward / composeView.height.coerceAtLeast(1)
+                                    swipeHaptics.perform(com.ikko.aura.ui.components.Haptic.Threshold)
                                     close()
                                 }
                             }
@@ -989,8 +992,8 @@ fun NowPlayingScreen(
                         val vx = tracker.calculateVelocity().x
                         when {
                             !lifted -> Unit
-                            abs(dx) > abs(dy) && (dx <= -threshold || (vx <= -flickVelX && dx <= -flickMinX)) -> viewModel.skipNext()
-                            abs(dx) > abs(dy) && (dx >= threshold || (vx >= flickVelX && dx >= flickMinX)) -> viewModel.skipPrevious()
+                            abs(dx) > abs(dy) && (dx <= -threshold || (vx <= -flickVelX && dx <= -flickMinX)) -> { swipeHaptics.perform(com.ikko.aura.ui.components.Haptic.Skip); viewModel.skipNext() }
+                            abs(dx) > abs(dy) && (dx >= threshold || (vx >= flickVelX && dx >= flickMinX)) -> { swipeHaptics.perform(com.ikko.aura.ui.components.Haptic.Skip); viewModel.skipPrevious() }
                             dy >= threshold -> close()
                         }
                     }
@@ -2204,7 +2207,8 @@ private fun TransportRow(
     onNext: () -> Unit,
     onRepeatCycle: () -> Unit,
 ) {
-    val haptics = LocalHapticFeedback.current
+    // Each its own feel: a song changing, playback starting or stopping, a mode switched on or off.
+    val wisp = com.ikko.aura.ui.components.rememberHaptics()
     val u = designUnit()
     // As drawn: the glyphs' centre line 69 design px above the row's foot; shuffle and repeat in 100 px areas, previous and
     // next in 120, the frosted play button 136 across — spread over the width with equal gaps.
@@ -2218,7 +2222,7 @@ private fun TransportRow(
                 icon = CupertinoIcons.Shuffle,
                 contentDescription = "Lecture aléatoire",
                 active = shuffleEnabled,
-                onClick = onShuffleToggle,
+                onClick = { wisp.perform(if (shuffleEnabled) com.ikko.aura.ui.components.Haptic.ToggleOff else com.ikko.aura.ui.components.Haptic.ToggleOn); onShuffleToggle() },
                 glyphSize = 21.dp,
                 touchWidth = u * 100f,
                 touchHeight = glyphCenter * 2,
@@ -2233,7 +2237,7 @@ private fun TransportRow(
             anchor = Modifier.morphChromeMotion(riseDp = 18.dp, minScale = 0.90f),
             contentDescription = "Précédent",
             skipDirection = -1,
-            onClick = onPrevious,
+            onClick = { wisp.perform(com.ikko.aura.ui.components.Haptic.Skip); onPrevious() },
         )
         TransportTile(
             width = u * 136f,
@@ -2244,7 +2248,7 @@ private fun TransportRow(
             anchor = Modifier.morphAnchor(com.ikko.aura.ui.components.MorphAnchor.PLAY, inPill = false),
             contentDescription = if (isPlaying) "Pause" else "Lecture",
             onClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                wisp.perform(if (isPlaying) com.ikko.aura.ui.components.Haptic.Pause else com.ikko.aura.ui.components.Haptic.Play)
                 onPlayPause()
             },
         )
@@ -2256,14 +2260,15 @@ private fun TransportRow(
             anchor = Modifier.morphAnchor(com.ikko.aura.ui.components.MorphAnchor.NEXT, inPill = false),
             contentDescription = "Suivant",
             skipDirection = 1,
-            onClick = onNext,
+            onClick = { wisp.perform(com.ikko.aura.ui.components.Haptic.Skip); onNext() },
         )
         FlankIcon(Modifier.morphChromeMotion(riseDp = 18.dp, minScale = 0.90f)) {
             UtilityIcon(
                 icon = if (repeatMode == RepeatMode.ONE) CupertinoIcons.RepeatOne else CupertinoIcons.Repeat,
                 contentDescription = "Répéter",
                 active = repeatMode != RepeatMode.OFF,
-                onClick = onRepeatCycle,
+                // Off, all, one, then off again: the last step switches it off.
+                onClick = { wisp.perform(if (repeatMode == RepeatMode.ONE) com.ikko.aura.ui.components.Haptic.ToggleOff else com.ikko.aura.ui.components.Haptic.ToggleOn); onRepeatCycle() },
                 glyphSize = 21.dp,
                 touchWidth = u * 100f,
                 touchHeight = glyphCenter * 2,
@@ -2480,10 +2485,12 @@ private fun PlayerCircleGlyph(
     onClick: () -> Unit,
     active: Boolean = false,
     iconRotation: Float = 0f,
+    /** What a press feels like: a favourite kept, taken back, or a plain tap. */
+    haptic: com.ikko.aura.ui.components.Haptic = com.ikko.aura.ui.components.Haptic.Tap,
     modifier: Modifier = Modifier,
 ) {
     val u = designUnit()
-    val haptics = LocalHapticFeedback.current
+    val wisp = com.ikko.aura.ui.components.rememberHaptics()
     val discAlpha by animateFloatAsState(
         targetValue = if (active) 0.34f else 0.18f,
         animationSpec = tween(durationMillis = 180),
@@ -2506,7 +2513,7 @@ private fun PlayerCircleGlyph(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) {
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                wisp.perform(haptic)
                 onClick()
             },
         contentAlignment = Alignment.Center,
@@ -2570,6 +2577,7 @@ private fun PlayerToolbar(
             icon = if (isFavorite) CupertinoIcons.StarFilled else CupertinoIcons.Star,
             contentDescription = "Favori",
             active = isFavorite,
+            haptic = if (isFavorite) com.ikko.aura.ui.components.Haptic.ToggleOff else com.ikko.aura.ui.components.Haptic.Confirm,
             onClick = onFavoriteToggle,
         )
         PlayerCircleGlyph(

@@ -187,6 +187,9 @@ fun GlassPlayerPill(
     // two triangles running one slot along; the play / pause glyph sinks a little and morphs.
     val playHalo = remember { Animatable(0f) }
     val nextHalo = remember { Animatable(0f) }
+    // Felt as on the player: a song changing, playback starting or stopping. The gestures below are set up once: they read these.
+    val pillHaptics = rememberHaptics()
+    val playingNow = androidx.compose.runtime.rememberUpdatedState(isPlaying)
     val chase = remember { Animatable(1f) }
     val playMorph by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0f,
@@ -285,8 +288,12 @@ fun GlassPlayerPill(
                                 onTap = { offset ->
                                     prewarmed[0] = false // a tap on the opening part confirms what the press began
                                     when {
-                                        offset.x >= nextZoneStart -> { PillPageFreeze.freezeFor(280L); slideDir[0] = 1; onNext() }
-                                        offset.x >= playZoneStart -> { PillPageFreeze.freezeFor(280L); onTogglePlay() }
+                                        offset.x >= nextZoneStart -> { pillHaptics.perform(Haptic.Skip); PillPageFreeze.freezeFor(280L); slideDir[0] = 1; onNext() }
+                                        offset.x >= playZoneStart -> {
+                                            pillHaptics.perform(if (playingNow.value) Haptic.Pause else Haptic.Play)
+                                            PillPageFreeze.freezeFor(280L)
+                                            onTogglePlay()
+                                        }
                                         else -> { PillPageFreeze.unfreeze(); onOpen() }
                                     }
                                 },
@@ -318,7 +325,10 @@ fun GlassPlayerPill(
                                         val vy = tracker.calculateVelocity().y
                                         pulling = false
                                         val up = -dy
-                                        onOpenDragEnd(up >= commitDistance || (vy < -FLICK_PX_S && up >= flickMin), vy)
+                                        val opens = up >= commitDistance || (vy < -FLICK_PX_S && up >= flickMin)
+                                        // Pulled far or fast enough to open the player: felt as a threshold crossed.
+                                        if (opens) pillHaptics.perform(Haptic.Threshold)
+                                        onOpenDragEnd(opens, vy)
                                         return@detectDragGestures
                                     }
                                     val vx = tracker.calculateVelocity().x
@@ -326,12 +336,14 @@ fun GlassPlayerPill(
                                         vertical == false && (dx <= -threshold || (vx <= -flickVelX && dx <= -flickMinX)) -> {
                                             if (wasPrewarmed) onPrewarmCancel()
                                             PillPageFreeze.freezeFor(280L)
+                                            pillHaptics.perform(Haptic.Skip)
                                             slideDir[0] = 1
                                             onNext()
                                         }
                                         vertical == false && (dx >= threshold || (vx >= flickVelX && dx >= flickMinX)) -> {
                                             if (wasPrewarmed) onPrewarmCancel()
                                             PillPageFreeze.freezeFor(280L)
+                                            pillHaptics.perform(Haptic.Skip)
                                             slideDir[0] = -1
                                             onPrevious()
                                         }
