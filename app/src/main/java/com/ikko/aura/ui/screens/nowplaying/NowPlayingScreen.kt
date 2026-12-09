@@ -555,44 +555,65 @@ fun NowPlayingScreen(
                 val handedVelocity = sheetCard.releaseVelocity
                 sheetCard.releaseVelocity = 0f
                 try {
-                    // Down to the mini player on the measured curve (from wherever the card is: a drag let go part-way takes the rest
-                    // of the way in the rest of the time), then it lands: a little below the mini player and back, and its colour leaves.
+                    // Down to the mini player on the same critically damped iOS spring as the interface swipe
+                    // (inheriting the finger's downward velocity directly), then smoothly cushions into the
+                    // elastic landing bounce and live glass bloom as the card kisses the pill.
                     val from = sheetCard.edge.coerceAtMost(sheetCard.restEdge)
-                    val left = 1f - com.ikko.aura.ui.components.PlayerMorph.progress(from, sheetCard.restEdge)
-                    val ms = com.ikko.aura.ui.components.PlayerMorph.closeDurationMs(1f - left, handedVelocity)
-                    // One loop, frame by frame, for the descent, the landing and the colour leaving: run as three animations one
-                    // after the other, each started a frame after the last had ended, and the screen showed one frame twice where they met.
+                    val to = sheetCard.restEdge
+                    val closeSpring = com.ikko.aura.ui.components.PlayerMorph.closeSpringSpec()
+                        .vectorize(Float.VectorConverter)
+                    val fromVec = androidx.compose.animation.core.AnimationVector1D(from)
+                    val toVec = androidx.compose.animation.core.AnimationVector1D(to)
+                    val velVec = androidx.compose.animation.core.AnimationVector1D(handedVelocity.coerceIn(0f, 10f))
+                    val downNs = closeSpring.getDurationNanos(fromVec, toVec, velVec)
+                    val triggerEdge = to * (1f - com.ikko.aura.ui.components.PlayerMorph.CLOSE_LANDING_TRIGGER_P)
+                    val landStartNs = if (from >= triggerEdge || downNs <= 0L) {
+                        0L
+                    } else {
+                        var lo = 0L
+                        var hi = downNs
+                        repeat(14) {
+                            val mid = (lo + hi) ushr 1
+                            if (closeSpring.getValueFromNanos(mid, fromVec, toVec, velVec).value >= triggerEdge) {
+                                hi = mid
+                            } else {
+                                lo = mid
+                            }
+                        }
+                        hi
+                    }
+                    // One loop, frame by frame, for the critically damped iOS descent, the elastic landing,
+                    // and the colour dissolving back into live glass (zero seam frames between stages).
                     val landingSpec = com.ikko.aura.ui.components.PlayerMorph.landingSpec()
                         .vectorize(Float.VectorConverter)
                     val zero = androidx.compose.animation.core.AnimationVector1D(0f)
                     val kick = androidx.compose.animation.core.AnimationVector1D(com.ikko.aura.ui.components.PlayerMorph.LANDING_VELOCITY)
                     val landNs = landingSpec.getDurationNanos(zero, zero, kick)
-                    val downNs = ms * 1_000_000L
                     val clearNs = com.ikko.aura.ui.components.PlayerMorph.UNCOLOR_MS * 1_000_000L
-                    // Begin dissolving back into the live glass pill immediately at landing impact so the frosted glass
-                    // blooms back organically during the elastic bounce rather than waiting until after it finishes.
-                    val clearStartNs = downNs
-                    val totalNs = maxOf(downNs + landNs, clearStartNs + clearNs)
-                    val ease = com.ikko.aura.ui.components.PlayerMorph.CloseEasing
-                    val to = sheetCard.restEdge
+                    val clearStartNs = landStartNs
+                    val totalNs = maxOf(downNs, landStartNs + landNs, clearStartNs + clearNs)
                     var t0 = -1L
                     while (true) {
                         val now = withFrameNanos { it }
                         if (t0 < 0L) t0 = now
                         if (sheetCard.holding || sheetCard.owner !== token) break
                         val t = now - t0
-                        if (t < downNs) {
-                            sheetCard.edge = (from + (to - from) * ease.transform(t / downNs.toFloat())).coerceIn(0f, to)
-                            sheetCard.landing = 0f
-                            sheetCard.fade = 1f
-                        } else if (t < totalNs) {
-                            sheetCard.edge = to
-                            sheetCard.landing = if (t < downNs + landNs) {
-                                landingSpec.getValueFromNanos(t - downNs, zero, zero, kick).value
-                            } else 0f
+                        if (t < totalNs) {
+                            sheetCard.edge = if (t < downNs) {
+                                closeSpring.getValueFromNanos(t, fromVec, toVec, velVec).value.coerceIn(0f, to)
+                            } else {
+                                to
+                            }
+                            sheetCard.landing = if (t >= landStartNs && t < landStartNs + landNs) {
+                                landingSpec.getValueFromNanos(t - landStartNs, zero, zero, kick).value
+                            } else {
+                                0f
+                            }
                             sheetCard.fade = if (t >= clearStartNs) {
                                 (1f - (t - clearStartNs) / clearNs.toFloat()).coerceIn(0f, 1f)
-                            } else 1f
+                            } else {
+                                1f
+                            }
                         } else {
                             sheetCard.edge = to
                             sheetCard.landing = 0f
