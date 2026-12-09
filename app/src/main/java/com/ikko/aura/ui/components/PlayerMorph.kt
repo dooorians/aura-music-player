@@ -137,10 +137,10 @@ object PlayerMorph {
      * dismiss as iOS sheets are). Hands off smoothly into [landingSpec] as the card kisses the pill.
      */
     fun closeSpringSpec(): AnimationSpec<Float> =
-        // Rate 24 (stiffness 576): 97.5 % of the way down in about 230 ms, the old close's time; 225 took nearly three times as long.
+        // Rate 17 (stiffness 289): 97.5 % of the way down in about 330 ms. 15 with its long tail was too slow, 24 (the old 230 ms) too quick.
         // The card is animated in pixels: done within half a pixel (at 0.002 px the tail ran on for most of a second, unseen, and the
         // mini player's glass waited for it).
-        spring(dampingRatio = 1.0f, stiffness = 576f, visibilityThreshold = 0.5f)
+        spring(dampingRatio = 1.0f, stiffness = 289f, visibilityThreshold = 0.5f)
 
     /** Card progress [p] below which the closing landing bounce & glass bloom kick in (~25 px above the pill). */
     const val CLOSE_LANDING_TRIGGER_P = 0.025f
@@ -190,16 +190,22 @@ object PlayerMorph {
      * the exact same iOS spring curve as the expanding/collapsing cover (zero early clamp at 0.88 on open,
      * zero frozen lag at the start of close).
      */
-    // Linear in [p], so on the cover's own spring, but arrived at 0.92: a copy that travels to the last pixel is still a few pixels off
-    // when the player's own words come in, and the two are seen merging (the old fault, fixed then by arriving first, as here).
-    const val TRAVEL_END_P = 0.92f
-    fun travelProgress(p: Float): Float = (p / TRAVEL_END_P).coerceIn(0f, 1f)
+    // 1:1 with the cover, to the end: the words and the buttons ride the very curve the cover does.
+    const val TRAVEL_END_P = 1.0f
+    fun travelProgress(p: Float): Float = p.coerceIn(0f, 1f)
 
     /**
      * Play & Next icons also follow [p] 1:1 with the cover and text so the whole mini-player content
      * moves as one cohesive physical unit on open and close.
      */
-    fun iconTravelProgress(p: Float): Float = travelProgress(p)
+    fun iconTravelProgress(p: Float): Float = p.coerceIn(0f, 1f)
+
+    /**
+     * Where the copies give way to the player's own title, artist, play and next: in one frame, not a cross-fade. Two half-seen copies
+     * a few pixels apart were the words seen merging; at 0.998 a copy riding 1:1 is under a pixel from its place, and swapping the two
+     * there shows nothing.
+     */
+    const val HANDOVER_P = 0.998f
 
     private fun smoothstep(from: Float, to: Float, x: Float): Float {
         val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
@@ -222,15 +228,15 @@ object PlayerMorph {
     fun chromeMotion(p: Float): Float = smoothstep(0.32f, 0.96f, p)
 
     /**
-     * Visibility of the 4 travelling destination anchors (TITLE, ARTIST, PLAY, NEXT): they come in once the copies have arrived
-     * ([TRAVEL_END_P]), over the copies that stay until they are opaque, so the words are never seen twice.
+     * Visibility of the 4 travelling destination anchors (TITLE, ARTIST, PLAY, NEXT): swapped with the copies in one frame at
+     * [HANDOVER_P], so the words are never seen twice.
      */
     fun handoverAlpha(p: Float, closing: Boolean): Float =
-        if (closing) smoothstep(0.92f, 0.96f, p) else smoothstep(0.92f, 0.95f, p)
+        if (p >= HANDOVER_P) 1f else 0f
 
     /** Visibility of the travelling copies: stays at 1.0 until HeroPanel is opaque underneath, then dissolves cleanly. */
     fun travellerAlpha(p: Float, closing: Boolean): Float =
-        if (closing) 1f - smoothstep(0.94f, 0.97f, p) else 1f - smoothstep(0.94f, 0.965f, p)
+        if (p >= HANDOVER_P) 0f else 1f
 
     /** Visibility of the mini player's small album thumbnail inside the morphing card (fades softly near pill size). */
     fun artAlpha(p: Float): Float = 1f - smoothstep(0.02f, 0.28f, p)

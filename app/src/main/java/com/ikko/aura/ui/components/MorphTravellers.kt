@@ -76,8 +76,8 @@ fun Modifier.morphAnchor(key: String, inPill: Boolean): Modifier {
             if (inPill) {
                 Modifier
             } else {
-                // Hide the 4 travelling targets (TITLE, ARTIST, PLAY, NEXT) until MorphTravellers has 100%
-                // arrived at p=0.88, while allowing the rest of the player chrome to bloom in smoothly from p=0.45.
+                // Hide the 4 travelling targets (TITLE, ARTIST, PLAY, NEXT) until MorphTravellers is under a pixel from them
+                // (PlayerMorph.HANDOVER_P, swapped in one frame), while the rest of the player chrome blooms in from p=0.45.
                 Modifier.graphicsLayer {
                     val e = if (card.holding) card.dragEdge else card.edge
                     val travelling = card.owner != null && card.ready && (card.landing != 0f || e > 0.0005f)

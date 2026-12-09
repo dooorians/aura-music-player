@@ -73,12 +73,15 @@ class PlayerMorphTest {
         assertEquals(0f, PlayerMorph.artAlpha(0.30f), 0.0001f)
         assertEquals(1f, PlayerMorph.travellerAlpha(0.50f, closing = false), 0.0001f)
         assertEquals(0f, PlayerMorph.travellerAlpha(1.0f, closing = false), 0.0001f)
-        assertEquals(0.50f, PlayerMorph.travelProgress(0.46f), 0.0001f)
-        // Arrived before the player's own words begin to show: never two copies a few pixels apart.
-        assertEquals(1f, PlayerMorph.travelProgress(0.92f), 0.0001f)
-        assertEquals(0f, PlayerMorph.handoverAlpha(0.92f, closing = false), 0.0001f)
-        assertEquals(1f, PlayerMorph.travellerAlpha(0.94f, closing = false), 0.0001f)
-        assertEquals(1f, PlayerMorph.handoverAlpha(0.95f, closing = false), 0.0001f)
+        // On the cover's own curve, 1:1.
+        assertEquals(0.50f, PlayerMorph.travelProgress(0.50f), 0.0001f)
+        assertEquals(0.92f, PlayerMorph.iconTravelProgress(0.92f), 0.0001f)
+        // Swapped in one frame, never two copies seen together.
+        for (p in listOf(0.5f, 0.99f, 0.997f, 0.998f, 1f)) for (closing in listOf(false, true)) {
+            assertEquals(1f, PlayerMorph.handoverAlpha(p, closing) + PlayerMorph.travellerAlpha(p, closing), 0.0001f)
+        }
+        assertEquals(1f, PlayerMorph.travellerAlpha(0.997f, closing = false), 0.0001f)
+        assertEquals(1f, PlayerMorph.handoverAlpha(0.998f, closing = false), 0.0001f)
     }
 
     @Test fun progressFromTheEdge() {
@@ -93,11 +96,13 @@ class PlayerMorphTest {
         val from = androidx.compose.animation.core.AnimationVector1D(0f)
         val to = androidx.compose.animation.core.AnimationVector1D(1000f)
         val still = androidx.compose.animation.core.AnimationVector1D(0f)
-        // Where the landing starts (97.5 % of the way): about the old close's 230 ms.
-        val at260 = spring.getValueFromNanos(260_000_000L, from, to, still).value
-        assertTrue("at 260 ms: $at260", at260 >= 1000f * (1f - PlayerMorph.CLOSE_LANDING_TRIGGER_P))
-        // And over in well under a second, within half a pixel.
-        assertTrue(spring.getDurationNanos(from, to, still) < 600_000_000L)
+        // Where the landing starts (97.5 % of the way): about 330 ms, neither the 230 ms found too quick nor the old long tail.
+        val at300 = spring.getValueFromNanos(300_000_000L, from, to, still).value
+        val at360 = spring.getValueFromNanos(360_000_000L, from, to, still).value
+        assertTrue("at 300 ms: $at300", at300 < 1000f * (1f - PlayerMorph.CLOSE_LANDING_TRIGGER_P))
+        assertTrue("at 360 ms: $at360", at360 >= 1000f * (1f - PlayerMorph.CLOSE_LANDING_TRIGGER_P))
+        // And over well within a second, to half a pixel.
+        assertTrue(spring.getDurationNanos(from, to, still) < 900_000_000L)
     }
 
     @Test
