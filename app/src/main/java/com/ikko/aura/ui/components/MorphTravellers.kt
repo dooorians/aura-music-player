@@ -122,7 +122,8 @@ fun Modifier.morphChromeMotion(
             val travelling = card.owner != null && card.ready && (card.landing != 0f || e > 0.0005f)
             if (!travelling || home[2] <= 0f) return@graphicsLayer
             // Laid into the growing card with the rest of the player: it rises with the card, in its place, and settles with it.
-            val place = PlayerMorph.chromePlace(home[0], home[1], card.frame(home[2], home[3]), home[2], home[3])
+            val p = PlayerMorph.progress(e.coerceAtMost(card.restEdge), card.restEdge)
+            val place = PlayerMorph.chromePlace(home[0], home[1], card.frame(home[2], home[3]), home[2], home[3], p)
             translationX = place.dx
             translationY = place.dy
             scaleX = place.scale

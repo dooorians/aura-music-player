@@ -253,15 +253,22 @@ object PlayerMorph {
     data class ChromePlace(val dx: Float, val dy: Float, val scale: Float)
 
     /**
-     * A control that does not travel (its centre at [x], [y] in the full-screen player of [width] × [height]) carried by the card [card]:
-     * the player is laid into the card as it grows, scaled by the card's height from its top and around its centre, so the controls rise
-     * with it, in their order and in proportion, and settle as it does. The card full screen leaves them where they are.
+     * How small a control that does not travel starts, against its size in the player: the title's own start (the mini player's 17 sp
+     * against the player's ~22), so the controls grow as the title does and are never a miniature beside it.
      */
-    fun chromePlace(x: Float, y: Float, card: Frame, width: Float, height: Float): ChromePlace {
+    const val CHROME_START_SCALE = 0.78f
+
+    /**
+     * A control that does not travel (its centre at [x], [y] in the full-screen player of [width] × [height]) carried by the card [card]
+     * at progress [p]: kept in its place between the card's top and foot (so the controls rise with it, in their order), on its own side
+     * (the card's edges, not its centre: the star and ⋯ do not slide sideways against the title), and grown as the title grows.
+     */
+    fun chromePlace(x: Float, y: Float, card: Frame, width: Float, height: Float, p: Float): ChromePlace {
         if (width <= 0f || height <= 0f) return ChromePlace(0f, 0f, 1f)
-        val s = ((card.bottom - card.top) / height).coerceIn(0.05f, 1f)
-        val cx = (card.left + card.right) * 0.5f
-        return ChromePlace(cx + (x - width * 0.5f) * s - x, card.top + y * s - y, s)
+        val sy = ((card.bottom - card.top) / height).coerceIn(0f, 1f)
+        val sx = ((card.right - card.left) / width).coerceIn(0f, 1f)
+        val scale = CHROME_START_SCALE + (1f - CHROME_START_SCALE) * p.coerceIn(0f, 1f)
+        return ChromePlace(card.left + x * sx - x, card.top + y * sy - y, scale)
     }
 
     /**
