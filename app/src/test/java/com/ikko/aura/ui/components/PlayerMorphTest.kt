@@ -72,9 +72,7 @@ class PlayerMorphTest {
         assertEquals(1f, PlayerMorph.artAlpha(0f), 0.0001f)
         assertEquals(0f, PlayerMorph.artAlpha(0.30f), 0.0001f)
         assertEquals(1f, PlayerMorph.travellerAlpha(0.50f, closing = false), 0.0001f)
-        assertEquals(0f, PlayerMorph.travellerAlpha(1.0f, closing = false), 0.0001f)
-        assertEquals(0.50f, PlayerMorph.travelProgress(0.50f), 0.0001f)
-        assertEquals(0.92f, PlayerMorph.travelProgress(0.92f), 0.0001f)
+        assertEquals(0f, PlayerMorph.travellerAlpha(0.95f, closing = false), 0.0001f)
     }
 
     @Test fun progressFromTheEdge() {

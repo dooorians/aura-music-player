@@ -124,23 +124,12 @@ object PlayerMorph {
     fun landingSpec(): AnimationSpec<Float> = spring(dampingRatio = 0.54f, stiffness = 760f, visibilityThreshold = 0.008f)
 
     /**
-     * Critically damped iOS swipe spring matching [GlidePhysics.PAGE] (`rate = 13f`, `dampingRatio = 1.0`,
-     * `stiffness = 13² = 169`): brisk immediate launch, seamless finger-velocity inheritance, and long
-     * velvety deceleration into full screen with zero overshoot.
+     * Silky iOS `.smooth` opening spring (`response ≈ 0.43s, dampingFraction = 0.92`):
+     * zero bounce / zero overshoot, brisk launch and long velvety deceleration into full screen
+     * (never stops abruptly, and naturally inherits finger velocity on swipe-up).
      */
     fun openSpringSpec(): AnimationSpec<Float> =
-        spring(dampingRatio = 1.0f, stiffness = 169f, visibilityThreshold = 0.0015f)
-
-    /**
-     * Critically damped iOS swipe spring for closing down into the mini-player pill (`dampingRatio = 1.0`,
-     * `stiffness = 225f`, i.e. `rate = 15f` — same silky iOS feel as [openSpringSpec], ~15% brisker on
-     * dismiss as iOS sheets are). Hands off smoothly into [landingSpec] as the card kisses the pill.
-     */
-    fun closeSpringSpec(): AnimationSpec<Float> =
-        spring(dampingRatio = 1.0f, stiffness = 225f, visibilityThreshold = 0.002f)
-
-    /** Card progress [p] below which the closing landing bounce & glass bloom kick in (~25 px above the pill). */
-    const val CLOSE_LANDING_TRIGGER_P = 0.025f
+        spring(dampingRatio = 0.92f, stiffness = 210f, visibilityThreshold = 0.002f)
 
     /**
      * Exact press swell of WispJelly (CONTROL_LIFT_DP = 4 dp), faded smoothly to 1.0 over the first 30%
@@ -181,18 +170,18 @@ object PlayerMorph {
     }
 
     /**
-     * Traveller motion progress: strictly 1:1 with card/cover progress [p] over 0..1 so text follows
-     * the exact same iOS spring curve as the expanding/collapsing cover (zero early clamp at 0.88 on open,
-     * zero frozen lag at the start of close).
+     * Traveller motion progress: strictly linear in card progress [p] over 0..[TRAVEL_END_P] (0.88) so shared
+     * elements inherit the iOS spring's deceleration 1:1 with the rising card (no double-easing ahead of the card)
+     * and are 100% arrived before [reveal] begins at 0.88.
      */
-    const val TRAVEL_END_P = 1.0f
-    fun travelProgress(p: Float): Float = p.coerceIn(0f, 1f)
+    const val TRAVEL_END_P = 0.88f
+    fun travelProgress(p: Float): Float = (p / TRAVEL_END_P).coerceIn(0f, 1f)
 
     /**
-     * Play & Next icons also follow [p] 1:1 with the cover and text so the whole mini-player content
-     * moves as one cohesive physical unit on open and close.
+     * Calmer S-curve (zero velocity at launch and arrival) for Play & Next icons, which travel a short
+     * horizontal distance and scale ~2x: prevents them from shooting across abruptly ahead of the card's settle.
      */
-    fun iconTravelProgress(p: Float): Float = p.coerceIn(0f, 1f)
+    fun iconTravelProgress(p: Float): Float = smoothstep(0f, 0.90f, p)
 
     private fun smoothstep(from: Float, to: Float, x: Float): Float {
         val t = ((x - from) / (to - from)).coerceIn(0f, 1f)
@@ -201,7 +190,7 @@ object PlayerMorph {
 
     /** Visibility of the player's own controls/content (used for handover timing and tests). */
     fun reveal(p: Float, closing: Boolean): Float =
-        if (closing) smoothstep(0.95f, 0.992f, p) else smoothstep(0.96f, 0.992f, p)
+        if (closing) smoothstep(0.84f, 0.94f, p) else smoothstep(0.88f, 0.94f, p)
 
     /**
      * Gradual, organic visibility of the non-travelling player UI (progress bar, timestamps, ⋮ / ☆,
@@ -214,16 +203,13 @@ object PlayerMorph {
     /** Smooth spatial motion curve (0 = below/compact, 1 = settled) for non-travelling player controls. */
     fun chromeMotion(p: Float): Float = smoothstep(0.32f, 0.96f, p)
 
-    /**
-     * Visibility of the 4 travelling destination anchors (TITLE, ARTIST, PLAY, NEXT): blooms in only
-     * in the final ~2 px of the spring (0.965..0.992) so handover is 0.0 px invisible while travelling 1:1.
-     */
+    /** Visibility of the 4 travelling destination anchors (TITLE, ARTIST, PLAY, NEXT): strictly 0 before travel starts/ends. */
     fun handoverAlpha(p: Float, closing: Boolean): Float =
-        if (closing) smoothstep(0.970f, 0.995f, p) else smoothstep(0.965f, 0.992f, p)
+        if (closing) smoothstep(0.88f, 0.94f, p) else smoothstep(0.88f, 0.93f, p)
 
     /** Visibility of the travelling copies: stays at 1.0 until HeroPanel is opaque underneath, then dissolves cleanly. */
     fun travellerAlpha(p: Float, closing: Boolean): Float =
-        if (closing) 1f - smoothstep(0.985f, 0.998f, p) else 1f - smoothstep(0.985f, 0.996f, p)
+        if (closing) 1f - smoothstep(0.91f, 0.96f, p) else 1f - smoothstep(0.92f, 0.95f, p)
 
     /** Visibility of the mini player's small album thumbnail inside the morphing card (fades softly near pill size). */
     fun artAlpha(p: Float): Float = 1f - smoothstep(0.02f, 0.28f, p)
