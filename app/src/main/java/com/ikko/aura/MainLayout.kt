@@ -654,6 +654,7 @@ private class PageSnapshotState {
  */
 private fun setToCard(path: androidx.compose.ui.graphics.Path, frame: com.ikko.aura.ui.components.PlayerMorph.Frame) {
     val radius = androidx.compose.ui.geometry.CornerRadius(frame.radius)
+    val footRadius = androidx.compose.ui.geometry.CornerRadius(frame.bottomRadius)
     path.reset()
     path.addRoundRect(
         androidx.compose.ui.geometry.RoundRect(
@@ -663,8 +664,8 @@ private fun setToCard(path: androidx.compose.ui.graphics.Path, frame: com.ikko.a
             bottom = frame.bottom,
             topLeftCornerRadius = radius,
             topRightCornerRadius = radius,
-            bottomRightCornerRadius = radius,
-            bottomLeftCornerRadius = radius,
+            bottomRightCornerRadius = footRadius,
+            bottomLeftCornerRadius = footRadius,
         ),
     )
 }

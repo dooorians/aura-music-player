@@ -157,7 +157,7 @@ fun MorphTravellers(
     val inkSubtitle = pillInk.subtitle
     // Exact typographic ratios between GlassPlayerPill (17sp / 14sp) and NowPlayingScreen HeroPanel (designSp 60 / 42).
     val playerTitleSp = designSp(60f)
-    val playerArtistSp = designSp(42f)
+    val playerArtistSp = designSp(PlayerMorph.PLAYER_ARTIST_SIZE)
     val titleEndScale = with(density) {
         playerTitleSp.toPx() / LibraryTypography.PlayerTitle.fontSize.toPx().coerceAtLeast(1f)
     }

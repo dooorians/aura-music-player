@@ -22,7 +22,8 @@ class PlayerMorphTest {
         assertEquals(15f, m.left, 0.01f)
         assertEquals(522.5f, m.top, 0.01f)
         assertEquals(1065f, m.right, 0.01f)
-        assertEquals((1205f + 1240f) / 2f, m.bottom, 0.01f)
+        // The foot is on the screen's foot by then (FOOT_JOIN_P): no strip of the page left under the card.
+        assertEquals(h, m.bottom, 0.01f)
         // Mid-flight corners stay generously rounded (larger than both endpoints' average).
         assertTrue("mid radius ${m.radius}", m.radius >= pill.radius * 1.4f)
     }
@@ -151,5 +152,28 @@ class PlayerMorphTest {
         // Their order is kept: a control above another stays above it.
         val star = PlayerMorph.chromePlace(980f, 850f, PlayerMorph.Frame(0f, 620f, w, h, 0f), w, h, 0.5f)
         assertTrue(850f + star.dy < 1180f + half.dy)
+    }
+
+    @Test
+    fun theCardsFootJoinsTheScreensFootEarlyAndSoftly() {
+        val pill = PlayerMorph.Frame(30f, 1055f, 1050f, 1215f, 40f)
+        val w = 1080f; val h = 1240f; val screenR = 60f
+        fun at(p: Float) = PlayerMorph.frame(p, pill, w, h, screenR)
+        assertEquals(1215f, at(0f).bottom, 1e-3f)
+        // On the screen's foot by 40 % of the way, with the screen's own corners there: no strip, no corner left to fill at the end.
+        assertEquals(h, at(PlayerMorph.FOOT_JOIN_P).bottom, 1e-3f)
+        assertEquals(screenR, at(PlayerMorph.FOOT_JOIN_P).bottomRadius, 1e-3f)
+        assertEquals(h, at(0.7f).bottom, 1e-3f)
+        // Softly: it slows into the foot, never jumps, and is always ahead of the old straight line.
+        var last = at(0f).bottom
+        for (i in 1..40) {
+            val p = i / 100f
+            val b = at(p).bottom
+            assertTrue(b >= last)
+            assertTrue(b >= 1215f + (h - 1215f) * p - 1e-3f)
+            assertTrue("step at $p", b - last < 4f)
+            last = b
+        }
+        assertEquals(PlayerMorph.Frame(0f, 0f, w, h, screenR, screenR), at(1f))
     }
 }

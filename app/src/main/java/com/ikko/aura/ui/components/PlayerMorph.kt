@@ -26,7 +26,15 @@ import kotlin.math.sin
  */
 object PlayerMorph {
     /** A rounded rectangle, in px of the window. */
-    data class Frame(val left: Float, val top: Float, val right: Float, val bottom: Float, val radius: Float) {
+    data class Frame(
+        val left: Float,
+        val top: Float,
+        val right: Float,
+        val bottom: Float,
+        val radius: Float,
+        /** The two lower corners' radius: the screen's own once the card stands on the screen's foot. */
+        val bottomRadius: Float = radius,
+    ) {
         val width: Float get() = (right - left).coerceAtLeast(1f)
         val height: Float get() = (bottom - top).coerceAtLeast(1f)
     }
@@ -62,14 +70,19 @@ object PlayerMorph {
         val baseLeft = mix(pill.left, 0f, clampedP)
         val baseTop = mix(pill.top, 0f, clampedP)
         val baseRight = mix(pill.right, screenWidth, clampedP)
-        val baseBottom = mix(pill.bottom, screenHeight, clampedP)
+        // The foot joins the screen's foot early (by FOOT_JOIN_P) and slows into it: on the straight line it closed the last pixels of a
+        // ~25 px strip at the very end of the long arrival, and the strip of the page under it was seen to shut at once.
+        val footP = footProgress(clampedP)
+        val baseBottom = mix(pill.bottom, screenHeight, footP)
         // Generous rounded corners mid-flight (like the mockup), easing cleanly from pill.radius to screenRadius.
         val baseRadius = mix(pill.radius, screenRadius, clampedP)
         val flightRadius = max(pill.radius * 1.55f, screenRadius)
         val midArc = sin(clampedP * PI).toFloat().coerceIn(0f, 1f)
         val radius = baseRadius + midArc * (flightRadius - baseRadius).coerceAtLeast(0f)
+        // On the foot, its corners are the screen's: no corner of the page left showing to fill at the end.
+        val bottomRadius = mix(radius, screenRadius, footP)
         if (landing == 0f) {
-            return Frame(baseLeft, baseTop, baseRight, baseBottom, radius)
+            return Frame(baseLeft, baseTop, baseRight, baseBottom, radius, bottomRadius)
         }
         val drop = landing * safeLandingDropPx(pill.bottom, screenHeight)
         val sx = landingScaleX(landing)
@@ -86,7 +99,18 @@ object PlayerMorph {
             right = cx + hw,
             bottom = bottom,
             radius = radius,
+            bottomRadius = bottomRadius,
         )
+    }
+
+    /** Where in the opening the card's foot is on the screen's foot. */
+    const val FOOT_JOIN_P = 0.4f
+
+    /** How far the foot has gone to the screen's foot at [p]: an ease-out to [FOOT_JOIN_P], then there. */
+    fun footProgress(p: Float): Float {
+        val t = (p / FOOT_JOIN_P).coerceIn(0f, 1f)
+        val r = 1f - t
+        return 1f - r * r * r
     }
 
     /** Brisk launch, silky deceleration into full screen without overshoot. */
@@ -185,7 +209,7 @@ object PlayerMorph {
         val cy = (frame.top + frame.bottom) * 0.5f
         val hw = frame.width * 0.5f * s
         val hh = frame.height * 0.5f * s
-        return Frame(cx - hw, cy - hh, cx + hw, cy + hh, frame.radius * s)
+        return Frame(cx - hw, cy - hh, cx + hw, cy + hh, frame.radius * s, frame.bottomRadius * s)
     }
 
     /** Hardware-accelerated round-rect clip shape (Outline.Rounded uses RenderNode.setOutline directly, avoiding slow Path clip). */
@@ -201,7 +225,10 @@ object PlayerMorph {
                     frame.top,
                     frame.right,
                     frame.bottom,
-                    androidx.compose.ui.geometry.CornerRadius(frame.radius, frame.radius),
+                    topLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(frame.radius, frame.radius),
+                    topRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(frame.radius, frame.radius),
+                    bottomRightCornerRadius = androidx.compose.ui.geometry.CornerRadius(frame.bottomRadius, frame.bottomRadius),
+                    bottomLeftCornerRadius = androidx.compose.ui.geometry.CornerRadius(frame.bottomRadius, frame.bottomRadius),
                 ),
             )
     }
@@ -248,6 +275,33 @@ object PlayerMorph {
      * slow down into place as play and the title do, rather than being settled at a third of the way and stopping short.
      */
     fun chromeMotion(p: Float): Float = p.coerceIn(0f, 1f)
+
+    /** The artist's size in the full-screen player, in design px (the title is 60): read by the player and by the travelling artist. */
+    const val PLAYER_ARTIST_SIZE = 46f
+
+    /** How much higher the artist is drawn under the title when both are written in close-set scripts (see [namesSitClose]), design px. */
+    const val NAMES_CLOSER = 14f
+
+    /**
+     * Whether the artist can sit close under the title: both in Latin, Greek or Cyrillic letters (with digits, signs and accents). Taller
+     * scripts (Chinese, Japanese, Korean, Arabic, Thai, Devanagari…) fill more of the line or carry marks above and below: they keep the
+     * line's full room, so the two never touch.
+     */
+    fun namesSitClose(title: String, artist: String): Boolean = closeSet(title) && closeSet(artist)
+
+    private fun closeSet(text: String): Boolean {
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            when (Character.UnicodeScript.of(cp)) {
+                Character.UnicodeScript.LATIN, Character.UnicodeScript.GREEK, Character.UnicodeScript.CYRILLIC,
+                Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED -> Unit
+                else -> return false
+            }
+            i += Character.charCount(cp)
+        }
+        return true
+    }
 
     /** Where a control of the player is moved and how much it is scaled while the card grows: see [chromePlace]. */
     data class ChromePlace(val dx: Float, val dy: Float, val scale: Float)

@@ -2084,6 +2084,9 @@ private fun HeroPanel(
                         val shownArtistLine = remember(shown?.title, shown?.artist, shownCredits) {
                             shown?.let { com.ikko.aura.reco.TrackCredits.libraryLine(it.title, it.artist, shownCredits) } ?: "—"
                         }
+                        val namesClose = remember(shownTitle, shownArtistLine) {
+                            com.ikko.aura.ui.components.PlayerMorph.namesSitClose(shownTitle, shownArtistLine)
+                        }
                         Text(
                             text = shownTitle,
                             style = MaterialTheme.typography.titleLarge.copy(
@@ -2113,7 +2116,8 @@ private fun HeroPanel(
                                 platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
                             ),
                             fontWeight = FontWeight.Bold,
-                            fontSize = designSp(42f),
+                            // A little larger than the 42 it was (still well under the title's 60): close under the title it read small.
+                            fontSize = designSp(com.ikko.aura.ui.components.PlayerMorph.PLAYER_ARTIST_SIZE),
                             lineHeight = designSp(56f),
                             color = com.ikko.aura.ui.theme.vibrantSubtitle(rememberPlayerAccent().copy(alpha = 0.8f)),
                             maxLines = 1,
@@ -2121,9 +2125,10 @@ private fun HeroPanel(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 // Close under the title, as Apple Music sets it (about 0.6 of the title's capital between the two, from about 1):
-                                // drawn 14 higher, the room it takes unchanged, so nothing under it moves. Before the anchor, so the
-                                // travelling artist lands where it is drawn.
-                                .offset(y = designUnit() * -14f)
+                                // drawn higher, the room it takes unchanged, so nothing under it moves. Only when both are in close-set letters
+                                // (Latin, Greek, Cyrillic): taller scripts keep the full room. Before the anchor, so the travelling artist lands
+                                // where it is drawn.
+                                .offset(y = if (namesClose) designUnit() * -com.ikko.aura.ui.components.PlayerMorph.NAMES_CLOSER else 0.dp)
                                 .then(Modifier.morphAnchor(com.ikko.aura.ui.components.MorphAnchor.ARTIST, inPill = false))
                                 .height(designUnit() * 60f)
                                 .glassMenuAnchor(artistMenu)
