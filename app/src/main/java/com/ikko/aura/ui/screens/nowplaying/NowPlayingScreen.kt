@@ -564,7 +564,8 @@ fun NowPlayingScreen(
                         .vectorize(Float.VectorConverter)
                     val fromVec = androidx.compose.animation.core.AnimationVector1D(from)
                     val toVec = androidx.compose.animation.core.AnimationVector1D(to)
-                    val velVec = androidx.compose.animation.core.AnimationVector1D(handedVelocity.coerceIn(0f, 10f))
+                    // The finger's speed is in screen heights a second; the spring runs in pixels.
+                    val velVec = androidx.compose.animation.core.AnimationVector1D(handedVelocity.coerceIn(0f, 10f) * to)
                     val downNs = closeSpring.getDurationNanos(fromVec, toVec, velVec)
                     val triggerEdge = to * (1f - com.ikko.aura.ui.components.PlayerMorph.CLOSE_LANDING_TRIGGER_P)
                     val landStartNs = if (from >= triggerEdge || downNs <= 0L) {
@@ -591,7 +592,8 @@ fun NowPlayingScreen(
                     val landNs = landingSpec.getDurationNanos(zero, zero, kick)
                     val clearNs = com.ikko.aura.ui.components.PlayerMorph.UNCOLOR_MS * 1_000_000L
                     val clearStartNs = landStartNs
-                    val totalNs = maxOf(downNs, landStartNs + landNs, clearStartNs + clearNs)
+                    // Done when the landing and the colour are: the descent is within a pixel of the mini player by then.
+                    val totalNs = if (landStartNs > 0L) maxOf(landStartNs + landNs, clearStartNs + clearNs) else maxOf(downNs, landNs, clearNs)
                     var t0 = -1L
                     while (true) {
                         val now = withFrameNanos { it }
@@ -799,7 +801,8 @@ fun NowPlayingScreen(
                     val baseFrame = sheetCard.frame(size.width, size.height)
                     val press = sheetCard.pillJelly?.press?.value ?: 0f
                     val pillH = sheetCard.pillFrame?.height ?: baseFrame.height
-                    val js = com.ikko.aura.ui.components.PlayerMorph.jellyScale(press, pillH, density, p)
+                    val pillW = sheetCard.pillFrame?.width ?: baseFrame.width
+                    val js = com.ikko.aura.ui.components.PlayerMorph.jellyScale(press, pillW, pillH, density, p)
                     // Outline.Rounded uses Android HWUI's hardware RenderNode round-rect clip (unlike GenericShape/Path).
                     shape = com.ikko.aura.ui.components.PlayerMorph.RoundedFrameShape(
                         com.ikko.aura.ui.components.PlayerMorph.scaleFrame(baseFrame, js),
@@ -856,7 +859,8 @@ fun NowPlayingScreen(
                     val p = com.ikko.aura.ui.components.PlayerMorph.progress(e.coerceAtMost(sheetCard.restEdge), sheetCard.restEdge)
                     val press = sheetCard.pillJelly?.press?.value ?: 0f
                     val pillH = sheetCard.pillFrame?.height ?: baseFrame.height
-                    val js = com.ikko.aura.ui.components.PlayerMorph.jellyScale(press, pillH, density, p)
+                    val pillW = sheetCard.pillFrame?.width ?: baseFrame.width
+                    val js = com.ikko.aura.ui.components.PlayerMorph.jellyScale(press, pillW, pillH, density, p)
                     val f = com.ikko.aura.ui.components.PlayerMorph.scaleFrame(baseFrame, js)
                     // Fill the morphing card 100% edge-to-edge on every frame (zero side/top/bottom solid bars).
                     val coverScale = maxOf(

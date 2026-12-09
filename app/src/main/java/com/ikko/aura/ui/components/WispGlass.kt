@@ -173,6 +173,13 @@ fun rememberWispJelly(): WispJelly {
     return remember(scope) { WispJelly(scope) }
 }
 
+/**
+ * How much a control [w]×[h] px grows at the full press (its scale is 1 + press × this): [CONTROL_LIFT_DP] on its height, but no more than
+ * [MAX_WIDE_EXPAND_DP] across a wide one. Shared with the player's morph, which grows its card out of the swollen mini player.
+ */
+internal fun jellySwellDelta(w: Float, h: Float, density: Float): Float =
+    min(CONTROL_LIFT_DP * density / h.coerceAtLeast(1f), MAX_WIDE_EXPAND_DP * density / w.coerceAtLeast(1f))
+
 /** The control's swell and lean (GlassJelly.deformControl): it grows, stretches towards a dragging finger, and leans a little with it. */
 private fun androidx.compose.ui.graphics.GraphicsLayerScope.deform(jelly: WispJelly, density: Density) {
     val w = size.width.coerceAtLeast(1f)
@@ -180,9 +187,7 @@ private fun androidx.compose.ui.graphics.GraphicsLayerScope.deform(jelly: WispJe
     val press = jelly.press.value
     val dx = jelly.dragX.value
     val dy = jelly.dragY.value
-    val lift = CONTROL_LIFT_DP * density.density
-    val maxWideExpand = MAX_WIDE_EXPAND_DP * density.density
-    val scaleDelta = min(lift / h, maxWideExpand / w)
+    val scaleDelta = jellySwellDelta(w, h, density.density)
     val scale = 1f + press * scaleDelta
     val longest = max(w, h)
     val shortest = min(w, h)

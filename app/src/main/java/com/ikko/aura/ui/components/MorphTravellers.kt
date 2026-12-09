@@ -169,7 +169,7 @@ fun MorphTravellers(
                 }
                 val press = card.pillJelly?.press?.value ?: 0f
                 val pillH = pill?.height ?: unlandedFrame.height
-                val js = PlayerMorph.jellyScale(press, pillH, density.density, p)
+                val js = PlayerMorph.jellyScale(press, pill?.width ?: unlandedFrame.width, pillH, density.density, p)
                 val landing = card.landing
                 val lx = if (landing != 0f) PlayerMorph.landingScaleX(landing) else 1f
                 val ly = if (landing != 0f) PlayerMorph.landingScaleY(landing) else 1f

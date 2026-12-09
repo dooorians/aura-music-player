@@ -73,13 +73,39 @@ class PlayerMorphTest {
         assertEquals(0f, PlayerMorph.artAlpha(0.30f), 0.0001f)
         assertEquals(1f, PlayerMorph.travellerAlpha(0.50f, closing = false), 0.0001f)
         assertEquals(0f, PlayerMorph.travellerAlpha(1.0f, closing = false), 0.0001f)
-        assertEquals(0.50f, PlayerMorph.travelProgress(0.50f), 0.0001f)
-        assertEquals(0.92f, PlayerMorph.travelProgress(0.92f), 0.0001f)
+        assertEquals(0.50f, PlayerMorph.travelProgress(0.46f), 0.0001f)
+        // Arrived before the player's own words begin to show: never two copies a few pixels apart.
+        assertEquals(1f, PlayerMorph.travelProgress(0.92f), 0.0001f)
+        assertEquals(0f, PlayerMorph.handoverAlpha(0.92f, closing = false), 0.0001f)
+        assertEquals(1f, PlayerMorph.travellerAlpha(0.94f, closing = false), 0.0001f)
+        assertEquals(1f, PlayerMorph.handoverAlpha(0.95f, closing = false), 0.0001f)
     }
 
     @Test fun progressFromTheEdge() {
         assertEquals(0f, PlayerMorph.progress(0.86f, 0.86f), 0.0001f)
         assertEquals(1f, PlayerMorph.progress(0f, 0.86f), 0.0001f)
         assertEquals(0.5f, PlayerMorph.progress(0.43f, 0.86f), 0.0001f)
+    }
+
+    @Test
+    fun theCloseIsAsQuickAsTheOldOne() {
+        val spring = PlayerMorph.closeSpringSpec().vectorize(Float.VectorConverter)
+        val from = androidx.compose.animation.core.AnimationVector1D(0f)
+        val to = androidx.compose.animation.core.AnimationVector1D(1000f)
+        val still = androidx.compose.animation.core.AnimationVector1D(0f)
+        // Where the landing starts (97.5 % of the way): about the old close's 230 ms.
+        val at260 = spring.getValueFromNanos(260_000_000L, from, to, still).value
+        assertTrue("at 260 ms: $at260", at260 >= 1000f * (1f - PlayerMorph.CLOSE_LANDING_TRIGGER_P))
+        // And over in well under a second, within half a pixel.
+        assertTrue(spring.getDurationNanos(from, to, still) < 600_000_000L)
+    }
+
+    @Test
+    fun theCardSwellsExactlyAsTheMiniPlayerDoes() {
+        // The iKKO's mini player: 1000 × 150 px at 2.75: its swell is capped across its width (11 dp), not 4 dp on its height.
+        val density = 2.75f
+        val pill = PlayerMorph.jellyScale(press = 1f, pillWidth = 1000f, pillHeight = 150f, density = density, p = 0f)
+        assertEquals(1f + jellySwellDelta(1000f, 150f, density), pill, 1e-5f)
+        assertEquals(1f + 11f * density / 1000f, pill, 1e-5f)
     }
 }
