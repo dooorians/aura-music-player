@@ -99,7 +99,7 @@ fun CommonHeader(
                 .heroRipple(baseAlpha = groupAlpha, shiftX = shiftX, withFirst = true)
                 .height(u * PageHeader.BAR_HEIGHT)
                 // The glass of the buttons (lens, rim, light), with the mini player's 16 dp corner.
-                .wispGlass(androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)), jelly, backdrop = LocalAuraBackdrop.current, resolutionScale = 1f)
+                .wispGlass(androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)), jelly, backdrop = LocalAuraBackdrop.current, resolutionScale = 0.65f)
                 .padding(end = u * 8f),
             verticalAlignment = Alignment.CenterVertically,
         ) {

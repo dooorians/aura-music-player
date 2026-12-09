@@ -213,7 +213,7 @@ fun GlassPlayerPill(
                     scaleY = 1f - PageMotionSpec.PLAYER_STRETCH_Y * w
                 }
             }
-            .wispGlass(PillShape, jelly = jelly, backdrop = LocalAuraBackdrop.current, resolutionScale = 1f)
+            .wispGlass(PillShape, jelly = jelly, backdrop = LocalAuraBackdrop.current, resolutionScale = 0.75f)
             .clip(PillShape)
             .sheen(
                 // The light slides across as the pages travel between two neighbours: 0 at one, 1 at the other.

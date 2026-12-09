@@ -816,7 +816,8 @@ private fun RecentAlbumRect(
             .heroRipple(heroKey)
             .pressScale()
             // The buttons' glass itself, lit edge and all, as the mini player and the search bar are.
-            .wispGlass(shape)
+            // 0.55x resolution scale cuts Mali-G57 AGSL shader work by 3.3x across all 4 cards over the 1/6-res aurora.
+            .wispGlass(shape, resolutionScale = 0.55f)
             .clip(shape)
             .combinedClickable(
                 onClick = {
