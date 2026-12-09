@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -489,6 +490,9 @@ fun GlassPlayerPill(
                             textAlign = TextAlign.Start,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                // An artist in another script than Latin, Greek or Cyrillic weighs low and read further from the title: lifted a
+                                // little, before the anchor so the travelling copy starts where it is drawn.
+                                .offset(y = if (PlayerMorph.artistNeedsLift(shownArtistLine)) (-2).dp else 0.dp)
                                 .then(if (isActive) Modifier.morphAnchor(MorphAnchor.ARTIST, inPill = true) else Modifier)
                                 .basicMarquee(iterations = if (runMarquee) 1 else 0),
                         )

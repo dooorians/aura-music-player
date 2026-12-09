@@ -5,19 +5,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlayerNamesTest {
-    @Test fun latinNamesSitClose() {
-        assertTrue(PlayerMorph.namesSitClose("Call Me Maybe", "Carly Rae Jepsen"))
-        assertTrue(PlayerMorph.namesSitClose("Déjà vu (feat. Zoë) — 2024!", "Angèle, Stromae"))
-        assertTrue(PlayerMorph.namesSitClose("Кино", "Ἑλλάς"))
-        assertTrue(PlayerMorph.namesSitClose("WOR\$T GIRL IN AMERICA ☆ #1", "Tove Lo"))
+    @Test fun latinGreekAndCyrillicArtistsSitAsTheyAre() {
+        assertFalse(PlayerMorph.artistNeedsLift("Djo"))
+        assertFalse(PlayerMorph.artistNeedsLift("Angèle, Stromae — 2024!"))
+        assertFalse(PlayerMorph.artistNeedsLift("Кино"))
+        assertFalse(PlayerMorph.artistNeedsLift("Ἑλλάς"))
     }
 
-    @Test fun tallerScriptsKeepTheirRoom() {
-        assertFalse(PlayerMorph.namesSitClose("新宝島", "サカナクション"))
-        assertFalse(PlayerMorph.namesSitClose("Supernatural", "뉴진스"))
-        assertFalse(PlayerMorph.namesSitClose("ON VERRA | NEIRO 音色", "Angèle"))
-        assertFalse(PlayerMorph.namesSitClose("ลูกทุ่ง", "Artist"))
-        assertFalse(PlayerMorph.namesSitClose("Habibi", "عمرو دياب"))
-        assertFalse(PlayerMorph.namesSitClose("Jai Ho", "ए. आर. रहमान"))
+    @Test fun otherScriptsAreLiftedALittleToLookAsClose() {
+        // Measured: 多田葵 reaches the Latin capitals' height but weighs low; it read further from the title than the others.
+        assertTrue(PlayerMorph.artistNeedsLift("多田葵"))
+        assertTrue(PlayerMorph.artistNeedsLift("サカナクション"))
+        assertTrue(PlayerMorph.artistNeedsLift("뉴진스"))
+        assertTrue(PlayerMorph.artistNeedsLift("Rina Sawayama, 宇多田ヒカル"))
+        assertTrue(PlayerMorph.artistNeedsLift("عمرو دياب"))
     }
 }

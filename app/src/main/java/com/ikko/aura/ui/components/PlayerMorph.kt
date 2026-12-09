@@ -279,15 +279,17 @@ object PlayerMorph {
     /** The artist's size in the full-screen player, in design px (the title is 60): read by the player and by the travelling artist. */
     const val PLAYER_ARTIST_SIZE = 46f
 
-    /** How much higher the artist is drawn under the title when both are written in close-set scripts (see [namesSitClose]), design px. */
+    /** How much higher the artist is drawn under the title in the full-screen player, design px (Apple Music's close setting). */
     const val NAMES_CLOSER = 14f
 
+    /** The extra lift of an artist written in another script than Latin, Greek or Cyrillic ([artistNeedsLift]), design px. */
+    const val ARTIST_SCRIPT_LIFT = 5f
+
     /**
-     * Whether the artist can sit close under the title: both in Latin, Greek or Cyrillic letters (with digits, signs and accents). Taller
-     * scripts (Chinese, Japanese, Korean, Arabic, Thai, Devanagari…) fill more of the line or carry marks above and below: they keep the
-     * line's full room, so the two never touch.
+     * Whether the artist's line is lifted a little more: written (in part) in another script than Latin, Greek or Cyrillic. Measured,
+     * 多田葵 reaches the height of the Latin capitals but its weight sits low, and it read further from the title than the others.
      */
-    fun namesSitClose(title: String, artist: String): Boolean = closeSet(title) && closeSet(artist)
+    fun artistNeedsLift(artist: String): Boolean = !closeSet(artist)
 
     private fun closeSet(text: String): Boolean {
         var i = 0
