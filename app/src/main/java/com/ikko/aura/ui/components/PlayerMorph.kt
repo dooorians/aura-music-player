@@ -1,6 +1,8 @@
 package com.ikko.aura.ui.components
 
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.VectorizedAnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.spring
@@ -124,26 +126,45 @@ object PlayerMorph {
     fun landingSpec(): AnimationSpec<Float> = spring(dampingRatio = 0.54f, stiffness = 760f, visibilityThreshold = 0.008f)
 
     /**
-     * Critically damped iOS swipe spring matching [GlidePhysics.PAGE] (`rate = 13f`, `dampingRatio = 1.0`,
-     * `stiffness = 13² = 169`): brisk immediate launch, seamless finger-velocity inheritance, and long
-     * velvety deceleration into full screen with zero overshoot.
+     * The opening's rate, 1/s: the card goes up as 1 - e^(-rate·t), the curve measured on the reference recording (Apple Music, 12-09:
+     * 49 % of the way at 50 ms, 68 % at 100, 90 % at 200, 98 % by 350, a time constant of 88 ms). Fast away, a long soft arrival.
      */
+    const val OPEN_RATE = 11.36f
+
+    /** Critically damped at [OPEN_RATE]: launched at [openLaunchVelocity], it runs that exponential exactly, and never past the top. */
     fun openSpringSpec(): AnimationSpec<Float> =
-        spring(dampingRatio = 1.0f, stiffness = 169f, visibilityThreshold = 0.0015f)
+        spring(dampingRatio = 1.0f, stiffness = OPEN_RATE * OPEN_RATE, visibilityThreshold = 0.0015f)
+
+    /** The launch (progress a second) that makes [openSpringSpec] the reference's exponential from [startP]. */
+    fun openLaunchVelocity(startP: Float): Float = OPEN_RATE * (1f - startP.coerceIn(0f, 1f))
 
     /**
-     * Critically damped iOS swipe spring for closing down into the mini-player pill (`dampingRatio = 1.0`,
-     * `stiffness = 225f`, i.e. `rate = 15f` — same silky iOS feel as [openSpringSpec], ~15% brisker on
-     * dismiss as iOS sheets are). Hands off smoothly into [landingSpec] as the card kisses the pill.
+     * The close, as on the reference: let go, the card gathers speed and falls into the mini player still moving fast (about 170 ms),
+     * where it lands. A critically damped spring at rate 13 aimed past the mini player ([closeTarget]), cut where it meets it.
      */
     fun closeSpringSpec(): AnimationSpec<Float> =
-        // Rate 17 (stiffness 289): 97.5 % of the way down in about 330 ms. 15 with its long tail was too slow, 24 (the old 230 ms) too quick.
-        // The card is animated in pixels: done within half a pixel (at 0.002 px the tail ran on for most of a second, unseen, and the
-        // mini player's glass waited for it).
-        spring(dampingRatio = 1.0f, stiffness = 289f, visibilityThreshold = 0.5f)
+        spring(dampingRatio = 1.0f, stiffness = 169f, visibilityThreshold = 0.5f)
 
-    /** Card progress [p] below which the closing landing bounce & glass bloom kick in (~25 px above the pill). */
-    const val CLOSE_LANDING_TRIGGER_P = 0.025f
+    /** The share of the close spring's way at which the card meets the mini player: 0.63 of it, about 165 ms from rest at rate 13. */
+    const val CLOSE_REACH = 0.63f
+
+    /** Where the close spring is aimed, past the mini player at [to], from [from]. */
+    fun closeTarget(from: Float, to: Float): Float = from + (to - from) / CLOSE_REACH
+
+    /** When the card, falling from [from] at [velocity] px/s on [spring] towards [closeTarget], meets the mini player at [to]. */
+    fun closeReachNanos(spring: VectorizedAnimationSpec<AnimationVector1D>, from: Float, to: Float, velocity: Float): Long {
+        if (from >= to) return 0L
+        val a = AnimationVector1D(from)
+        val b = AnimationVector1D(closeTarget(from, to))
+        val v = AnimationVector1D(velocity.coerceAtLeast(0f))
+        var hi = spring.getDurationNanos(a, b, v)
+        var lo = 0L
+        repeat(24) {
+            val mid = (lo + hi) ushr 1
+            if (spring.getValueFromNanos(mid, a, b, v).value >= to) hi = mid else lo = mid
+        }
+        return hi
+    }
 
     /**
      * Exact press swell of WispJelly (CONTROL_LIFT_DP = 4 dp), faded smoothly to 1.0 over the first 30%

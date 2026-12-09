@@ -91,18 +91,32 @@ class PlayerMorphTest {
     }
 
     @Test
-    fun theCloseIsAsQuickAsTheOldOne() {
+    fun theOpeningFollowsTheReferenceCurve() {
+        // Measured on the reference recording (Apple Music, 12-09): 49 % of the way at 50 ms, 68 % at 100, 90 % at 200, 98 % by 350.
+        val spring = PlayerMorph.openSpringSpec().vectorize(Float.VectorConverter)
+        val zero = androidx.compose.animation.core.AnimationVector1D(0f)
+        val one = androidx.compose.animation.core.AnimationVector1D(1f)
+        val launch = androidx.compose.animation.core.AnimationVector1D(PlayerMorph.openLaunchVelocity(0f))
+        fun at(ms: Long) = spring.getValueFromNanos(ms * 1_000_000L, zero, one, launch).value
+        assertEquals(0.68f, at(100), 0.04f)
+        assertEquals(0.90f, at(200), 0.03f)
+        assertTrue("at 350: ${at(350)}", at(350) >= 0.97f)
+        // Never past the screen's top.
+        for (ms in 0L..900L step 10L) assertTrue(at(ms) <= 1.0001f)
+    }
+
+    @Test
+    fun theCloseFallsIntoTheMiniPlayerAtSpeed() {
+        // Measured on the reference: let go, the card gathers speed and is in the mini player about 170 ms later, still moving fast.
         val spring = PlayerMorph.closeSpringSpec().vectorize(Float.VectorConverter)
-        val from = androidx.compose.animation.core.AnimationVector1D(0f)
-        val to = androidx.compose.animation.core.AnimationVector1D(1000f)
-        val still = androidx.compose.animation.core.AnimationVector1D(0f)
-        // Where the landing starts (97.5 % of the way): about 330 ms, neither the 230 ms found too quick nor the old long tail.
-        val at300 = spring.getValueFromNanos(300_000_000L, from, to, still).value
-        val at360 = spring.getValueFromNanos(360_000_000L, from, to, still).value
-        assertTrue("at 300 ms: $at300", at300 < 1000f * (1f - PlayerMorph.CLOSE_LANDING_TRIGGER_P))
-        assertTrue("at 360 ms: $at360", at360 >= 1000f * (1f - PlayerMorph.CLOSE_LANDING_TRIGGER_P))
-        // And over well within a second, to half a pixel.
-        assertTrue(spring.getDurationNanos(from, to, still) < 900_000_000L)
+        val reach = PlayerMorph.closeReachNanos(spring, from = 0f, to = 2000f, velocity = 0f)
+        assertTrue("reach ${reach / 1_000_000} ms", reach in 140_000_000L..190_000_000L)
+        val far = androidx.compose.animation.core.AnimationVector1D(PlayerMorph.closeTarget(0f, 2000f))
+        val speed = spring.getVelocityFromNanos(reach, androidx.compose.animation.core.AnimationVector1D(0f), far,
+            androidx.compose.animation.core.AnimationVector1D(0f)).value
+        assertTrue("speed at the mini player $speed px/s", speed > 4000f)
+        // Already there: no time.
+        assertEquals(0L, PlayerMorph.closeReachNanos(spring, from = 2000f, to = 2000f, velocity = 0f))
     }
 
     @Test

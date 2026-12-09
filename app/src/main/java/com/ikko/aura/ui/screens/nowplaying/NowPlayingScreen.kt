@@ -562,27 +562,14 @@ fun NowPlayingScreen(
                     val to = sheetCard.restEdge
                     val closeSpring = com.ikko.aura.ui.components.PlayerMorph.closeSpringSpec()
                         .vectorize(Float.VectorConverter)
+                    // Aimed past the mini player and cut where it meets it: the card falls into it at speed, as on the reference.
                     val fromVec = androidx.compose.animation.core.AnimationVector1D(from)
-                    val toVec = androidx.compose.animation.core.AnimationVector1D(to)
+                    val toVec = androidx.compose.animation.core.AnimationVector1D(com.ikko.aura.ui.components.PlayerMorph.closeTarget(from, to))
                     // The finger's speed is in screen heights a second; the spring runs in pixels.
-                    val velVec = androidx.compose.animation.core.AnimationVector1D(handedVelocity.coerceIn(0f, 10f) * to)
-                    val downNs = closeSpring.getDurationNanos(fromVec, toVec, velVec)
-                    val triggerEdge = to * (1f - com.ikko.aura.ui.components.PlayerMorph.CLOSE_LANDING_TRIGGER_P)
-                    val landStartNs = if (from >= triggerEdge || downNs <= 0L) {
-                        0L
-                    } else {
-                        var lo = 0L
-                        var hi = downNs
-                        repeat(14) {
-                            val mid = (lo + hi) ushr 1
-                            if (closeSpring.getValueFromNanos(mid, fromVec, toVec, velVec).value >= triggerEdge) {
-                                hi = mid
-                            } else {
-                                lo = mid
-                            }
-                        }
-                        hi
-                    }
+                    val downPxPerS = handedVelocity.coerceIn(0f, 10f) * to
+                    val velVec = androidx.compose.animation.core.AnimationVector1D(downPxPerS)
+                    val downNs = com.ikko.aura.ui.components.PlayerMorph.closeReachNanos(closeSpring, from, to, downPxPerS)
+                    val landStartNs = downNs
                     // One loop, frame by frame, for the critically damped iOS descent, the elastic landing,
                     // and the colour dissolving back into live glass (zero seam frames between stages).
                     val landingSpec = com.ikko.aura.ui.components.PlayerMorph.landingSpec()
@@ -592,8 +579,7 @@ fun NowPlayingScreen(
                     val landNs = landingSpec.getDurationNanos(zero, zero, kick)
                     val clearNs = com.ikko.aura.ui.components.PlayerMorph.UNCOLOR_MS * 1_000_000L
                     val clearStartNs = landStartNs
-                    // Done when the landing and the colour are: the descent is within a pixel of the mini player by then.
-                    val totalNs = if (landStartNs > 0L) maxOf(landStartNs + landNs, clearStartNs + clearNs) else maxOf(downNs, landNs, clearNs)
+                    val totalNs = maxOf(landStartNs + landNs, clearStartNs + clearNs)
                     var t0 = -1L
                     while (true) {
                         val now = withFrameNanos { it }
@@ -679,7 +665,11 @@ fun NowPlayingScreen(
                                 .vectorize(Float.VectorConverter)
                             val zeroVec = androidx.compose.animation.core.AnimationVector1D(0f)
                             val oneVec = androidx.compose.animation.core.AnimationVector1D(1f)
-                            val springDurNs = openSpring.getDurationNanos(zeroVec, oneVec, zeroVec)
+                            // Launched, not from rest: the reference's curve, fast away and a long soft arrival (PlayerMorph.OPEN_RATE).
+                            val launchVec = androidx.compose.animation.core.AnimationVector1D(
+                                com.ikko.aura.ui.components.PlayerMorph.openLaunchVelocity(0f),
+                            )
+                            val springDurNs = openSpring.getDurationNanos(zeroVec, oneVec, launchVec)
                             val startEdge = sheetCard.edge.coerceIn(0f, sheetCard.restEdge)
                             var t0 = -1L
                             while (true) {
@@ -692,7 +682,7 @@ fun NowPlayingScreen(
                                     sheetCard.edge = startEdge
                                 } else if (t < colorNs + springDurNs) {
                                     sheetCard.fade = 1f
-                                    val p = openSpring.getValueFromNanos(t - colorNs, zeroVec, oneVec, zeroVec).value
+                                    val p = openSpring.getValueFromNanos(t - colorNs, zeroVec, oneVec, launchVec).value
                                     sheetCard.edge = (startEdge * (1f - p.coerceIn(0f, 1f))).coerceIn(0f, startEdge)
                                     if (p >= 0.98f) landedRef[0] = true
                                     if (p >= 0.985f && sheetCard.frozen) {
@@ -713,7 +703,8 @@ fun NowPlayingScreen(
                             animate(
                                 initialValue = startP,
                                 targetValue = 1f,
-                                initialVelocity = velP,
+                                // At least the reference's launch: a slow let-go still leaves on its curve.
+                                initialVelocity = maxOf(velP, com.ikko.aura.ui.components.PlayerMorph.openLaunchVelocity(startP)),
                                 animationSpec = com.ikko.aura.ui.components.PlayerMorph.openSpringSpec(),
                             ) { p, _ ->
                                 if (!sheetCard.holding && sheetCard.owner === token) {
