@@ -110,7 +110,7 @@ val LocalEctoPalette = androidx.compose.runtime.compositionLocalOf { ectoPalette
  * own colours while the page of an album had them at once (its fade is hidden by the cover's trip).
  */
 internal object MeshFade {
-    const val TRACK = 450
+    const val TRACK = 300
     const val RETURN = 150
 
     fun of(returning: Boolean): Int = if (returning) RETURN else TRACK
