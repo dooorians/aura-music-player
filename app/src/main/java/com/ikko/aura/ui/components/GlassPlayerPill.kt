@@ -32,6 +32,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -376,96 +378,113 @@ fun GlassPlayerPill(
         modifier = Modifier.fillMaxSize().padding(start = START_INSET, end = END_INSET),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Pure GPU fade transition on a single persistent Row (zero AnimatedContent tear-down/recreation,
-        // zero text overlap, zero horizontal slide): clean 60ms fade-out -> swap -> 140ms fade-in on single skip,
-        // and instant frame-0 swap during rapid spam.
-        var shown by remember { mutableStateOf(track) }
-        val trackAlpha = remember { Animatable(1f) }
-        val lastSwitchAt = remember { longArrayOf(0L) }
+        // Double-buffered persistent 2-slot simultaneous crossfade (150ms):
+        // zero empty gap ("trou") between tracks, zero AnimatedContent tear-down/recreation,
+        // and pure GPU alpha blending at 96 Hz even during rapid spam.
+        var slot0 by remember { mutableStateOf(track) }
+        var slot1 by remember { mutableStateOf<Track?>(null) }
+        var activeSlot by remember { mutableIntStateOf(0) }
+        var outStartAlpha by remember { mutableFloatStateOf(0f) }
+        val crossfade = remember { Animatable(1f) }
         val density = androidx.compose.ui.platform.LocalDensity.current
         androidx.compose.runtime.LaunchedEffect(track.id) {
-            if (shown.id == track.id) {
-                shown = track
+            val currentShown = if (activeSlot == 0) slot0 else slot1
+            if (currentShown?.id == track.id) {
+                if (activeSlot == 0) slot0 = track else slot1 = track
                 return@LaunchedEffect
             }
-            val now = android.os.SystemClock.uptimeMillis()
-            val isSpam = now - lastSwitchAt[0] <= 240L
-            lastSwitchAt[0] = now
-            if (!isSpam && trackAlpha.value > 0.5f) {
-                trackAlpha.animateTo(0f, tween(60, easing = androidx.compose.animation.core.FastOutLinearInEasing))
-            }
-            shown = track
-            trackAlpha.snapTo(if (isSpam) 0.85f else 0f)
-            trackAlpha.animateTo(1f, tween(if (isSpam) 90 else 140, easing = LinearOutSlowInEasing))
+            outStartAlpha = crossfade.value
+            val nextSlot = 1 - activeSlot
+            if (nextSlot == 0) slot0 = track else slot1 = track
+            activeSlot = nextSlot
+            crossfade.snapTo(0f)
+            crossfade.animateTo(1f, tween(150))
         }
+        val pillSheet = com.ikko.aura.LocalSheetCard.current
+        val pillMarquee by remember(pillSheet) {
+            androidx.compose.runtime.derivedStateOf { pillSheet.owner == null && !pillSheet.holding }
+        }
+        val artTargetDp = with(density) { 192.toDp() }
         Box(
             modifier = Modifier
                 .weight(1f)
                 .clip(androidx.compose.ui.graphics.RectangleShape),
             contentAlignment = Alignment.CenterStart,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        val a = trackAlpha.value
-                        alpha = a
-                        val animating = a < 0.999f || jelly.isDeformed
-                        compositingStrategy = if (animating) {
-                            androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                        } else {
-                            androidx.compose.ui.graphics.CompositingStrategy.Auto
-                        }
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AlbumArt(
-                    uri = shown.artworkUri,
-                    contentDescription = shown.album,
-                    shape = ART_SHAPE,
-                    modifier = Modifier.size(ART_SIZE).morphAnchor(MorphAnchor.ART, inPill = true),
-                    // Match PlayerViewModel's PALETTE_SIZE_PX (192px) so pill cover & palette extraction
-                    // share the exact same SingleFlight + RAM cache entry (zero double-decodes during spam).
-                    targetSizeDp = with(density) { 192.toDp() },
-                    cacheKey = shown.albumId.toString(),
-                    allowDerive = true,
-                )
-                Column(
+            @Composable
+            fun TrackSlotRow(shown: Track, slotIndex: Int) {
+                val isActive = activeSlot == slotIndex
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(start = ART_TEXT_GAP, end = ART_TEXT_GAP),
-                    horizontalAlignment = Alignment.Start,
-                    verticalArrangement = Arrangement.Center,
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val p = crossfade.value
+                            val a = if (isActive) p else outStartAlpha * (1f - p)
+                            alpha = a
+                            val animating = (p < 0.999f && a > 0.001f) || (isActive && jelly.isDeformed)
+                            compositingStrategy = if (animating) {
+                                androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                            } else {
+                                androidx.compose.ui.graphics.CompositingStrategy.Auto
+                            }
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val shownCredits = rememberCredits(shown)
-                    val shownTitle = remember(shown.title) { com.ikko.aura.reco.TrackCredits.cleanTitle(shown.title) }
-                    val shownArtistLine = remember(shown.title, shown.artist, shownCredits) {
-                        com.ikko.aura.reco.TrackCredits.libraryLine(shown.title, shown.artist, shownCredits)
-                    }
-                    val pillSheet = com.ikko.aura.LocalSheetCard.current
-                    val pillMarquee by remember(pillSheet) {
-                        androidx.compose.runtime.derivedStateOf { pillSheet.owner == null && !pillSheet.holding }
-                    }
-                    Text(
-                        text = shownTitle,
-                        style = LibraryTypography.PlayerTitle,
-                        color = accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier.fillMaxWidth().morphAnchor(MorphAnchor.TITLE, inPill = true).basicMarquee(iterations = if (pillMarquee) 1 else 0),
+                    AlbumArt(
+                        uri = shown.artworkUri,
+                        contentDescription = shown.album,
+                        shape = ART_SHAPE,
+                        modifier = Modifier
+                            .size(ART_SIZE)
+                            .then(if (isActive) Modifier.morphAnchor(MorphAnchor.ART, inPill = true) else Modifier),
+                        // Match PlayerViewModel's PALETTE_SIZE_PX (192px) so pill cover & palette extraction
+                        // share the exact same SingleFlight + RAM cache entry (zero double-decodes during spam).
+                        targetSizeDp = artTargetDp,
+                        cacheKey = shown.albumId.toString(),
+                        allowDerive = true,
                     )
-                    Text(
-                        text = shownArtistLine,
-                        style = LibraryTypography.PlayerArtist,
-                        color = subtitleColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier.fillMaxWidth().morphAnchor(MorphAnchor.ARTIST, inPill = true).basicMarquee(iterations = if (pillMarquee) 1 else 0),
-                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = ART_TEXT_GAP, end = ART_TEXT_GAP),
+                        horizontalAlignment = Alignment.Start,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        val shownCredits = rememberCredits(shown)
+                        val shownTitle = remember(shown.title) { com.ikko.aura.reco.TrackCredits.cleanTitle(shown.title) }
+                        val shownArtistLine = remember(shown.title, shown.artist, shownCredits) {
+                            com.ikko.aura.reco.TrackCredits.libraryLine(shown.title, shown.artist, shownCredits)
+                        }
+                        val runMarquee = isActive && pillMarquee
+                        Text(
+                            text = shownTitle,
+                            style = LibraryTypography.PlayerTitle,
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (isActive) Modifier.morphAnchor(MorphAnchor.TITLE, inPill = true) else Modifier)
+                                .basicMarquee(iterations = if (runMarquee) 1 else 0),
+                        )
+                        Text(
+                            text = shownArtistLine,
+                            style = LibraryTypography.PlayerArtist,
+                            color = subtitleColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (isActive) Modifier.morphAnchor(MorphAnchor.ARTIST, inPill = true) else Modifier)
+                                .basicMarquee(iterations = if (runMarquee) 1 else 0),
+                        )
+                    }
                 }
             }
+            TrackSlotRow(slot0, 0)
+            slot1?.let { TrackSlotRow(it, 1) }
         }
 
         // Not IconButtons: their own clickable would compete with the pill-wide pointer handler
