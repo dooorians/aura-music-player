@@ -72,3 +72,11 @@
 -keepclasseswithmembernames class com.ikko.aura.ai.slm.LlamaBridge {
     native <methods>;
 }
+
+# Debug-level logs (Log.d, Log.v) are taken out of release builds, with the strings built for them: none runs on a frame, but
+# they built text for nothing in the analysis and the recommendations. Info, warnings and errors stay: they are what a release
+# build on the device is diagnosed with (scrobbles, YouTube Music, recommendations).
+-assumenosideeffects class android.util.Log {
+    public static int d(...);
+    public static int v(...);
+}
