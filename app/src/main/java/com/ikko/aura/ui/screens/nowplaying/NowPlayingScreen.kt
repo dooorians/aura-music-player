@@ -1320,6 +1320,7 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
     LaunchedEffect(nextKey) {
         if (nextTrack == null || groundCache.get(nextKey) != null) return@LaunchedEffect
         kotlinx.coroutines.delay(GROUND_PREFETCH_DELAY_MS)
+        GroundOpening.awaitSettled()
         loadGround(context, nextTrack, groundW, groundH)
     }
 
@@ -1892,6 +1893,7 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
         while (!deepAhead && android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 2_500L) {
             kotlinx.coroutines.delay(250)
         }
+        GroundOpening.awaitSettled()
         tracks.next?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels) }
     }
     // While the player is open, the pictures of the songs the next skips may land on, nearest first: a skip, even a run of them, finds its picture made,
@@ -1906,7 +1908,8 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
         }
         // Not while the player is opening: with the cache emptied by a run of skips behind it, the eight pictures made at once took the cores the
         // opening animation needs (a tenth of its frames late, against one in fifty with them ready).
-        kotlinx.coroutines.delay(GROUND_OPEN_SETTLE_MS)
+        GroundOpening.openedAt = android.os.SystemClock.uptimeMillis()
+        GroundOpening.awaitSettled()
         androidx.compose.runtime.snapshotFlow { tracks }.conflate().collectLatest { (_, _, ahead) ->
             // Single background worker so deep pre-warming never fights UI/RenderThread or triggers
             // 1,000-object LOS GC storms during long spam sessions inside the fullscreen player.
@@ -1962,8 +1965,25 @@ private val groundCache = object {
 /** Long enough that the work is not done in the middle of a track change. */
 private const val GROUND_PREFETCH_DELAY_MS = 60L
 
-/** How long the player has been open before the pictures ahead are made: clears the opening spring, then warms fast. */
-private const val GROUND_OPEN_SETTLE_MS = 400L
+/**
+ * How long the player has been open before the pictures ahead are made, the next one included: the opening lasts ~620 ms (colour 45 ms, then the
+ * spring at rate 11.36 down to 0.0015). At 400 ms, and the next one at 60 ms, the bakes (80-100 ms of a core each) ran inside it: after a run of
+ * « suivant », a tenth of its frames were late. This one's picture is not held back: it is the one shown.
+ */
+internal const val GROUND_OPEN_SETTLE_MS = 650L
+
+/** When the player last opened: the pictures made ahead wait for the opening to be over. */
+internal object GroundOpening {
+    @Volatile var openedAt: Long = Long.MIN_VALUE / 2
+
+    /** How long to wait, at [now], for an opening started at [openedAt] to be over. */
+    fun waitLeft(now: Long, openedAt: Long = this.openedAt): Long = (openedAt + GROUND_OPEN_SETTLE_MS - now).coerceAtLeast(0L)
+
+    suspend fun awaitSettled() {
+        val left = waitLeft(android.os.SystemClock.uptimeMillis())
+        if (left > 0L) kotlinx.coroutines.delay(left)
+    }
+}
 private const val GROUND_WARM_GAP_MS = 16L
 
 /**

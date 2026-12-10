@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.emitAll
 
 /**
  * Feeds the Statistiques screen and Library's Statistiques folder reactively from on-device
@@ -37,7 +39,7 @@ class ListeningStatsViewModel @Inject constructor(
     ytmLibrary: YtmLibrary,
 ) : ViewModel() {
 
-    val uiState: StateFlow<ListeningStatsUiState> = combine<Any?, ListeningStatsUiState>(
+    private val inputs = combine<Any?, Array<Any?>>(
         recoDao.observeRecentListens(6_000),
         smartDao.observeAllStats(),
         repository.tracks,
@@ -47,7 +49,41 @@ class ListeningStatsViewModel @Inject constructor(
         trackMetaDao.observeAllTags(),
         trackMetaDao.observeAllIdentities(),
         trackMetaDao.observeAllSongFeatures(),
-    ) { values ->
+    ) { values -> values }
+
+    // Chaque morceau joué ou passé change l'historique : recalculer tout (6 000 écoutes, toute la bibliothèque) à chaque fois prenait
+    // les cœurs de l'interface pendant un enchaînement de « suivant » et l'ouverture du lecteur qui le suit. Voir settledLatest.
+    val uiState: StateFlow<ListeningStatsUiState> = inputs
+        .settledLatest(STATS_QUIET_MS, ::computeFrom)
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = ListeningStatsUiState(),
+        )
+}
+
+/** Le silence de l'historique attendu avant de recalculer les statistiques : bien après un enchaînement de « suivant ». */
+internal const val STATS_QUIET_MS = 2_000L
+
+/**
+ * [compute] de la dernière valeur : la première tout de suite (l'écran s'ouvre), les suivantes une fois que rien n'est venu pendant [quietMs]
+ * (une rafale de changements ne coûte qu'un calcul, à sa fin).
+ */
+internal fun <T, R> kotlinx.coroutines.flow.Flow<T>.settledLatest(quietMs: Long, compute: (T) -> R): kotlinx.coroutines.flow.Flow<R> =
+    kotlinx.coroutines.flow.flow {
+        var computed = false
+        emitAll(
+            this@settledLatest.transformLatest { value ->
+                if (computed) kotlinx.coroutines.delay(quietMs)
+                emit(compute(value))
+                // Seulement une fois donnée : une première valeur remplacée pendant son calcul n'a rien montré, la suivante est encore immédiate.
+                computed = true
+            },
+        )
+    }
+
+private fun computeFrom(values: Array<Any?>): ListeningStatsUiState {
         @Suppress("UNCHECKED_CAST") val listens = values[0] as List<ListenEntity>
         @Suppress("UNCHECKED_CAST") val stats = values[1] as List<TrackStatsEntity>
         @Suppress("UNCHECKED_CAST") val localTracks = values[2] as List<Track>
@@ -57,7 +93,7 @@ class ListeningStatsViewModel @Inject constructor(
         @Suppress("UNCHECKED_CAST") val tags = values[6] as List<TrackTagsEntity>
         @Suppress("UNCHECKED_CAST") val identities = values[7] as List<ArtistIdentityEntity>
         @Suppress("UNCHECKED_CAST") val features = values[8] as List<SongFeaturesEntity>
-        ListeningStatsCalculator.compute(
+    return ListeningStatsCalculator.compute(
             listens = listens,
             trackStats = stats,
             localTracks = localTracks,
@@ -67,12 +103,5 @@ class ListeningStatsViewModel @Inject constructor(
             trackTags = tags,
             artistIdentities = identities,
             songFeatures = features,
-        )
-    }
-        .flowOn(Dispatchers.Default)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = ListeningStatsUiState(),
         )
 }
