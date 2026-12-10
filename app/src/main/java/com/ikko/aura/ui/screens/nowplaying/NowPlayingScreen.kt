@@ -531,6 +531,8 @@ fun NowPlayingScreen(
         when (phase) {
             SheetPhase.Away -> if (!active) sheetCard.edge = 1f
             SheetPhase.Closing -> {
+                // The pictures made ahead stand aside for the close (and the one being made is given up): see GroundPace.
+                GroundPace.closedAt = android.os.SystemClock.uptimeMillis()
                 // Down only once there is a page under the card to be uncovered. When the underlying page is kept
                 // alive (pagesComposed > 0), start the descent immediately with zero frame wait.
                 if (sheetCard.pagesComposed <= 0) {
@@ -1320,8 +1322,8 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
     LaunchedEffect(nextKey) {
         if (nextTrack == null || groundCache.get(nextKey) != null) return@LaunchedEffect
         kotlinx.coroutines.delay(GROUND_PREFETCH_DELAY_MS)
-        GroundOpening.awaitSettled()
-        loadGround(context, nextTrack, groundW, groundH)
+        GroundPace.awaitSettled()
+        loadGround(context, nextTrack, groundW, groundH, ahead = true)
     }
 
     // The blurred version the queue fades in is made as soon as the picture is the one shown (a few milliseconds, off the main thread), well
@@ -1562,7 +1564,14 @@ internal fun groundBackdropVersion(serial: Int, blurredReady: Boolean, blur: Flo
 /** One bake per record whoever asks: the player, for its next song, and the warmer ask for the same picture at the same moment. */
 private val groundFlights = com.ikko.aura.util.SingleFlight<String, GroundPicture>()
 
-private suspend fun loadGround(context: android.content.Context, track: Track, width: Int, height: Int): GroundPicture? {
+private suspend fun loadGround(
+    context: android.content.Context,
+    track: Track,
+    width: Int,
+    height: Int,
+    /** Made ahead, for a song not shown: given up if the player starts closing while it is made (see [GroundPace]). */
+    ahead: Boolean = false,
+): GroundPicture? {
     val key = track.albumId.toString()
     groundCache.get(key)?.let { return it }
     return groundFlights.run(key) {
@@ -1575,7 +1584,12 @@ private suspend fun loadGround(context: android.content.Context, track: Track, w
             val (baked, preBlurred) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 val bw = (width * GROUND_BAKE_SCALE).toInt().coerceAtLeast(1)
                 val bh = (height * GROUND_BAKE_SCALE).toInt().coerceAtLeast(1)
-                bakeGroundWithBlurred(art, cover, bw, bh)
+                val startedAt = android.os.SystemClock.uptimeMillis()
+                bakeGroundWithBlurred(art, cover, bw, bh) {
+                    if (ahead && GroundPace.closedSince(startedAt)) {
+                        throw kotlinx.coroutines.CancellationException("Le lecteur se ferme : l'image d'avance attendra.")
+                    }
+                }
             }
             // Handed to the GPU now, off the main thread, rather than at the first frame that draws it — inside the opening.
             baked.prepareToDraw()
@@ -1606,6 +1620,8 @@ private fun bakeGroundWithBlurred(
     cover: android.graphics.Bitmap?,
     w: Int,
     h: Int,
+    /** Called between the steps: throws to give the picture up (a picture made ahead, when the player starts closing). */
+    checkpoint: () -> Unit = {},
 ): Pair<android.graphics.Bitmap, android.graphics.Bitmap?> {
     val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(out)
@@ -1687,6 +1703,7 @@ private fun bakeGroundWithBlurred(
         val stagePasses = intArrayOf(1, 2, 2, 2, 2, 2)
 
         for (stage in 1..stages) {
+            checkpoint()
             if (stage > 1) {
                 System.arraycopy(curR, 0, prevR, 0, n)
                 System.arraycopy(curG, 0, prevG, 0, n)
@@ -1756,6 +1773,7 @@ private fun bakeGroundWithBlurred(
         }
         val lowerLuma = if (lumaCount > 0) (lumaSum / lumaCount).toFloat() else 0f
 
+        checkpoint()
         val frostComposite = android.graphics.Bitmap.createBitmap(outPixels, sw, sh, android.graphics.Bitmap.Config.ARGB_8888)
         canvas.drawBitmap(frostComposite, null, fullDst, smooth)
 
@@ -1893,8 +1911,8 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
         while (!deepAhead && android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 2_500L) {
             kotlinx.coroutines.delay(250)
         }
-        GroundOpening.awaitSettled()
-        tracks.next?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels) }
+        GroundPace.awaitSettled()
+        tracks.next?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels, ahead = true) }
     }
     // While the player is open, the pictures of the songs the next skips may land on, nearest first: a skip, even a run of them, finds its picture made,
     // where a picture made when it is wanted takes 80 to 100 ms. Not in the effect above, which each skip cancels: a run of skips would never let it
@@ -1908,8 +1926,8 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
         }
         // Not while the player is opening: with the cache emptied by a run of skips behind it, the eight pictures made at once took the cores the
         // opening animation needs (a tenth of its frames late, against one in fifty with them ready).
-        GroundOpening.openedAt = android.os.SystemClock.uptimeMillis()
-        GroundOpening.awaitSettled()
+        GroundPace.openedAt = android.os.SystemClock.uptimeMillis()
+        GroundPace.awaitSettled()
         androidx.compose.runtime.snapshotFlow { tracks }.conflate().collectLatest { (_, _, ahead) ->
             // Single background worker so deep pre-warming never fights UI/RenderThread or triggers
             // 1,000-object LOS GC storms during long spam sessions inside the fullscreen player.
@@ -1927,8 +1945,9 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
                                     kotlinx.coroutines.delay((350L - touchAge).coerceAtLeast(60L))
                                 }
                             }
+                            GroundPace.awaitSettled()
                             if (groundCache.get(track.albumId.toString()) == null) {
-                                loadGround(context, track, metrics.widthPixels, metrics.heightPixels)
+                                loadGround(context, track, metrics.widthPixels, metrics.heightPixels, ahead = true)
                             }
                             if (i >= 2) kotlinx.coroutines.delay(GROUND_WARM_GAP_MS)
                         } finally {
@@ -1972,12 +1991,24 @@ private const val GROUND_PREFETCH_DELAY_MS = 60L
  */
 internal const val GROUND_OPEN_SETTLE_MS = 650L
 
-/** When the player last opened: the pictures made ahead wait for the opening to be over. */
-internal object GroundOpening {
-    @Volatile var openedAt: Long = Long.MIN_VALUE / 2
+/**
+ * How long after the close starts the pictures ahead wait: the close lasts ~400 ms (the fall ~170 ms, then the landing and the colour leaving).
+ * Until the player had gone (`playerOpen` false, at the end), the warmer went on making them all through it: a run of « suivant » in the player,
+ * then Back, and the close ran beside two or three bakes.
+ */
+internal const val GROUND_CLOSE_SETTLE_MS = 500L
 
-    /** How long to wait, at [now], for an opening started at [openedAt] to be over. */
-    fun waitLeft(now: Long, openedAt: Long = this.openedAt): Long = (openedAt + GROUND_OPEN_SETTLE_MS - now).coerceAtLeast(0L)
+/** When the player last opened and last started closing: the pictures made ahead wait for either to be over. */
+internal object GroundPace {
+    @Volatile var openedAt: Long = Long.MIN_VALUE / 2
+    @Volatile var closedAt: Long = Long.MIN_VALUE / 2
+
+    /** How long to wait, at [now], for an opening started at [openedAt] and a close started at [closedAt] to be over. */
+    fun waitLeft(now: Long, openedAt: Long = this.openedAt, closedAt: Long = this.closedAt): Long =
+        maxOf(openedAt + GROUND_OPEN_SETTLE_MS - now, closedAt + GROUND_CLOSE_SETTLE_MS - now, 0L)
+
+    /** Whether the player has started closing since [time] (a picture ahead begun then is given up). */
+    fun closedSince(time: Long, closedAt: Long = this.closedAt): Boolean = closedAt >= time
 
     suspend fun awaitSettled() {
         val left = waitLeft(android.os.SystemClock.uptimeMillis())
