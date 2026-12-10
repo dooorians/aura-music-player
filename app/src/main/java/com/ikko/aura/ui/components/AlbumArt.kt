@@ -429,7 +429,8 @@ object AlbumArtCache {
         val files = dir.listFiles() ?: return
         var total = files.sumOf { it.length() }
         if (total <= WEB_COVER_BUDGET_BYTES) return
-        for (old in files.sortedBy { it.lastModified() }) {
+        // Les dates lues une fois chacune, non à chaque comparaison du tri.
+        for ((old, _) in files.map { it to it.lastModified() }.sortedBy { it.second }) {
             total -= old.length()
             old.delete()
             if (total <= WEB_COVER_BUDGET_BYTES * 3 / 4) break

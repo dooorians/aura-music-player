@@ -578,23 +578,12 @@ private fun QueueHeading(
         if (cur !in uiState.queue.indices) 0L
         else (cur until uiState.queue.size).sumOf { uiState.queue[it].durationMs.coerceAtLeast(0L) }
     }
-    val duplicateCount = remember(uiState.queue, cur) {
-        if (cur < 0 || cur >= uiState.queue.lastIndex) 0
-        else {
-            val seenIds = HashSet<String>()
-            val seenCanon = HashSet<String>()
-            uiState.queue.getOrNull(cur)?.let { c ->
-                seenIds += c.id
-                seenCanon += com.ikko.aura.reco.TrackIdentity.key(c.title, c.artist)
-            }
-            var dupes = 0
-            for (i in cur + 1 until uiState.queue.size) {
-                val t = uiState.queue[i]
-                val canon = com.ikko.aura.reco.TrackIdentity.key(t.title, t.artist)
-                if (!seenIds.add(t.id) || !seenCanon.add(canon)) dupes++
-            }
-            dupes
-        }
+    // Hors du fil de l'interface : il normalise le titre et l'artiste de toute la file (1 695 titres dans « Morceaux »), et compté en
+    // composition à chaque changement de file ou de chanson, il prenait ~7 % de ce fil pendant l'ouverture qui suit un « Aléatoire ». Il
+    // ne sert qu'à une ligne du menu ⋯, qui le reçoit dès qu'il est prêt.
+    val duplicateCount by androidx.compose.runtime.produceState(initialValue = 0, uiState.queue, cur) {
+        val queue = uiState.queue
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { countQueueDuplicates(queue, cur) }
     }
     val subtitle = remember(upNextCount, totalRemainingMs) {
         val countLabel = when (upNextCount) {
@@ -890,3 +879,21 @@ internal fun Modifier.fadingEdges(
             drawRect(brush = bottomMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
         }
     }
+
+/** Les titres après [cur] qui répètent une chanson déjà présente (même id, ou même titre et artiste normalisés). */
+internal fun countQueueDuplicates(queue: List<com.ikko.aura.data.model.Track>, cur: Int): Int {
+    if (cur < 0 || cur >= queue.lastIndex) return 0
+    val seenIds = HashSet<String>()
+    val seenCanon = HashSet<String>()
+    queue.getOrNull(cur)?.let { c ->
+        seenIds += c.id
+        seenCanon += com.ikko.aura.reco.TrackIdentity.key(c.title, c.artist)
+    }
+    var dupes = 0
+    for (i in cur + 1 until queue.size) {
+        val t = queue[i]
+        val canon = com.ikko.aura.reco.TrackIdentity.key(t.title, t.artist)
+        if (!seenIds.add(t.id) || !seenCanon.add(canon)) dupes++
+    }
+    return dupes
+}

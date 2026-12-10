@@ -150,7 +150,7 @@ class AnalysisStore(private val context: Context) {
         if (existingFiles.size <= MAX_ENTRIES) return
         val files = directory.listFiles() ?: return
         if (files.size <= MAX_ENTRIES) return
-        files.sortedBy { it.lastModified() }
+        files.map { it to it.lastModified() }.sortedBy { it.second }.map { it.first }
             .take(files.size - MAX_ENTRIES)
             .forEach {
                 existingFiles.remove(it.name)

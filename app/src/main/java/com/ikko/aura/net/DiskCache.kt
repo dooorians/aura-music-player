@@ -41,7 +41,10 @@ class DiskCache(private val dir: File, private val maxBytes: Long = 16L * 1024 *
         val files = dir.listFiles()?.filter { it.isFile } ?: return
         var total = files.sumOf { it.length() }
         if (total <= maxBytes) return
-        for (f in files.sortedBy { it.lastModified() }) {
+        // Les dates lues une fois chacune : un tri qui les relisait à chaque comparaison interrogeait le disque des milliers de fois, et
+        // rempli au bord, le cache se nettoie à chaque écriture (à chaque chanson).
+        val byAge = files.map { it to it.lastModified() }.sortedBy { it.second }
+        for ((f, _) in byAge) {
             if (total <= maxBytes) break
             total -= f.length()
             f.delete()
