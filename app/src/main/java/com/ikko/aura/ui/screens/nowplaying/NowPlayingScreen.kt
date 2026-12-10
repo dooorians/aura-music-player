@@ -1475,18 +1475,7 @@ internal class GroundPicture(
     val baked: androidx.compose.ui.graphics.ImageBitmap,
     val fullWidth: Int,
     val fullHeight: Int,
-    /** The light of the picture by cells of [GROUND_LUMA_CELL] baked pixels (see [groundLumaGrid]), [lumaColumns] to a row; empty if not read. */
-    private val luma: FloatArray = FloatArray(0),
-    private val lumaColumns: Int = 0,
 ) {
-    /** How light the picture is at a point of the window (0..1); 0 where it was not read. */
-    fun lumaAt(windowX: Float, windowY: Float): Float {
-        if (lumaColumns == 0 || fullWidth <= 0) return 0f
-        val toBaked = baked.width.toFloat() / fullWidth
-        val col = (windowX * toBaked / GROUND_LUMA_CELL).toInt().coerceIn(0, lumaColumns - 1)
-        val row = (windowY * toBaked / GROUND_LUMA_CELL).toInt().coerceIn(0, luma.size / lumaColumns - 1)
-        return luma[row * lumaColumns + col]
-    }
     /** Which picture this is, for [GroundBackdrop.version]: every picture made has a number of its own. */
     val serial: Int = groundSerials.incrementAndGet() and Int.MAX_VALUE
     /**
@@ -1579,18 +1568,7 @@ private suspend fun loadGround(context: android.content.Context, track: Track, w
             // Handed to the GPU now, off the main thread, rather than at the first frame that draws it — inside the opening.
             baked.prepareToDraw()
             preBlurred?.prepareToDraw()
-            // Its light, read here with the bake (a few hundred thousand pixels, off the main thread): the star and ⋯ choose their disc from it.
-            val luma = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                // Shrunk to a pixel a cell first (filtered: the mean of the cell), so only a few thousand pixels are read.
-                val gw = (baked.width + GROUND_LUMA_CELL - 1) / GROUND_LUMA_CELL
-                val gh = (baked.height + GROUND_LUMA_CELL - 1) / GROUND_LUMA_CELL
-                val small = android.graphics.Bitmap.createScaledBitmap(baked, gw, gh, true)
-                val px = IntArray(gw * gh)
-                small.getPixels(px, 0, gw, 0, 0, gw, gh)
-                if (small !== baked) small.recycle()
-                groundLumaGrid(px, gw, gh, 1)
-            }
-            GroundPicture(baked.asImageBitmap(), width, height, luma, (baked.width + GROUND_LUMA_CELL - 1) / GROUND_LUMA_CELL).also { pic ->
+            GroundPicture(baked.asImageBitmap(), width, height).also { pic ->
                 if (preBlurred != null) {
                     pic.blurred = preBlurred.asImageBitmap()
                 } else {
@@ -2483,45 +2461,28 @@ private fun Modifier.androidx_shadow(elevation: Dp, shape: androidx.compose.ui.g
 
 private enum class PlayerMoreMenuPage { ROOT, OUTPUTS, SLEEP_TIMER }
 
-/** BitChord-style translucent circular disc button: ColorDodge + Plus vibrant chrome fill, top-lit specular glass rim, and pure white glyph. */
+/**
+ * The title's round buttons (the favourite star, the ⋯ menu): the app's glass, as every round button of the app, its tint keeping the white
+ * glyph readable over a pale cover. [PLAYER_DISC_U] across, about the height of the title and the artist together, the glyph at the
+ * app's glass buttons' proportion (52 in 120).
+ */
 @Composable
 private fun PlayerCircleGlyph(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
-    active: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") active: Boolean = false,
     iconRotation: Float = 0f,
     /** What a press feels like: a favourite kept, taken back, or a plain tap. */
     haptic: com.ikko.aura.ui.components.Haptic = com.ikko.aura.ui.components.Haptic.Tap,
     modifier: Modifier = Modifier,
 ) {
     val u = designUnit()
-    val wisp = com.ikko.aura.ui.components.rememberHaptics()
-    val discAlpha by animateFloatAsState(
-        targetValue = if (active) 0.34f else 0.18f,
-        animationSpec = tween(durationMillis = 180),
-        label = "playerCircleDisc",
-    )
-    val glassRim = remember {
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.42f),
-            1f to Color.White.copy(alpha = 0.14f),
-        )
-    }
     Box(
         modifier = modifier
-            .size(u * 96f)
-            .pressScale()
-            .clip(CircleShape)
-            .playerChromeDisc { discAlpha }
-            .border(width = 1.dp, brush = glassRim, shape = CircleShape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {
-                wisp.perform(haptic)
-                onClick()
-            },
+            .size(u * PLAYER_DISC_U)
+            .semantics { this.contentDescription = contentDescription }
+            .wispGlassButton(CircleShape, onClick = onClick, haptic = haptic),
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.animation.Crossfade(
@@ -2531,15 +2492,18 @@ private fun PlayerCircleGlyph(
         ) { glyph ->
             Icon(
                 imageVector = glyph,
-                contentDescription = contentDescription,
+                contentDescription = null,
                 tint = Color.White,
                 modifier = Modifier
-                    .size(u * 46f)
+                    .size(u * PLAYER_DISC_U * 52f / 120f)
                     .graphicsLayer { rotationZ = iconRotation },
             )
         }
     }
 }
+
+/** The title's round buttons across, design px: about the height of the title and the artist together. */
+private const val PLAYER_DISC_U = 108f
 
 /** The title's two actions: the favourite star and the ⋯ menu, styled as BitChord's vibrant chrome glass discs. */
 @Composable
@@ -2574,8 +2538,10 @@ private fun PlayerToolbar(
     LaunchedEffect(moreMenu.isOpen) { if (!moreMenu.isOpen) menuPage = PlayerMoreMenuPage.ROOT }
     Row(
         modifier = modifier
+            // Centred on the two names as they are drawn (the artist sits NAMES_CLOSER higher than its room), the same for every song.
+            .offset(y = u * -(com.ikko.aura.ui.components.PlayerMorph.NAMES_CLOSER / 2f))
             .morphChromeMotion(riseDp = 30.dp, minScale = 0.92f)
-            .height(u * 112f),
+            .height(u * (PLAYER_DISC_U + 8f)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(u * 16f),
     ) {
