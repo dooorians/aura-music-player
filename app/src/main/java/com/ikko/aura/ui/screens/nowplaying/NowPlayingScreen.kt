@@ -2462,9 +2462,9 @@ private fun Modifier.androidx_shadow(elevation: Dp, shape: androidx.compose.ui.g
 private enum class PlayerMoreMenuPage { ROOT, OUTPUTS, SLEEP_TIMER }
 
 /**
- * The title's round buttons (the favourite star, the ⋯ menu): the app's glass, as every round button of the app, its tint keeping the white
- * glyph readable over a pale cover. [PLAYER_DISC_U] across, about the height of the title and the artist together, the glyph at the
- * app's glass buttons' proportion (52 in 120).
+ * The title's two buttons (the favourite star, the ⋯ menu): bare glyphs, as shuffle and repeat are, in the player's ink, with their sink on
+ * press. Drawn a little larger than shuffle's 21 dp (their strokes are finer), so they weigh as the title beside them; the touch area is
+ * [PLAYER_DISC_U] across.
  */
 @Composable
 private fun PlayerCircleGlyph(
@@ -2475,14 +2475,28 @@ private fun PlayerCircleGlyph(
     iconRotation: Float = 0f,
     /** What a press feels like: a favourite kept, taken back, or a plain tap. */
     haptic: com.ikko.aura.ui.components.Haptic = com.ikko.aura.ui.components.Haptic.Tap,
+    /** The glyph's size: the ⋯'s three dots are drawn a little larger than the star, to weigh as much. */
+    glyphSize: Dp = PLAYER_TITLE_GLYPH,
     modifier: Modifier = Modifier,
 ) {
     val u = designUnit()
+    val wisp = com.ikko.aura.ui.components.rememberHaptics()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val sink = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 0.88f else 1f,
+        animationSpec = if (pressed) spring(dampingRatio = 1f, stiffness = 1200f) else spring(dampingRatio = 0.55f, stiffness = 520f),
+        label = "title-button-sink",
+    )
+    val ink = rememberPlayerInk()
     Box(
         modifier = modifier
             .size(u * PLAYER_DISC_U)
-            .semantics { this.contentDescription = contentDescription }
-            .wispGlassButton(CircleShape, onClick = onClick, haptic = haptic),
+            .clip(CircleShape)
+            .clickable(interactionSource = interactionSource, indication = null) {
+                wisp.perform(haptic)
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.animation.Crossfade(
@@ -2492,17 +2506,25 @@ private fun PlayerCircleGlyph(
         ) { glyph ->
             Icon(
                 imageVector = glyph,
-                contentDescription = null,
-                tint = Color.White,
+                contentDescription = contentDescription,
+                tint = ink,
                 modifier = Modifier
-                    .size(u * PLAYER_DISC_U * 52f / 120f)
-                    .graphicsLayer { rotationZ = iconRotation },
+                    .size(glyphSize)
+                    .graphicsLayer {
+                        val k = sink.value
+                        scaleX = k
+                        scaleY = k
+                        rotationZ = iconRotation
+                    },
             )
         }
     }
 }
 
-/** The title's round buttons across, design px: about the height of the title and the artist together. */
+/** The star's and ⋯'s glyph: a little larger than shuffle's and repeat's 21 dp, their strokes being finer. */
+private val PLAYER_TITLE_GLYPH = 23.dp
+
+/** The title's buttons' touch area across, design px: about the height of the title and the artist together. */
 private const val PLAYER_DISC_U = 108f
 
 /** The title's two actions: the favourite star and the ⋯ menu, styled as BitChord's vibrant chrome glass discs. */
@@ -2557,6 +2579,7 @@ private fun PlayerToolbar(
             contentDescription = "Plus d'options",
             active = moreMenu.isOpen,
             iconRotation = 90f,
+            glyphSize = 28.dp,
             onClick = { moreMenu.open() },
             modifier = Modifier.glassMenuAnchor(moreMenu),
         )
