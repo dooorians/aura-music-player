@@ -2521,8 +2521,11 @@ private fun PlayerCircleGlyph(
     }
 }
 
-/** The star's and ⋯'s glyph: a little larger than shuffle's and repeat's 21 dp, their strokes being finer. */
-private val PLAYER_TITLE_GLYPH = 23.dp
+/**
+ * The star's glyph: measured beside the names (about 85 to 100 px for the title and the artist together), 23 dp drew a 50 px star, too
+ * small; at 30 it is about 65, clearly larger and still under the two names.
+ */
+private val PLAYER_TITLE_GLYPH = 30.dp
 
 /** The title's buttons' touch area across, design px: about the height of the title and the artist together. */
 private const val PLAYER_DISC_U = 108f
@@ -2579,7 +2582,7 @@ private fun PlayerToolbar(
             contentDescription = "Plus d'options",
             active = moreMenu.isOpen,
             iconRotation = 90f,
-            glyphSize = 28.dp,
+            glyphSize = 36.dp,
             onClick = { moreMenu.open() },
             modifier = Modifier.glassMenuAnchor(moreMenu),
         )
