@@ -1584,16 +1584,19 @@ private suspend fun loadGround(
                 ?: AlbumArtCache.load(context, track.artworkUri, GROUND_COVER_PX, key, shrink = true)
             // Only load the 192 px fallback art when no cover exists at all (avoids a redundant second decode/lookup).
             val art = if (cover == null) AlbumArtCache.load(context, track.artworkUri, AURORA_ART_PX, key) else null
-            val (baked, preBlurred) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                val bw = (width * GROUND_BAKE_SCALE).toInt().coerceAtLeast(1)
-                val bh = (height * GROUND_BAKE_SCALE).toInt().coerceAtLeast(1)
+            val bw = (width * GROUND_BAKE_SCALE).toInt().coerceAtLeast(1)
+            val bh = (height * GROUND_BAKE_SCALE).toInt().coerceAtLeast(1)
+            // Already made for this album, this screen and this very cover (a previous run): read back, the same pixels (GroundDiskCache).
+            val diskKey = cover?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { GroundDiskCache.keyOf(key, bw, bh, it) } }
+            val kept = diskKey?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { GroundDiskCache.read(context, it) } }
+            val (baked, preBlurred) = kept ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 val startedAt = android.os.SystemClock.uptimeMillis()
                 bakeGroundWithBlurred(art, cover, bw, bh) {
                     if (ahead && GroundPace.closedSince(startedAt)) {
                         throw kotlinx.coroutines.CancellationException("Le lecteur se ferme : l'image d'avance attendra.")
                     }
                 }
-            }
+            }.also { (made, twin) -> if (diskKey != null) GroundDiskCache.writeLater(context, diskKey, made, twin) }
             // Handed to the GPU now, off the main thread, rather than at the first frame that draws it — inside the opening.
             baked.prepareToDraw()
             preBlurred?.prepareToDraw()
@@ -1610,6 +1613,8 @@ private suspend fun loadGround(
 }
 
 /**
+ * Any change to what this draws (or to GroundFrost): GroundDiskCache.VERSION + 1, or the grounds kept on disk keep the old look.
+ *
  * The "F" immersive ground, composed once into one image: the cover sharp across the top, then melting
  * continuously downward through a 6-stage progressive frosted blur matching the pop-up menus
  * ([com.ikko.aura.ui.wispmenu.render.FrostStill]: vibrant saturation lift + wide Gaussian frost

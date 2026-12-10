@@ -6,7 +6,8 @@ package com.ikko.aura.ui.screens.nowplaying
  * Même résultat, au pixel près, que le calcul d'origine (voir GroundFrostTest), pour bien moins de travail :
  * - une étape ne sert qu'aux lignes où elle est montrée (la 6e, au dernier septième de l'écran) et à la suivante : elle n'est faite que
  *   sur ces lignes, plus la portée de ses passes au-dessus (là où le bord de la zone fausse le flou, rien n'est lu) ;
- * - le flou en boîte ne teste plus les bords au milieu de l'image et parcourt la mémoire dans l'ordre (mêmes sommes entières).
+ * - le flou en boîte traite rouge, vert et bleu dans la même passe, rangés côte à côte, en parcourant la mémoire dans l'ordre
+ *   (mêmes sommes entières, canal par canal).
  */
 internal object GroundFrost {
 
@@ -23,24 +24,24 @@ internal object GroundFrost {
         radii: IntArray,
         passes: IntArray,
         checkpoint: () -> Unit = {},
+        /** Les étapes en natif (frost_jni.cpp, mêmes pixels) quand la bibliothèque est là. */
+        native: Boolean = GroundFrostNative.available,
     ): IntArray {
         val n = sw * sh
         val stages = radii.size
-        val curR = IntArray(n)
-        val curG = IntArray(n)
-        val curB = IntArray(n)
-        val prevR = IntArray(n)
-        val prevG = IntArray(n)
-        val prevB = IntArray(n)
-        val scratch = IntArray(n)
-        val sums = IntArray(sw)
+        // Rouge, vert et bleu côte à côte (r, g, b, r, g, b...) : une passe de flou les traite ensemble, en lisant la mémoire dans l'ordre.
+        val cur = IntArray(3 * n)
+        val prev = IntArray(3 * n)
+        val scratch = IntArray(3 * n)
+        val sums = IntArray(3 * sw)
         for (i in 0 until n) {
             val p = srcPixels[i]
-            curR[i] = (p ushr 16) and 0xFF
-            curG[i] = (p ushr 8) and 0xFF
-            curB[i] = p and 0xFF
+            val k = 3 * i
+            cur[k] = (p ushr 16) and 0xFF
+            cur[k + 1] = (p ushr 8) and 0xFF
+            cur[k + 2] = p and 0xFF
         }
-        // La première ligne montrée par chaque étape, puis la première dont chaque étape doit être juste (montrée, ou lue par la suivante).
+        // La première ligne dont chaque étape doit être juste (montrée, ou lue par la suivante).
         val exactFrom = exactRows(rowDepth, radii, passes)
         val outPixels = IntArray(n)
         for (stage in 1..stages) {
@@ -49,18 +50,18 @@ internal object GroundFrost {
             if (exact >= sh) continue
             // Au-dessus de `exact`, la portée des passes : le bord de la zone y fausse le flou, qui n'atteint pas `exact`.
             val from = (exact - reach(radii[stage - 1], passes[stage - 1])).coerceAtLeast(0)
+            if (native) {
+                GroundFrostNative.stage(
+                    cur, prev, scratch, sums, outPixels, sw, sh, radii[stage - 1], passes[stage - 1], from, exact, stage, stages, rowDepth, rowSat,
+                )
+                continue
+            }
             if (stage > 1) {
-                val at = exact * sw
-                System.arraycopy(curR, at, prevR, at, n - at)
-                System.arraycopy(curG, at, prevG, at, n - at)
-                System.arraycopy(curB, at, prevB, at, n - at)
+                val at = 3 * exact * sw
+                System.arraycopy(cur, at, prev, at, 3 * n - at)
             }
             val r = radii[stage - 1]
-            repeat(passes[stage - 1]) {
-                boxBlurRows(curR, scratch, sums, sw, sh, r, from)
-                boxBlurRows(curG, scratch, sums, sw, sh, r, from)
-                boxBlurRows(curB, scratch, sums, sw, sh, r, from)
-            }
+            repeat(passes[stage - 1]) { boxBlurRgbRows(cur, scratch, sums, sw, sh, r, from) }
             val lowerBound = (stage - 1).toFloat()
             for (sy in exact until sh) {
                 if (!shows(stage, stages, rowDepth[sy])) continue
@@ -69,9 +70,10 @@ internal object GroundFrost {
                 if (stage == 1) {
                     for (x in 0 until sw) {
                         val idx = rowOff + x
-                        val rf = curR[idx].toFloat()
-                        val gf = curG[idx].toFloat()
-                        val bf = curB[idx].toFloat()
+                        val k = 3 * idx
+                        val rf = cur[k].toFloat()
+                        val gf = cur[k + 1].toFloat()
+                        val bf = cur[k + 2].toFloat()
                         val lum = 0.213f * rf + 0.715f * gf + 0.072f * bf
                         val rr = (lum + (rf - lum) * sat).toInt().coerceIn(0, 255)
                         val gg = (lum + (gf - lum) * sat).toInt().coerceIn(0, 255)
@@ -83,9 +85,10 @@ internal object GroundFrost {
                     val inv = 1f - f
                     for (x in 0 until sw) {
                         val idx = rowOff + x
-                        val rf = prevR[idx] * inv + curR[idx] * f
-                        val gf = prevG[idx] * inv + curG[idx] * f
-                        val bf = prevB[idx] * inv + curB[idx] * f
+                        val k = 3 * idx
+                        val rf = prev[k] * inv + cur[k] * f
+                        val gf = prev[k + 1] * inv + cur[k + 1] * f
+                        val bf = prev[k + 2] * inv + cur[k + 2] * f
                         val lum = 0.213f * rf + 0.715f * gf + 0.072f * bf
                         val rr = (lum + (rf - lum) * sat).toInt().coerceIn(0, 255)
                         val gg = (lum + (gf - lum) * sat).toInt().coerceIn(0, 255)
@@ -126,52 +129,52 @@ internal object GroundFrost {
 
     /**
      * One box blur of radius [r] of the rows from [from] down ([from] taken as the top edge, its row repeated above it, as row 0 was),
-     * across then down; the result is in [channel]. The same integer sums as FrostStill.boxBlur, so the same values.
+     * across then down, of the three channels side by side in [rgb] (r, g, b per pixel); the result is in [rgb]. The same integer sums
+     * per channel as FrostStill.boxBlur, so the same values.
      */
-    internal fun boxBlurRows(channel: IntArray, scratch: IntArray, sums: IntArray, width: Int, height: Int, r: Int, from: Int) {
+    internal fun boxBlurRgbRows(rgb: IntArray, scratch: IntArray, sums: IntArray, width: Int, height: Int, r: Int, from: Int) {
         val span = 2 * r + 1
         val half = span / 2
         val lastX = width - 1
         for (y in from until height) {
-            val row = y * width
-            var sum = 0
-            for (i in -r..r) sum += channel[row + (if (i < 0) 0 else if (i > lastX) lastX else i)]
+            val row = 3 * y * width
+            var sr = 0
+            var sg = 0
+            var sb = 0
+            for (i in -r..r) {
+                val k = row + 3 * (if (i < 0) 0 else if (i > lastX) lastX else i)
+                sr += rgb[k]; sg += rgb[k + 1]; sb += rgb[k + 2]
+            }
             var x = 0
-            // Left edge: the pixel leaving is clamped to the first.
-            while (x < width && x - r < 0) {
-                scratch[row + x] = (sum + half) / span
-                val add = x + r + 1
-                sum += channel[row + (if (add > lastX) lastX else add)] - channel[row]
-                x++
-            }
-            // Middle: no clamp.
-            val midEnd = width - r - 1
-            while (x < midEnd) {
-                scratch[row + x] = (sum + half) / span
-                sum += channel[row + x + r + 1] - channel[row + x - r]
-                x++
-            }
-            // Right edge: the pixel coming in is clamped to the last.
             while (x < width) {
-                scratch[row + x] = (sum + half) / span
+                val o = row + 3 * x
+                scratch[o] = (sr + half) / span
+                scratch[o + 1] = (sg + half) / span
+                scratch[o + 2] = (sb + half) / span
                 val add = x + r + 1
-                sum += channel[row + (if (add > lastX) lastX else add)] - channel[row + x - r]
+                val sub = x - r
+                val a = row + 3 * (if (add > lastX) lastX else add)
+                val d = row + 3 * (if (sub < 0) 0 else sub)
+                sr += rgb[a] - rgb[d]
+                sg += rgb[a + 1] - rgb[d + 1]
+                sb += rgb[a + 2] - rgb[d + 2]
                 x++
             }
         }
         val lastY = height - 1
-        java.util.Arrays.fill(sums, 0)
+        val rowLen = 3 * width
+        java.util.Arrays.fill(sums, 0, rowLen, 0)
         for (i in -r..r) {
             val yy = from + i
-            val src = (if (yy < from) from else if (yy > lastY) lastY else yy) * width
-            for (x in 0 until width) sums[x] += scratch[src + x]
+            val src = (if (yy < from) from else if (yy > lastY) lastY else yy) * rowLen
+            for (c in 0 until rowLen) sums[c] += scratch[src + c]
         }
         for (y in from until height) {
-            val row = y * width
-            for (x in 0 until width) channel[row + x] = (sums[x] + half) / span
-            val addRow = (if (y + r + 1 > lastY) lastY else y + r + 1) * width
-            val subRow = (if (y - r < from) from else y - r) * width
-            for (x in 0 until width) sums[x] += scratch[addRow + x] - scratch[subRow + x]
+            val row = y * rowLen
+            for (c in 0 until rowLen) rgb[row + c] = (sums[c] + half) / span
+            val addRow = (if (y + r + 1 > lastY) lastY else y + r + 1) * rowLen
+            val subRow = (if (y - r < from) from else y - r) * rowLen
+            for (c in 0 until rowLen) sums[c] += scratch[addRow + c] - scratch[subRow + c]
         }
     }
 }

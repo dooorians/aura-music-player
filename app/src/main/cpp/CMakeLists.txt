@@ -55,3 +55,9 @@ target_link_libraries(aura_llm PRIVATE aura_slm_engine ${log-lib})
 # Only the two JNI entry points are exported; ggml and llama stay internal to the library. Segments are aligned on 16 KB
 # so the library loads on devices with 16 KB pages (Android 15 and later).
 target_link_options(aura_llm PRIVATE -Wl,--exclude-libs,ALL -Wl,--gc-sections -Wl,-z,max-page-size=16384)
+
+# The player's ground frost (GroundFrostNative): its own small library, loaded by the player. No fused multiply-add: the float
+# steps must round as the JVM's do, so the pixels are the Kotlin version's (GroundFrost.progressive).
+add_library(aura_frost SHARED jni/frost_jni.cpp)
+target_compile_options(aura_frost PRIVATE -O3 -fvisibility=hidden -ffp-contract=off)
+target_link_options(aura_frost PRIVATE -Wl,-z,max-page-size=16384)
