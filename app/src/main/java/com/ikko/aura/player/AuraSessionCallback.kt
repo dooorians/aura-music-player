@@ -52,27 +52,72 @@ class AuraSessionCallback(
     ): ListenableFuture<MutableList<MediaItem>> {
         val result = SettableFuture.create<MutableList<MediaItem>>()
         scope.launch {
-            val keys = mediaItems.map { TrackKey(it.mediaId) }.distinct()
-            val byKey = runCatching { resolver.candidatesForAll(keys) }.getOrDefault(emptyMap())
-            result.set(
-                ArrayList(
-                    mediaItems.mapBounded(RESOLVE_PARALLELISM) { item ->
-                        val preloaded = byKey[TrackKey(item.mediaId)]?.firstOrNull()
-                        if (preloaded != null) {
-                            if (item.localConfiguration?.uri?.toString() == preloaded.uri) item
-                            else item.buildUpon().setUri(preloaded.uri).setMimeType(preloaded.mimeType).build()
-                        } else {
-                            resolveOrKeep(item)
-                        }
-                    },
-                ),
-            )
+            val deferrable = SessionResolvePlan.deferrable(mediaItems.map { it.localConfiguration?.uri != null })
+            if (deferrable == null) {
+                result.set(ArrayList(resolveAll(mediaItems)))
+                return@launch
+            }
+            // Une grande file (une bibliothèque mélangée) : un titre qui porte déjà son adresse se joue de là (pour un titre local
+            // c'est celle qui serait rendue), il part tel quel et la lecture n'attend pas la recherche des 1 695. Mesuré, cette
+            // recherche prenait les deux cœurs rapides pendant l'ouverture du lecteur qui suit un « Aléatoire ». Ceux sans adresse
+            // sont résolus tout de suite, comme avant ; les autres sont vérifiés après, et remplacés si une meilleure adresse existe.
+            val deferred = deferrable.toHashSet()
+            val now = mediaItems.indices.filter { it !in deferred }
+            val resolvedNow = resolveAll(now.map { mediaItems[it] })
+            val out = ArrayList<MediaItem>(mediaItems)
+            now.forEachIndexed { k, i -> out[i] = resolvedNow[k] }
+            result.set(out)
+            verifyLater(mediaSession, deferrable.map { mediaItems[it] })
         }.invokeOnCompletion {
             // The service went away mid-way (its scope cancelled): the items as they came, rather than a future that
             // never completes and a controller left waiting on it.
             if (!result.isDone) result.set(mediaItems)
         }
         return result
+    }
+
+    /** Each item answered with its address now, as the session always did. */
+    private suspend fun resolveAll(mediaItems: List<MediaItem>): List<MediaItem> {
+        if (mediaItems.isEmpty()) return emptyList()
+        val keys = mediaItems.map { TrackKey(it.mediaId) }.distinct()
+        val byKey = runCatching { resolver.candidatesForAll(keys) }.getOrDefault(emptyMap())
+        return mediaItems.mapBounded(RESOLVE_PARALLELISM) { item ->
+            val preloaded = byKey[TrackKey(item.mediaId)]?.firstOrNull()
+            if (preloaded != null) {
+                if (item.localConfiguration?.uri?.toString() == preloaded.uri) item
+                else item.buildUpon().setUri(preloaded.uri).setMimeType(preloaded.mimeType).build()
+            } else {
+                resolveOrKeep(item)
+            }
+        }
+    }
+
+    /**
+     * Les titres d'une grande file partis avec leur adresse, vérifiés une fois l'ouverture du lecteur et le changement de chanson
+     * passés : un titre qu'une meilleure adresse attend est remplacé dans la file, jamais celui qui joue (la musique ne s'arrête pas).
+     */
+    private fun verifyLater(mediaSession: MediaSession, items: List<MediaItem>) {
+        if (items.isEmpty()) return
+        scope.launch {
+            kotlinx.coroutines.delay(SessionResolvePlan.VERIFY_AFTER_MS)
+            val keys = items.map { TrackKey(it.mediaId) }.distinct()
+            val byKey = runCatching { resolver.candidatesForAll(keys) }.getOrDefault(emptyMap())
+            val better = HashMap<String, com.ikko.aura.source.PlayableSource>()
+            for (item in items) {
+                val best = byKey[TrackKey(item.mediaId)]?.firstOrNull() ?: continue
+                if (item.localConfiguration?.uri?.toString() != best.uri) better[item.mediaId] = best
+            }
+            if (better.isEmpty()) return@launch
+            val player = mediaSession.player
+            val playing = player.currentMediaItemIndex
+            for (i in 0 until player.mediaItemCount) {
+                if (i == playing) continue
+                val item = player.getMediaItemAt(i)
+                val best = better[item.mediaId] ?: continue
+                if (item.localConfiguration?.uri?.toString() == best.uri) continue
+                player.replaceMediaItem(i, item.buildUpon().setUri(best.uri).setMimeType(best.mimeType).build())
+            }
+        }
     }
 
     /**
