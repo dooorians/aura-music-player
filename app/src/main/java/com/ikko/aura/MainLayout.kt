@@ -338,6 +338,14 @@ class SheetCard {
         // avoiding any SrcOver transparency dip where the underlying page would flash through at mid-fade.
         get() = 1f
 
+    /**
+     * The full-screen player stands over the pages, at rest: claimed, at the top, not moving, not going sideways. Nothing of the pages
+     * shows, so they need not follow the song (see PersistentTabsHost).
+     */
+    val coversPages: Boolean
+        get() = owner != null && ready && !sinking && !holding && !leavingSideways && !passing && !closeWarmActive &&
+            edge <= 0.0005f && landing == 0f
+
     /** Progress of the pill's glass-to-album-color takeover: 0 = glass pill visible above card, 1 = album card fully shown. */
     var fade by mutableFloatStateOf(1f)
 
@@ -1497,6 +1505,7 @@ fun MainLayout() {
                 ectoPaletteState = ectoPaletteState,
                 tabsActive = currentRoute == AuraDestination.Tabs.route,
                 playerOpen = playerOpen,
+                coveredByPlayer = { sheetCard.coversPages },
             ) { content ->
                 UnderSheet { content() }
             }
@@ -2561,6 +2570,8 @@ private fun PersistentTabsHost(
     ectoPaletteState: androidx.compose.runtime.State<com.ikko.aura.ui.components.EctoPalette>,
     tabsActive: Boolean,
     playerOpen: Boolean,
+    /** The full-screen player stands over the pages, still: nothing of them shows. */
+    coveredByPlayer: () -> Boolean = { false },
     underSheet: @Composable (@Composable () -> Unit) -> Unit,
 ) {
     val visibleEntries by navController.visibleEntries.collectAsStateWithLifecycle()
@@ -2592,7 +2603,19 @@ private fun PersistentTabsHost(
         label = "persistent-tabs-fade",
     )
     val heldPalette = remember { mutableStateOf(androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation { ectoPaletteState.value }) }
-    if (tabsActive) heldPalette.value = ectoPaletteState.value
+    // Sous le lecteur ouvert, l'Accueil et la Bibliothèque ne se voient pas : ils ne prennent les couleurs du morceau qu'une fois qu'il ne
+    // change plus. À chaque « suivant » d'un enchaînement, toutes leurs lignes se recomposaient pour rien (~5 ms par appui). Dès que le
+    // lecteur bouge (fermeture, glisser), ils les prennent dans l'image même.
+    val covered by remember { androidx.compose.runtime.derivedStateOf { coveredByPlayer() } }
+    if (tabsActive && !covered) heldPalette.value = ectoPaletteState.value
+    LaunchedEffect(tabsActive, covered) {
+        if (tabsActive && covered) {
+            androidx.compose.runtime.snapshotFlow { ectoPaletteState.value }.collectLatest {
+                kotlinx.coroutines.delay(HIDDEN_COLOURS_SETTLE_MS)
+                heldPalette.value = it
+            }
+        }
+    }
     Box(
         Modifier
             .fillMaxSize()
@@ -3068,3 +3091,6 @@ private fun HeroGlassSettleSync(
  * player opens. Off, the page stays exactly as it is under the card, as BitChord's does.
  */
 private const val PAGE_RECEDES_UNDER_PLAYER = false
+
+/** How long pages hidden under the player wait for the song to stop changing before they take its colours (a run of « suivant » is ~150 ms a press). */
+internal const val HIDDEN_COLOURS_SETTLE_MS = 600L

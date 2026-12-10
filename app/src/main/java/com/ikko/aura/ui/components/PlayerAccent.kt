@@ -63,7 +63,13 @@ fun rememberPlayerInk(): Color = com.ikko.aura.ui.theme.vibrantTitle(rememberPla
  * where the cover has melted into a dark flat colour — so the colour is always the pale one. (Judged from the cover's
  * swatches, a pale cover made the controls dark on that dark foot, and nothing could be read.)
  */
-internal fun playerAccentFor(mesh: List<Color>, onDarkGlass: Boolean = false): Color {
+internal fun playerAccentFor(mesh: List<Color>, onDarkGlass: Boolean = false): Color =
+    // Une vingtaine d'endroits la demandent pour les mêmes couleurs à chaque morceau : calculée une fois (conversions HCT, ~0,1 ms).
+    accentMemo.getOrPut(mesh to onDarkGlass) { (m, dark) -> computePlayerAccent(m, dark) }
+
+private val accentMemo = com.ikko.aura.util.BoundedCache<Pair<List<Color>, Boolean>, Color>(64)
+
+private fun computePlayerAccent(mesh: List<Color>, onDarkGlass: Boolean): Color {
     if (mesh.isEmpty()) return Color.White
     val bgLum = (mesh.map { it.luminance() }.average()).toFloat()
     val bgIsLight = !onDarkGlass && bgLum > 0.38f

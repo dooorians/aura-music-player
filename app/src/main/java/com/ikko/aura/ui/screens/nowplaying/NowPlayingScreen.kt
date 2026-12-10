@@ -1152,6 +1152,8 @@ fun NowPlayingScreen(
                 if (queueVisible || frozenQueueUiState.value.queue.isEmpty()) {
                     frozenQueueUiState.value = uiState
                 }
+                // Fermée, la file garde aussi les couleurs du morceau d'avant tant qu'on enchaîne les « suivant » (voir HeldColoursWhileHidden).
+                com.ikko.aura.ui.theme.HeldColoursWhileHidden(hidden = !queueVisible) {
                 QueuePanel(
                     slide = queue,
                     uiState = frozenQueueUiState.value,
@@ -1164,6 +1166,7 @@ fun NowPlayingScreen(
                     // Behind the buttons: down to the foot of the row they stand in (it is drawn `give` higher than it is laid out once the bar is gone).
                     behindPx = { queue.deckPx + lyricsGapPx },
                 )
+                }
                 // The lyrics, in the same room: the names have left it, and the lyric line's place under it is the page's too.
                 LyricsPanel(
                     slide = lyrics,
