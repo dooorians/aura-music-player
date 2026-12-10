@@ -1623,6 +1623,8 @@ private fun bakeGroundWithBlurred(
     cover: android.graphics.Bitmap?,
     w: Int,
     h: Int,
+    /** Skip what the opaque cover hides (see below). False only to check that it changes no pixel. */
+    lean: Boolean = true,
     /** Called between the steps: throws to give the picture up (a picture made ahead, when the player starts closing). */
     checkpoint: () -> Unit = {},
 ): Pair<android.graphics.Bitmap, android.graphics.Bitmap?> {
@@ -1667,20 +1669,6 @@ private fun bakeGroundWithBlurred(
         sSource.getPixels(srcPixels, 0, sw, 0, 0, sw, sh)
         sSource.recycle()
 
-        val curR = IntArray(n)
-        val curG = IntArray(n)
-        val curB = IntArray(n)
-        val prevR = IntArray(n)
-        val prevG = IntArray(n)
-        val prevB = IntArray(n)
-        val scratch = IntArray(n)
-        for (i in 0 until n) {
-            val p = srcPixels[i]
-            curR[i] = (p ushr 16) and 0xFF
-            curG[i] = (p ushr 8) and 0xFF
-            curB[i] = p and 0xFF
-        }
-
         val stages = 6
         val rampStartY = top + 0.48f * w
         val rampEndY = h.toFloat()
@@ -1694,7 +1682,6 @@ private fun bakeGroundWithBlurred(
             rowSat[sy] = 1f + 0.80f * Math.pow(t.toDouble(), 1.15).toFloat()
         }
 
-        val outPixels = IntArray(n)
         val stageRadii = intArrayOf(
             kotlin.math.round(1f * u).toInt().coerceAtLeast(1),
             kotlin.math.round(2f * u).toInt().coerceAtLeast(1),
@@ -1705,61 +1692,8 @@ private fun bakeGroundWithBlurred(
         )
         val stagePasses = intArrayOf(1, 2, 2, 2, 2, 2)
 
-        for (stage in 1..stages) {
-            checkpoint()
-            if (stage > 1) {
-                System.arraycopy(curR, 0, prevR, 0, n)
-                System.arraycopy(curG, 0, prevG, 0, n)
-                System.arraycopy(curB, 0, prevB, 0, n)
-            }
-            val r = stageRadii[stage - 1]
-            repeat(stagePasses[stage - 1]) {
-                com.ikko.aura.ui.wispmenu.render.FrostStill.boxBlur(curR, scratch, sw, sh, r)
-                com.ikko.aura.ui.wispmenu.render.FrostStill.boxBlur(curG, scratch, sw, sh, r)
-                com.ikko.aura.ui.wispmenu.render.FrostStill.boxBlur(curB, scratch, sw, sh, r)
-            }
-
-            val lowerBound = (stage - 1).toFloat()
-            val upperBound = stage.toFloat()
-            for (sy in 0 until sh) {
-                val d = rowDepth[sy]
-                val matches = when (stage) {
-                    1 -> d <= 1f
-                    stages -> d > lowerBound
-                    else -> d > lowerBound && d <= upperBound
-                }
-                if (!matches) continue
-                val sat = rowSat[sy]
-                val rowOff = sy * sw
-                if (stage == 1) {
-                    for (x in 0 until sw) {
-                        val idx = rowOff + x
-                        val rf = curR[idx].toFloat()
-                        val gf = curG[idx].toFloat()
-                        val bf = curB[idx].toFloat()
-                        val lum = 0.213f * rf + 0.715f * gf + 0.072f * bf
-                        val rr = (lum + (rf - lum) * sat).toInt().coerceIn(0, 255)
-                        val gg = (lum + (gf - lum) * sat).toInt().coerceIn(0, 255)
-                        val bb = (lum + (bf - lum) * sat).toInt().coerceIn(0, 255)
-                        outPixels[idx] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
-                    }
-                } else {
-                    val f = (d - lowerBound).coerceIn(0f, 1f)
-                    val inv = 1f - f
-                    for (x in 0 until sw) {
-                        val idx = rowOff + x
-                        val rf = prevR[idx] * inv + curR[idx] * f
-                        val gf = prevG[idx] * inv + curG[idx] * f
-                        val bf = prevB[idx] * inv + curB[idx] * f
-                        val lum = 0.213f * rf + 0.715f * gf + 0.072f * bf
-                        val rr = (lum + (rf - lum) * sat).toInt().coerceIn(0, 255)
-                        val gg = (lum + (gf - lum) * sat).toInt().coerceIn(0, 255)
-                        val bb = (lum + (bf - lum) * sat).toInt().coerceIn(0, 255)
-                        outPixels[idx] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
-                    }
-                }
-            }
-        }
+        // The six stages, each only on the rows that show it or feed the next: the same pixels, a fraction of the work (see GroundFrost).
+        val outPixels = GroundFrost.progressive(srcPixels, sw, sh, rowDepth, rowSat, stageRadii, stagePasses, checkpoint)
 
         // Compute lower-half brightness directly from outPixels (zero extra getPixels copy).
         var lumaSum = 0.0
@@ -1778,7 +1712,17 @@ private fun bakeGroundWithBlurred(
 
         checkpoint()
         val frostComposite = android.graphics.Bitmap.createBitmap(outPixels, sw, sh, android.graphics.Bitmap.Config.ARGB_8888)
-        canvas.drawBitmap(frostComposite, null, fullDst, smooth)
+        // Down to where the cover starts to melt, the cover is drawn whole over the frost (its mask is opaque there) and hides it: the
+        // frost is only enlarged below (the rows it fills are sampled the same; a cover with transparency hides nothing, so not then).
+        val hiddenRows = if (lean && !cover.hasAlpha()) (kotlin.math.floor(rampStartY).toInt() - 1).coerceIn(0, h) else 0
+        if (hiddenRows > 0) {
+            canvas.save()
+            canvas.clipRect(0, hiddenRows, w, h)
+            canvas.drawBitmap(frostComposite, null, fullDst, smooth)
+            canvas.restore()
+        } else {
+            canvas.drawBitmap(frostComposite, null, fullDst, smooth)
+        }
 
         // Build the small blurred twin for the Queue screen directly from the 1/3-res composite (<1 ms).
         val bw = (w / GROUND_BLUR_DIVISOR).coerceAtLeast(1)
@@ -1806,7 +1750,18 @@ private fun bakeGroundWithBlurred(
             maskColors[i] = ((alpha * 255f).toInt() shl 24) or 0x00FFFFFF
             maskPositions[i] = frac
         }
+        // Above the melt the mask lets the whole cover through: it is drawn straight onto the picture there, and only the melt goes
+        // through the masked layer (a layer, a cover and a mask over 450 rows less).
+        if (hiddenRows > 0) {
+            canvas.save()
+            canvas.clipRect(0, 0, w, hiddenRows)
+            canvas.drawBitmap(cover, src, square, smooth)
+            canvas.restore()
+        }
+        // The layer itself is where it always was: moved, the mask's gradient came out a few levels apart in the melt. Only what is drawn
+        // in it is cut to the rows below the hidden ones.
         val layer = canvas.saveLayer(0f, 0f, w.toFloat(), layerBottom, null)
+        if (hiddenRows > 0) canvas.clipRect(0, hiddenRows, w, kotlin.math.ceil(layerBottom).toInt())
         canvas.drawBitmap(cover, src, square, smooth)
         val mask = android.graphics.Paint().apply {
             xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN)
