@@ -91,7 +91,17 @@ class VibrantInk internal constructor(private val targets: Targets) {
         }
 
         /** Readable achromatic white targets over [ground], lifting alphas only if [ground] is lighter (e.g. bright white covers' glows). */
-        fun neutralFor(ground: Color, brightestGlow: Color? = null): Targets {
+        // Chaque morceau demande les mêmes encres à une vingtaine d'endroits (titre, artiste, boutons, file...) : calculées une fois par
+        // jeu de couleurs (conversions HCT et recherche de contraste, ~0,4 ms). Les mêmes valeurs, le même objet.
+        private val targetsMemo = com.ikko.aura.util.BoundedCache<InkKey, Targets>(64)
+        private val neutralMemo = com.ikko.aura.util.BoundedCache<InkKey, Targets>(64)
+
+        private data class InkKey(val swatches: List<Color>, val ground: Color, val brightestGlow: Color?)
+
+        fun neutralFor(ground: Color, brightestGlow: Color? = null): Targets =
+            neutralMemo.getOrPut(InkKey(emptyList(), ground, brightestGlow)) { computeNeutral(ground, brightestGlow) }
+
+        internal fun computeNeutral(ground: Color, brightestGlow: Color? = null): Targets {
             val check = if (brightestGlow != null && brightestGlow.luminance() > ground.luminance()) {
                 brightestGlow
             } else ground
@@ -143,7 +153,10 @@ class VibrantInk internal constructor(private val targets: Targets) {
         /**
          * The inks for a page whose colours are [swatches], on a [ground] (and optional [brightestGlow] where the header sits).
          */
-        fun targetsFor(swatches: List<Color>, ground: Color, brightestGlow: Color? = null): Targets {
+        fun targetsFor(swatches: List<Color>, ground: Color, brightestGlow: Color? = null): Targets =
+            targetsMemo.getOrPut(InkKey(swatches, ground, brightestGlow)) { computeTargets(swatches, ground, brightestGlow) }
+
+        internal fun computeTargets(swatches: List<Color>, ground: Color, brightestGlow: Color? = null): Targets {
             val checkGround = if (brightestGlow != null && brightestGlow.luminance() > ground.luminance()) {
                 brightestGlow
             } else ground
