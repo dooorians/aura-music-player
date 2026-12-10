@@ -19,4 +19,21 @@ internal object SessionResolvePlan {
         if (hasAddress.size <= EAGER_MAX) return null
         return hasAddress.indices.filter { hasAddress[it] }
     }
+
+    /**
+     * Les plages de la file à remplacer d'un coup pour poser les adresses vérifiées : au plus deux, avant et après le titre qui joue
+     * ([playing], jamais touché), chacune du premier au dernier titre changé de son côté. Remplacés un par un, chaque remplacement
+     * refaisait toute la file de Media3 sur le fil de l'interface : pour une bibliothèque mélangée, des secondes, et l'appli ne
+     * répondait plus. Les titres inchangés d'une plage sont rendus tels quels (Media3 les garde).
+     */
+    fun replacementRanges(playing: Int, changed: BooleanArray): List<IntRange> {
+        fun span(from: Int, until: Int): IntRange? {
+            var first = -1
+            var last = -1
+            for (i in from until until) if (changed[i]) { if (first < 0) first = i; last = i }
+            return if (first < 0) null else first..last
+        }
+        val p = playing.coerceIn(-1, changed.size)
+        return listOfNotNull(span(0, p.coerceAtLeast(0)), span((p + 1).coerceAtLeast(0), changed.size))
+    }
 }

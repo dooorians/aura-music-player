@@ -18,4 +18,24 @@ class SessionResolvePlanTest {
         assertEquals(has.count { it }, plan.size)
         for (i in plan) assertEquals(true, has[i])
     }
+
+    @Test fun aWholeShuffledLibraryIsReplacedInTwoGoesAroundTheSongPlaying() {
+        // 1 700 titres dont presque tous ont une meilleure adresse : remplacés un par un, chaque remplacement refaisait toute la
+        // file de Media3 sur le fil de l'interface (des secondes : l'appli ne répondait plus après des « Aléatoire » répétés).
+        val changed = BooleanArray(1_700) { it % 3 != 0 }
+        val ranges = SessionResolvePlan.replacementRanges(playing = 800, changed = changed)
+        org.junit.Assert.assertEquals(2, ranges.size)
+        org.junit.Assert.assertTrue(ranges.none { 800 in it })
+        // Every changed song is in a range.
+        for (i in changed.indices) if (changed[i] && i != 800) org.junit.Assert.assertTrue("$i", ranges.any { i in it })
+        // Each range starts and ends on a change (nothing replaced beyond them).
+        for (r in ranges) { org.junit.Assert.assertTrue(changed[r.first]); org.junit.Assert.assertTrue(changed[r.last]) }
+    }
+
+    @Test fun nothingChangedNothingReplaced() {
+        org.junit.Assert.assertTrue(SessionResolvePlan.replacementRanges(playing = 2, changed = BooleanArray(10)).isEmpty())
+        // Only after the song playing: one range.
+        val after = BooleanArray(10).also { it[5] = true; it[8] = true }
+        org.junit.Assert.assertEquals(listOf(5..8), SessionResolvePlan.replacementRanges(playing = 2, changed = after))
+    }
 }

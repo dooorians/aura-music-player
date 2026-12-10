@@ -97,8 +97,10 @@ class AuraSessionCallback(
      * passés : un titre qu'une meilleure adresse attend est remplacé dans la file, jamais celui qui joue (la musique ne s'arrête pas).
      */
     private fun verifyLater(mediaSession: MediaSession, items: List<MediaItem>) {
+        // Une nouvelle file (un autre « Aléatoire ») rend la vérification de la précédente sans objet.
+        verifyJob?.cancel()
         if (items.isEmpty()) return
-        scope.launch {
+        verifyJob = scope.launch {
             kotlinx.coroutines.delay(SessionResolvePlan.VERIFY_AFTER_MS)
             val keys = items.map { TrackKey(it.mediaId) }.distinct()
             val byKey = runCatching { resolver.candidatesForAll(keys) }.getOrDefault(emptyMap())
@@ -110,15 +112,27 @@ class AuraSessionCallback(
             if (better.isEmpty()) return@launch
             val player = mediaSession.player
             val playing = player.currentMediaItemIndex
-            for (i in 0 until player.mediaItemCount) {
-                if (i == playing) continue
+            val count = player.mediaItemCount
+            val next = ArrayList<MediaItem>(count)
+            val changed = BooleanArray(count)
+            for (i in 0 until count) {
                 val item = player.getMediaItemAt(i)
-                val best = better[item.mediaId] ?: continue
-                if (item.localConfiguration?.uri?.toString() == best.uri) continue
-                player.replaceMediaItem(i, item.buildUpon().setUri(best.uri).setMimeType(best.mimeType).build())
+                val best = if (i == playing) null else better[item.mediaId]
+                if (best != null && item.localConfiguration?.uri?.toString() != best.uri) {
+                    next += item.buildUpon().setUri(best.uri).setMimeType(best.mimeType).build()
+                    changed[i] = true
+                } else {
+                    next += item
+                }
+            }
+            // En deux fois au plus (voir SessionResolvePlan.replacementRanges), pas une fois par titre.
+            for (r in SessionResolvePlan.replacementRanges(playing, changed)) {
+                player.replaceMediaItems(r.first, r.last + 1, next.subList(r.first, r.last + 1))
             }
         }
     }
+
+    private var verifyJob: kotlinx.coroutines.Job? = null
 
     /**
      * The play button of a headset or the lock screen, pressed after the process was killed: the system asks the session
