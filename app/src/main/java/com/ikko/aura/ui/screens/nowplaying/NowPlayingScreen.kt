@@ -2226,7 +2226,8 @@ private fun TransportRow(
         TransportTile(
             width = u * 136f,
             glyphCenter = glyphCenter,
-            glyphSize = 34.dp,
+            // Larger than previous and next, as Apple Music draws it: the button that matters most stands out a little.
+            glyphSize = 44.dp,
             icon = if (isPlaying) CupertinoIcons.Pause else CupertinoIcons.Play,
             playing = isPlaying,
             anchor = Modifier.morphAnchor(com.ikko.aura.ui.components.MorphAnchor.PLAY, inPill = false),
@@ -2525,7 +2526,7 @@ private fun PlayerCircleGlyph(
  * The star's glyph: measured beside the names (about 85 to 100 px for the title and the artist together), 23 dp drew a 50 px star, too
  * small; at 30 it is about 65, clearly larger and still under the two names.
  */
-private val PLAYER_TITLE_GLYPH = 30.dp
+private val PLAYER_TITLE_GLYPH = 28.dp
 
 /** The title's buttons' touch area across, design px: about the height of the title and the artist together. */
 private const val PLAYER_DISC_U = 108f
@@ -2582,7 +2583,7 @@ private fun PlayerToolbar(
             contentDescription = "Plus d'options",
             active = moreMenu.isOpen,
             iconRotation = 90f,
-            glyphSize = 36.dp,
+            glyphSize = 34.dp,
             onClick = { moreMenu.open() },
             modifier = Modifier.glassMenuAnchor(moreMenu),
         )
@@ -2705,11 +2706,15 @@ private fun UtilityIcon(
         },
         label = "utility-sink",
     )
+    // On, the mode is a filled disc in the player's ink behind the glyph (as Apple Music marks shuffle and repeat), the glyph in the page's
+    // deep colour over it; it comes and goes on a small spring.
     val dotState = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (dot && active) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 600f),
-        label = "utility-dot",
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 700f),
+        label = "utility-disc",
     )
+    val ink = rememberPlayerInk()
+    val deep = com.ikko.aura.ui.theme.LocalNowPlayingTheme.current.value.solid
     Box(
         modifier = Modifier
             .size(touchWidth, touchHeight)
@@ -2718,7 +2723,15 @@ private fun UtilityIcon(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick,
-            ),
+            )
+            .drawBehind {
+                val v = dotState.value
+                if (v > 0.002f) {
+                    // About 1.7 times the glyph across, inside the 100 wide touch area (which clips).
+                    val r = minOf(glyphSize.toPx() * 0.85f, size.width / 2f - 1f) * (0.82f + 0.18f * v) * sinkState.value
+                    drawCircle(ink.copy(alpha = 0.92f * v.coerceIn(0f, 1f)), radius = r)
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         FillableIcon(
@@ -2726,7 +2739,11 @@ private fun UtilityIcon(
             filled = filledIcon,
             active = active,
             contentDescription = contentDescription,
-            tint = if (active) activeTint else rememberPlayerInk().copy(alpha = 0.64f),
+            tint = androidx.compose.ui.graphics.lerp(
+                if (active) activeTint else ink.copy(alpha = 0.64f),
+                androidx.compose.ui.graphics.lerp(deep, Color.Black, 0.25f),
+                dotState.value.coerceIn(0f, 1f),
+            ),
             modifier = Modifier
                 .size(glyphSize)
                 .graphicsLayer {
@@ -2735,20 +2752,6 @@ private fun UtilityIcon(
                     scaleY = s
                 },
         )
-        if (dot) {
-            Box(
-                Modifier
-                    .offset(y = 30.dp)
-                    .size(designUnit() * 8f)
-                    .graphicsLayer {
-                        val p = dotState.value
-                        scaleX = p
-                        scaleY = p
-                        alpha = p.coerceIn(0f, 1f)
-                    }
-                    .background(activeTint, CircleShape),
-            )
-        }
     }
 }
 
