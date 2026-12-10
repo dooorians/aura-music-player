@@ -1126,9 +1126,10 @@ internal fun AlbumTrackRow(
             .padding(horizontal = u * 40f - HIGHLIGHT_OUTSET)
             .pressScale(
                 pressedScale = 0.965f,
-                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                // The playing row already has its coloured mark: no grey one over it. Elsewhere the grey one has the coloured one's
+                // shape and size (the whole row, its corners), so the two never differ.
+                highlightAlpha = if (isCurrent) 0f else com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
                 highlightRadius = ROW_RADIUS,
-                highlightInsetY = 2.dp,
             )
             .then(
                 if (isCurrent) Modifier

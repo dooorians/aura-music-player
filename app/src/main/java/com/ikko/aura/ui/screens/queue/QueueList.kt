@@ -604,9 +604,9 @@ private fun NowPlayingQueueCard(
         modifier = modifier
             .pressScale(
                 pressedScale = 0.965f,
-                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                // The playing row has its coloured mark: no grey one over it.
+                highlightAlpha = 0f,
                 highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
-                highlightInsetY = 2.dp,
             )
             .clip(ROW_SHAPE)
             .background(waveformColor.copy(alpha = 0.16f))

@@ -466,24 +466,19 @@ internal class PressScaleNode(
         if (g != null && highlightAlpha > 0f) {
             val a = g.value
             if (a > 0.001f) {
-                val s = scaleAnim?.value ?: 1f
+                // The mark keeps the row's size while the row's content sinks: drawn with the sink it shrank under the finger, beside
+                // a playing row's coloured mark that does not.
                 val radiusPx = highlightRadius.toPx()
                 val outsetPx = highlightOutset.toPx()
                 val insetYPx = highlightInsetY.toPx()
                 val rectW = size.width + outsetPx * 2f
                 val rectH = (size.height - insetYPx * 2f).coerceAtLeast(0f)
-                withTransform({
-                    if (s != 1f) {
-                        scale(scaleX = s, scaleY = s, pivot = Offset(size.width * 0.5f, size.height * 0.5f))
-                    }
-                }) {
-                    drawRoundRect(
-                        color = Color.White.copy(alpha = a),
-                        topLeft = Offset(-outsetPx, insetYPx),
-                        size = Size(rectW, rectH),
-                        cornerRadius = CornerRadius(radiusPx, radiusPx),
-                    )
-                }
+                drawRoundRect(
+                    color = Color.White.copy(alpha = a),
+                    topLeft = Offset(-outsetPx, insetYPx),
+                    size = Size(rectW, rectH),
+                    cornerRadius = CornerRadius(radiusPx, radiusPx),
+                )
             }
         }
         drawContent()
