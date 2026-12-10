@@ -258,7 +258,7 @@ fun SweepLyricLine(
                         if (!plain && right < result.getLineRight(row) - 0.5f) {
                             val from = maxOf(left, right - featherPx)
                             drawRect(
-                                brush = Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = from, endX = right),
+                                brush = Brush.horizontalGradient(FEATHER_COLOURS, startX = from, endX = right),
                                 topLeft = Offset(from, top),
                                 size = androidx.compose.ui.geometry.Size(right - from, bottom - top),
                                 blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
@@ -332,3 +332,6 @@ private val GLOW_RADIUS = 22.dp
 
 /** How far the head of the sweep fades out. */
 private val WIPE_FEATHER = 30.dp
+
+/** The sweep's feather, black to clear: one list for every frame (its ends follow the voice and are set at each). */
+private val FEATHER_COLOURS = listOf(Color.Black, Color.Transparent)

@@ -71,6 +71,16 @@ fun Modifier.playerRim(shape: Shape, strength: Float = 1f, lightDegrees: Float =
         emptyList()
     }
 
+    // Ce qui ne dépend que de la taille, fait une fois par taille plutôt qu'à chaque dessin : les mêmes valeurs.
+    val topLefts = listOf(
+        Offset(0f, 0f),
+        Offset(w - 2 * radius, 0f),
+        Offset(w - 2 * radius, h - 2 * radius),
+        Offset(0f, h - 2 * radius),
+    )
+    val strokes = List(LAYER_ALPHA.size) { Stroke(width = widths[it]) }
+    val arcSize = Size(2 * radius, 2 * radius)
+
     onDrawBehind {
         for (layer in LAYER_ALPHA.indices) {
             val width = widths[layer]
@@ -84,13 +94,7 @@ fun Modifier.playerRim(shape: Shape, strength: Float = 1f, lightDegrees: Float =
                 drawLine(color, Offset(w, radius), Offset(w, h - radius), width)
             }
             if (radius > 0f) {
-                val stroke = Stroke(width = width)
-                val topLefts = listOf(
-                    Offset(0f, 0f),
-                    Offset(w - 2 * radius, 0f),
-                    Offset(w - 2 * radius, h - 2 * radius),
-                    Offset(0f, h - 2 * radius),
-                )
+                val stroke = strokes[layer]
                 for (corner in 0 until 4) {
                     drawArc(
                         brush = corners[layer][corner],
@@ -98,7 +102,7 @@ fun Modifier.playerRim(shape: Shape, strength: Float = 1f, lightDegrees: Float =
                         sweepAngle = 90f,
                         useCenter = false,
                         topLeft = topLefts[corner],
-                        size = Size(2 * radius, 2 * radius),
+                        size = arcSize,
                         style = stroke,
                     )
                 }
