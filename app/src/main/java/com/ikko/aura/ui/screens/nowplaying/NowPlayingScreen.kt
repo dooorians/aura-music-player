@@ -620,6 +620,13 @@ fun NowPlayingScreen(
                 }
             }
             SheetPhase.Settled -> {
+                // Rouvert dans l'image même où la fermeture rendait la carte : le lecteur est ouvert, mais personne ne tient la
+                // carte. Il restait ouvert sans elle, dessiné à 0 et posé sur l'écran, invisible, à prendre les touchers de la page
+                // (l'écran semblait figé, ses boutons répondaient). Il la reprend au mini lecteur et s'ouvre comme d'un appui.
+                if (SheetRecovery.reclaims(active = activeState.value, edge = sheetCard.edge, ownerIsFree = sheetCard.owner == null)) {
+                    sheetCard.claim(token, sheetCard.restEdge, ready = true)
+                    sheetCard.fade = 0f
+                }
                 // The card has been given back (the player has just closed to the screen's foot): nothing to bring up. Only a
                 // card still ours at the edge is one coming back from a sideways page.
                 if (sheetCard.edge >= 1f && sheetCard.owner !== token) {

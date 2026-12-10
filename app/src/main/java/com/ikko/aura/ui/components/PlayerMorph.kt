@@ -167,7 +167,9 @@ object PlayerMorph {
      * where it lands. A critically damped spring at rate 13 aimed past the mini player ([closeTarget]), cut where it meets it.
      */
     fun closeSpringSpec(): AnimationSpec<Float> =
-        spring(dampingRatio = 1.0f, stiffness = 169f, visibilityThreshold = 0.5f)
+        // La carte avance en fraction de la hauteur de l'écran : fini à un demi-pixel près (0,5 y valait la moitié de l'écran, et
+        // l'instant d'arrivée au mini lecteur ne tombait juste que par coïncidence).
+        spring(dampingRatio = 1.0f, stiffness = 169f, visibilityThreshold = 0.0005f)
 
     /** The share of the close spring's way at which the card meets the mini player: 0.63 of it, about 165 ms from rest at rate 13. */
     const val CLOSE_REACH = 0.63f

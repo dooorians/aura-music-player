@@ -176,4 +176,17 @@ class PlayerMorphTest {
         }
         assertEquals(PlayerMorph.Frame(0f, 0f, w, h, screenR, screenR), at(1f))
     }
+
+    @Test
+    fun theCloseReachesTheMiniPlayerInScreenFractions() {
+        // La carte va en fraction de l'écran (0 en haut, ~0,85 au mini lecteur) : elle l'atteint en ~165 ms depuis le haut.
+        val spring = PlayerMorph.closeSpringSpec().vectorize(Float.VectorConverter)
+        val reach = PlayerMorph.closeReachNanos(spring, from = 0f, to = 0.85f, velocity = 0f)
+        assertTrue("reach ${reach / 1_000_000} ms", reach in 140_000_000L..190_000_000L)
+        val v = spring.getValueFromNanos(reach, androidx.compose.animation.core.AnimationVector1D(0f),
+            androidx.compose.animation.core.AnimationVector1D(PlayerMorph.closeTarget(0f, 0.85f)),
+            androidx.compose.animation.core.AnimationVector1D(0f)).value
+        // Au mini lecteur à quelques pixels près (la position est bornée à lui dans la boucle de fermeture).
+        assertEquals(0.85f, v, 0.005f)
+    }
 }
