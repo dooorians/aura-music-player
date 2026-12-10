@@ -2,7 +2,7 @@ package com.ikko.aura.ui.components
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -28,7 +28,7 @@ fun rememberCredits(track: Track?): List<String>? {
         kotlinx.coroutines.delay(250L)
         store.want(track.id)
     }
-    val all by store.credits.collectAsState()
+    val all by store.credits.collectAsStateWithLifecycle()
     // Read for this song only: a row recomposes when its own credits come, not when another song's do.
     val mine by remember(track.id) { derivedStateOf { all[track.id] } }
     return mine

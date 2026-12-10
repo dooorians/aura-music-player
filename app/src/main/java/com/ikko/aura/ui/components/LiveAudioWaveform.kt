@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -53,7 +53,7 @@ fun LiveAudioWaveform(
         onDispose { LiveSpectrumBridge.release() }
     }
 
-    val bridgePlaying by LiveSpectrumBridge.audioActive.collectAsState()
+    val bridgePlaying by LiveSpectrumBridge.audioActive.collectAsStateWithLifecycle()
     val effectivePlaying = isPlaying ?: bridgePlaying
 
     val smoothed = remember { FloatArray(LiveAudioSpectrum.BAND_COUNT) }
