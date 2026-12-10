@@ -93,6 +93,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.unit.toIntSize
@@ -2727,9 +2728,10 @@ private fun UtilityIcon(
             .drawBehind {
                 val v = dotState.value
                 if (v > 0.002f) {
-                    // About 1.7 times the glyph across, inside the 100 wide touch area (which clips).
-                    val r = minOf(glyphSize.toPx() * 0.85f, size.width / 2f - 1f) * (0.82f + 0.18f * v) * sinkState.value
-                    drawCircle(ink.copy(alpha = 0.92f * v.coerceIn(0f, 1f)), radius = r)
+                    // Opaque, it grows and shrinks rather than fading: a fading disc under a glyph changing colour showed a grey between
+                    // the two. About 1.7 times the glyph across, inside the 100 wide touch area (which clips).
+                    val r = minOf(glyphSize.toPx() * 0.85f * v, size.width / 2f - 1f) * sinkState.value
+                    drawCircle(ink, radius = r)
                 }
             },
         contentAlignment = Alignment.Center,
@@ -2739,17 +2741,39 @@ private fun UtilityIcon(
             filled = filledIcon,
             active = active,
             contentDescription = contentDescription,
-            tint = androidx.compose.ui.graphics.lerp(
-                if (active) activeTint else ink.copy(alpha = 0.64f),
-                androidx.compose.ui.graphics.lerp(deep, Color.Black, 0.25f),
-                dotState.value.coerceIn(0f, 1f),
-            ),
+            tint = if (active) activeTint else ink.copy(alpha = 0.64f),
             modifier = Modifier
                 .size(glyphSize)
                 .graphicsLayer {
                     val s = sinkState.value
                     scaleX = s
                     scaleY = s
+                },
+        )
+        // The same glyph in the page's deep colour, cut to the disc: dark exactly where the disc is, as it grows or shrinks, never a colour
+        // in between.
+        val onDisc = androidx.compose.ui.graphics.lerp(deep, Color.Black, 0.25f)
+        val discClip = remember { androidx.compose.ui.graphics.Path() }
+        FillableIcon(
+            outline = icon,
+            filled = filledIcon,
+            active = active,
+            contentDescription = null,
+            tint = onDisc,
+            modifier = Modifier
+                .size(glyphSize)
+                .graphicsLayer {
+                    val s = sinkState.value
+                    scaleX = s
+                    scaleY = s
+                }
+                .drawWithContent {
+                    val v = dotState.value
+                    if (v <= 0.002f) return@drawWithContent
+                    val r = (glyphSize.toPx() * 0.85f * v).coerceAtMost(touchWidth.toPx() / 2f - 1f)
+                    discClip.reset()
+                    discClip.addOval(androidx.compose.ui.geometry.Rect(center, r))
+                    clipPath(discClip) { this@drawWithContent.drawContent() }
                 },
         )
     }
