@@ -510,7 +510,10 @@ fun NowPlayingScreen(
     BackHandler(enabled = active && phase == SheetPhase.Settled && lyrics.open) { lyrics.close() }
     // The full screen is left first: Back brings the bar and the buttons back before it takes the lyrics away.
     BackHandler(enabled = active && phase == SheetPhase.Settled && lyrics.open && lyricsFull) { lyricsFull = false }
-    LaunchedEffect(active, phase) {
+    // Ouvert, posé, et plus personne ne tient la carte (une réouverture tombée pile sur la fin d'une fermeture) : le lecteur restait
+    // invisible sur l'écran à prendre ses touchers. Ce signal relance la phase ouverte, qui reprend la carte (voir SheetRecovery).
+    val cardLost = SheetRecovery.reclaims(active = active && phase == SheetPhase.Settled, ownerIsFree = sheetCard.owner == null)
+    LaunchedEffect(active, phase, cardLost) {
         if (!active) {
             landedRef[0] = false
             // The queue is put away once the player is gone, so it opens on the player as it was left, not on a queue.
@@ -623,7 +626,7 @@ fun NowPlayingScreen(
                 // Rouvert dans l'image même où la fermeture rendait la carte : le lecteur est ouvert, mais personne ne tient la
                 // carte. Il restait ouvert sans elle, dessiné à 0 et posé sur l'écran, invisible, à prendre les touchers de la page
                 // (l'écran semblait figé, ses boutons répondaient). Il la reprend au mini lecteur et s'ouvre comme d'un appui.
-                if (SheetRecovery.reclaims(active = activeState.value, edge = sheetCard.edge, ownerIsFree = sheetCard.owner == null)) {
+                if (SheetRecovery.reclaims(active = activeState.value, ownerIsFree = sheetCard.owner == null)) {
                     sheetCard.claim(token, sheetCard.restEdge, ready = true)
                     sheetCard.fade = 0f
                 }
