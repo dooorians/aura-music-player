@@ -208,6 +208,16 @@ interface CatalogDao {
         insertBindingsIfAbsent(bindings)
     }
 
+    /**
+     * Les albums de ces morceaux, posés en une seule transaction. Un par un, chacun était sa propre transaction suivie d'une seconde
+     * où Room cherche ce qui a changé et réveille les observateurs du catalogue : ~830 morceaux d'une file mélangée, ~1 660 transactions
+     * à chaque « Aléatoire » (mesuré : ~5 s de CPU des fils de la base pour trois), pour des UPDATE qui ne changent presque jamais rien.
+     */
+    @Transaction
+    suspend fun attachAlbums(items: List<AlbumAttachment>) {
+        for (item in items) attachAlbum(item.key, item.album, item.ref)
+    }
+
     @Transaction
     suspend fun saveItem(track: CatalogTrackEntity, binding: TrackBindingEntity) {
         upsertTracks(listOf(track))
@@ -225,3 +235,6 @@ interface CatalogDao {
 
 /** Well under SQLite's bound-parameter limit, whatever the size of the selection. */
 private const val SQL_IN_CHUNK = 500
+
+/** A song's album, to be set where it is not yet known (see [CatalogDao.attachAlbums]). */
+data class AlbumAttachment(val key: String, val album: String, val ref: String)

@@ -51,7 +51,10 @@ class YtmLibrary @Inject constructor(
         if (streamed.isEmpty()) return
         dao.rememberItems(streamed.map { entity(it, inLibrary = false) }, streamed.map(::binding))
         // A song first met in a search and now played from its album learns which album it is on.
-        streamed.filter { it.remoteAlbumId != null }.forEach { dao.attachAlbum(it.id, it.album, it.remoteAlbumId.orEmpty()) }
+        // Toutes en une transaction (voir CatalogDao.attachAlbums) : les mêmes UPDATE, une seule ouverture et un seul réveil des observateurs.
+        val attachments = streamed.filter { it.remoteAlbumId != null }
+            .map { com.ikko.aura.catalog.AlbumAttachment(it.id, it.album, it.remoteAlbumId.orEmpty()) }
+        if (attachments.isNotEmpty()) dao.attachAlbums(attachments)
     }
 
     /** Puts these songs in the library. */
