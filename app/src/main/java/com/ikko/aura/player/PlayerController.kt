@@ -373,25 +373,6 @@ class PlayerController @Inject constructor(
         player.replaceMediaItems(startIndex, player.mediaItemCount, upcoming.map(::toMediaItem))
     }
 
-    fun reorderUpcoming(startIndex: Int, targetIds: List<String>) {
-        val player = player ?: return
-        if (startIndex !in 0 until player.mediaItemCount) return
-        val currentIds = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toMutableList()
-        val limit = targetIds.size.coerceAtMost(currentIds.size)
-        for (i in startIndex until limit) {
-            val targetId = targetIds[i]
-            val currSubIdx = currentIds.subList(i, currentIds.size).indexOf(targetId)
-            if (currSubIdx != -1) {
-                val actualIdx = i + currSubIdx
-                if (actualIdx != i) {
-                    player.moveMediaItem(actualIdx, i)
-                    val item = currentIds.removeAt(actualIdx)
-                    currentIds.add(i, item)
-                }
-            }
-        }
-    }
-
     fun setRepeatMode(@Player.RepeatMode mode: Int) {
         player?.repeatMode = mode
     }
@@ -436,21 +417,6 @@ class PlayerController @Inject constructor(
         if (from == to) return
         if (from !in 0 until player.mediaItemCount) return
         player.moveMediaItem(from, to.coerceIn(0, player.mediaItemCount - 1))
-    }
-
-    /**
-     * Empties the queue apart from what is playing.
-     *
-     * Keeping the current track is what "vider la file" means everywhere it exists: you are
-     * clearing what is *coming*, not stopping the song you are listening to. Removing everything
-     * would stop playback, which is a different action and one nobody reaches for from a queue.
-     */
-    fun clearQueueExceptCurrent() {
-        val player = player ?: return
-        val keep = player.currentMediaItemIndex
-        if (player.mediaItemCount <= 1) return
-        if (keep + 1 < player.mediaItemCount) player.removeMediaItems(keep + 1, player.mediaItemCount)
-        if (keep > 0) player.removeMediaItems(0, keep)
     }
 
     fun removeFromQueue(index: Int) {

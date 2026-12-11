@@ -62,11 +62,9 @@ object CupertinoIcons {
     val Sort: ImageVector @Composable get() = icon(R.drawable.ic_cu_arrow_up_arrow_down)
     val Gear: ImageVector @Composable get() = icon(R.drawable.ic_cu_gear)
     val ClockFilled: ImageVector @Composable get() = icon(R.drawable.ic_cu_clock_fill)
-    val ArrowDownCircleFilled: ImageVector @Composable get() = icon(R.drawable.ic_cu_arrow_down_circle_fill)
     val Radio: ImageVector @Composable get() = icon(R.drawable.ic_cu_radio)
     val Share: ImageVector @Composable get() = icon(R.drawable.ic_cu_share)
     val Info: ImageVector @Composable get() = icon(R.drawable.ic_cu_info)
-    val PlaylistsStackFilled: ImageVector @Composable get() = icon(R.drawable.ic_cu_playlists_stack_fill)
     val Photo: ImageVector @Composable get() = icon(R.drawable.ic_cu_photo)
     val ChartBar: ImageVector @Composable get() = icon(R.drawable.ic_cu_chart_bar_fill)
 }

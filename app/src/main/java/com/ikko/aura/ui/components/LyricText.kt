@@ -29,42 +29,6 @@ import androidx.compose.ui.unit.dp
 import com.ikko.aura.data.lyrics.LyricLine
 
 /**
- * A playback clock fine enough to sweep a word.
- *
- * [PlayerViewModel][com.ikko.aura.viewmodel.PlayerViewModel] publishes its position
- * twice a second, which is plenty for a progress bar and useless for a highlight that
- * has to cross a syllable: the sweep would advance in half-second steps. This anchors
- * on each published value and runs forward from it frame by frame, re-anchoring every
- * time a real one arrives — so it is smooth between updates and can never drift away
- * from the actual position for longer than one update.
- *
- * The value is meant to be read inside a draw lambda. Read during composition it would
- * recompose whatever read it ninety times a second, which is the opposite of the point.
- *
- * [active] is what stops it running for nothing. The capsule and the lyrics screen both ask for
- * a clock before they know whether the track has any words to sweep, and on a track that has
- * none the loop below was still waking on every frame to write a value nobody reads — a
- * choreographer callback and a snapshot write at 90Hz for the entire song.
- */
-@Composable
-fun rememberLyricClock(
-    positionMs: Long,
-    isPlaying: Boolean,
-    active: Boolean = true,
-): MutableLongState {
-    val clock = remember { mutableLongStateOf(positionMs) }
-    LaunchedEffect(positionMs, isPlaying, active) {
-        clock.longValue = positionMs
-        if (!isPlaying || !active) return@LaunchedEffect
-        val anchor = withFrameMillis { it }
-        while (true) {
-            withFrameMillis { frame -> clock.longValue = positionMs + (frame - anchor) }
-        }
-    }
-    return clock
-}
-
-/**
  * The same clock, read off the player on every frame instead of extrapolated from a published value.
  *
  * [livePosition] is the player's own position. Anchored on a value published twice a second, the clock was up to half

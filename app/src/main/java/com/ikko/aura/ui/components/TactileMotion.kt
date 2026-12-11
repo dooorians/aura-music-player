@@ -57,7 +57,6 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 private const val PRESS_DELAY_MS = 100L
-private const val QUICK_TAP_HOLD_MS = 120L
 
 /** Matches the mini-player pill's 16 dp corner radius so list row press highlights share the same language. */
 internal val LIST_ROW_PRESS_RADIUS: Dp = 16.dp

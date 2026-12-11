@@ -26,12 +26,6 @@ class AddonClient @Inject constructor() {
         isLenient = true
     }
 
-    suspend fun getManifest(rootUrl: String): AddonManifest = withContext(Dispatchers.IO) {
-        val urlStr = if (rootUrl.endsWith("manifest.json")) rootUrl else "${rootUrl.trimEnd('/')}/manifest.json"
-        val response = httpGet(urlStr)
-        json.decodeFromString<AddonManifest>(response)
-    }
-
     suspend fun search(rootUrl: String, query: String, quality: AudioQualityTier): AddonSearchResponse = withContext(Dispatchers.IO) {
         val encodedQuery = java.net.URLEncoder.encode(query, "UTF-8")
         val base = rootUrl.trimEnd('/')
@@ -39,14 +33,6 @@ class AddonClient @Inject constructor() {
         val cleanBase = if (base.endsWith("/manifest.json")) base.removeSuffix("/manifest.json") else base
         val response = httpGet("$cleanBase/search?q=$encodedQuery&quality=${quality.param}")
         json.decodeFromString<AddonSearchResponse>(response)
-    }
-
-    suspend fun resolveStream(rootUrl: String, trackId: String, quality: AudioQualityTier): AddonStream = withContext(Dispatchers.IO) {
-        val encodedId = java.net.URLEncoder.encode(trackId, "UTF-8")
-        val base = rootUrl.trimEnd('/')
-        val cleanBase = if (base.endsWith("/manifest.json")) base.removeSuffix("/manifest.json") else base
-        val response = httpGet("$cleanBase/stream/$encodedId?quality=${quality.param}")
-        json.decodeFromString<AddonStream>(response)
     }
 
     private fun httpGet(urlStr: String): String {

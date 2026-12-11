@@ -68,13 +68,6 @@ object FirstFrame {
         withTimeoutOrNull(fallbackMs) { drawn.await() }
     }
 
-    /** Runs [block] on the main thread once the first frame is drawn (or the fallback has passed). */
-    fun runOnMainAfter(fallbackMs: Long = FALLBACK_MS, block: () -> Unit) {
-        CoroutineScope(Dispatchers.Main.immediate).launch {
-            await(fallbackMs)
-            block()
-        }
-    }
 }
 
 /**

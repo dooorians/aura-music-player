@@ -28,9 +28,6 @@ import com.ikko.aura.ui.theme.LocalCoverColors
  * frame is a cost the players' glass already pays for the two objects that are always there.
  */
 object AuraMenu {
-    private val BaseTint = Color(0xFF080C1C)
-    private const val COVER_SHARE = 0.18f
-    private const val OPACITY = 1f
 
     // The design's menus: a 22 dp panel, rows 42 dp tall with 18 dp corners, on the colour of the page darkened.
     val Shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp)

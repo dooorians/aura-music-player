@@ -16,7 +16,6 @@ enum class WidgetSize(val cols: Int, val rows: Int, val label: String) {
     companion object {
         const val GRID_COLUMNS = 2
 
-        fun fromName(name: String?): WidgetSize? = entries.firstOrNull { it.name == name }
     }
 }
 
@@ -43,7 +42,6 @@ enum class WidgetKind(
     PLAYLIST("playlist", "Playlist", true, WidgetSize.MEDIUM);
 
     companion object {
-        fun fromKey(key: String?): WidgetKind? = entries.firstOrNull { it.key == key }
     }
 }
 

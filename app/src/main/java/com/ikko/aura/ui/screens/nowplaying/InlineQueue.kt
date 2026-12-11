@@ -164,7 +164,6 @@ class QueueSlide(private val scope: CoroutineScope, private val animations: () -
      * Plain numbers, written by the layout that measures them and read by the list's own layout (see [QueuePanel]'s `extraBelowPx`).
      */
     var barsPx = 0
-    var givePx = 0
 
     /** How far the room is from the top of the screen: the lyrics run up through it, behind the status bar. */
     var abovePx by mutableIntStateOf(0)

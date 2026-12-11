@@ -193,7 +193,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 
 private val PanelShape = RoundedCornerShape(24.dp)
 private val ButtonShape = RoundedCornerShape(20.dp)
-private val ArtShape = RoundedCornerShape(14.dp)
 private val ChipShape = RoundedCornerShape(50)
 
 private val SCREEN_PADDING = 16.dp
@@ -201,7 +200,6 @@ private val SCREEN_PADDING = 16.dp
 /** The gap between the groups of the player's controls: the bar and its lyric, the transport, the utility row. */
 private val GROUP_GAP = 6.dp
 
-private val HERO_ART_SIZE = 120.dp
 /**
  * The touch area of the playback controls, made for a thumb: as tall as the glyphs' neighbourhood allows, side by side with no
  * gap between them, and reaching down to the bottom edge. The extra is mostly *above* the glyphs, because that is where the
@@ -232,15 +230,6 @@ private const val QUEUE_SCRIM_ALPHA = 0.3f
 
 /** How far a transport button sinks under the finger. */
 private const val PRESSED_SCALE = 0.96f
-
-/**
- * The play button's wash. Fixed rather than pulled from the artwork palette: it is the only
- * saturated thing on the screen and the one control that has to read identically on every cover,
- * and a palette-derived tint would regularly land on the same hue as the backdrop behind it.
- */
-internal val PlayTint = Color(0xFFF3C7D5)
-internal val PlayGlyph = Color(0xFF6E1B36)
-private val NeutralGlassTint = Color(0xFF121212)
 
 /** What the card is doing: one animation at a time, keyed on this. */
 private enum class SheetPhase { Settled, Closing, Away }
@@ -289,7 +278,6 @@ fun NowPlayingScreen(
     val lyricsState by lyricsViewModel.uiState.collectWhileActive(liveActive)
     val isLiked by viewModel.isLiked.collectWhileActive(liveActive)
     val albumScope = androidx.compose.runtime.rememberCoroutineScope()
-    val closeScope = androidx.compose.runtime.rememberCoroutineScope()
     val composeView = androidx.compose.ui.platform.LocalView.current
     val albumContext = androidx.compose.ui.platform.LocalContext.current
     val heroState = com.ikko.aura.ui.components.LocalHero.current
@@ -316,7 +304,6 @@ fun NowPlayingScreen(
         )
     }
     val groundPicture = remember { androidx.compose.runtime.mutableStateOf<GroundPicture?>(null) }
-    val heroLyricAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
     // Each time the player comes back from a page it opened, the parts that keep changing while it is away (the line
     // being sung, the progress, the toolbar's states) are built again: kept as they were, they came back blank for a third
     // of a second, until their next tick redrew them.
@@ -326,7 +313,6 @@ fun NowPlayingScreen(
         backEpoch++
     }
     wasLeavingSidewaysRef[0] = leavingSideways
-    val heroLyricStyle = MaterialTheme.typography.titleMedium
     // The player is lit the way an album's page is: by the colours of its own cover (its theme), the very ink and accent of those pages, and made in the
     // composition that changes the cover, so nothing is seen in between.
     val playerTheme = remember(uiState.albumTheme) { mutableStateOf<com.ikko.aura.ui.components.AlbumTheme?>(uiState.albumTheme) }
@@ -1282,9 +1268,6 @@ fun NowPlayingScreen(
     }
 }
 
-/** How far the up-next row scrolls before its start is fully softened. */
-private val UP_NEXT_EDGE_RAMP = 24.dp
-
 /**
  * The player's ground, the "F" immersive one: the cover across the top, melting into the record's flat colour, with soft
  * pools of the cover's own colours under the controls and a grain over it all (see [bakeGround]). Drawn once as a still
@@ -1828,7 +1811,6 @@ private fun stillAurora(art: android.graphics.Bitmap?): android.graphics.Bitmap 
     }
     return android.graphics.Bitmap.createBitmap(pixels, AURORA_W, AURORA_H, android.graphics.Bitmap.Config.ARGB_8888)
 }
-
 
 /**
  * Makes the player's ground for the playing record, and the next, while nobody is looking: so that when the player opens
@@ -2428,62 +2410,12 @@ private fun RowScope.TransportTile(
     }
 }
 
-
-
-
 /** The dark wash under the player's frosted buttons: the record's flat colour, taken darker, at about a third. */
 // Not static: a static local recomposed the whole player under it at each change of record; this one, only the glass that reads it.
 private val LocalPlayerGlassTint = androidx.compose.runtime.compositionLocalOf { Color(0x52081824) }
 
 /** The ground picture now showing, so the two round buttons can look through to a blurred piece of it. */
 internal val LocalGroundPicture = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<GroundPicture?>?> { null }
-
-private val FrostedWhiteGradient = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.08f)))
-
-/**
- * The design's frosted button, drawn over the ground (nothing is blurred: the player's ground is a still picture):
- * a soft shadow, a dark wash, a white gradient from 22 % to 8 %, a rim at 28 % and a light line along the top edge.
- */
-@Composable
-private fun Modifier.playerFrosted(shape: androidx.compose.ui.graphics.Shape): Modifier {
-    val u = designUnit()
-    val tint = LocalPlayerGlassTint.current
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val rim = with(density) { (u * 1.5f).toPx() }
-    val line = with(density) { (u * 2f).toPx() }
-    return this
-        .androidx_shadow(u * 10f, shape)
-        .clip(shape)
-        .background(tint)
-        .background(FrostedWhiteGradient)
-        .drawWithContent {
-            drawContent()
-            drawGlassRim(shape, rim, line)
-        }
-}
-
-/** The rim at 28 % all round, and a light line along the top that fades out down the sides instead of being cut. */
-private fun androidx.compose.ui.graphics.drawscope.ContentDrawScope.drawGlassRim(
-    shape: androidx.compose.ui.graphics.Shape,
-    rim: Float,
-    line: Float,
-) {
-    val outline = shape.createOutline(size, layoutDirection, this)
-    drawOutline(outline, Color.White.copy(alpha = 0.26f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = rim * 2f))
-    drawOutline(
-        outline,
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.42f),
-            0.22f to Color.White.copy(alpha = 0.14f),
-            0.5f to Color.Transparent,
-            startY = 0f, endY = size.height,
-        ),
-        style = androidx.compose.ui.graphics.drawscope.Stroke(width = line * 2f),
-    )
-}
-
-private fun Modifier.androidx_shadow(elevation: Dp, shape: androidx.compose.ui.graphics.Shape): Modifier =
-    this.shadow(elevation, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
 
 private enum class PlayerMoreMenuPage { ROOT, OUTPUTS, SLEEP_TIMER }
 
@@ -2809,25 +2741,6 @@ private fun AudioOutputType.label(): String = when (this) {
     AudioOutputType.BLUETOOTH -> "Bluetooth"
     AudioOutputType.USB_DAC -> "DAC USB-C"
 }
-
-/**
- * EXPERIMENT (branch exp/no-page-recede): the one spring every trip of the player's card runs on, opening, closing, and back up after a
- * drag let go too soon: critically damped (never bounces) and soft, as BitChord's player sheet moves (stiffness 195). It leaves briskly and
- * spends most of its time settling, slower and slower, into place. Was 620-650, a third of the time and twice the distance per frame.
- */
-private fun cardTripSpring(stiffness: Float = CARD_TRIP_STIFFNESS) = spring<Float>(
-    dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-    stiffness = stiffness,
-    visibilityThreshold = 0.0002f,
-)
-
-private const val CARD_TRIP_STIFFNESS = 195f
-
-/** The opening's own spring, a little quicker than the close (the user asked for a faster opening): same shape, no bounce. */
-private const val CARD_OPEN_STIFFNESS = 300f
-
-/** Frames a tap-opened card waits under the mini player before it rises: see the opening. */
-private const val OPEN_SETTLE_FRAMES = 2
 
 /**
  * Collects a [StateFlow] only while [active] is true (zero recompositions while parked),

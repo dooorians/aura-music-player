@@ -104,10 +104,6 @@ class LyricsRepository @Inject constructor(
         runCatching { cacheDao.forget(trackId) }
     }
 
-    suspend fun clearCache() {
-        runCatching { cacheDao.clear() }
-    }
-
     suspend fun storedCount(): Int = runCatching { cacheDao.storedCount() }.getOrDefault(0)
 
     /**

@@ -117,19 +117,6 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch { repository.refresh(forceRescan = true) }
     }
 
-    /**
-     * The tracks of the albums played most this month (30 days), the most played album first: what "Les plus écoutés"
-     * plays. The app counts plays by album, so this is the albums' order, each in its own track order. Where nothing was
-     * played this month, the most played ever.
-     */
-    suspend fun mostPlayedTracks(): List<Track> {
-        val plays = recentlyPlayed.playCounts.first()
-        val monthAgo = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
-        val ranked = plays.filter { it.lastPlayedAtMs >= monthAgo }.ifEmpty { plays }.sortedByDescending { it.playCount }
-        val byAlbum = ytmLibrary.withFiles(uiState.value.tracks).groupBy { it.albumId }
-        return ranked.flatMap { byAlbum[it.albumId].orEmpty() }
-    }
-
     suspend fun smartShuffle(): List<Track> {
         // Only what has a file: a song of another source whose download was deleted is not shuffled in.
         val tracks = ytmLibrary.withFiles(uiState.value.tracks)

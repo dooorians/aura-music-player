@@ -55,7 +55,6 @@ class MusicBrainzClient(
 
     private val searchCache = ConcurrentHashMap<String, List<MusicBrainzArtist>>()
     private val releaseGroupsCache = ConcurrentHashMap<String, List<MusicBrainzReleaseGroup>>()
-    private val recordingsCache = ConcurrentHashMap<String, List<String>>()
     private val appearancesCache = ConcurrentHashMap<String, List<MusicBrainzAppearance>>()
 
     private suspend fun fetch(urlString: String): String {
@@ -166,29 +165,6 @@ class MusicBrainzClient(
                 if (rgArray.length() < 100 || offset >= total) break
             }
             result.also { releaseGroupsCache[cleanMbid] = it }
-        }.getOrDefault(emptyList())
-    }
-
-    /** The titles of an artist's recordings, browsed by pages of 100: what a long discography actually contains. */
-    suspend fun getArtistRecordings(mbid: String, limit: Int = MAX_RECORDINGS): List<String> {
-        val cleanMbid = mbid.trim()
-        if (cleanMbid.isEmpty()) return emptyList()
-        recordingsCache[cleanMbid]?.let { return it }
-
-        return runCatching {
-            val result = ArrayList<String>()
-            var offset = 0
-            while (offset < limit) {
-                val json = JSONObject(fetch("$BASE_URL/recording?artist=$cleanMbid&limit=100&offset=$offset&fmt=json"))
-                val arr = json.optJSONArray("recordings") ?: JSONArray()
-                for (i in 0 until arr.length()) {
-                    arr.getJSONObject(i).optString("title").takeIf { it.isNotBlank() }?.let(result::add)
-                }
-                val total = json.optInt("recording-count", 0)
-                offset += 100
-                if (arr.length() < 100 || offset >= total || offset >= limit) break
-            }
-            result.distinct().also { recordingsCache[cleanMbid] = it }
         }.getOrDefault(emptyList())
     }
 

@@ -283,22 +283,6 @@ fun RemoteArtistScreen(
     }
 }
 
-/** A streamed album as a card: its cover and its name. Shared with the search. */
-@Composable
-fun YtmAlbumCard(album: YtmAlbumRef, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier = modifier.width(120.dp).clickable(onClick = onClick)) {
-        AlbumArt(
-            uri = album.thumbnailUrl?.let(android.net.Uri::parse),
-            contentDescription = album.title,
-            modifier = Modifier.size(120.dp),
-            targetSizeDp = 120.dp,
-            cacheKey = "ytmalbum:${album.id}",
-        )
-        Text(album.title, style = MaterialTheme.typography.labelLarge, color = AuraColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-        Text(album.artist, style = MaterialTheme.typography.bodySmall, color = AuraColors.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
 @Composable
 private fun Centered(text: String) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -694,8 +694,6 @@ class HomeWidgetsViewModel @Inject constructor(
         return job.await()
     }
 
-    suspend fun albumRefFor(title: String, artist: String): String? = albumRefs.find(title, artist)
-
     fun markUnopenable(item: com.ikko.aura.data.home.SectionAlbum) { unopenable += item.sameAs }
 
     /**
@@ -712,92 +710,6 @@ class HomeWidgetsViewModel @Inject constructor(
                 ?.let(com.ikko.aura.source.ytm.YtmLibrary::trackOf)
         }.getOrNull()
     }
-
-    fun refreshRecommendations() { reshuffleSections(); viewModelScope.launch { recommendations.refreshNow() } }
-
-    /** Crée une nouvelle playlist utilisateur et renvoie son identifiant. */
-    fun createUserPlaylist(name: String, onCreated: (Long) -> Unit = {}) {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty()) return
-        viewModelScope.launch {
-            val id = playlistRepository.createPlaylist(trimmed)
-            onCreated(id)
-        }
-    }
-
-    /** Moves a card one place up (-1) or down (+1) in the organiser. */
-    fun moveCard(id: String, delta: Int) {
-        val ids = uiState.value.layout.map { it.id }.toMutableList()
-        val from = ids.indexOf(id)
-        val to = (from + delta).coerceIn(0, ids.lastIndex)
-        if (from < 0 || from == to) return
-        ids.add(to, ids.removeAt(from))
-        viewModelScope.launch { settingsStore.setHomeCardOrder(ids) }
-    }
-
-    fun setCardHidden(id: String, hidden: Boolean) {
-        val now = uiState.value.layout.filter { it.hidden }.map { it.id }.toMutableSet()
-        if (hidden) now += id else now -= id
-        viewModelScope.launch { settingsStore.setHomeCardHidden(now) }
-    }
-
-    /** Saves the order the listener dropped the cards in. */
-    fun setCardOrder(ids: List<String>) {
-        viewModelScope.launch { settingsStore.setHomeCardOrder(ids) }
-    }
-
-    /**
-     * "Nouvelles sorties", the favourites': the albums, EPs and singles the artists of the favourite albums put out in the last months, the
-     * newest first (one per artist before a second of any), found at Deezer. Null while there are none. Home shows it last.
-     */
-    private val favoriteArtistNames: kotlinx.coroutines.flow.Flow<List<String>> = combine(
-        repository.albums, favoritesStore.favoriteAlbumIds, recommendations.blockedArtists,
-    ) { albums, favorites, blocked ->
-        val blockedKeys = blocked.mapTo(HashSet()) { it.key }
-        albums.filter { it.id in favorites && it.artist.isNotBlank() }
-            .map { it.artist }
-            .filter { name -> com.ikko.aura.reco.ArtistNames.split(name).none { it in blockedKeys } }
-            .distinctBy { com.ikko.aura.reco.ArtistNames.primaryKey(it) }
-            .take(FAVORITE_RELEASE_ARTISTS)
-    }.distinctUntilChanged()
-
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val favoriteReleases: StateFlow<com.ikko.aura.data.home.HomeSection?> = favoriteArtistNames
-        .mapLatest { names ->
-            if (names.isEmpty()) return@mapLatest null
-            com.ikko.aura.startup.FirstFrame.await()
-            startupReady.first { it }
-            val cutoff = java.time.LocalDate.now().minusDays(FAVORITE_RELEASE_DAYS).toString()
-            val gate = kotlinx.coroutines.sync.Semaphore(3)
-            val perArtist = kotlinx.coroutines.coroutineScope {
-                names.map { name ->
-                    async {
-                        gate.withPermit {
-                            val profile = runCatching { artistAuthority.deezerArtist(com.ikko.aura.reco.ArtistNames.askName(name)) }.getOrNull()
-                                ?: return@withPermit emptyList()
-                            runCatching { deezer.artistReleases(profile.id, limit = 25) }.getOrDefault(emptyList())
-                                .filter { it.releaseDate >= cutoff && it.cover.isNotBlank() && !com.ikko.aura.data.home.HomeSections.isExcludedAlbum(it.title) }
-                                .map { r -> r.releaseDate to com.ikko.aura.data.home.SectionAlbum(r.title, profile.name, artworkUrl = r.cover) }
-                        }
-                    }
-                }.awaitAll()
-            }
-            val unique = perArtist.map { list -> list.distinctBy { it.second.sameAs } }
-            // One release per artist first (their newest), then the rest, the whole in order of date.
-            val firsts = unique.mapNotNull { it.maxByOrNull { r -> r.first } }
-            val firstSet = firsts.toSet()
-            val rest = unique.flatten().filter { it !in firstSet }
-            val ordered = (firsts.sortedByDescending { it.first } + rest.sortedByDescending { it.first })
-                .map { it.second }.distinctBy { it.sameAs }.filter { it.sameAs !in unopenable }
-            if (ordered.isEmpty()) null
-            else com.ikko.aura.data.home.HomeSection(
-                id = "favnew", kicker = "Nouvelles sorties", title = "Favoris",
-                albums = ordered.take(com.ikko.aura.data.home.HomeSections.MAX_ALBUMS),
-                spare = ordered.drop(com.ikko.aura.data.home.HomeSections.MAX_ALBUMS).take(FAVORITE_RELEASE_SPARE),
-            )
-        }
-        .flowOn(Dispatchers.IO)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<ForYouUiState> = run {
@@ -1580,7 +1492,6 @@ class HomeWidgetsViewModel @Inject constructor(
         }
     }
 
-
     /** One card. [kind] is a selection the resolver knows; [pick] a selection made here, from the library's songs. */
     private class Spec(
         val id: String,
@@ -1672,6 +1583,3 @@ private const val SLOW_MIN_SONGS = 3
 /** The artists whose tags are asked for in one go. */
 private const val TAGS_PER_ROUND = 160
 
-
-/** The most that Home waits for its rows to settle before showing them. */
-private const val SETTLE_MS = 6_000L

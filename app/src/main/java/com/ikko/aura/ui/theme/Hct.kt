@@ -65,7 +65,6 @@ private object Viewing {
     val z = 1.48 + sqrt(n)
     val nbb = 0.725 / n.pow(0.2)
     val ncb = nbb
-    val flRoot = fl.pow(0.25)
     private fun adapted(w: Double, dd: Double): Double {
         val x = (fl * dd * w / 100.0).pow(0.42)
         return 400.0 * x / (x + 27.13)

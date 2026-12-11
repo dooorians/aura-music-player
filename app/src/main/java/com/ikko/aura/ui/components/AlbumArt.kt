@@ -3,9 +3,7 @@ package com.ikko.aura.ui.components
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.Build
 import android.os.CancellationSignal
 import android.os.OperationCanceledException
 import android.util.LruCache
@@ -460,31 +458,21 @@ object AlbumArtCache {
             BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })
                 ?.let { Decoded(it) } ?: Decoded.ABSENT
         }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val signal = CancellationSignal()
-            suspendCancellableCoroutine { continuation ->
-                continuation.invokeOnCancellation { signal.cancel() }
-                val result = try {
-                    Decoded(context.contentResolver.loadThumbnail(uri, Size(targetSizePx, targetSizePx), signal))
-                } catch (e: OperationCanceledException) {
-                    Decoded.FAILED
-                } catch (e: java.io.IOException) {
-                    // What the provider throws for a file it read and found no picture in.
-                    Decoded.ABSENT
-                } catch (e: Exception) {
-                    Decoded.FAILED
-                }
-                if (continuation.isActive) continuation.resumeWith(Result.success(result))
+        // minSdk 31: loadThumbnail (Android 10) is always there.
+        val signal = CancellationSignal()
+        return suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { signal.cancel() }
+            val result = try {
+                Decoded(context.contentResolver.loadThumbnail(uri, Size(targetSizePx, targetSizePx), signal))
+            } catch (e: OperationCanceledException) {
+                Decoded.FAILED
+            } catch (e: java.io.IOException) {
+                // What the provider throws for a file it read and found no picture in.
+                Decoded.ABSENT
+            } catch (e: Exception) {
+                Decoded.FAILED
             }
-        } else {
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(context, uri)
-                val bytes = retriever.embeddedPicture
-                if (bytes == null) Decoded.ABSENT else Decoded(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-            } finally {
-                retriever.release()
-            }
+            if (continuation.isActive) continuation.resumeWith(Result.success(result))
         }
     }
 }

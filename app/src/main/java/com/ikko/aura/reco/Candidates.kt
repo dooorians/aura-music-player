@@ -115,7 +115,6 @@ object QueryPlan {
 
 /** How a source fared during one gathering: what was asked, what failed. */
 data class SourceHealth(val sourceId: String, val requests: Int, val failures: Int) {
-    val allFailed: Boolean get() = requests > 0 && failures == requests
 }
 
 data class Gathered(val candidates: List<Candidate>, val health: List<SourceHealth>)

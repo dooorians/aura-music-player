@@ -13,29 +13,3 @@ import androidx.compose.ui.unit.dp
 import com.ikko.aura.ui.theme.AuraColors
 import com.ikko.aura.ui.theme.AuraShapes
 
-@Composable
-fun HiResBadge(
-    isHiRes: Boolean,
-    hasExternalDac: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    if (!isHiRes && !hasExternalDac) return
-
-    val label = when {
-        isHiRes && hasExternalDac -> "Hi-Res · DAC"
-        isHiRes -> "Hi-Res"
-        else -> "DAC"
-    }
-
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelSmall,
-        color = AuraColors.TextPrimary,
-        fontWeight = FontWeight.Bold,
-        modifier = modifier
-            .clip(AuraShapes.Pill)
-            .background(AuraColors.GlassFill)
-            .border(1.dp, AuraColors.GlassBorder, AuraShapes.Pill)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-    )
-}

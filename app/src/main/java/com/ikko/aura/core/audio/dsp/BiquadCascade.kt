@@ -150,11 +150,6 @@ class BiquadCascade(val capacity: Int = MAX_FILTERS) {
         recovered = false
     }
 
-    /** The coefficients of filter [index] as they are now, for tests and the response curve. */
-    fun coefficientsOf(index: Int, out: DoubleArray, offset: Int = 0) {
-        System.arraycopy(coefficients, index * Biquad.STRIDE, out, offset, Biquad.STRIDE)
-    }
-
     fun currentGainDb(index: Int): Double = currentGains[index]
 
     private fun redesign(i: Int) {

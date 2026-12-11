@@ -88,16 +88,6 @@ class AlbumTheme(
     }
 }
 
-/**
- * A colour made vivid enough to sit on a control — saturated, and in the mid-tones where white or
- * black type both read on it — or null when it has no colour to speak of.
- */
-fun vividAccent(colour: Color): Color? {
-    val hsl = FloatArray(3).also { ColorUtils.colorToHSL(colour.toArgb(), it) }
-    if (hsl[1] < NEUTRAL_SATURATION) return null
-    return Color(ColorUtils.HSLToColor(floatArrayOf(hsl[0], hsl[1].coerceIn(0.55f, 0.95f), hsl[2].coerceIn(0.46f, 0.66f))))
-}
-
 private const val THEME_SIZE_PX = 192
 
 /**
@@ -106,7 +96,6 @@ private const val THEME_SIZE_PX = 192
  * on some records and sunk on others; holding the luma fixed makes them one depth.
  */
 private const val SOLID_LUMA = 0.118f
-private const val NEUTRAL_SATURATION = 0.14f
 
 /**
  * Loaded at the size the player already decodes covers at, under the same key, so opening an album

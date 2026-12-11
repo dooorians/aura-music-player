@@ -91,52 +91,6 @@ internal class YtmCandidates(private val client: YtmClient) : CandidateSource {
     }
 }
 
-internal class JioSaavnCandidates(private val client: JioSaavnClient) : CandidateSource {
-    override val id = "jiosaavn"
-    override val name = "JioSaavn"
-
-    override suspend fun available(): Boolean = true
-
-    private fun candidateOf(raw: RawSongItem, provenance: Provenance): Candidate {
-        val track = JioSaavnTracks.trackOf(raw)
-        val date = raw.moreInfo.releaseDate?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
-        val year = raw.year.toIntOrNull() ?: 0
-        return Candidate(
-            id = track.id,
-            sourceId = id,
-            sourceName = name,
-            title = track.title,
-            artist = track.artist,
-            album = track.album,
-            durationMs = track.durationMs,
-            artworkUrl = track.artworkUri?.toString(),
-            extraCredits = raw.moreInfo.artistMap.featuredArtists.map { JioSaavnTracks.unescape(it.name) },
-            release = date?.let { Release.ofDate(it) } ?: Release.ofYear(year),
-            tags = listOf(raw.language).filter { it.isNotBlank() },
-            provenance = listOf(provenance),
-        )
-    }
-
-    override suspend fun search(query: String, provenance: Provenance): List<Candidate> {
-        val wanted = if (provenance.kind == ProvKind.ARTIST) ArtistNames.key(provenance.seed) else null
-        return client.searchSongsOrThrow(query)
-            .filter { raw -> wanted == null || ArtistNames.split(JioSaavnTracks.artistOf(raw)).any { it == wanted } }
-            .map { candidateOf(it, provenance) }
-    }
-
-    override suspend fun related(title: String, artist: String, provenance: Provenance): List<Candidate> {
-        val wanted = TrackIdentity.titleKey(title)
-        val seed = client.searchSongsOrThrow("$artist $title")
-            .firstOrNull { TrackIdentity.titleKey(JioSaavnTracks.unescape(it.title)) == wanted } ?: return emptyList()
-        return client.recommendationsOrThrow(seed.id).map { candidateOf(it, provenance) }
-    }
-
-    override suspend fun verify(candidate: Candidate): Verification {
-        val stream = try { client.getStreamUrl(candidate.id.substringAfter(':')) } catch (e: IOException) { return Verification(null) }
-        return Verification(playable = stream != null)
-    }
-}
-
 internal class RemoteCandidates(
     override val id: String,
     override val name: String,

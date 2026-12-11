@@ -18,7 +18,6 @@ object AuraColors {
     val AccentPurple = Color(0xFF5B2E8C)
     val AccentOrange = Color(0xFFB35A1A)
 
-    val GlassFill = Color(0x1FFFFFFF)
     val GlassBorder = Color(0x3DFFFFFF)
     val GlassScrim = Color(0x66000000)
     val PillScrim = Color(0xEC000000)

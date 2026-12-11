@@ -400,9 +400,6 @@ private const val CAPSULE_BLUR_DP = 16f
 private val TAB_PAD = 5.dp
 private val TAB_GAP = 2.dp
 
-/** One slot of the capsule: a glyph and its touch area. */
-private val TAB_SLOT_WIDTH = 52.dp
-
 /** The search, then the four views: five slots. The search is a button, not a view — the pastille never rests on it. */
 private val SLOTS = Tabs.size + 1
 private const val SEARCH_SLOT = 0

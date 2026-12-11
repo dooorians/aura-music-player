@@ -103,8 +103,6 @@ class BeatDetector {
     private var recentCount = 0
     private var lastEventTime = Double.NEGATIVE_INFINITY
     private var lastEventStrength = 0f
-    private var energyHopLow = 0.0
-    private var energyHopHigh = 0.0
 
     // The tempo being followed, in hops, and the one waiting to be confirmed.
     private var lag = 0.0

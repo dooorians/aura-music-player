@@ -1195,19 +1195,6 @@ class PlayerViewModel @Inject constructor(
         viewModelScope.launch { musicRepository.refresh(forceRescan = true) }
     }
 
-    fun clearQueue() {
-        playerController.clearQueueExceptCurrent()
-        refillFoundNothingAtMs = Long.MIN_VALUE
-        _uiState.update { state ->
-            val current = state.queue.getOrNull(state.queueIndex) ?: return@update state
-            val key = state.queueKeys.keyAt(state.queueIndex)
-            originalQueue = listOf(current)
-            originalQueueKeys = listOf(key)
-            state.copy(queue = listOf(current), queueKeys = listOf(key), autoplayKeys = emptySet(), queueIndex = 0)
-        }
-        refillIfNeeded()
-    }
-
     /** Removes all upcoming tracks after the currently playing one while keeping playback history intact. */
     fun clearUpcoming() {
         val state = _uiState.value
@@ -1227,17 +1214,6 @@ class PlayerViewModel @Inject constructor(
         if (cur <= 0) return
         for (i in cur - 1 downTo 0) {
             removeFromQueue(i, triggerRefill = false)
-        }
-    }
-
-    /** Moves an upcoming track directly to the top of "À suivre" (or queues a history track next). */
-    fun moveToPlayNext(index: Int) {
-        val state = _uiState.value
-        val cur = state.queueIndex
-        if (index !in state.queue.indices || cur < 0) return
-        when {
-            index > cur + 1 -> moveInQueue(index, cur + 1)
-            index < cur -> playNext(listOf(state.queue[index]))
         }
     }
 

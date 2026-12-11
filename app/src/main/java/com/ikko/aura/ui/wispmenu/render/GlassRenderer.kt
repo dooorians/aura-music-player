@@ -372,8 +372,6 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     const val ShapeEdgeReach = 4f
     const val Snap = 32
 
-    /** The panel's veil: BitChord's charcoal at 60 %. */
-    const val FrostFillAlpha = .60f
     const val ShadowReduction = 2
     const val WarmRounds = 40
     const val WarmSize = 32

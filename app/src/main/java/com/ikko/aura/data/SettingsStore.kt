@@ -25,14 +25,6 @@ internal val Context.settingsDataStore by preferencesDataStore(
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
-data class EqualizerSettings(
-    val enabled: Boolean = false,
-    val bandLevels: List<Short> = emptyList(),
-    val presetIndex: Int = -1,
-    val bassBoostEnabled: Boolean = false,
-    val bassBoostStrength: Int = 0,
-)
-
 enum class AlbumLayoutMode(val label: String) {
     GRID_2("Grille 2 colonnes"),
     GRID_3("Grille 3 colonnes"),
@@ -100,14 +92,6 @@ class SettingsStore @Inject constructor(
     /** The Home cards' order (ids, comma-separated; the ones not listed follow in their usual order) and the hidden ones. */
     val homeCardOrder = setting { prefs -> prefs[stringPreferencesKey("home_card_order")].orEmpty().split(',').filter { it.isNotBlank() } }
     val homeCardHidden = setting { prefs -> prefs[stringPreferencesKey("home_card_hidden")].orEmpty().split(',').filter { it.isNotBlank() }.toSet() }
-
-    suspend fun setHomeCardOrder(ids: List<String>) {
-        context.settingsDataStore.edit { it[stringPreferencesKey("home_card_order")] = ids.joinToString(",") }
-    }
-
-    suspend fun setHomeCardHidden(ids: Set<String>) {
-        context.settingsDataStore.edit { it[stringPreferencesKey("home_card_hidden")] = ids.joinToString(",") }
-    }
 
     /** The playlists songs were last added to, most recent first. */
     val recentPlaylistIds = setting { prefs ->
@@ -264,15 +248,6 @@ class SettingsStore @Inject constructor(
         }
     }
 
-    suspend fun removeSearchRecent(dedupKey: String) {
-        context.settingsDataStore.edit { prefs ->
-            val current = RecentSearchItem.decodeList(prefs[searchRecentsKey])
-            val updated = current.filterNot { it.dedupKey == dedupKey }
-            if (updated.isEmpty()) prefs.remove(searchRecentsKey)
-            else prefs[searchRecentsKey] = RecentSearchItem.encodeList(updated)
-        }
-    }
-
     suspend fun clearSearchRecents() {
         context.settingsDataStore.edit { it.remove(searchRecentsKey) }
     }
@@ -331,35 +306,6 @@ class SettingsStore @Inject constructor(
         }
     }
 
-    private val eqEnabledKey = booleanPreferencesKey("eq_enabled")
-    private val eqBandLevelsKey = stringPreferencesKey("eq_band_levels")
-    private val eqPresetKey = intPreferencesKey("eq_preset_index")
-    private val eqBassBoostEnabledKey = booleanPreferencesKey("eq_bass_boost_enabled")
-    private val eqBassBoostStrengthKey = intPreferencesKey("eq_bass_boost_strength")
-
-    val equalizerSettings = setting { prefs ->
-        EqualizerSettings(
-            enabled = prefs[eqEnabledKey] ?: false,
-            bandLevels = prefs[eqBandLevelsKey]
-                ?.takeIf { it.isNotBlank() }
-                ?.split(",")
-                ?.mapNotNull { it.toShortOrNull() }
-                ?: emptyList(),
-            presetIndex = prefs[eqPresetKey] ?: -1,
-            bassBoostEnabled = prefs[eqBassBoostEnabledKey] ?: false,
-            bassBoostStrength = prefs[eqBassBoostStrengthKey] ?: 0,
-        )
-    }
-
-    suspend fun saveEqualizerSettings(settings: EqualizerSettings) {
-        context.settingsDataStore.edit { prefs ->
-            prefs[eqEnabledKey] = settings.enabled
-            prefs[eqBandLevelsKey] = settings.bandLevels.joinToString(",")
-            prefs[eqPresetKey] = settings.presetIndex
-            prefs[eqBassBoostEnabledKey] = settings.bassBoostEnabled
-            prefs[eqBassBoostStrengthKey] = settings.bassBoostStrength
-        }
-    }
 }
 
 private const val SEARCH_RECENTS_MAX = 10

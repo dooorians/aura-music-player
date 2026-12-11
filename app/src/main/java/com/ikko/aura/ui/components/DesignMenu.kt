@@ -15,11 +15,6 @@ import com.ikko.aura.ui.wispmenu.records.GlassMenuItemRecord
  * [DesignMenuDivider] as it always did. The menu is not laid out here: it takes no room, and is drawn over the window when its [GlassMenuState] opens it.
  */
 
-/** The page's colour: the album or card the page is lit with, else the playing track's. */
-@Composable
-internal fun menuBase(): Color =
-    LocalPageTheme.current.value?.accent ?: LocalCoverColors.current.accent
-
 /**
  * [state] opens and closes the menu and says where its button is. [width] is the menu's own; the glass is the repository's (its tint, its blur and
  * its refraction), so the old [shade] and the page's colour no longer colour it. [alignStart] opens it from the button's left edge instead of its right.

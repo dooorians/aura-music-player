@@ -298,35 +298,4 @@ fun MediaContextSheet(
 
 private val MenuWidth = 270.dp
 private val PanelShape = RoundedCornerShape(22.4.dp)
-private val QuickActionShape = RoundedCornerShape(14.dp)
 
-@Composable
-private fun PreviewText(title: String, subtitle: String) {
-    Text(
-        title, color = Color.White, fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold,
-        maxLines = 1, overflow = TextOverflow.Ellipsis,
-    )
-    Text(
-        subtitle, color = Color.White.copy(alpha = 0.62f), fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium,
-        maxLines = 1, overflow = TextOverflow.Ellipsis,
-    )
-}
-
-/** One of the three quick answers over a song's panel: an icon above its name. */
-@Composable
-private fun QuickAction(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
-    Column(
-        modifier
-            .clip(QuickActionShape)
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.height(5.dp))
-        Text(
-            label, color = Color.White, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
-    }
-}

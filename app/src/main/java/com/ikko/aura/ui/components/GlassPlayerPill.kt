@@ -78,9 +78,6 @@ import kotlin.math.hypot
 import kotlin.math.min
 import kotlinx.coroutines.launch
 
-// Corners about a quarter of the pill's height, as in the reference: a rounded rectangle, not a stadium.
-private const val RIM_STRENGTH = 0.55f
-
 private val PillShape = RoundedCornerShape(16.dp)
 
 // Proportions taken from iOS's mini player, scaled to this screen's width (the two are the same
@@ -106,29 +103,7 @@ private val GLYPH_GAP = 22.dp
 private val NEXT_ZONE = END_INSET + GLYPH_SIZE + GLYPH_GAP / 2
 private val PLAY_ZONE = NEXT_ZONE + GLYPH_SIZE + GLYPH_GAP
 
-/**
- * The pill is made of the player's own liquid glass (see [LiquidGlassPanel]): what scrolls beneath it
- * is refracted at its edge, blurred and lifted in colour, and its rim is the same lit edge the
- * player's tiles have. Its darkening matches theirs, so it reads as one of them.
- *
- * What it samples is the page's own content, not the background — the background lives on a surface
- * of its own behind the window, out of reach of any effect — so over an empty stretch of page it is
- * clear glass with its rim, and over rows and covers it bends them.
- */
-// Neutral: black, no hue (it was a navy), over what is behind it at its own colours (see [LiquidGlassPanel]'s vibrant).
-private val PillGlassTint = Color.Black
-private const val PILL_GLASS_ALPHA = 0.18f
-
-/**
- * Deeper than the player's own 8dp: the player's panels sit over a smooth backdrop, the pill over
- * rows of text and covers, and white type on top of those has to stay readable when a pale cover
- * scrolls beneath it.
- */
-private const val PILL_BLUR_DP = 16f
-
-private const val HALO_MS = 720
 private const val PRESSED_SCALE = 1.045f
-private const val GLYPH_SWAP_MS = 120
 
 /**
  * The mini player. Two buttons sit at the right — play/pause, then next — and **everywhere else opens the player**.

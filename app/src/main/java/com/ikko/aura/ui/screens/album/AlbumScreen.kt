@@ -129,13 +129,7 @@ import kotlinx.coroutines.flow.map
 internal val PAGE_PADDING = 16.dp
 internal val ART_SIZE = 89.dp
 internal val ART_SHAPE = AuraShapes.AlbumCoverDetail
-internal val ACTION_HEIGHT = 42.dp
 
-/** The white capsule is drawn right to its edge while the dark buttons have a rim inside theirs: 2 dp less for the same height. */
-private val PLAY_HEIGHT = 40.dp
-
-/** The play capsule's width: about three round buttons' worth. */
-private val PLAY_WIDTH = 144.dp
 private val ROW_RADIUS = 16.dp
 
 /** How far the playing row's highlight reaches past the page's margin on each side. */
@@ -188,40 +182,6 @@ class StreamedAlbumControls(
     val completeOnDevice: Boolean = false,
 ) {
     val downloads: Map<String, DownloadEntry> get() = downloadsState.value
-}
-
-/**
- * An album's page before the source has answered: the page itself (header, the very buttons, the rows) with what the card it came from
- * knows (the cover, the title, the artist) and grey where the rest will be, so that it is there at touch and the trip of the cover and of
- * the words has its places from the first frame. Opened from somewhere that said nothing, everything is grey.
- */
-@Composable
-fun AlbumLoadingPage(navController: NavHostController, playerViewModel: PlayerViewModel) {
-    val hero = com.ikko.aura.ui.components.LocalHero.current
-    val context = androidx.compose.ui.platform.LocalContext.current
-    // What the card knows, read once as the page opens: the trip's own record of it.
-    val cover = remember { hero.uri }
-    val title = remember { hero.pageTitle ?: hero.srcTitle?.text.orEmpty() }
-    val artist = remember { hero.srcSub?.text.orEmpty() }
-    // Its colours come from the cover as the real page's do, so that nothing changes colour when the songs arrive.
-    val theme by androidx.compose.runtime.produceState<com.ikko.aura.ui.components.AlbumTheme?>(
-        if (cover == null) com.ikko.aura.ui.components.AlbumTheme.Neutral else null, cover,
-    ) {
-        if (cover != null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            com.ikko.aura.ui.components.AlbumArtCache.load(context, cover, 192, cover.toString())
-                ?.let { com.ikko.aura.ui.components.albumThemeFromBitmap(it, cover.toString().hashCode()) }
-                ?: com.ikko.aura.ui.components.AlbumTheme.Neutral
-        }
-    }
-    val page = theme?.let { AlbumPage(it, FileTags()) }
-    AlbumPageContent(
-        uiState = AlbumUiState(title = title, artist = artist, coverUri = cover, loading = true),
-        page = page,
-        navController = navController,
-        playerViewModel = playerViewModel,
-        isTransitioning = false,
-        onFavorite = {},
-    )
 }
 
 /**
@@ -601,7 +561,6 @@ private fun AlbumMoreMenu(
     }
 }
 
-
 /**
  * What turns the background behind this page into an album page: the aurora shows through at the top,
  * and a gradient over it gives way to one flat, dark shade of the record below.
@@ -648,14 +607,6 @@ internal fun AlbumGround(ground: Color, listState: LazyListState, arrival: andro
 /** Where the aurora is fully clear, and where the flat colour is fully there, from the top. */
 // 205 when the header started 54 dp under the status bar: the clear aurora keeps its place under the header (34 dp higher).
 private const val GROUND_CLEAR_DP = 171
-private const val GROUND_SOLID_DP = 395
-
-/** Scrolled past the header: far enough that the flat colour covers the whole screen. */
-private const val GROUND_TRAVEL_PX = 2400f
-
-/** How far the list has scrolled, in pixels, for anything that should ride along with the header. */
-private fun LazyListState.headerScrollPx(fallback: Float): Float =
-    if (firstVisibleItemIndex == 0) firstVisibleItemScrollOffset.toFloat() else fallback
 
 /**
  * Keeps the clock and battery readable once rows scroll up under the status bar: nothing at rest,
@@ -701,12 +652,6 @@ internal fun StatusBarScrim(
 ) {
     // No-op: the top fade scrim is now rendered once at the app root in MainLayout.
 }
-
-private const val SCRIM_RAMP_PX = 260f
-
-/** Rows that come with the trip, one after another; the rest are simply there. */
-private const val ROWS_THAT_RISE = 8
-
 
 /**
  * Where an album's or a playlist's cover starts, under the status bar: the height of the artist page's picture (20 dp of
@@ -951,32 +896,6 @@ internal fun rememberAlbumButtonColors(): AlbumButtonColors {
     }
 }
 
-/** The page's action row: [center] on the page's middle line, [left] ending beside it and [right] starting beside it. */
-@Composable
-internal fun ActionRow(
-    left: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
-    center: @Composable () -> Unit,
-    right: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
-) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically,
-            content = left,
-        )
-        Spacer(Modifier.width(6.dp))
-        center()
-        Spacer(Modifier.width(6.dp))
-        Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.Start),
-            verticalAlignment = Alignment.CenterVertically,
-            content = right,
-        )
-    }
-}
-
 private const val ACTION_BTN_HEIGHT_U = 94f
 
 @Composable
@@ -998,40 +917,6 @@ internal fun PlayAllButton(onClick: () -> Unit, label: String = "Lire", modifier
         Icon(CupertinoIcons.Play, contentDescription = null, tint = ink, modifier = Modifier.size(u * 32f))
         Spacer(Modifier.width(u * 12f))
         Text(text = label, fontSize = com.ikko.aura.ui.components.designSp(34f), lineHeight = com.ikko.aura.ui.components.designSp(40f), fontWeight = FontWeight.ExtraBold, color = ink, maxLines = 1)
-    }
-}
-
-@Composable
-internal fun SecondaryPillButton(
-    onClick: () -> Unit,
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    modifier: Modifier = Modifier,
-) {
-    val colors = rememberAlbumButtonColors()
-    val u = com.ikko.aura.ui.components.designUnit()
-    Row(
-        modifier = modifier
-            .height(u * ACTION_BTN_HEIGHT_U)
-            .pressScale()
-            .clip(CircleShape)
-            .background(colors.secondaryFill)
-            .border(1.dp, colors.secondaryBorder, CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = u * 14f),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Icon(icon, contentDescription = null, tint = colors.secondaryContent, modifier = Modifier.size(u * 36f))
-        Spacer(Modifier.width(u * 12f))
-        Text(
-            text = label,
-            color = colors.secondaryContent,
-            fontSize = com.ikko.aura.ui.components.designSp(34f),
-            lineHeight = com.ikko.aura.ui.components.designSp(40f),
-            fontWeight = FontWeight.ExtraBold,
-            maxLines = 1,
-        )
     }
 }
 
@@ -1307,47 +1192,6 @@ private fun DownloadedMenu(
         com.ikko.aura.ui.components.DesignMenuDivider()
         com.ikko.aura.ui.components.DesignMenuRow("Supprimer le téléchargement", go(onRemoveFiles), icon = CupertinoIcons.ArrowDownCircle)
         com.ikko.aura.ui.components.DesignMenuRow("Supprimer de la bibliothèque", go(onRemoveFromLibrary), icon = CupertinoIcons.Delete, danger = true)
-    }
-}
-
-@Composable
-internal fun AlbumDownloadChip(tracks: List<Track>, controls: StreamedAlbumControls) {
-    // Counted once per change of the songs or of their downloads, not on every recomposition of the header.
-    val states = remember(tracks, controls.downloads) { tracks.map { controls.downloads[it.id] } }
-    val done = remember(states) { states.count { it?.state == DownloadState.DONE } }
-    val busy = remember(states) { states.any { it?.state == DownloadState.QUEUED || it?.state == DownloadState.DOWNLOADING } }
-    val whole = tracks.isNotEmpty() && done == tracks.size
-    var confirmRemove by remember { mutableStateOf(false) }
-    Box(
-        modifier = Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .clickable { if (whole) confirmRemove = true else if (!busy) controls.onDownloadAlbum() },
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            busy -> {
-                val progress = states.sumOf { (it?.progress ?: 0f).toDouble() }.toFloat() / tracks.size.coerceAtLeast(1)
-                CircularProgressIndicator(
-                    progress = { progress.coerceIn(0.03f, 1f) },
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = Color.White,
-                    trackColor = Color.White.copy(alpha = 0.2f),
-                )
-            }
-            whole -> Icon(CupertinoIcons.Check, contentDescription = "Téléchargé", tint = rememberPlayerAccent(), modifier = Modifier.size(20.dp))
-            else -> Icon(CupertinoIcons.ArrowDownCircle, contentDescription = "Télécharger l'album", tint = rememberPlayerAccent(), modifier = Modifier.size(22.dp))
-        }
-    }
-    if (confirmRemove) {
-        AlertDialog(
-            onDismissRequest = { confirmRemove = false },
-            title = { Text("Supprimer l'album téléchargé ?") },
-            text = { Text("Les fichiers de cet album seront effacés de l'appareil et ses titres retirés de la bibliothèque.") },
-            confirmButton = { TextButton(onClick = { confirmRemove = false; controls.onRemoveAlbumDownloads() }) { Text("Supprimer") } },
-            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Annuler") } },
-        )
     }
 }
 

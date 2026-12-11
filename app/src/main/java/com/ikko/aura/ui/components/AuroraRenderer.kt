@@ -307,29 +307,6 @@ internal class AuroraRenderer(originalArt: Bitmap, private val vivid: Boolean = 
         out[0] = h
     }
 
-    /** Writes red, green, blue in 0..255 into [out]. */
-    private fun hsvToRgb(h: Float, s: Float, v: Float, out: FloatArray) {
-        val vv = v * 255f
-        if (s <= 0f) {
-            out[0] = vv; out[1] = vv; out[2] = vv
-            return
-        }
-        val hx = (if (h < 0f || h >= 360f) 0f else h) / 60f
-        val sector = hx.toInt()
-        val f = hx - sector
-        val p = vv * (1f - s)
-        val q = vv * (1f - s * f)
-        val t = vv * (1f - s * (1f - f))
-        when (sector) {
-            0 -> { out[0] = vv; out[1] = t; out[2] = p }
-            1 -> { out[0] = q; out[1] = vv; out[2] = p }
-            2 -> { out[0] = p; out[1] = vv; out[2] = t }
-            3 -> { out[0] = p; out[1] = q; out[2] = vv }
-            4 -> { out[0] = t; out[1] = p; out[2] = vv }
-            else -> { out[0] = vv; out[1] = p; out[2] = q }
-        }
-    }
-
     private fun boxAxis(src: IntArray, out: IntArray, width: Int, height: Int, horizontal: Boolean) {
         val r = BLUR_RADIUS
         val window = 2 * r + 1

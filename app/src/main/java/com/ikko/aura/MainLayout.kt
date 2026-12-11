@@ -162,11 +162,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-/** The pill comes back as the closing card reaches its place (the card takes 320 ms to get there). */
-private const val PILL_RETURN_DELAY_MS = 210L
-private const val PILL_FADE_IN_MS = 110
-private const val PILL_FADE_OUT_MS = 30
-
 /** Routes presented as a sheet over the page, fading in and out, rather than pushed in from the side. */
 /** What the navigation transitions have worked out about the player's card, for the screen to read. */
 /**
@@ -222,11 +217,6 @@ class SheetCard {
     fun cancelAnimation() {
         activeJob?.cancel()
         activeJob = null
-    }
-
-    fun launchAnimation(scope: kotlinx.coroutines.CoroutineScope, block: suspend () -> Unit): kotlinx.coroutines.Job {
-        activeJob?.cancel()
-        return scope.launch { block() }.also { activeJob = it }
     }
 
     fun dragTo(edge: Float) {
@@ -385,9 +375,6 @@ class SheetCard {
     /** True while the card is claimed but still hidden, waiting for the player to draw. */
     val waitingToShow: Boolean get() = owner != null && !ready
 
-    /** Whether the card is over the mini player and the tab capsule. */
-    val coversPill: Boolean get() = owner != null && edge < CARD_COVERS_PILL_BELOW
-
     /**
      * The mini player's own rectangle, in px of the window, with its corners: where the card grows out of and lands back into (see
      * PlayerMorph). Null until the mini player has been laid out once.
@@ -440,9 +427,6 @@ class SheetCard {
 }
 
 val LocalSheetCard = androidx.compose.runtime.staticCompositionLocalOf { SheetCard() }
-
-/** The card covers the mini player and the tab capsule from here down: they stay away while it is over them. */
-private const val CARD_COVERS_PILL_BELOW = 0.70f
 
 /** What the navigation transitions have worked out about the player, for the screen itself to read. */
 private class SheetFlags(private val card: SheetCard) {
@@ -678,7 +662,6 @@ private fun setToCard(path: androidx.compose.ui.graphics.Path, frame: com.ikko.a
     )
 }
 
-
 /** A page a trip of the hero ends on: an album, a playlist, an artist (of any source). */
 private fun isHeroPageRoute(route: String?): Boolean {
     if (route == null) return false
@@ -762,9 +745,6 @@ private fun throughEnter(fromLeft: Boolean, startMs: Int = AuraMotion.PUSH_START
 private fun throughExit(toLeft: Boolean, startMs: Int = AuraMotion.PUSH_START_DELAY_MS) =
     fadeOut(tween(THROUGH_OUT_MS, delayMillis = startMs, easing = LinearEasing))
 
-/** How long a page that a trip leaves from (or returns to) stays composed, for the trip's clocks to run. */
-private const val HERO_KEEP_ALIVE_MS = 820
-
 /**
  * A page that is only being kept alive for the trip (nothing to see of it changing) used to fade to 99.9 %: an alpha under 1 makes the whole
  * page an offscreen layer, redrawn every frame of the 820 ms with everything on it (the mix videos, the carousels). A scale of 99.9 % is the
@@ -774,7 +754,6 @@ private const val KEEP_ALIVE_SCALE = 0.999f
 
 /** The player stepping aside for a page a trip of the hero goes to, and back over it. */
 private const val PLAYER_STEP_ASIDE_MS = 180
-private const val PLAYER_STEP_BACK_MS = 160
 private const val PLAYER_RETURN_FADE_MS = 380
 private const val PLAYER_LEAVE_MS = 200
 private const val PLAYER_WAIT_FOR_PAGE_MS = 700L
@@ -818,7 +797,6 @@ fun MainLayout() {
     val pillBackdrop = rememberLayerBackdrop()
     val headerSlot = remember { androidx.compose.runtime.mutableStateOf<(@Composable () -> Unit)?>(null) }
     val buttonsSlot = remember { androidx.compose.runtime.mutableStateOf<(@Composable () -> Unit)?>(null) }
-    val immersiveBackdrop = rememberLayerBackdrop()
     val pageMotion = rememberPageMotion(AuraDestination.topLevelRoutes.size)
     val headerScrimAlpha = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
 
@@ -2662,7 +2640,6 @@ private fun TabPager(
     val openSearch = LocalSearchOpener.current
     val density = LocalDensity.current
     val statusBarTop = with(density) { WindowInsets.statusBars.getTop(density).toDp() }
-    val maxCollapsePx = with(density) { (statusBarTop + 48.dp).toPx() }
 
     // Kept across recompositions rather than rebuilt: a new list of new lambdas each time this ran made the pager
     // see three changed pages. It seldom re-runs (its inputs never change identity), so this only keeps the list's
@@ -2948,15 +2925,6 @@ private const val PAGE_RECEDE = 0f
 /** The blur of the page behind the search, at full pull. */
 private const val SEARCH_BLUR_DP = 0f
 
-/**
- * Laid over the page while the search is open. Not a blur of the page: the background behind the
- * window is a surface of its own that a blur cannot sample, and a scrim over the page alone printed
- * a dark plate across the aurora. A light scrim keeps the aurora and dims the page enough to read
- * the field over it.
- */
-/** How big the panel is when it starts to arrive, against full size. */
-private const val PANEL_ENTRY_SCALE = 0.96f
-
 /** Rounded at the top only, in appearance — built as a rectangle with equal corners that hangs below the layer. */
 private class TopRoundedClip(private val radius: Float) : androidx.compose.ui.graphics.Shape {
     override fun createOutline(
@@ -2974,10 +2942,7 @@ private class TopRoundedClip(private val radius: Float) : androidx.compose.ui.gr
     )
 }
 
-/** Where the capsule is parked while it is not shown: far enough below the screen to be touched by nothing. */
-private const val IMMERSIVE_HOLD_MS = 320L
 private const val CAPSULE_HIDDEN = true
-private const val CAPSULE_PARKED_PX = 20_000f
 
 /**
  * Whether the trip in progress is the library's own (the menu opening one of its pages, or closing it): the common header then clears

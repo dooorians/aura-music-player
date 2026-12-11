@@ -35,9 +35,6 @@ class SmartTracker @Inject constructor(
         canonicalKey = TrackIdentity.canonicalKey(track.artist, track.title),
     )
 
-    private suspend fun statsOf(track: Track, now: Long) =
-        (dao.stats(track.id) ?: fresh(track, now)).let { if (it.canonicalKey.isEmpty()) it.copy(canonicalKey = TrackIdentity.canonicalKey(track.artist, track.title)) else it }
-
     private suspend fun genresOf(artistKey: String): Set<String> =
         dao.artist(artistKey)?.genresJson?.let { runCatching { JSONArray(it) }.getOrNull() }
             ?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty()

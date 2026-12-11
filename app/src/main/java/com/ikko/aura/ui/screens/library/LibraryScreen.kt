@@ -167,22 +167,7 @@ import com.ikko.aura.ui.components.rememberGlassMenuState
 import com.ikko.aura.ui.components.ButtonTone
 import androidx.compose.foundation.layout.width
 
-/**
- * The library's measurements, from the top of the screen (status bar included): the title's baseline sits
- * 89 dp down, the count's 111, and the first row of covers starts at 129. One margin, 21 dp, at both sides.
- */
-private val PAGE_MARGIN = 12.dp
-// The baseline is placed exactly at 45.dp relative to the status bar, which perfectly aligns
-// with Home's "Favoris" and Settings' "Réglages" (which are centered in a 56dp box starting at 8dp).
-private val TITLE_RELATIVE_BASELINE = 45.dp
-private val COUNT_RELATIVE_BASELINE = 69.dp
-private val HEADER_RELATIVE_HEIGHT = 88.dp
-private val HEADER_BUTTON = 48.dp
 private val STRIP_RELATIVE_TOP = 78.dp
-private val HEADER_BUTTON_GAP = 10.dp
-
-/** How long the list takes to slide when the capsule changes the view. */
-private const val FILTER_SLIDE_MS = 320
 
 private val ITEM_FADE_IN_SPEC = tween<Float>(180)
 private val ITEM_FADE_OUT_SPEC = tween<Float>(140)
@@ -220,36 +205,6 @@ fun LibraryScreen(
     val sharedHeaderOffset = com.ikko.aura.LocalLibraryHeaderOffsetPx.current
     androidx.compose.runtime.SideEffect {
         sharedHeaderOffset?.floatValue = headerOffsetPx
-    }
-    // Same rule as the top nav row: collapse while scrolling down, and only come back once the
-    // list has run out of upward scroll (leftover in onPostScroll), so the header stays out of the
-    // way until you are actually back at the top rather than reappearing on the first reversal.
-    // Keyed on the height: first composed before the status bar's inset is known, it kept the shorter height and folded
-    // the header short of the bar, so the list stopped there instead of going on beneath it.
-    val headerScrollConnection = remember(headerHeightPx) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y >= 0f) return Offset.Zero
-                val newOffset = (headerOffsetPx + available.y).coerceAtLeast(-headerHeightPx)
-                val consumed = newOffset - headerOffsetPx
-                headerOffsetPx = newOffset
-                sharedHeaderOffset?.floatValue = newOffset
-                return Offset(0f, consumed)
-            }
-
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
-                if (available.y <= 0f) return Offset.Zero
-                val newOffset = (headerOffsetPx + available.y).coerceAtMost(0f)
-                val used = newOffset - headerOffsetPx
-                headerOffsetPx = newOffset
-                sharedHeaderOffset?.floatValue = newOffset
-                return Offset(0f, used)
-            }
-        }
     }
 
     val scope = rememberCoroutineScope()
@@ -1089,35 +1044,10 @@ fun LibraryScreen(
     }
 }
 
-/** "128 albums": the count with its noun, agreed, and the thousands set off by a narrow no-break space. */
-/** Where a view sits among the header's chips, left to right — the direction the list slides when it changes. */
-private val CHIP_ORDER = listOf(LibraryFilter.TRACKS, LibraryFilter.ALBUMS, LibraryFilter.ARTISTS, LibraryFilter.PLAYLISTS)
-private val LIBRARY_CHIPS = listOf(
-    LibraryFilter.TRACKS to "Morceaux",
-    LibraryFilter.ALBUMS to "Albums",
-    LibraryFilter.ARTISTS to "Artistes",
-    LibraryFilter.PLAYLISTS to "Playlists",
-)
-private fun chipIndex(filter: LibraryFilter): Int = CHIP_ORDER.indexOf(filter).coerceAtLeast(0)
-
 private fun countLabel(count: Int, noun: String): String {
     val number = java.text.NumberFormat.getIntegerInstance(java.util.Locale.FRANCE).format(count)
     return "$number $noun" + if (count > 1) "s" else ""
 }
-
-private val LibraryTabActiveStyle = androidx.compose.ui.text.TextStyle(
-    fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-    fontWeight = FontWeight.Bold,
-    fontSize = 15.5.sp,
-    lineHeight = 20.sp,
-)
-
-private val LibraryTabInactiveStyle = androidx.compose.ui.text.TextStyle(
-    fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-    fontWeight = FontWeight.SemiBold,
-    fontSize = 15.5.sp,
-    lineHeight = 20.sp,
-)
 
 @Composable
 private fun TrackList(
@@ -2030,12 +1960,6 @@ private fun ScanningState() {
 }
 
 /**
- * Keeps the index strip clear of the content it scrubs. Everything else keeps its own 16dp.
- */
-/** Kept clear at the grid's right for the index strip. */
-private val INDEX_GUTTER = 12.dp
-
-/**
  * The names the alphabet strip files this list under, or null when the strip should not be shown
  * at all.
  *
@@ -2105,8 +2029,6 @@ private fun IndexedList(
 
 /** Below this a list fits in a couple of flicks and the strip is only in the way. */
 private const val MIN_ITEMS_FOR_INDEX = 25
-
-
 
 /** The room a list keeps at its end: the player's. */
 @Composable

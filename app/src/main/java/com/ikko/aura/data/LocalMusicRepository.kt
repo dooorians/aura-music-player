@@ -438,17 +438,6 @@ class LocalMusicRepository @Inject constructor(
         private val DIACRITICS = Regex("\\p{Mn}+")
         private val NON_ALPHANUMERIC = Regex("[^\\p{L}\\p{N}]+")
 
-        /**
-         * Case, accents, punctuation and spacing removed — everything two taggings of the same
-         * record are liable to disagree about, and nothing that distinguishes two records.
-         */
-        private fun String.foldForMatching(): String =
-            java.text.Normalizer.normalize(this, java.text.Normalizer.Form.NFD)
-                .replace(DIACRITICS, "")
-                .lowercase()
-                .replace(NON_ALPHANUMERIC, " ")
-                .trim()
-
         private val SOURCE = SourceId.LOCAL.value
         private const val ENRICHMENT_EMIT_INTERVAL_MS = 500L
         private const val ENRICHMENT_STEP_DELAY_MS = 4L

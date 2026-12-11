@@ -286,7 +286,6 @@ private val GROUND = Color(0xFF1A1517)
 private const val LIGHT_RADIUS_DP = 38f
 private const val LIGHT_LIFT = .055f
 private const val LIGHT_POOL = .07f
-private const val LIGHT_RIM_LIFT = .3f
 /** Full resolution: the shader draws the glass's edge itself (its rim, in the colours behind it), and a 1 px line drawn at 0.4x and enlarged is blurred. */
 private const val WISP_GLASS_SCALE = 1f
 

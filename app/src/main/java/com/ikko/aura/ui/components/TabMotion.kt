@@ -33,22 +33,10 @@ import androidx.compose.ui.platform.LocalDensity
  */
 object TabMotion {
     val Exit = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
-    val Enter = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
-    const val EXIT_MS = 120
-    const val ENTER_MS = 200
     /** The new panel starts arriving this long after the old one has started to leave. */
     const val ENTER_DELAY_MS = 30
-    const val COVER_MS = 200
-    const val TEXT_MS = 200
-    const val ROW_MS = 200
-    const val COVER_STEP_MS = 0
-    const val ROW_STEP_MS = 0
     /** A list's rows: past the tenth, they all come with the tenth. */
     const val ROW_STEP_CAP = 0
-    const val TEXT_DELAY_MS = 0
-    const val REDUCED_MS = 140
-    /** How long a panel's arrival lasts at most. */
-    const val ARRIVAL_MS = ENTER_DELAY_MS + ENTER_MS
 }
 
 /** What the items of a panel that has just come in need to know to settle: whether it is a tab change, and which way. */
@@ -58,32 +46,6 @@ class TabEntry(entering: Boolean, val direction: Int) {
 }
 
 val LocalTabEntry = compositionLocalOf { TabEntry(entering = false, direction = 1) }
-
-/**
- * The [AnimatedContent] transition between two panels. [direction] is +1 when the new panel is further along the
- * tabs than the old one, -1 when it is before. Reduced motion is a plain 140 ms cross-fade.
- */
-@Composable
-fun <S> tabPanelTransition(
-    reduceMotion: Boolean,
-    direction: (from: S, to: S) -> Int,
-): AnimatedContentTransitionScope<S>.() -> ContentTransform {
-    val unitPx = with(LocalDensity.current) { designUnit().toPx() }
-    return {
-        if (reduceMotion) {
-            fadeIn(tween(TabMotion.REDUCED_MS)) togetherWith fadeOut(tween(TabMotion.REDUCED_MS))
-        } else {
-            val d = direction(initialState, targetState)
-            val outPx = (56f * unitPx).toInt()
-            val inPx = (80f * unitPx).toInt()
-            (slideInHorizontally(tween(TabMotion.ENTER_MS, TabMotion.ENTER_DELAY_MS, TabMotion.Enter)) { inPx * d } +
-                fadeIn(tween(180, TabMotion.ENTER_DELAY_MS, TabMotion.Enter))) togetherWith (
-                slideOutHorizontally(tween(TabMotion.EXIT_MS, easing = TabMotion.Exit)) { -outPx * d } +
-                    fadeOut(tween(TabMotion.EXIT_MS, easing = TabMotion.Exit))
-                )
-        }
-    }
-}
 
 /** Tells the items of a panel composed in the middle of a transition that they are entering, and which way. */
 @Composable

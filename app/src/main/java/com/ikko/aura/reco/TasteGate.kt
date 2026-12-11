@@ -158,10 +158,6 @@ class TasteGate(private val insight: ArtistInsight, private val profile: TastePr
         tags.map { it.lowercase().trim() }.filter { it.isNotEmpty() && it !in NOISE }.take(8)
             .mapIndexed { i, t -> t to 1.0 / (i + 1) }.toMap()
 
-    /** The listener's taste as specific tags: their top artists' tags, weighted by affinity, without the generic ones. */
-    private fun tasteVector(): Map<String, Double> =
-        tasteTags.filterKeys { it !in NOISE && it !in GENERIC }
-
     private fun specific(tags: List<String>): Map<String, Double> =
         tags.map { it.lowercase().trim() }.filter { it.isNotEmpty() && it !in NOISE && it !in GENERIC }.take(6)
             .mapIndexed { i, t -> t to 1.0 / (i + 1) }.toMap()

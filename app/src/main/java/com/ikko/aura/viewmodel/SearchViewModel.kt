@@ -138,13 +138,6 @@ class SearchViewModel @Inject constructor(
 
     /** The sources the user added, each with what it found: first on the page, as they are the ones chosen. */
 
-    val remoteState: StateFlow<List<RemoteSection>> = combine(remoteSearch, jioSaavnSearch) { remote, jiosaavn ->
-        if (jiosaavn != null) listOf(jiosaavn) + remote else remote
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-
-
-
     private var remoteJob: Job? = null
     private var jioSaavnJob: Job? = null
 
@@ -276,10 +269,6 @@ class SearchViewModel @Inject constructor(
     val savedTrackIds: StateFlow<Set<String>> = ytmLibrary.observeKeptIds()
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-
-    val ytmState: StateFlow<YtmSearchState> = combine(ytmSearch, savedTrackIds) { state, kept ->
-        state.copy(saved = kept)
-    }.distinctUntilChanged().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), YtmSearchState())
 
     /** The next page of the same search, added under the results already there. */
     fun loadMoreYtm() {
@@ -438,22 +427,12 @@ class SearchViewModel @Inject constructor(
             configs.sortedBy { it.createdAt }.map { SearchSource(it.id, it.name, it.enabled) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun toggleSource(id: String, enabled: Boolean) {
-        viewModelScope.launch {
-            if (id == YTM_SOURCE_ID) settings.setYtmEnabled(enabled) else remoteSources.setEnabled(id, enabled)
-        }
-    }
-
     val recents: StateFlow<List<com.ikko.aura.data.RecentSearchItem>> = settings.searchRecents
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Remembers the exact item the listener tapped in search (album, artist, track) for 1-tap direct reopening. */
     fun rememberRecent(item: com.ikko.aura.data.RecentSearchItem) {
         viewModelScope.launch { settings.addSearchRecent(item) }
-    }
-
-    fun removeRecent(dedupKey: String) {
-        viewModelScope.launch { settings.removeSearchRecent(dedupKey) }
     }
 
     /** Resolves a recent track entry against the live local library when available, falling back to its saved fields. */
@@ -472,10 +451,6 @@ class SearchViewModel @Inject constructor(
         saved.filter = newFilter
     }
     
-    fun clearSearch() {
-        query.value = ""
-        saved.query = ""
-    }
 
     private companion object {
         const val FILTER_DEBOUNCE_MS = 120L

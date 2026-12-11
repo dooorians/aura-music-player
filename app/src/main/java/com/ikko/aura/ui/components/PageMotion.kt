@@ -94,8 +94,6 @@ object PageMotionSpec {
     const val PLAYER_STRETCH_Y = 0.010f
     const val PLAYER_STRETCH_FULL_AT_PAGES_S = 3f
 
-    // --- List fade (top only) ---
-    const val FADE_TOP_LENGTH_DP = 77f
     /** How far a page is scrolled before its top fade is complete: it grows with the scroll up to here. */
     const val FADE_TOP_RAMP_DP = 80f
 }

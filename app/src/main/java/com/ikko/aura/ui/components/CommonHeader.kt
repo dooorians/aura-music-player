@@ -45,19 +45,12 @@ object PageHeader {
     const val SEARCH_TOP = 114f
     const val SEARCH_HEIGHT = 112f
     const val TABS_TOP = 262f
-    const val TABS_HEIGHT = 88f
-    const val TAB_TEXT = 42f
-    const val TAB_LINE = 50f
     const val TAB_GAP = 40f
     const val MARGIN = 40f
     /** The search bar: where its top is, how high it is, and how far in from its left edge its content (the mascot) starts. */
     const val BAR_TOP = 112f
     const val BAR_HEIGHT = 96f
     const val BAR_CONTENT_START = 26f
-    /** Shuffle / sort: a 112 px touch area around a 54 px glyph, centred on the tabs' line. */
-    const val ACTION = 112f
-    const val ACTION_GLYPH = 54f
-    const val COUNT_TOP = TABS_TOP + TABS_HEIGHT + 16f
 }
 
 /**

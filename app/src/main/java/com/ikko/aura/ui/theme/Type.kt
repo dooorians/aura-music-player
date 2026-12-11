@@ -62,26 +62,10 @@ object LibraryTypography {
         fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 30.sp, lineHeight = 34.sp,
         letterSpacing = (-0.3).sp,
     )
-    val PageCount = TextStyle(
-        fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp,
-        fontFeatureSettings = TABULAR_NUMBERS,
-    )
-    val AlbumTitle = TextStyle(
-        fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = 15.5.sp, lineHeight = 19.sp,
-    )
-    val AlbumArtist = TextStyle(
-        fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 17.sp,
-    )
-    val CapsuleLabel = TextStyle(
-        fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, lineHeight = 16.sp,
-    )
-    val CapsuleLabelActive = CapsuleLabel.copy(fontWeight = FontWeight.Bold)
     val PlayerTitle = TextStyle(
         fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 20.sp,
     )
     val PlayerArtist = TextStyle(
         fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 17.sp,
     )
-    val IndexLetter = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.Bold, fontSize = 9.sp)
-    val IndexLetterCurrent = TextStyle(fontFamily = AuraFontFamily, fontWeight = FontWeight.ExtraBold, fontSize = 10.5.sp)
 }

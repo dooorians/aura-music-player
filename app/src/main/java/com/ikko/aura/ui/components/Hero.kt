@@ -195,7 +195,6 @@ class HeroAnchor {
     fun clip(): Rect = coords?.containerClipInRoot() ?: OPEN_CLIP
 }
 
-private val Morph = CubicBezierEasing(0.2f, 0.9f, 0.2f, 1f)
 private val EaseOut = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 private val EaseIn = CubicBezierEasing(0.4f, 0f, 1f, 1f)
 
@@ -477,17 +476,6 @@ class HeroState {
         }
     }
 
-    /** The copy of the cover where it is drawn now. */
-    internal fun coverNow(): Rect? {
-        val s = srcCover ?: return null
-        val g = tgtCover ?: return null
-        val p = drawn(cp())
-        return Rect(lerpF(s.left, g.left, p), lerpF(s.top, g.top, p), lerpF(s.right, g.right, p), lerpF(s.bottom, g.bottom, p))
-    }
-
-    /** Whether the texts of this trip ride on the cover's frame (they sit under it at both ends) instead of crossing it. */
-    internal val textsFollowCover: Boolean
-        get() = false
     internal var returnRunning by mutableStateOf(false)
     private fun clearMs(): Float = if (clearRunning) clearClock.value else 0f
     private fun returnMs(): Float = if (returnRunning) returnClock.value else 0f
@@ -1926,32 +1914,6 @@ fun Modifier.suppressEdgeBackRipple(): Modifier = this.pointerInput(Unit) {
         }
     }
 }
-
-/**
- * Applies a smooth vertical alpha gradient mask at the top and/or bottom of a scrollable list
- * so content fades cleanly before the status bar or navigation bar.
- */
-fun Modifier.verticalFadingEdge(
-    topFade: Dp = 28.dp,
-    bottomFade: Dp = 36.dp,
-): Modifier = this
-    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-    // The mask is made once per size, not on every frame the list scrolls.
-    .drawWithCache {
-        val h = size.height.coerceAtLeast(1f)
-        val topStop = (topFade.toPx() / h).coerceIn(0f, 0.25f)
-        val bottomStop = (1f - (bottomFade.toPx() / h).coerceIn(0f, 0.25f)).coerceAtLeast(topStop)
-        val mask = androidx.compose.ui.graphics.Brush.verticalGradient(
-            0f to Color.Transparent,
-            topStop to Color.Black,
-            bottomStop to Color.Black,
-            1f to Color.Transparent,
-        )
-        onDrawWithContent {
-            drawContent()
-            drawRect(brush = mask, blendMode = BlendMode.DstIn)
-        }
-    }
 
 /** Quantized [BlurEffect] cache so animated blurs reuse native RenderEffects across frames. */
 internal class BlurEffectCache(

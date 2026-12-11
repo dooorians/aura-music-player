@@ -239,12 +239,9 @@ internal class GlassMenuOverlay private constructor(
 
   private fun insets(): Rect {
     val window = root.rootWindowInsets ?: return Rect()
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-      val insets = window.getInsets(WindowInsets.Type.systemBars())
-      return Rect(insets.left, insets.top, insets.right, insets.bottom)
-    }
-    @Suppress("DEPRECATION")
-    return Rect(window.systemWindowInsetLeft, window.systemWindowInsetTop, window.systemWindowInsetRight, window.systemWindowInsetBottom)
+    // minSdk 31: WindowInsets.Type (Android 11) is always there.
+    val insets = window.getInsets(WindowInsets.Type.systemBars())
+    return Rect(insets.left, insets.top, insets.right, insets.bottom)
   }
 
   fun requestClose() {

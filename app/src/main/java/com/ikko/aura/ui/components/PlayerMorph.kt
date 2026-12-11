@@ -123,17 +123,6 @@ object PlayerMorph {
     /** Smooth accelerating descent that carries natural momentum into the landing spring. */
     val CloseEasing: Easing = CubicBezierEasing(0.32f, 0.05f, 0.58f, 1.0f)
     const val CLOSE_MS = 230
-    const val CLOSE_FAST_MS = 165
-
-    /**
-     * Modulates close duration smoothly from [CLOSE_MS] (gentle swipe / back press) down to [CLOSE_FAST_MS]
-     * on a fast downward flick ([downwardVelocity] in screen-heights/sec), scaled by [remainingFraction].
-     */
-    fun closeDurationMs(remainingFraction: Float, downwardVelocity: Float): Int {
-        val boost = (downwardVelocity / 4.5f).coerceIn(0f, 1f)
-        val base = CLOSE_MS - (CLOSE_MS - CLOSE_FAST_MS) * boost
-        return (base * remainingFraction.coerceIn(0f, 1f)).toInt().coerceAtLeast(60)
-    }
 
     /** Smooth album-color-to-glass return starting immediately at landing impact so glass blooms during the bounce. */
     const val UNCOLOR_MS = 110
@@ -235,13 +224,6 @@ object PlayerMorph {
             )
     }
 
-    /**
-     * Traveller motion progress: strictly 1:1 with card/cover progress [p] over 0..1 so text follows
-     * the exact same iOS spring curve as the expanding/collapsing cover (zero early clamp at 0.88 on open,
-     * zero frozen lag at the start of close).
-     */
-    // 1:1 with the cover, to the end: the words and the buttons ride the very curve the cover does.
-    const val TRAVEL_END_P = 1.0f
     fun travelProgress(p: Float): Float = p.coerceIn(0f, 1f)
 
     /**

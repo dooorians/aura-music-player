@@ -68,9 +68,3 @@ fun GroupButton(
     )
 }
 
-/** The hairline between two buttons of a [GlassButtonGroup]. */
-@Composable
-fun GroupDivider() {
-    val u = designUnit()
-    Box(Modifier.width(u * 2f).height(u * 48f).background(Color.White.copy(alpha = 0.14f)))
-}
