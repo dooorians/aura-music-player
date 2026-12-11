@@ -95,6 +95,9 @@ class TrackAnalyzer(private val context: Context) {
      */
     private val triedRenditions = ConcurrentHashMap.newKeySet<String>()
 
+    /** When the watcher last asked for any song (see [AnalysisWant.abandoned]). */
+    @Volatile private var lastAskAt = 0L
+
     private val executor = Executors.newSingleThreadExecutor { runnable ->
         // Background priority: a whole-track analysis is seconds of CPU, and at normal priority it ran beside the UI and
         // render threads — measured at a full core during a search, while that journey missed 6.5% of its frames. It is
@@ -173,7 +176,9 @@ class TrackAnalyzer(private val context: Context) {
         if (pm != null && (pm.isPowerSaveMode || pm.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_MODERATE)) return
         // The watcher asks again every tick for what it still wants: a song nobody asks for any more (skipped, the queue changed) is left out
         // of the line below instead of costing the seconds a measure takes ahead of the songs that are due.
-        wantedAt[trackId] = android.os.SystemClock.elapsedRealtime()
+        val now = android.os.SystemClock.elapsedRealtime()
+        wantedAt[trackId] = now
+        lastAskAt = now
         if (trackId in running) return
         if (!LocalAudioSource.isLocal(uri)) return
 
@@ -218,7 +223,10 @@ class TrackAnalyzer(private val context: Context) {
 
                 val startedAt = android.os.SystemClock.elapsedRealtime()
                 Log.w(TAG, "analysis of $trackId starts")
-                val outcome = analyze(trackId, uri, durationSeconds)
+                // Arrêtée entre deux étapes si le morceau sort de la suite pendant qu'elle tourne (voir AnalysisWant).
+                val outcome = AnalysisWant.watching({
+                    !AnalysisWant.abandoned(wantedAt[trackId] ?: 0L, lastAskAt, STALE_MS)
+                }) { analyze(trackId, uri, durationSeconds) }
                 val whole = outcome.analysis
                 Log.w(TAG, "analysis of $trackId done in ${android.os.SystemClock.elapsedRealtime() - startedAt} ms: " +
                     (whole?.let { "bpm=${it.bpm} conf=${it.beatConfidence} usable=${it.isUsable}" } ?: "no result (short=${outcome.decodedShort})"))
@@ -239,6 +247,9 @@ class TrackAnalyzer(private val context: Context) {
                         duration = durationSeconds,
                     )
                 }
+            } catch (abandoned: AnalysisWant.Abandoned) {
+                // Nothing recorded: asked for again later, the song is measured as if never started.
+                Log.w(TAG, "analysis of $trackId abandoned: not wanted any more")
             } catch (error: Throwable) {
                 // Throwable, not Exception: decode leans on MediaCodec, and an OOM or a
                 // codec-level Error uncaught on a pool thread that is nobody's parent takes the
@@ -397,7 +408,9 @@ class TrackAnalyzer(private val context: Context) {
         // died on it. Returning is what releases them — a `val` cannot be nulled, and a narrower
         // scope alone does not make ART treat one as dead.
         val t0 = android.os.SystemClock.elapsedRealtime()
+        AnalysisWant.checkpoint()
         val structural = structure(trackId, uri, copy, effectiveDuration)
+        AnalysisWant.checkpoint()
         val t1 = android.os.SystemClock.elapsedRealtime()
         if (structural.decodedShort) return WholeTrack(null, decodedShort = true)
         val features = structural.features ?: return WholeTrack(empty(trackId, effectiveDuration))
@@ -410,6 +423,7 @@ class TrackAnalyzer(private val context: Context) {
         val window = BeatTracker.WINDOW_SECONDS
         val tailStart = max(0.0, effectiveDuration - window)
         val head = region(openSource, 0.0, minOf(window, effectiveDuration), features)
+        AnalysisWant.checkpoint()
         val tail = if (tailStart > window / 2) region(openSource, tailStart, effectiveDuration, features) else null
 
         val t2 = android.os.SystemClock.elapsedRealtime()
@@ -528,8 +542,10 @@ class TrackAnalyzer(private val context: Context) {
         // process was dying. Same reasoning [derived] already had, one level further out.
         val inputs = regionInputs(stereo, seconds, deriveFeatures)
 
+        val grid = inputs.forModel?.let { tracker.track(it, offsetSeconds = actualStart) }
+        AnalysisWant.checkpoint()
         return Region(
-            grid = inputs.forModel?.let { tracker.track(it, offsetSeconds = actualStart) },
+            grid = grid,
             vocalMask = features?.let { vocalMask(stereo, it, actualStart) },
             seconds = seconds,
             features = inputs.derived,

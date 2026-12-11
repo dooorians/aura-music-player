@@ -186,6 +186,8 @@ object AudioDecoder {
             var outputDone = false
 
             while (!outputDone) {
+                // A song taken out of what is coming stops here, between two buffers (see AnalysisWant); the finally releases the codec.
+                AnalysisWant.checkpoint()
                 if (!inputDone) {
                     val inputIndex = codec.dequeueInputBuffer(TIMEOUT_US)
                     if (inputIndex >= 0) {
