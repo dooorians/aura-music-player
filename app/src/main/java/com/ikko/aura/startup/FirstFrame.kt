@@ -33,6 +33,17 @@ object FirstFrame {
      * Watches [activity]'s window for its first draw. The listener only notes it: the gate opens from a message posted
      * at the front of the queue, i.e. right after that frame, never inside it.
      */
+    /** Whether the first frame has been drawn. */
+    val isDone: Boolean get() = drawn.isCompleted
+
+    /**
+     * Ouvre la porte sans attendre le dessin : la fenêtre est prête mais tenue derrière l'écran de lancement (voir StartupGate). Rien
+     * n'est à l'écran pour souffrir du travail différé, qui démarre donc là au lieu d'attendre que l'écran se lève.
+     */
+    fun openBehindLaunchScreen() {
+        drawn.complete(Unit)
+    }
+
     fun watch(activity: Activity) {
         if (drawn.isCompleted) return
         val decor = activity.window.decorView

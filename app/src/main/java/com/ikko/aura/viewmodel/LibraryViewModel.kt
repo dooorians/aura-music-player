@@ -289,11 +289,15 @@ class LibraryViewModel @Inject constructor(
 
     init {
         // Les analyses que le premier « Aléatoire » lira, lues d'avance une fois l'appli démarrée et calme (voir AnalysisReader.warm).
+        // Dès le lancement, derrière l'écran de lancement qui l'attend (voir StartupGate) ; s'il est levé avant, la suite continue en
+        // priorité basse.
         viewModelScope.launch {
-            com.ikko.aura.startup.FirstFrame.await()
-            kotlinx.coroutines.delay(com.ikko.aura.startup.StartupBackground.LOCAL_REFRESH_DELAY_MS + ANALYSES_WARM_AFTER_MS)
-            val tracks = uiState.first { it.tracks.isNotEmpty() }.tracks
-            analysisReader.warm(ytmLibrary.withFiles(tracks).map { it.id })
+            try {
+                val tracks = uiState.first { it.tracks.isNotEmpty() }.tracks
+                analysisReader.warm(ytmLibrary.withFiles(tracks).map { it.id })
+            } finally {
+                com.ikko.aura.startup.StartupGate.analysesReady = true
+            }
         }
         // Who is on each YouTube Music song of the library, deferred past initial startup on low-priority
         // efficiency-core threads so the backlog never competes with the first seconds of UI interaction.
@@ -445,6 +449,3 @@ private class SortedSnapshot(
     val artists: List<Artist>,
     val snapshot: RepositorySnapshot,
 )
-
-/** After the start-up's own background work (Home's covers, the snapshot): the analyses are read behind it. */
-private const val ANALYSES_WARM_AFTER_MS = 5_000L

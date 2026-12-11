@@ -275,7 +275,8 @@ class HomeWidgetsViewModel @Inject constructor(
         viewModelScope.launch(com.ikko.aura.startup.StartupBackground.dispatcher) {
             if (hasSnapshot) {
                 com.ikko.aura.startup.FirstFrame.await()
-                delay(1_400L)
+                // Le répit laissé à la première image affichée : inutile tant que l'écran de lancement la cache (voir StartupGate).
+                if (!com.ikko.aura.startup.StartupGate.holding) delay(1_400L)
                 while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 700L) {
                     delay(200L)
                 }
@@ -389,6 +390,11 @@ class HomeWidgetsViewModel @Inject constructor(
             }
             sectionsSettled.value = true
             startupReady.value = true
+            // L'Accueil chargé : un des deux signaux qui lèvent l'écran de lancement (voir StartupGate).
+            launch {
+                uiState.first { it.loaded }
+                com.ikko.aura.startup.StartupGate.homeLoaded = true
+            }
 
             // Keep knownStreams live in the background as new streamed songs are played.
             launch {

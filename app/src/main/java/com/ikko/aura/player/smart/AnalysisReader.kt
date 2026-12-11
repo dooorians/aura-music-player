@@ -5,6 +5,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -30,14 +31,37 @@ class AnalysisReader @Inject constructor(@ApplicationContext context: Context) {
      * de toute la bibliothèque à l'appui (~1,2 s de calcul, mesuré), pendant l'ouverture du lecteur qui le suit. En priorité basse, et
      * en s'arrêtant tant que l'écran est touché.
      */
-    suspend fun warm(trackIds: List<String>) = withContext(com.ikko.aura.startup.StartupBackground.dispatcher) {
-        for ((i, id) in trackIds.withIndex()) {
-            if (i % WARM_STEP == 0) {
-                while (WarmPace.busy(android.os.SystemClock.uptimeMillis(), com.ikko.aura.ui.components.AuroraPace.lastTouchAt)) {
-                    kotlinx.coroutines.delay(WarmPace.QUIET_MS / 4)
+    suspend fun warm(trackIds: List<String>) {
+        // Derrière l'écran de lancement, rien n'est à l'écran : lues sur plusieurs fils à la fois, pour être prêtes avant qu'il se lève.
+        val chunks = trackIds.chunked(WARM_STEP)
+        var next = 0
+        if (com.ikko.aura.startup.StartupGate.holding) {
+            val cursor = java.util.concurrent.atomic.AtomicInteger(0)
+            kotlinx.coroutines.coroutineScope {
+                repeat(WARM_PARALLEL) {
+                    launch(Dispatchers.IO) {
+                        while (com.ikko.aura.startup.StartupGate.holding) {
+                            val i = cursor.getAndIncrement()
+                            if (i >= chunks.size) break
+                            chunks[i].forEach { store.load(it) }
+                        }
+                    }
                 }
             }
-            store.load(id)
+            next = cursor.get().coerceAtMost(chunks.size)
+        }
+        for (chunk in chunks.subList(next, chunks.size)) {
+            // Derrière l'écran de lancement (rien à l'écran), à pleine vitesse ; l'appli affichée, en priorité basse et seulement au calme.
+            if (com.ikko.aura.startup.FirstFrame.isDone) {
+                withContext(com.ikko.aura.startup.StartupBackground.dispatcher) {
+                    while (WarmPace.busy(android.os.SystemClock.uptimeMillis(), com.ikko.aura.ui.components.AuroraPace.lastTouchAt)) {
+                        kotlinx.coroutines.delay(WarmPace.QUIET_MS / 4)
+                    }
+                    chunk.forEach { store.load(it) }
+                }
+            } else {
+                withContext(Dispatchers.IO) { chunk.forEach { store.load(it) } }
+            }
         }
     }
 
@@ -51,6 +75,9 @@ class AnalysisReader @Inject constructor(@ApplicationContext context: Context) {
 
 /** How many files are read between two looks at the screen. */
 private const val WARM_STEP = 16
+
+/** How many threads read them while the launch screen is up. */
+private const val WARM_PARALLEL = 4
 
 /** When reading ahead waits: while the screen was touched in the last [QUIET_MS]. */
 internal object WarmPace {

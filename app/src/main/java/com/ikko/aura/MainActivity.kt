@@ -79,6 +79,21 @@ class MainActivity : ComponentActivity() {
                 kotlinx.coroutines.delay(80)
             }
         }
+        // L'écran de lancement reste tant que l'appli n'est pas prête, au plus StartupGate.MAX_HOLD_MS : la fenêtre ne dessine pas
+        // avant (la méthode d'Android pour le garder), et s'ouvre sur un Accueil chargé.
+        val createdAt = android.os.SystemClock.uptimeMillis()
+        val content = findViewById<android.view.View>(android.R.id.content)
+        content.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                // Prête à dessiner : le travail différé peut commencer derrière l'écran de lancement (voir FirstFrame).
+                FirstFrame.openBehindLaunchScreen()
+                val held = android.os.SystemClock.uptimeMillis() - createdAt
+                if (!com.ikko.aura.startup.StartupGate.ready(held)) return false
+                content.viewTreeObserver.removeOnPreDrawListener(this)
+                com.ikko.aura.startup.StartupGate.holding = false
+                return true
+            }
+        })
         // Opens the gate the deferred start-up work waits on (see FirstFrame) once this window has drawn.
         FirstFrame.watch(this)
         setContent {
