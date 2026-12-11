@@ -86,68 +86,116 @@ object SmartShuffle {
         random: Random = Random.Default,
     ): List<Track> {
         if (tracks.size <= 2) return tracks.shuffled(random)
+        val n = tracks.size
 
-        val cues = HashMap<String, Cue>(tracks.size)
-        for (t in tracks) {
-            cueOf(analysisOf(t))?.let { cues[t.id] = it }
+        // Tout ce que les ~160 000 comparaisons d'un mélange lisent, posé une fois par morceau dans des tableaux, et le score de tonalité
+        // une fois par paire de tonalités : avant, chaque comparaison passait par des tables à clé texte et redécoupait les deux tonalités
+        // (split), ~65 ms de calcul pendant l'ouverture du lecteur qui suit l'appui. Mêmes nombres, mêmes tirages, dans le même ordre :
+        // le même ordre (SmartShuffleSameOrderTest).
+        val hasCue = BooleanArray(n)
+        val bpm = DoubleArray(n)
+        val keyOf = IntArray(n) { -1 }
+        val head = DoubleArray(n) { Double.NaN }
+        val tail = DoubleArray(n) { Double.NaN }
+        val keyIds = HashMap<String, Int>()
+        val keyNames = ArrayList<String>()
+        for (i in 0 until n) {
+            val cue = cueOf(analysisOf(tracks[i])) ?: continue
+            hasCue[i] = true
+            bpm[i] = cue.bpm
+            if (!cue.key.isBlank()) keyOf[i] = keyIds.getOrPut(cue.key) { keyNames += cue.key; keyNames.size - 1 }
+            cue.headEnergy?.let { head[i] = it }
+            cue.tailEnergy?.let { tail[i] = it }
         }
-        // Nothing analysed: still a shuffle that keeps one artist from following itself (the loop below does both).
+        val keyCount = keyNames.size
+        val keyScores = DoubleArray(keyCount * keyCount)
+        for (a in 0 until keyCount) for (b in 0 until keyCount) {
+            keyScores[a * keyCount + b] = if (harmonicallyCompatible(keyNames[a], keyNames[b])) {
+                1.0
+            } else {
+                val distance = keyDistance(keyNames[a], keyNames[b])
+                if (distance == null) NEUTRAL else (1.0 - distance / 7.0).coerceIn(0.0, 1.0)
+            }
+        }
+        fun compatibility(current: Int, next: Int): Double {
+            if (!hasCue[next]) return NEUTRAL
+            val kScore = if (keyOf[current] < 0 || keyOf[next] < 0) NEUTRAL else keyScores[keyOf[current] * keyCount + keyOf[next]]
+            val leaving = tail[current]
+            val arriving = head[next]
+            val eScore = if (leaving.isNaN() || arriving.isNaN()) {
+                NEUTRAL
+            } else {
+                val louder = maxOf(leaving, arriving)
+                if (louder <= 0.0) NEUTRAL else (1.0 - abs(leaving - arriving) / louder).coerceIn(0.0, 1.0)
+            }
+            return TEMPO_WEIGHT * tempoScore(bpm[current], bpm[next]) +
+                KEY_WEIGHT * kScore +
+                ENERGY_WEIGHT * eScore
+        }
 
         // Two songs of one artist back to back read as a skip in the shuffle, whatever their tempo: the last two artists placed cost something.
-        val artistOf = HashMap<String, String>(tracks.size)
-        for (t in tracks) artistOf[t.id] = com.ikko.aura.reco.ArtistNames.primaryKey(t.artist)
-        val lastArtists = ArrayDeque<String>(2)
-        fun spacing(t: Track): Double {
-            val a = artistOf[t.id].orEmpty()
-            if (a.isEmpty()) return 0.0
+        val artistIds = HashMap<String, Int>()
+        val artistOf = IntArray(n) { i ->
+            val a = com.ikko.aura.reco.ArtistNames.primaryKey(tracks[i].artist)
+            if (a.isEmpty()) -1 else artistIds.getOrPut(a) { artistIds.size }
+        }
+        var lastArtist = NO_ARTIST
+        var beforeLast = NO_ARTIST
+        var placedCount = 0
+        fun spacing(t: Int): Double {
+            val a = artistOf[t]
+            if (a < 0) return 0.0
+            val first = if (placedCount >= 2) beforeLast else lastArtist
             return when (a) {
-                lastArtists.lastOrNull() -> SAME_ARTIST_PENALTY
-                lastArtists.firstOrNull() -> SAME_ARTIST_PENALTY / 2
+                lastArtist -> SAME_ARTIST_PENALTY
+                first -> SAME_ARTIST_PENALTY / 2
                 else -> 0.0
             }
         }
-        fun placed(t: Track) {
-            lastArtists.addLast(artistOf[t.id].orEmpty())
-            while (lastArtists.size > 2) lastArtists.removeFirst()
+        fun placed(t: Int) {
+            beforeLast = lastArtist
+            lastArtist = artistOf[t]
+            placedCount++
         }
 
-        val remaining = ArrayList<Track>(tracks)
-        fun removeAtFast(index: Int): Track {
+        val remaining = IntArray(n) { it }
+        var remainingSize = n
+        fun removeAtFast(index: Int): Int {
             val picked = remaining[index]
-            val last = remaining.removeAt(remaining.lastIndex)
-            if (index < remaining.size) remaining[index] = last
+            remainingSize--
+            if (index < remainingSize) remaining[index] = remaining[remainingSize]
             return picked
         }
 
         // Seeded on something measured where anything is: the first pairing is the one with the
         // most tracks to choose between, so it is the one worth spending the evidence on.
-        val seedIndices = remaining.indices.filter { cues.containsKey(remaining[it].id) }
-        val firstIdx = if (seedIndices.isNotEmpty()) seedIndices.random(random) else random.nextInt(remaining.size)
-        val ordered = ArrayList<Track>(tracks.size)
+        val seedIndices = (0 until n).filter { hasCue[it] }
+        val firstIdx = if (seedIndices.isNotEmpty()) seedIndices.random(random) else random.nextInt(remainingSize)
+        val ordered = ArrayList<Track>(n)
         var current = removeAtFast(firstIdx)
-        ordered += current
+        ordered += tracks[current]
         placed(current)
 
         val bestIndices = IntArray(CANDIDATE_POOL)
         val bestScores = DoubleArray(CANDIDATE_POOL)
 
-        while (remaining.isNotEmpty()) {
-            val currentCue = cues[current.id]
-            if (currentCue == null || remaining.size == 1) {
+        while (remainingSize > 0) {
+            if (!hasCue[current] || remainingSize == 1) {
                 // Nothing measured to go by: a random song, but not of the artist just heard when a few draws can avoid it.
-                var idx = random.nextInt(remaining.size)
+                var idx = random.nextInt(remainingSize)
                 var tries = 1
-                while (tries < RANDOM_TRIES && spacing(remaining[idx]) > 0.0) { idx = random.nextInt(remaining.size); tries++ }
+                while (tries < RANDOM_TRIES && spacing(remaining[idx]) > 0.0) { idx = random.nextInt(remainingSize); tries++ }
                 current = removeAtFast(idx)
-                ordered += current
+                ordered += tracks[current]
                 placed(current)
                 continue
             }
-            val count = minOf(remaining.size, SAMPLE_SIZE)
+            val count = minOf(remainingSize, SAMPLE_SIZE)
             var poolSize = 0
             for (s in 0 until count) {
-                val idx = if (remaining.size <= SAMPLE_SIZE) s else random.nextInt(remaining.size)
-                val score = compatibility(currentCue, cues[remaining[idx].id]) - spacing(remaining[idx])
+                val idx = if (remainingSize <= SAMPLE_SIZE) s else random.nextInt(remainingSize)
+                val candidate = remaining[idx]
+                val score = compatibility(current, candidate) - spacing(candidate)
                 if (poolSize < CANDIDATE_POOL) {
                     var pos = poolSize
                     while (pos > 0 && score > bestScores[pos - 1]) {
@@ -171,7 +219,7 @@ object SmartShuffle {
             }
             val chosenIdx = bestIndices[random.nextInt(poolSize)]
             current = removeAtFast(chosenIdx)
-            ordered += current
+            ordered += tracks[current]
             placed(current)
         }
         return ordered
@@ -247,6 +295,9 @@ object SmartShuffle {
     /** What following the artist just heard costs on the 0..1 compatibility scale (half of it for the one before): more than any tempo match earns. */
     private const val SAME_ARTIST_PENALTY = 0.6
     private const val RANDOM_TRIES = 8
+
+    /** No artist placed yet in that slot (an empty artist key is -1, which never matches a real one either). */
+    private const val NO_ARTIST = -2
 
     private const val TEMPO_WEIGHT = 0.5
     private const val KEY_WEIGHT = 0.3
