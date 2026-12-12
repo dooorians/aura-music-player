@@ -132,11 +132,16 @@ private object MeshClock {
     val seconds = androidx.compose.runtime.mutableFloatStateOf(0f)
 }
 
+/** True while [EctoMesh] is actively drifting over a still, untouched screen (used to keep the static foreground page in a HWUI texture). */
+internal object MeshIdleLayer {
+    val active = androidx.compose.runtime.mutableStateOf(false)
+}
+
 private const val MESH_PERIOD_S = 70f
 
-// 1/6 linear scale (1/36 pixel count) is visually identical for soft Gaussian aurora blobs with bilinear upscaling
-// and cuts AGSL fragment shader work by >2.2x on mobile tile GPUs.
-internal const val MESH_DOWN = 6
+// 1/8 linear scale (1/64 pixel count: 135x155 on 1080x1240) is visually identical for ~350px soft Gaussian aurora blobs
+// upscaled bilinearly, cutting AGSL fragment count by 1.78x over 1/6 scale.
+internal const val MESH_DOWN = 8
 
 /**
  * The animated background (reconstructed from the reference recordings): a dark mesh of five colours drawn from the
@@ -212,28 +217,40 @@ fun EctoMesh(
     if (drifting) {
         androidx.compose.runtime.LaunchedEffect(Unit) {
             var last = 0L
-            while (true) {
-                androidx.compose.runtime.withFrameNanos { now ->
-                    if (last == 0L) {
-                        last = now
-                    } else {
-                        val touchAgeMs = android.os.SystemClock.uptimeMillis() - AuroraPace.lastTouchAt
-                        if (pauseDriftNow() || touchAgeMs < 600L) {
-                            // Pause the 70s slow drift during active gestures/swipes/taps so RenderThread stays 100% free for 96Hz UI animations.
+            try {
+                while (true) {
+                    val touchAgeMs = android.os.SystemClock.uptimeMillis() - AuroraPace.lastTouchAt
+                    if (pauseDriftNow() || touchAgeMs < 600L) {
+                        // Pause the 70s slow drift during active gestures/swipes/taps so RenderThread stays 100% free for 96Hz UI animations.
+                        // Sleep with delay() instead of spinning withFrameNanos at 96 Hz!
+                        if (MeshIdleLayer.active.value) MeshIdleLayer.active.value = false
+                        last = 0L
+                        kotlinx.coroutines.delay(50L)
+                        continue
+                    }
+                    if (!MeshIdleLayer.active.value) MeshIdleLayer.active.value = true
+                    // Sleep ~28ms (or ~40ms right after touch) before synchronizing to the next VSYNC so Choreographer
+                    // wakes up at ~30 Hz instead of 96 Hz (3x fewer Main-thread wakeups while keeping exact 30 fps drift).
+                    val targetIntervalMs = if (touchAgeMs < 1500L) 45L else 33L
+                    if (last != 0L) {
+                        val elapsedMs = (System.nanoTime() - last) / 1_000_000L
+                        val sleepMs = targetIntervalMs - elapsedMs - 4L
+                        if (sleepMs > 0L) kotlinx.coroutines.delay(sleepMs)
+                    }
+                    androidx.compose.runtime.withFrameNanos { now ->
+                        if (last == 0L) {
                             last = now
                         } else {
-                            // The field is a slow, soft drift: it is moved thirty times a second (twenty while the screen is being touched, when the
-                            // frames are wanted by what is moving under the finger), not on every frame of a 96 Hz screen. Redrawing it on every frame
-                            // kept the screen rendering at 92 frames a second with nothing happening, and the GPU half busy before anything moved.
-                            val busy = touchAgeMs < 1500L
                             val elapsed = (now - last) / 1e9f
-                            if (elapsed >= (if (busy) 0.045f else 0.033f)) {
+                            if (elapsed >= (if (touchAgeMs < 1500L) 0.042f else 0.030f)) {
                                 MeshClock.seconds.floatValue = (MeshClock.seconds.floatValue + elapsed.coerceAtMost(0.1f)) % MESH_PERIOD_S
                                 last = now
                             }
                         }
                     }
                 }
+            } finally {
+                MeshIdleLayer.active.value = false
             }
         }
     }
@@ -336,30 +353,30 @@ uniform half4 C[5];
 // Precomputed per frame on CPU: (centerX, centerY, invRadiusSquared, unused) — eliminates 15 sin/cos + 5 divisions per pixel.
 uniform float4 ORBIT[5];
 
-float hash(float2 p) { return fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453); }
+// Fast sin-free interleaved gradient noise for 8-bit banding dithering (identical grain, much cheaper on Mali-G57).
+half hash(float2 p) { return half(fract(52.9829189 * fract(dot(p, float2(0.06711056, 0.00583715))))); }
 
 half4 main(float2 fc) {
-    float w = RES.x;
-    float2 p = fc / w;
+    float2 p = fc / RES.x;
     const float TAU = 6.2831853;
     float a = TAU * T / 10.0;
     float b = TAU * T / 7.0;
     // The field is warped twice: its edges ripple and stream rather than ring round discs.
     p += 0.11 * float2(sin(p.y * 2.6 + b), sin(p.x * 2.3 - b + 1.3));
     p += 0.05 * float2(sin(p.y * 4.6 - a * 3.0 + 0.7), cos(p.x * 4.2 + b + 2.1));
-    half3 col = GROUND.rgb * 0.2;
-    float sum = 0.2;
+    half3 col = GROUND.rgb * 0.2h;
+    half sum = 0.2h;
     for (int i = 0; i < 5; i++) {
         float4 o = ORBIT[i];
         float2 d = p - o.xy;
-        float k = exp(-dot(d, d) * o.z);
-        col += C[i].rgb * half(k);
+        half k = half(exp(-dot(d, d) * o.z));
+        col += C[i].rgb * k;
         sum += k;
     }
-    col /= half(sum);
+    col /= sum;
     // A breath of grain: a dark gradient this smooth would show steps without it.
-    col += half((hash(fc) - 0.5) / 255.0);
-    return half4(col, 1.0);
+    col += (hash(fc) - 0.5h) * (1.0h / 255.0h);
+    return half4(col, 1.0h);
 }
 """
 

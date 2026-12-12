@@ -1442,8 +1442,24 @@ fun MainLayout() {
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    // Wisp Deck over it: the page draws back, as the design has it (scaled to 92 % from its top middle, 28 down, corners of 52).
+                    // While EctoMesh drifts at 30 fps behind a completely still page, cache the foreground page
+                    // in a HWUI hardware texture so HWUI blits 1 cached quad instead of re-executing Home/Library's
+                    // entire display list (covers, glass cards, TopBlur, text) 30 times/second. HWUI automatically
+                    // re-renders the texture if anything inside the page changes, and drops back to Auto on touch.
                     val d = deckOpenness()
+                    val p = effectiveSearchPull()
+                    val cacheStaticPage = com.ikko.aura.ui.components.MeshIdleLayer.active.value &&
+                        d == 0f &&
+                        p == 0f &&
+                        sheetCard.owner == null &&
+                        !pageMotion.inTransit &&
+                        hero.phase == com.ikko.aura.ui.components.HeroPhase.Idle
+                    compositingStrategy = if (cacheStaticPage) {
+                        androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                    } else {
+                        androidx.compose.ui.graphics.CompositingStrategy.Auto
+                    }
+                    // Wisp Deck over it: the page draws back, as the design has it (scaled to 92 % from its top middle, 28 down, corners of 52).
                     if (d > 0f) {
                         val unit = size.width / 1080f
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
@@ -1453,7 +1469,6 @@ fun MainLayout() {
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(52f * unit * d)
                         clip = true
                     }
-                    val p = effectiveSearchPull()
                     if (p == 0f) return@graphicsLayer
                     val shrink = (1f - PAGE_RECEDE * p) * (1f - 0.08f * d)
                     scaleX = shrink
