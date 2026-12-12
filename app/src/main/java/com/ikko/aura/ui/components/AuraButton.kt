@@ -146,7 +146,7 @@ fun AuraIconGroup(
         Row(
             modifier = modifier
                 .glassPressLayer(press)
-                .wispGlass(CircleShape)
+                .wispGlass(CircleShape, resolutionScale = 0.75f)
                 .glassPressGlow(press, strength = GLASS_PRESS_GLOW * 0.4f),
             verticalAlignment = Alignment.CenterVertically,
             content = content,
@@ -255,7 +255,7 @@ private fun TileSurface(
                     }
                 } else {
                     // The glass of the repository's buttons (see WispGlass.kt), as every button of the app.
-                    Modifier.wispGlass(shape as androidx.compose.foundation.shape.CornerBasedShape)
+                    Modifier.wispGlass(shape as androidx.compose.foundation.shape.CornerBasedShape, resolutionScale = 0.75f)
                 },
             )
             .then(if (tone == ButtonTone.Primary) Modifier.glassEdge(shape) else Modifier)

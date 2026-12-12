@@ -1532,7 +1532,7 @@ private fun SearchField(
         modifier = Modifier
             .fillMaxWidth()
             .height(u * PageHeader.BAR_HEIGHT)
-            .wispGlass(RoundedCornerShape(16.dp), jelly = jelly, backdrop = backdrop, resolutionScale = 1f)
+            .wispGlass(RoundedCornerShape(16.dp), jelly = jelly, backdrop = backdrop, resolutionScale = 0.65f)
             .padding(start = u * PageHeader.BAR_CONTENT_START, end = u * 8f),
         verticalAlignment = Alignment.CenterVertically,
     ) {

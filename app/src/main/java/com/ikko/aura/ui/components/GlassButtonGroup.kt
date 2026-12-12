@@ -37,7 +37,7 @@ fun GlassButtonGroup(modifier: Modifier = Modifier, content: @Composable RowScop
             Modifier
                 .matchParentSize()
                 .padding(vertical = u * 12f)
-                .wispGlass(androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)), jelly, backdrop = LocalAuraBackdrop.current),
+                .wispGlass(androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)), jelly, backdrop = LocalAuraBackdrop.current, resolutionScale = 0.70f),
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             CompositionLocalProvider(LocalGroupJelly provides jelly) { content() }

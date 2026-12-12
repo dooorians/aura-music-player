@@ -188,7 +188,7 @@ private fun GlassTile(
         modifier
             .height(height)
             .pressScale()
-            .wispGlass(shape)
+            .wispGlass(shape, resolutionScale = 0.60f)
             .clip(shape)
             .clickable(onClick = onClick),
     ) {
