@@ -333,7 +333,11 @@ fun LibraryScreen(
     }
     androidx.compose.runtime.LaunchedEffect(shown) {
         if (shown != null && clip.value < 1f) {
-            clip.animateTo(1f, tween(ms(PUSH_MS), easing = PushEasing))
+            if (ms(PUSH_MS) < PUSH_MS) {
+                clip.animateTo(1f, tween(ms(PUSH_MS), easing = PushEasing))
+            } else {
+                clip.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 240f, visibilityThreshold = 0.001f))
+            }
         }
     }
     val openRequest by libraryViewModel.openRequest.collectAsStateWithLifecycle()
@@ -357,7 +361,11 @@ fun LibraryScreen(
         // back as the page goes, and must not wait for the end of it, slid up and faded, to appear.
         sharedHeaderOffset?.floatValue = 0f
         scope.launch {
-            clip.animateTo(0f, tween(ms(PUSH_MS), easing = PushEasing))
+            if (ms(PUSH_MS) < PUSH_MS) {
+                clip.animateTo(0f, tween(ms(PUSH_MS), easing = PushEasing))
+            } else {
+                clip.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 280f, visibilityThreshold = 0.001f))
+            }
             shown = null
             headerOffsetPx = 0f
             sharedHeaderOffset?.floatValue = 0f

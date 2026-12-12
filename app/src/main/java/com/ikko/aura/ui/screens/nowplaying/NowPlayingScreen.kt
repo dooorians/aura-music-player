@@ -366,7 +366,11 @@ fun NowPlayingScreen(
     var lyricsFull by remember { mutableStateOf(false) }
     val fullP = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (lyricsFull && lyrics.open) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(QUEUE_TRAVEL_MS, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 1f,
+            stiffness = 240f,
+            visibilityThreshold = 0.001f,
+        ),
         label = "lyricsFull",
     )
     // Once they have gone they are not placed at all: nothing of them can take a touch meant for the words.

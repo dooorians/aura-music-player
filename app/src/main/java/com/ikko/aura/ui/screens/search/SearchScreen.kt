@@ -1,6 +1,7 @@
 package com.ikko.aura.ui.screens.search
 
 import android.net.Uri
+import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -253,10 +254,16 @@ fun SearchPanel(
     val showLocal = scope != SearchScope.ONLINE
     val showOnline = scope != SearchScope.LOCAL
 
-    val openItem: (RecentSearchItem) -> Unit = remember(searchViewModel, onOpenPage) {
+    val recentScope = androidx.compose.runtime.rememberCoroutineScope()
+    val openItem: (RecentSearchItem) -> Unit = remember(searchViewModel, onOpenPage, recentScope) {
         { item ->
-            searchViewModel.rememberRecent(item)
             onOpenPage()
+            // Defer bumping the tapped item to the top until SearchOverlay has faded out (~255ms)
+            // so the recents list stays calm during the opening animation and is already reordered on Back.
+            recentScope.launch {
+                kotlinx.coroutines.delay(280L)
+                searchViewModel.rememberRecent(item)
+            }
         }
     }
 

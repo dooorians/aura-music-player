@@ -105,7 +105,7 @@ fun ActionBar(
     val fixedScale = buttonScale
     val animatedScale by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (compact) 0.9f else 1f,
-        animationSpec = androidx.compose.animation.core.tween(220),
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.80f, stiffness = 420f),
         label = "button-scale",
     )
     // The download button is not cut when the check takes its place: it shrinks a little and fades as the switch turns into the check. The
@@ -123,11 +123,14 @@ fun ActionBar(
             if (source) androidx.compose.animation.AnimatedContent(
                 targetState = check != null,
                 transitionSpec = {
-                    val easeOut = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
-                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180, easing = easeOut)) +
-                        androidx.compose.animation.scaleIn(androidx.compose.animation.core.tween(180, easing = easeOut), initialScale = 0.92f)) togetherWith
-                        (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120, easing = easeOut)) +
-                            androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(120, easing = easeOut), targetScale = 0.92f)) using
+                    val easeOut = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                    (androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200, easing = easeOut)) +
+                        androidx.compose.animation.scaleIn(
+                            androidx.compose.animation.core.spring(dampingRatio = 0.80f, stiffness = 420f),
+                            initialScale = 0.90f,
+                        )) togetherWith
+                        (androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(130, easing = easeOut)) +
+                            androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(130, easing = easeOut), targetScale = 0.92f)) using
                         androidx.compose.animation.SizeTransform(clip = false)
                 },
                 label = "source-or-check",

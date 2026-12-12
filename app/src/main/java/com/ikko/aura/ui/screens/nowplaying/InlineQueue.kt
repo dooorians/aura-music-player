@@ -224,14 +224,14 @@ class QueueSlide(private val scope: CoroutineScope, private val animations: () -
             if (animations()) {
                 val spec = if (fromGesture) {
                     androidx.compose.animation.core.spring(
-                        dampingRatio = 0.88f,
-                        stiffness = 420f,
+                        dampingRatio = 0.92f,
+                        stiffness = 240f,
                         visibilityThreshold = 0.001f,
                     )
                 } else {
                     androidx.compose.animation.core.spring(
                         dampingRatio = 1f,
-                        stiffness = 500f,
+                        stiffness = 250f,
                         visibilityThreshold = 0.001f,
                     )
                 }
