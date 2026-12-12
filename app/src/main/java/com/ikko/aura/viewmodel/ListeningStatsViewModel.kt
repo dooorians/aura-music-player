@@ -54,7 +54,7 @@ class ListeningStatsViewModel @Inject constructor(
     // Chaque morceau joué ou passé change l'historique : recalculer tout (6 000 écoutes, toute la bibliothèque) à chaque fois prenait
     // les cœurs de l'interface pendant un enchaînement de « suivant » et l'ouverture du lecteur qui le suit. Voir settledLatest.
     val uiState: StateFlow<ListeningStatsUiState> = inputs
-        .settledLatest(STATS_QUIET_MS, ::computeFrom)
+        .settledLatest(STATS_QUIET_MS, compute = ::computeFrom)
         .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
@@ -66,19 +66,30 @@ class ListeningStatsViewModel @Inject constructor(
 /** Le silence de l'historique attendu avant de recalculer les statistiques : bien après un enchaînement de « suivant ». */
 internal const val STATS_QUIET_MS = 2_000L
 
+/** Et l'écran laissé tranquille depuis au moins ce temps : un calcul ne tombe pas sous le doigt. */
+internal const val STATS_UNTOUCHED_MS = 1_000L
+
+/** Tant qu'on touche l'écran, à quel rythme on regarde s'il a été lâché. */
+internal const val STATS_TOUCH_POLL_MS = 200L
+
 /**
  * [compute] de la dernière valeur : la première tout de suite (l'écran s'ouvre), les suivantes une fois que rien n'est venu pendant [quietMs]
- * (une rafale de changements ne coûte qu'un calcul, à sa fin).
+ * (une rafale de changements ne coûte qu'un calcul, à sa fin), et que l'écran n'a pas été touché depuis [STATS_UNTOUCHED_MS].
+ * [sinceTouchMs] : depuis combien de temps l'écran n'a pas été touché ; l'horloge du téléphone dans l'appli, la leur dans les tests.
  */
-internal fun <T, R> kotlinx.coroutines.flow.Flow<T>.settledLatest(quietMs: Long, compute: (T) -> R): kotlinx.coroutines.flow.Flow<R> =
+internal fun <T, R> kotlinx.coroutines.flow.Flow<T>.settledLatest(
+    quietMs: Long,
+    sinceTouchMs: () -> Long = { android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt },
+    compute: (T) -> R,
+): kotlinx.coroutines.flow.Flow<R> =
     kotlinx.coroutines.flow.flow {
         var computed = false
         emitAll(
             this@settledLatest.transformLatest { value ->
                 if (computed) {
                     kotlinx.coroutines.delay(quietMs)
-                    while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 1_000L) {
-                        kotlinx.coroutines.delay(200L)
+                    while (sinceTouchMs() < STATS_UNTOUCHED_MS) {
+                        kotlinx.coroutines.delay(STATS_TOUCH_POLL_MS)
                     }
                 }
                 emit(compute(value))
