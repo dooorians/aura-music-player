@@ -1561,7 +1561,7 @@ fun MainLayout() {
                         (com.ikko.aura.navigation.isSettingsPageRoute(targetState.destination.route) ||
                             // The page of all an artist's releases opens albums: it leaves for them as an artist's page does.
                             ((initialState.destination.route.orEmpty().startsWith("releases/") || initialState.destination.route.orEmpty().startsWith("homesection/") || initialState.destination.route.orEmpty().startsWith("librarypage/")) &&
-                                isAlbumKind(targetState.destination.route)) ||
+                                (isAlbumKind(targetState.destination.route) || isArtistRoute(targetState.destination.route))) ||
                             // The Favoris page opens the Favoris playlist the way the library's Favoris folder used to.
                             (initialState.destination.route.orEmpty().startsWith("librarypage/") && targetState.destination.route.orEmpty().startsWith("playlist/")))
                     if (hero.armed && isAlbumRoute(targetState) && (fromTabs || fromArtist || albumToArtist || settingsToSettings) &&

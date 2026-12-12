@@ -1063,6 +1063,7 @@ private fun TrackList(
     val u = com.ikko.aura.ui.components.designUnit()
     // The setting of the Réglages: a list (one column of rows) or two columns of them.
     val columns = if (layoutMode == TrackLayoutMode.LIST) 1 else 2
+    val activePageKey = LocalLibraryPageKey.current
     IndexedList(
         target = rememberScrollTarget(gridState),
         indexKeys = remember(tracks, sort) { tracks.indexKeysFor(sort) { it.title to it.artist } },
@@ -1090,6 +1091,7 @@ private fun TrackList(
                             fadeOutSpec = ITEM_FADE_OUT_SPEC,
                             placementSpec = ITEM_PLACEMENT_SPEC,
                         )
+                        .heroRipple(pageKey = activePageKey)
                         .heroRise(index, rows = true),
                 ) {
                 val isCurrentTrack by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingProvider().first == track.id } }
