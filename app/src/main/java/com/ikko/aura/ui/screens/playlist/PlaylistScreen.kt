@@ -6,6 +6,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.background
 import com.ikko.aura.ui.components.heroTarget
 import com.ikko.aura.ui.components.heroRise
+import com.ikko.aura.ui.components.heroRipple
+import com.ikko.aura.ui.components.suppressEdgeBackRipple
 import com.ikko.aura.ui.components.listTopBlur
 import com.ikko.aura.ui.components.AuraMenu
 import com.ikko.aura.ui.components.DesignMenu
@@ -241,6 +243,11 @@ fun PlaylistScreen(
         theme?.let { pageTheme.value = it }
         onDispose { if (pageTheme.value === theme) pageTheme.value = null }
     }
+    val hero = com.ikko.aura.ui.components.LocalHero.current
+    com.ikko.aura.PageBackHandler {
+        if (hero.canClose) hero.startClosing()
+        navController.popBackStack()
+    }
     val listState = rememberLazyListState()
     val accent = rememberUpdatedState(theme?.accent ?: AuraColors.TextPrimary.copy(alpha = 0.9f))
 
@@ -249,11 +256,11 @@ fun PlaylistScreen(
     MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
         GradientScreenScaffold(applyStatusBarInset = false) {
             val current = detail
-            val resolvedTheme = theme
-            if (current == null || resolvedTheme == null) {
+            if (current == null) {
                 Box(modifier = Modifier.fillMaxSize())
                 return@GradientScreenScaffold
             }
+            val resolvedTheme = theme ?: com.ikko.aura.ui.components.AlbumTheme.Neutral
             val isFavorites = current.id == FAVORITES_PLAYLIST_ID
             val minutes = remember(current.tracks) { (current.tracks.sumOf { it.durationMs } / 60_000L).toInt() }
             val meta = remember(current.tracks) {
@@ -263,16 +270,31 @@ fun PlaylistScreen(
             }
 
             val groundArrival = com.ikko.aura.ui.components.rememberHeroGround()
-            Box(Modifier.fillMaxSize()) {
+            // Stage track rows 1 per frame during opening (matching AlbumScreen) so Frame 1 only builds the header + ActionBar.
+            val rowsBuiltState = com.ikko.aura.ui.components.rememberRowsBuilt()
+            // Keep ActionBar's glass buttons settled while the header scrolls off-screen (matching AlbumScreen).
+            val parentGlassSettle = com.ikko.aura.ui.components.backdrop.LocalGlassSettle.current
+            val headerGlassSettle = remember { com.ikko.aura.ui.components.backdrop.GlassSettle() }
+            androidx.compose.runtime.LaunchedEffect(listState, parentGlassSettle) {
+                androidx.compose.runtime.snapshotFlow {
+                    (parentGlassSettle?.isFrozen == true) ||
+                        (listState.firstVisibleItemIndex == 0 && listState.isScrollInProgress)
+                }.collect { headerGlassSettle.heroFrozen = it }
+            }
+            Box(Modifier.fillMaxSize().suppressEdgeBackRipple()) {
             AlbumGround(ground = resolvedTheme.solid, listState = listState, arrival = groundArrival)
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().heroPageOut(),
+                modifier = Modifier.fillMaxSize().heroRipple(pageKey = "playlist:").heroPageOut(),
                 contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + 12.dp),
                 verticalArrangement = Arrangement.spacedBy(0.dp),
                 flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
             ) {
+                val rowsBuilt = rowsBuiltState.value
                 item(key = "header", contentType = "header") {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides headerGlassSettle,
+                    ) {
                     val u = com.ikko.aura.ui.components.designUnit()
                     // As an album's page: the cover on the left, the name / kind / count beside it, then one row of actions.
                     Column(
@@ -328,18 +350,16 @@ fun PlaylistScreen(
                             }
                             Spacer(Modifier.width(u * 40f))
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(u * 6f)) {
-                                val titleWidth = remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                                // heroTarget reads c.size.width directly in layout; no mutableIntStateOf needed (avoids Frame-2 header recomposition).
                                 Text(
                                     text = current.name.trim(),
                                     style = heroNameStyle.copy(color = nameInk),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .onGloballyPositioned { titleWidth.intValue = it.size.width }
-                                        .heroTarget(
-                                            heroKey,
-                                            text = com.ikko.aura.ui.components.HeroText(current.name.trim(), androidx.compose.ui.geometry.Rect.Zero, heroNameStyle, nameInk, maxLines = 2, widthPx = titleWidth.intValue),
-                                        ),
+                                    modifier = Modifier.heroTarget(
+                                        heroKey,
+                                        text = com.ikko.aura.ui.components.HeroText(current.name.trim(), androidx.compose.ui.geometry.Rect.Zero, heroNameStyle, nameInk, maxLines = 2),
+                                    ),
                                 )
                                 Text(
                                     text = kindText,
@@ -359,7 +379,6 @@ fun PlaylistScreen(
                                     lineHeight = com.ikko.aura.ui.components.designSp(40f),
                                     color = metaInk,
                                     maxLines = 1,
-                                    modifier = Modifier.heroRise(0),
                                 )
                             }
                         }
@@ -485,6 +504,7 @@ fun PlaylistScreen(
                             }),
                         )
                     }
+                    }
                 }
                 if (current.tracks.isEmpty() && current.unavailable.isEmpty()) {
                     item(key = "empty", contentType = "empty") {
@@ -499,7 +519,11 @@ fun PlaylistScreen(
                         )
                     }
                 }
-                itemsIndexed(current.tracks, key = { _, track -> track.id }, contentType = { _, _ -> "track" }) { index, track ->
+                itemsIndexed(
+                    if (rowsBuilt < current.tracks.size) current.tracks.subList(0, rowsBuilt) else current.tracks,
+                    key = { _, track -> track.id },
+                    contentType = { _, _ -> "track" },
+                ) { index, track ->
                     Box(
                         Modifier
                             .animateItem(

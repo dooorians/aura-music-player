@@ -1101,7 +1101,10 @@ private fun MixBanner(
             .pressScale()
             .then(if (heroKey != null) Modifier.heroAnchor(heroKey, coverAnchor) else Modifier)
             .clip(shape)
-            .clickable {
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
                 if (heroKey == null) onOpen()
                 else if (hero.begin(
                         key = heroKey,

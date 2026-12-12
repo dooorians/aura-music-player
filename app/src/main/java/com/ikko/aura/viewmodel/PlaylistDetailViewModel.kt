@@ -43,14 +43,14 @@ class PlaylistDetailViewModel @Inject constructor(
     }
 
     val detail: StateFlow<PlaylistDetail?> = playlistRepository.playlistDetail(playlistId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), playlistRepository.peekPlaylistDetail(playlistId))
 
     val customArtwork: StateFlow<String?> = playlistRepository.playlistCustomArtwork(playlistId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), playlistRepository.playlistCustomArtworks.value[playlistId])
 
     /** The Home card this playlist came from, when it is one of the weekly ones: its colours are the page's. */
     val autoKey: StateFlow<String?> = kotlinx.coroutines.flow.flow { emit(playlistRepository.autoKeyOf(playlistId)) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), playlistRepository.peekAutoKey(playlistId))
 
     /** Set when this playlist is one of the seven that are recommended, once it has been generated. */
     val reco: StateFlow<RecoPage?> = kotlinx.coroutines.flow.combine(autoKey, recommendations.items, recommendations.status) { key, items, status ->
