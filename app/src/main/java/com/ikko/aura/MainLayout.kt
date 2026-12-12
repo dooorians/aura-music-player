@@ -505,7 +505,7 @@ private fun androidx.compose.animation.AnimatedVisibilityScope.HandsOverTouchWhe
         content = content,
         modifier = Modifier.fillMaxSize().drawWithContent {
             if (!leaving) picture.record { this@drawWithContent.drawContent() }
-            val wanted = if (leaving) 1f - androidx.compose.animation.core.EaseIn.transform(hero.contentOut.value) else 1f
+            val wanted = if (leaving) 1f - hero.contentOut.value else 1f
             seen[0] = if (exiting) minOf(seen[0], wanted) else 1f
             picture.alpha = seen[0]
             drawLayer(picture)
@@ -684,26 +684,25 @@ private fun isAlbumKind(route: String?): Boolean =
 
 private fun isSheet(entry: NavBackStackEntry) = entry.destination.route == AuraDestination.NowPlaying.route
 
-// Non-hero page transitions (pages opened from menus, links, or scrolled fallback closes): smooth depth scale + fade
-// with zero sideways slide so nothing ghosts across screens, and a clear, tactile return on Back.
+// Non-hero page transitions (pages opened from menus, links, or scrolled fallback closes): exit-before-enter depth
+// relay so the leaving screen clears fast in EaseOut before the incoming screen rises, avoiding page overlap.
 private val PageEaseOut = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-private val PageEaseIn = androidx.compose.animation.core.CubicBezierEasing(0.32f, 0f, 0.67f, 0f)
 
 private fun pageFadeEnter() =
-    fadeIn(tween(240, easing = PageEaseOut)) +
-        androidx.compose.animation.scaleIn(tween(280, easing = PageEaseOut), initialScale = 0.96f)
+    fadeIn(tween(200, delayMillis = 75, easing = PageEaseOut)) +
+        androidx.compose.animation.scaleIn(tween(240, delayMillis = 60, easing = PageEaseOut), initialScale = 0.965f)
 
 private fun pageFadeExit() =
-    fadeOut(tween(180, easing = PageEaseIn)) +
-        androidx.compose.animation.scaleOut(tween(220, easing = PageEaseIn), targetScale = 0.985f)
+    fadeOut(tween(110, easing = PageEaseOut)) +
+        androidx.compose.animation.scaleOut(tween(130, easing = PageEaseOut), targetScale = 0.985f)
 
 private fun pagePopEnter() =
-    fadeIn(tween(240, easing = PageEaseOut)) +
-        androidx.compose.animation.scaleIn(tween(280, easing = PageEaseOut), initialScale = 0.975f)
+    fadeIn(tween(200, delayMillis = 75, easing = PageEaseOut)) +
+        androidx.compose.animation.scaleIn(tween(240, delayMillis = 60, easing = PageEaseOut), initialScale = 0.975f)
 
 private fun pagePopExit() =
-    fadeOut(tween(220, easing = PageEaseIn)) +
-        androidx.compose.animation.scaleOut(tween(240, easing = PageEaseIn), targetScale = 0.945f)
+    fadeOut(tween(115, easing = PageEaseOut)) +
+        androidx.compose.animation.scaleOut(tween(140, easing = PageEaseOut), targetScale = 0.955f)
 
 // A page opened while the player is up: it fades in. No page slides sideways anywhere in the app.
 private fun pushEnter() =
@@ -1007,10 +1006,10 @@ fun MainLayout() {
         if (!searchOpen) {
             searchPageAlpha.snapTo(1f)
         } else if (searchCovered) {
-            val dur = if (pageMotion.reduceMotion) 120 else 200
-            searchPageAlpha.animateTo(0f, tween(dur, easing = PageEaseIn))
+            val dur = if (pageMotion.reduceMotion) 80 else 110
+            searchPageAlpha.animateTo(0f, tween(dur, easing = PageEaseOut))
         } else if (searchPageAlpha.value < 1f) {
-            val dur = if (pageMotion.reduceMotion) 140 else 260
+            val dur = if (pageMotion.reduceMotion) 110 else 200
             searchPageAlpha.animateTo(1f, tween(dur, easing = PageEaseOut))
         }
     }
@@ -1019,7 +1018,7 @@ fun MainLayout() {
         if (searchOpen) return
         searchHostEntryId = navController.currentBackStackEntry?.id
         searchOpen = true
-        val dur = if (pageMotion.reduceMotion) 180 else 440
+        val dur = if (pageMotion.reduceMotion) 140 else 270
         scope.launch {
             searchPageAlpha.snapTo(1f)
             searchPull.animateTo(1f, tween(dur, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0.9f, 0.2f, 1f)))
@@ -1029,7 +1028,7 @@ fun MainLayout() {
     fun closeSearch() {
         searchOpen = false
         searchHostEntryId = null
-        val dur = if (pageMotion.reduceMotion) 150 else 380
+        val dur = if (pageMotion.reduceMotion) 120 else 210
         scope.launch { searchPull.animateTo(0f, tween(dur, easing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0.9f, 0.2f, 1f))) }
     }
 
@@ -1052,12 +1051,12 @@ fun MainLayout() {
         if (deckVisible) return
         deckDrag.floatValue = 0f
         deckVisible = true
-        scope.launch { deckPull.snapTo(0f); deckPull.animateTo(1f, tween(440, easing = androidx.compose.animation.core.CubicBezierEasing(0.16f, 1f, 0.3f, 1f))) }
+        scope.launch { deckPull.snapTo(0f); deckPull.animateTo(1f, tween(300, easing = androidx.compose.animation.core.CubicBezierEasing(0.16f, 1f, 0.3f, 1f))) }
     }
     fun closeDeck() {
         if (!deckVisible) return
         scope.launch {
-            deckPull.animateTo(0f, tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            deckPull.animateTo(0f, tween(220, easing = PageEaseOut))
             deckVisible = false
             deckDrag.floatValue = 0f
         }
@@ -1568,7 +1567,7 @@ fun MainLayout() {
                         hero.matchesEntry(targetState.destination.route, targetState.arguments)
                     ) {
                         if (fromArtist || albumToArtist || settingsToSettings) {
-                            fadeOut(tween(110, easing = androidx.compose.animation.core.FastOutLinearInEasing))
+                            fadeOut(tween(100, easing = PageEaseOut))
                         } else {
                             // clearClock completes in 310ms; unplace Tabs shortly after instead of keeping both screens alive for 820ms.
                             androidx.compose.animation.scaleOut(tween(380, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)

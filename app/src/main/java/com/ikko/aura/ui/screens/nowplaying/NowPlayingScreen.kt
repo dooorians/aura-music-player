@@ -2471,9 +2471,18 @@ private fun PlayerCircleGlyph(
             },
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.animation.Crossfade(
+        androidx.compose.animation.AnimatedContent(
             targetState = icon,
-            animationSpec = tween(durationMillis = 180),
+            transitionSpec = {
+                val ease = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                androidx.compose.animation.ContentTransform(
+                    targetContentEnter = androidx.compose.animation.fadeIn(tween(140, easing = ease)) +
+                        androidx.compose.animation.scaleIn(tween(140, easing = ease), initialScale = 0.85f),
+                    initialContentExit = androidx.compose.animation.fadeOut(tween(90, easing = ease)) +
+                        androidx.compose.animation.scaleOut(tween(90, easing = ease), targetScale = 0.85f),
+                    sizeTransform = androidx.compose.animation.SizeTransform(clip = false),
+                )
+            },
             label = "playerCircleGlyph",
         ) { glyph ->
             Icon(

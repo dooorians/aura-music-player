@@ -462,10 +462,14 @@ internal fun QueuePanel(
             },
         )
         // Floating clear Liquid Glass jump pill when scrolled far away from the playing track.
+        val pillEase = remember { androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
+        val topOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
         androidx.compose.animation.AnimatedVisibility(
             visible = shown && arrived && scrolledAwayFromPlaying,
-            enter = androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.scaleIn(tween(180), initialScale = 0.92f),
-            exit = androidx.compose.animation.fadeOut(tween(140)) + androidx.compose.animation.scaleOut(tween(140), targetScale = 0.92f),
+            enter = androidx.compose.animation.fadeIn(tween(160, easing = pillEase)) +
+                androidx.compose.animation.scaleIn(tween(160, easing = pillEase), initialScale = 0.94f, transformOrigin = topOrigin),
+            exit = androidx.compose.animation.fadeOut(tween(120, easing = pillEase)) +
+                androidx.compose.animation.scaleOut(tween(120, easing = pillEase), targetScale = 0.94f, transformOrigin = topOrigin),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .offset { IntOffset(0, slide.abovePx + headingPx + 10.dp.roundToPx()) },
@@ -529,10 +533,14 @@ internal fun QueuePanel(
             },
     ) { QueueHeading(uiState, viewModel, onClose = slide::close, onFeedback = { feedbackBanner = it }) }
     // Subtle inline Liquid Glass confirmation pill (replaces raw Android Toast).
+    val bannerEase = remember { androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
+    val bannerOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
     androidx.compose.animation.AnimatedVisibility(
         visible = shown && feedbackBanner != null,
-        enter = androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.scaleIn(tween(180), initialScale = 0.94f),
-        exit = androidx.compose.animation.fadeOut(tween(160)),
+        enter = androidx.compose.animation.fadeIn(tween(160, easing = bannerEase)) +
+            androidx.compose.animation.scaleIn(tween(160, easing = bannerEase), initialScale = 0.94f, transformOrigin = bannerOrigin),
+        exit = androidx.compose.animation.fadeOut(tween(120, easing = bannerEase)) +
+            androidx.compose.animation.scaleOut(tween(120, easing = bannerEase), targetScale = 0.94f, transformOrigin = bannerOrigin),
         modifier = Modifier
             .align(Alignment.TopCenter)
             .offset { IntOffset(0, slide.abovePx + headingPx + 10.dp.roundToPx()) },
