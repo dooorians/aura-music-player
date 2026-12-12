@@ -363,8 +363,8 @@ fun SearchPanel(
                 AnimatedContent(
                     targetState = searchState,
                     transitionSpec = {
-                        fadeIn(tween(150, delayMillis = 60, easing = EaseIn)) togetherWith
-                            fadeOut(tween(90, easing = EaseIn))
+                        fadeIn(tween(220, delayMillis = 55, easing = EaseIn)) togetherWith
+                            fadeOut(tween(120, easing = EaseIn))
                     },
                     label = "search-state",
                     modifier = Modifier.fillMaxSize(),

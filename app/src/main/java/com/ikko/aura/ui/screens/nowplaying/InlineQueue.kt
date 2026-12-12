@@ -466,10 +466,14 @@ internal fun QueuePanel(
         val topOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
         androidx.compose.animation.AnimatedVisibility(
             visible = shown && arrived && scrolledAwayFromPlaying,
-            enter = androidx.compose.animation.fadeIn(tween(160, easing = pillEase)) +
-                androidx.compose.animation.scaleIn(tween(160, easing = pillEase), initialScale = 0.94f, transformOrigin = topOrigin),
-            exit = androidx.compose.animation.fadeOut(tween(120, easing = pillEase)) +
-                androidx.compose.animation.scaleOut(tween(120, easing = pillEase), targetScale = 0.94f, transformOrigin = topOrigin),
+            enter = androidx.compose.animation.fadeIn(tween(200, easing = pillEase)) +
+                androidx.compose.animation.scaleIn(
+                    androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 380f),
+                    initialScale = 0.92f,
+                    transformOrigin = topOrigin,
+                ),
+            exit = androidx.compose.animation.fadeOut(tween(150, easing = pillEase)) +
+                androidx.compose.animation.scaleOut(tween(150, easing = pillEase), targetScale = 0.94f, transformOrigin = topOrigin),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .offset { IntOffset(0, slide.abovePx + headingPx + 10.dp.roundToPx()) },
@@ -537,10 +541,14 @@ internal fun QueuePanel(
     val bannerOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
     androidx.compose.animation.AnimatedVisibility(
         visible = shown && feedbackBanner != null,
-        enter = androidx.compose.animation.fadeIn(tween(160, easing = bannerEase)) +
-            androidx.compose.animation.scaleIn(tween(160, easing = bannerEase), initialScale = 0.94f, transformOrigin = bannerOrigin),
-        exit = androidx.compose.animation.fadeOut(tween(120, easing = bannerEase)) +
-            androidx.compose.animation.scaleOut(tween(120, easing = bannerEase), targetScale = 0.94f, transformOrigin = bannerOrigin),
+        enter = androidx.compose.animation.fadeIn(tween(200, easing = bannerEase)) +
+            androidx.compose.animation.scaleIn(
+                androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 380f),
+                initialScale = 0.92f,
+                transformOrigin = bannerOrigin,
+            ),
+        exit = androidx.compose.animation.fadeOut(tween(150, easing = bannerEase)) +
+            androidx.compose.animation.scaleOut(tween(150, easing = bannerEase), targetScale = 0.94f, transformOrigin = bannerOrigin),
         modifier = Modifier
             .align(Alignment.TopCenter)
             .offset { IntOffset(0, slide.abovePx + headingPx + 10.dp.roundToPx()) },

@@ -492,11 +492,11 @@ class HeroState {
             return if (phase == HeroPhase.Opening) 0f to 0f else 1f to 1f
         }
         val t = openClock.value
-        // Staggered relay after the leaving list clears (OUT_MS = 100ms in EaseOut): header arrives at 80ms
-        // as the old page drops below 10%, rows at 115ms once the old page is 100% gone (zero overlap).
-        val delayMs = if (rows) 115f + index.coerceIn(0, 7) * 14f else 80f + index.coerceIn(0, 9) * 20f
-        val alphaDurMs = 190f
-        val motionDurMs = 370f
+        // Staggered iOS-paced relay after the leaving list clears (OUT_MS = 125ms in EaseOut): header arrives at 95ms
+        // as the old page drops below 10%, rows at 130ms once the old page is 100% gone (zero overlap, velvety settle).
+        val delayMs = if (rows) 130f + index.coerceIn(0, 7) * 16f else 95f + index.coerceIn(0, 9) * 22f
+        val alphaDurMs = 240f
+        val motionDurMs = 420f
         if (t <= delayMs) return 0f to 0f
         val elapsed = t - delayMs
         val a = if (elapsed >= alphaDurMs) 1f else EaseOut.transform(elapsed / alphaDurMs)
@@ -1003,13 +1003,13 @@ class HeroState {
         const val ROLE_SUB = 2
         private const val HANDOVER = 0.04f
 
-        // The standard (see rippleOf): crisp exit-before-enter relay so old and new pages never overlap.
-        const val OUT_MS = 100f
-        const val OUT_DELAY_MAX_MS = 25f
-        const val BACK_DELAY_MS = 100f
-        const val BACK_DELAY_MAX_MS = 90f
-        const val BACK_MS = 290f
-        const val PAGE_OUT_MS = 115
+        // The standard (see rippleOf): iOS-paced exit-before-enter relay so old and new pages never overlap.
+        const val OUT_MS = 125f
+        const val OUT_DELAY_MAX_MS = 30f
+        const val BACK_DELAY_MS = 115f
+        const val BACK_DELAY_MAX_MS = 100f
+        const val BACK_MS = 340f
+        const val PAGE_OUT_MS = 135
     }
 
     /**
@@ -1036,7 +1036,7 @@ class HeroState {
                 // The touched item goes at once (it is where the trip starts); its cover and texts are already out of
                 // sight, this takes what is left of it (a count, a date) away too.
                 val delay = if (own || fast) 0f else min(OUT_DELAY_MAX_MS, dist / 22f)
-                val t = ((clearMs() - delay) / (if (fast) 85f else OUT_MS)).coerceIn(0f, 1f)
+                val t = ((clearMs() - delay) / (if (fast) 100f else OUT_MS)).coerceIn(0f, 1f)
                 // EaseOut clears the leaving page briskly from frame 1 so it never lingers behind the rising page.
                 val e = EaseOut.transform(t)
                 (1f - e) to (1f - 0.04f * e)
@@ -1311,7 +1311,7 @@ private class HeroRiseNode(
     }
 }
 
-private const val OPEN_CLOCK_END_MS = 620f
+private const val OPEN_CLOCK_END_MS = 680f
 /** Long velvety deceleration tail (iOS-like ease-out): immediate velocity, silky cushioned settle. */
 private val OPEN_MOTION_EASING = CubicBezierEasing(0.19f, 1f, 0.22f, 1f)
 
@@ -1381,8 +1381,8 @@ fun rememberHeroGround(hero: HeroState = LocalHero.current): State<Float> {
             // Not for a page that has left while the trip put back under it is only being restored: its ground would fade back in
             // for the frames the page is still kept, and the old page would show again.
             HeroPhase.Opening, HeroPhase.Settled -> if (a.value < 1f && !(left[0] && hero.tripId != myTripId)) {
-                if (hero.phase == HeroPhase.Opening && hero.tripId == myTripId) delay(65)
-                a.animateTo(1f, tween(440, easing = FastOutSlowInEasing))
+                if (hero.phase == HeroPhase.Opening && hero.tripId == myTripId) delay(75)
+                a.animateTo(1f, tween(480, easing = FastOutSlowInEasing))
             }
             HeroPhase.Closing -> if (!hero.fromPlayer && myTripId != -1 && hero.tripId == myTripId) {
                 left[0] = true

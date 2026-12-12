@@ -2476,10 +2476,13 @@ private fun PlayerCircleGlyph(
             transitionSpec = {
                 val ease = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                 androidx.compose.animation.ContentTransform(
-                    targetContentEnter = androidx.compose.animation.fadeIn(tween(140, easing = ease)) +
-                        androidx.compose.animation.scaleIn(tween(140, easing = ease), initialScale = 0.85f),
-                    initialContentExit = androidx.compose.animation.fadeOut(tween(90, easing = ease)) +
-                        androidx.compose.animation.scaleOut(tween(90, easing = ease), targetScale = 0.85f),
+                    targetContentEnter = androidx.compose.animation.fadeIn(tween(170, easing = ease)) +
+                        androidx.compose.animation.scaleIn(
+                            androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 480f),
+                            initialScale = 0.84f,
+                        ),
+                    initialContentExit = androidx.compose.animation.fadeOut(tween(110, easing = ease)) +
+                        androidx.compose.animation.scaleOut(tween(110, easing = ease), targetScale = 0.86f),
                     sizeTransform = androidx.compose.animation.SizeTransform(clip = false),
                 )
             },
