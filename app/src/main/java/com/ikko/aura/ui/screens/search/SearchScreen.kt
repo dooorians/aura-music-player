@@ -137,7 +137,11 @@ private val EaseIn = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
  * The one clock of the search's own movement, in milliseconds since it opened (or since it started to close): every
  * element reads its place on it, with the delay and duration the board gives it, so that nothing is tuned by eye.
  */
-private class SearchTimeline(private val clock: Animatable<Float, *>, val closing: Boolean) {
+private class SearchTimeline(
+    private val clock: Animatable<Float, *>,
+    val closing: Boolean,
+    val returning: Boolean = false,
+) {
     /** 0..1 over [dur] ms from [delay] ms, eased by [ease]. */
     fun t(delay: Float, dur: Float, ease: androidx.compose.animation.core.Easing = LinearEasing): Float =
         ease.transform(((clock.value - delay) / dur).coerceIn(0f, 1f))
@@ -245,11 +249,29 @@ fun SearchPanel(
     val accent = rememberPlayerAccentState()
 
     val clock = remember { Animatable(0f) }
-    LaunchedEffect(closing) {
-        clock.snapTo(0f)
-        clock.animateTo(900f, tween(900, easing = LinearEasing))
+    var returningFromPage by remember { mutableStateOf(false) }
+    var wasCovered by remember { mutableStateOf(false) }
+    LaunchedEffect(closing, covered) {
+        if (closing) {
+            returningFromPage = false
+            clock.snapTo(0f)
+            clock.animateTo(900f, tween(900, easing = LinearEasing))
+        } else if (covered) {
+            wasCovered = true
+        } else if (wasCovered) {
+            // Returning to Search from an opened page: replay a Hero-style staggered settle on every item
+            // while SearchOverlay's background holds solid underneath (zero flicker).
+            wasCovered = false
+            returningFromPage = true
+            clock.snapTo(0f)
+            clock.animateTo(620f, tween(620, easing = LinearEasing))
+        } else {
+            returningFromPage = false
+            clock.snapTo(0f)
+            clock.animateTo(900f, tween(900, easing = LinearEasing))
+        }
     }
-    val timeline = remember(closing) { SearchTimeline(clock, closing) }
+    val timeline = remember(closing, returningFromPage) { SearchTimeline(clock, closing, returningFromPage) }
 
     val showLocal = scope != SearchScope.ONLINE
     val showOnline = scope != SearchScope.LOCAL
@@ -1652,6 +1674,13 @@ private fun Modifier.settle(timeline: SearchTimeline, index: Int): Modifier = th
         val t = timeline.t(0f, 120f, EaseIn)
         alpha = 1f - t
         translationY = 10f * unit * t
+    } else if (timeline.returning) {
+        val t = timeline.t(45f + 24f * index.coerceAtMost(8), 340f, EaseOut)
+        alpha = t
+        val s = 0.96f + 0.04f * t
+        scaleX = s
+        scaleY = s
+        translationY = 14f * unit * (1f - t)
     } else {
         val t = timeline.t(160f + 40f * index, 360f, EaseOut)
         alpha = t

@@ -2892,10 +2892,10 @@ private fun SearchOverlay(
                 val pa = pageAlphaProvider()
                 alpha = pa
                 if (pa < 0.999f) {
-                    val s = 0.96f + 0.04f * pa
+                    val s = 0.978f + 0.022f * pa
                     scaleX = s
                     scaleY = s
-                    translationY = (1f - pa) * 16.dp.toPx()
+                    translationY = (1f - pa) * 8.dp.toPx()
                 }
             }
             .drawWithContent {
