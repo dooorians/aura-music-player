@@ -1012,11 +1012,10 @@ fun MainLayout() {
             val dur = if (pageMotion.reduceMotion) 110 else 200
             searchPageAlpha.animateTo(0f, tween(dur, easing = PageEaseOut))
         } else if (searchPageAlpha.value < 1f) {
-            if (pageMotion.reduceMotion) {
-                searchPageAlpha.animateTo(1f, tween(130, easing = PageEaseOut))
-            } else {
-                searchPageAlpha.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 280f))
-            }
+            // Reach full opacity (1f) cleanly before NavHost's 280ms returningToSearch popExit unmounts the leaving page,
+            // so Home/Library underneath can never flash through during Back-to-Search.
+            val dur = if (pageMotion.reduceMotion) 130 else 240
+            searchPageAlpha.animateTo(1f, tween(dur, easing = PageEaseOut))
         }
     }
 
@@ -1635,18 +1634,18 @@ fun MainLayout() {
                     val albumOverAlbum = isAlbumKind(initialState.destination.route) && isAlbumKind(targetState.destination.route)
                     val matchesClosing = !albumOverAlbum && isHeroPageRoute(initialState.destination.route) &&
                         hero.matchesEntry(initialState.destination.route, initialState.arguments)
-                    if (matchesClosing && hero.canClose) hero.startClosing()
+                    if (!returningToSearch && matchesClosing && hero.canClose) hero.startClosing()
                     // Left before the return of the page above it ended: it is closed as soon as that return is over.
-                    else if (!matchesClosing && !albumOverAlbum && isHeroPageRoute(initialState.destination.route)) {
+                    else if (!returningToSearch && !matchesClosing && !albumOverAlbum && isHeroPageRoute(initialState.destination.route)) {
                         hero.closeParentAfterReturn(initialState.destination.route, initialState.arguments)
                     }
                     val returningToPlayer = isSheet(targetState) || isUnderPlayer(targetState)
                     val base: ExitTransition = when {
                         isSheet(initialState) -> AuraMotion.sheetExit
                         returningToSearch ->
-                            // Stay visually solid while smoothly shrinking away behind the rising SearchOverlay
-                            // so Home/Library never flashes through underneath.
-                            androidx.compose.animation.scaleOut(tween(260, easing = PageEaseOut), targetScale = 0.94f)
+                            // Stay visually solid (280ms > SearchOverlay's 240ms fade-in) while smoothly shrinking away
+                            // behind the rising SearchOverlay so Home/Library never flashes through underneath.
+                            androidx.compose.animation.scaleOut(tween(280, easing = PageEaseOut), targetScale = 0.94f)
                         returningToPlayer && isLyricsOrAlbum(initialState) ->
                             androidx.compose.animation.scaleOut(
                                 tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
@@ -1661,7 +1660,7 @@ fun MainLayout() {
                         (isArtistRoute(initialState.destination.route) && isAlbumKind(targetState.destination.route)) ||
                         com.ikko.aura.navigation.isSettingsPageRoute(targetState.destination.route)
                     if (returningToSearch) {
-                        androidx.compose.animation.scaleOut(tween(260, easing = PageEaseOut), targetScale = 0.94f)
+                        androidx.compose.animation.scaleOut(tween(280, easing = PageEaseOut), targetScale = 0.94f)
                     } else if (returningToPlayer && (matchesClosing || isLyricsOrAlbum(initialState))) {
                         androidx.compose.animation.scaleOut(
                             tween(280, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
