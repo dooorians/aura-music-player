@@ -524,19 +524,7 @@ fun PlaylistScreen(
                     key = { _, track -> track.id },
                     contentType = { _, _ -> "track" },
                 ) { index, track ->
-                    Box(
-                        Modifier
-                            .animateItem(
-                                fadeInSpec = androidx.compose.animation.core.tween(180),
-                                fadeOutSpec = androidx.compose.animation.core.tween(140),
-                                placementSpec = androidx.compose.animation.core.spring(
-                                    dampingRatio = 0.88f,
-                                    stiffness = 460f,
-                                    visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold,
-                                ),
-                            )
-                            .heroRise(index, rows = true),
-                    ) {
+                    Box(Modifier.heroRise(index, rows = true)) {
                     val isCurrent by remember(track.id) { androidx.compose.runtime.derivedStateOf { nowPlayingProvider().first == track.id } }
                     val isPlaying by remember(track.id) {
                         androidx.compose.runtime.derivedStateOf {

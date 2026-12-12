@@ -83,14 +83,6 @@ class PlaylistRepository @Inject constructor(
     /** Synchronous O(1) lookup of a playlist's autoKey (e.g. "disc", "top", "style") for Frame-1 Hero seeding. */
     fun peekAutoKey(playlistId: Long): String? = autoKeyCache[playlistId]
 
-    /** Synchronous Frame-1 detail snapshot from already-warm [playlists] + [tracksById] caches. */
-    fun peekPlaylistDetail(playlistId: Long): PlaylistDetail? {
-        val summary = playlists.value.firstOrNull { it.id == playlistId } ?: return null
-        val byId = tracksById.value
-        val tracks = summary.trackIds.mapNotNull { byId[it] }
-        return PlaylistDetail(summary.id, summary.name, tracks, emptyList())
-    }
-
     val isLoaded = MutableStateFlow(false)
 
     /** One observed query (with its Room relation) for every playlist and its entries, kept warm for the app lifecycle. */
@@ -107,6 +99,20 @@ class PlaylistRepository @Inject constructor(
     val tracksById: StateFlow<Map<String, Track>> = musicRepository.tracks
         .map { tracks -> tracks.associateBy { it.id } }
         .stateIn(repositoryScope, SharingStarted.Eagerly, emptyMap())
+
+    /** Streamed (YTM) library tracks keyed by id, kept warm so [peekPlaylistDetail] sees streamed mix tracks on Frame 1. */
+    private val streamedTracksById: StateFlow<Map<String, Track>> = ytmLibrary.observeKnown()
+        .map { tracks -> tracks.associateBy { it.id } }
+        .stateIn(repositoryScope, SharingStarted.Eagerly, emptyMap())
+
+    /** Synchronous Frame-1 detail snapshot from already-warm [playlists] + [tracksById] + [streamedTracksById] caches. */
+    fun peekPlaylistDetail(playlistId: Long): PlaylistDetail? {
+        val summary = playlists.value.firstOrNull { it.id == playlistId } ?: return null
+        val localById = tracksById.value
+        val streamedById = streamedTracksById.value
+        val tracks = summary.trackIds.mapNotNull { streamedById[it] ?: localById[it] }
+        return PlaylistDetail(summary.id, summary.name, tracks, emptyList())
+    }
 
     /** The ids of the tracks with a heart. */
     val favoriteTrackIds: Flow<Set<String>> = playlistDao.observeTracksForPlaylist(FAVORITES_PLAYLIST_ID)

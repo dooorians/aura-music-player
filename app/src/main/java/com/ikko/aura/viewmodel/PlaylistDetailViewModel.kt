@@ -65,8 +65,12 @@ class PlaylistDetailViewModel @Inject constructor(
             }.toMap(),
             updatedAtMs = status[kind.key]?.generatedAtMs ?: 0L,
             status = status[kind.key]?.status ?: "",
-        )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        ).also { recoCache[playlistId] = it }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), recoCache[playlistId])
+
+    companion object {
+        private val recoCache = java.util.concurrent.ConcurrentHashMap<Long, RecoPage>()
+    }
 
     val refreshing: StateFlow<Boolean> = recommendations.refreshing
 
