@@ -1227,9 +1227,9 @@ fun MainLayout() {
             // and a change of page or cover fades them (see EctoMesh).
             TrackMesh(
                 meshPalette,
-                drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes,
+                drifting = !behindPlayer && !searchOpen && currentRoute !in AuraDestination.fullScreenRoutes,
                 fadeMs = effectiveMeshFadeMs,
-                pauseDrift = { pageMotion.inTransit },
+                pauseDrift = { pageMotion.inTransit || hero.phase != com.ikko.aura.ui.components.HeroPhase.Idle },
             )
         }
         if (amoledBackgroundEnabled && scrimAboveZero) {
@@ -1330,8 +1330,8 @@ fun MainLayout() {
                 meshPalette,
                 fadeMs = effectiveMeshFadeMs,
                 snapshot = meshSnapshot,
-                drifting = !behindPlayer && currentRoute !in AuraDestination.fullScreenRoutes,
-                pauseDrift = { pageMotion.inTransit },
+                drifting = !behindPlayer && !searchOpen && currentRoute !in AuraDestination.fullScreenRoutes,
+                pauseDrift = { pageMotion.inTransit || hero.phase != com.ikko.aura.ui.components.HeroPhase.Idle },
             )
         }
         val pillBackdropAllowed = rememberUpdatedState(miniPlayerGlass && showPill && (!playerOpen || playerClosingToPill))

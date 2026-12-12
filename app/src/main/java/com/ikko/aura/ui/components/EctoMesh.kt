@@ -229,12 +229,12 @@ fun EctoMesh(
                         continue
                     }
                     if (!MeshIdleLayer.active.value) MeshIdleLayer.active.value = true
-                    // Sleep ~28ms (or ~40ms right after touch) before synchronizing to the next VSYNC so Choreographer
-                    // wakes up at ~30 Hz instead of 96 Hz (3x fewer Main-thread wakeups while keeping exact 30 fps drift).
+                    // Sleep ~33ms (or ~45ms right after touch) before synchronizing to the next VSYNC so Choreographer
+                    // wakes up exactly once per frame (~30 Hz instead of 60–96 Hz) while keeping exact 30 fps drift.
                     val targetIntervalMs = if (touchAgeMs < 1500L) 45L else 33L
                     if (last != 0L) {
                         val elapsedMs = (System.nanoTime() - last) / 1_000_000L
-                        val sleepMs = targetIntervalMs - elapsedMs - 4L
+                        val sleepMs = targetIntervalMs - elapsedMs
                         if (sleepMs > 0L) kotlinx.coroutines.delay(sleepMs)
                     }
                     androidx.compose.runtime.withFrameNanos { now ->
@@ -242,7 +242,7 @@ fun EctoMesh(
                             last = now
                         } else {
                             val elapsed = (now - last) / 1e9f
-                            if (elapsed >= (if (touchAgeMs < 1500L) 0.042f else 0.030f)) {
+                            if (elapsed >= 0.016f) {
                                 MeshClock.seconds.floatValue = (MeshClock.seconds.floatValue + elapsed.coerceAtMost(0.1f)) % MESH_PERIOD_S
                                 last = now
                             }
