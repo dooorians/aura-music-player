@@ -92,6 +92,18 @@ class DspAudioProcessor(parameters: DspParameters) : BaseAudioProcessor() {
     }
 
     private fun decode(input: ByteBuffer, out: FloatArray, samples: Int) {
+        if (DspNative.available && input.isDirect) {
+            val nativeEnc = when (encoding) {
+                C.ENCODING_PCM_16BIT -> DspNative.ENC_PCM_16
+                C.ENCODING_PCM_24BIT -> DspNative.ENC_PCM_24
+                C.ENCODING_PCM_32BIT -> DspNative.ENC_PCM_32
+                C.ENCODING_PCM_FLOAT -> DspNative.ENC_PCM_FLOAT
+                else -> 0
+            }
+            if (nativeEnc != 0 && DspNative.nativeDecodePcm(input, input.position(), nativeEnc, out, samples)) {
+                return
+            }
+        }
         when (encoding) {
             C.ENCODING_PCM_16BIT -> for (i in 0 until samples) out[i] = input.short * INV_16
             C.ENCODING_PCM_24BIT -> for (i in 0 until samples) {

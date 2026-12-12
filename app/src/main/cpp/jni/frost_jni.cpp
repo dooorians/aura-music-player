@@ -2,6 +2,7 @@
 // rangés r, g, b côte à côte. Mêmes sommes entières ; mêmes opérations en virgule flottante, dans le même ordre et sans multiplication-
 // addition fusionnée (-ffp-contract=off, voir CMakeLists.txt), donc les mêmes pixels (vérifié sur le téléphone contre la version Kotlin).
 #include <jni.h>
+#include <android/bitmap.h>
 #include <cstdint>
 #include <cstring>
 
@@ -143,4 +144,69 @@ Java_com_ikko_aura_ui_screens_nowplaying_GroundFrostNative_stage(
     if (scratch) env->ReleasePrimitiveArrayCritical(jScratch, scratch, 0);
     if (prev) env->ReleasePrimitiveArrayCritical(jPrev, prev, 0);
     if (cur) env->ReleasePrimitiveArrayCritical(jCur, cur, 0);
+}
+
+// Zero-allocation 24x24 box-average downsample directly from Android Bitmap RGBA_8888 memory
+// (eliminates Bitmap.createScaledBitmap + getPixels allocations in AlbumTheme.coverPixelStats).
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ikko_aura_ui_components_AlbumThemeNative_nativeDownsample24(
+    JNIEnv* env,
+    jclass,
+    jobject jBitmap,
+    jintArray jOut576
+) {
+    AndroidBitmapInfo info;
+    if (AndroidBitmap_getInfo(env, jBitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS) return JNI_FALSE;
+    if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || info.width == 0 || info.height == 0) return JNI_FALSE;
+
+    void* pixels = nullptr;
+    if (AndroidBitmap_lockPixels(env, jBitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS || !pixels) return JNI_FALSE;
+
+    auto* out = static_cast<jint*>(env->GetPrimitiveArrayCritical(jOut576, nullptr));
+    if (!out) {
+        AndroidBitmap_unlockPixels(env, jBitmap);
+        return JNI_FALSE;
+    }
+
+    const uint8_t* base = static_cast<const uint8_t*>(pixels);
+    const uint32_t w = info.width;
+    const uint32_t h = info.height;
+    const uint32_t stride = info.stride;
+
+    for (uint32_t gy = 0; gy < 24; ++gy) {
+        const uint32_t y0 = (gy * h) / 24;
+        uint32_t y1 = ((gy + 1) * h) / 24;
+        if (y1 <= y0) y1 = y0 + 1;
+        if (y1 > h) y1 = h;
+        // Stride inside large cells so 1024x1024 bitmaps sample at most ~8x8 pixels per cell (sub-millisecond).
+        const uint32_t yStep = (y1 - y0 > 8) ? ((y1 - y0) / 8) : 1;
+
+        for (uint32_t gx = 0; gx < 24; ++gx) {
+            const uint32_t x0 = (gx * w) / 24;
+            uint32_t x1 = ((gx + 1) * w) / 24;
+            if (x1 <= x0) x1 = x0 + 1;
+            if (x1 > w) x1 = w;
+            const uint32_t xStep = (x1 - x0 > 8) ? ((x1 - x0) / 8) : 1;
+
+            uint32_t sr = 0, sg = 0, sb = 0, count = 0;
+            for (uint32_t y = y0; y < y1; y += yStep) {
+                const uint8_t* row = base + y * stride;
+                for (uint32_t x = x0; x < x1; x += xStep) {
+                    const uint8_t* px = row + x * 4;
+                    sr += px[0];
+                    sg += px[1];
+                    sb += px[2];
+                    ++count;
+                }
+            }
+            const uint32_t r = count ? (sr / count) : 0;
+            const uint32_t g = count ? (sg / count) : 0;
+            const uint32_t b = count ? (sb / count) : 0;
+            out[gy * 24 + gx] = static_cast<jint>(0xFF000000u | (r << 16) | (g << 8) | b);
+        }
+    }
+
+    env->ReleasePrimitiveArrayCritical(jOut576, out, 0);
+    AndroidBitmap_unlockPixels(env, jBitmap);
+    return JNI_TRUE;
 }

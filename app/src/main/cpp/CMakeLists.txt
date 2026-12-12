@@ -56,8 +56,15 @@ target_link_libraries(aura_llm PRIVATE aura_slm_engine ${log-lib})
 # so the library loads on devices with 16 KB pages (Android 15 and later).
 target_link_options(aura_llm PRIVATE -Wl,--exclude-libs,ALL -Wl,--gc-sections -Wl,-z,max-page-size=16384)
 
-# The player's ground frost (GroundFrostNative): its own small library, loaded by the player. No fused multiply-add: the float
-# steps must round as the JVM's do, so the pixels are the Kotlin version's (GroundFrost.progressive).
+# The player's ground frost (GroundFrostNative) + zero-alloc bitmap downsampler for palette stats (AlbumThemeNative):
+# No fused multiply-add: the float steps must round as the JVM's do, so the pixels are the Kotlin version's.
+find_library(jnigraphics-lib jnigraphics)
 add_library(aura_frost SHARED jni/frost_jni.cpp)
 target_compile_options(aura_frost PRIVATE -O3 -fvisibility=hidden -ffp-contract=off)
+target_link_libraries(aura_frost PRIVATE ${jnigraphics-lib})
 target_link_options(aura_frost PRIVATE -Wl,-z,max-page-size=16384)
+
+# Real-time audio DSP hot path (DspNative): NEON PCM decode, stereo float64x2 biquad cascade, K-weighting, and limiter.
+add_library(aura_dsp SHARED jni/dsp_jni.cpp)
+target_compile_options(aura_dsp PRIVATE -O3 -fvisibility=hidden -ffp-contract=off)
+target_link_options(aura_dsp PRIVATE -Wl,-z,max-page-size=16384)

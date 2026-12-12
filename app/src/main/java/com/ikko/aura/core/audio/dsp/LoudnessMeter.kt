@@ -71,7 +71,20 @@ class LoudnessMeter {
     /** Reads [frames] interleaved frames; the buffer is not changed. */
     fun process(buffer: FloatArray, frames: Int) {
         val ch = channels
-        if (ch == 0) return
+        if (ch == 0 || frames <= 0) return
+        if (DspNative.available) {
+            var offset = 0
+            while (offset < frames) {
+                val n = minOf(frames - offset, stepFrames - stepFilled)
+                stepEnergy += DspNative.nativeLoudnessChunk(
+                    buffer, offset, n, ch, shelf, highPass, shelfState, highPassState, weights,
+                )
+                stepFilled += n
+                offset += n
+                if (stepFilled == stepFrames) closeStep()
+            }
+            return
+        }
         val sb0 = shelf[0]; val sb1 = shelf[1]; val sb2 = shelf[2]; val sa1 = shelf[3]; val sa2 = shelf[4]
         val hb0 = highPass[0]; val hb1 = highPass[1]; val hb2 = highPass[2]; val ha1 = highPass[3]; val ha2 = highPass[4]
         var idx = 0

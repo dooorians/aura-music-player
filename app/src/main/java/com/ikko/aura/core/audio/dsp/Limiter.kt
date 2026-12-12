@@ -23,6 +23,7 @@ class Limiter {
     private var channels = 0
     private var release = 0.0
     private var gain = 1.0
+    private val gainBox = DoubleArray(1)
 
     var sawNonFinite = false
         private set
@@ -47,7 +48,15 @@ class Limiter {
 
     fun process(buffer: FloatArray, startFrame: Int, frames: Int) {
         val ch = channels
-        if (ch == 0) return
+        if (ch == 0 || frames <= 0) return
+        if (DspNative.available) {
+            gainBox[0] = gain
+            if (DspNative.nativeLimiterProcess(buffer, startFrame, frames, ch, release, gainBox)) {
+                sawNonFinite = true
+            }
+            gain = gainBox[0]
+            return
+        }
         var g = gain
         val r = release
         var idx = startFrame * ch

@@ -189,12 +189,26 @@ fun albumThemeFromBitmap(bitmap: Bitmap, seed: Int): AlbumTheme {
     ).withArt(seed, bitmap)
 }
 
+private object AlbumThemeNative {
+    val available: Boolean = runCatching { System.loadLibrary("aura_frost") }.isSuccess
+    val scratch576: ThreadLocal<IntArray> = object : ThreadLocal<IntArray>() {
+        override fun initialValue(): IntArray = IntArray(24 * 24)
+    }
+
+    @JvmStatic
+    external fun nativeDownsample24(bitmap: Bitmap, out576: IntArray): Boolean
+}
+
 private class CoverStats(val meanLuma: Float, val tintHue: Float?, val tintChroma: Double, val tintSample: Color?)
 
 private fun coverPixelStats(art: Bitmap): CoverStats {
-    val small = if (art.width == 24 && art.height == 24) art else Bitmap.createScaledBitmap(art, 24, 24, true)
-    val pixels = IntArray(24 * 24)
-    small.getPixels(pixels, 0, 24, 0, 0, 24, 24)
+    val pixels = AlbumThemeNative.scratch576.get()!!
+    val usedNative = AlbumThemeNative.available && AlbumThemeNative.nativeDownsample24(art, pixels)
+    if (!usedNative) {
+        val small = if (art.width == 24 && art.height == 24) art else Bitmap.createScaledBitmap(art, 24, 24, true)
+        small.getPixels(pixels, 0, 24, 0, 0, 24, 24)
+        if (small !== art) small.recycle()
+    }
     var lumaSum = 0.0
     var x = 0.0; var y = 0.0; var tintWeight = 0.0
     var rSum = 0.0; var gSum = 0.0; var bSum = 0.0

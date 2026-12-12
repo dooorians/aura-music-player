@@ -108,7 +108,13 @@ class BiquadCascade(val capacity: Int = MAX_FILTERS) {
     /** Runs [frames] interleaved frames starting at frame [startFrame] through every audible filter. */
     fun process(buffer: FloatArray, startFrame: Int, frames: Int) {
         val ch = channels
-        if (ch == 0 || frames <= 0) return
+        if (ch == 0 || frames <= 0 || count == 0) return
+        if (DspNative.available) {
+            if (DspNative.nativeBiquadProcess(buffer, startFrame, frames, ch, count, targetGains, currentGains, coefficients, state)) {
+                recovered = true
+            }
+            return
+        }
         val c = coefficients
         val st = state
         for (f in 0 until count) {
