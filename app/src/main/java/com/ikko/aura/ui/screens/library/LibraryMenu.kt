@@ -406,7 +406,6 @@ internal fun LibraryPageHeader(
                     alpha = clamped * pageAlpha().coerceIn(0f, 1f)
                     translationY = -u.toPx() * 50f * (1f - clamped)
                 }
-                .heroRipple(pageKey = pageKey, fast = true)
                 .graphicsLayer {
                     if (libraryHero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && libraryHero.returnRunning && !libraryHero.fromPlayer &&
                         libraryHero.key?.startsWith("settings:library/") == true
@@ -435,11 +434,14 @@ internal fun LibraryPageHeader(
             modifier = Modifier
                 .weight(1f)
                 .height(u * PageHeader.BAR_HEIGHT)
+                .heroRipple(pageKey = pageKey)
                 .heroRise(4),
         )
         Spacer(Modifier.width(u * 20f))
         com.ikko.aura.ui.components.GlassButtonGroup(
-            Modifier.heroRise(5),
+            Modifier
+                .heroRipple(pageKey = pageKey)
+                .heroRise(5),
         ) {
             if (filter == LibraryFilter.PLAYLISTS && onAi != null) {
                 // The playlist assistant: a playlist composed from a sentence, on the device.
