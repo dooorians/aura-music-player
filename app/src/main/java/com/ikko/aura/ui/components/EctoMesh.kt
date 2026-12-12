@@ -364,8 +364,8 @@ half4 main(float2 fc) {
     // The field is warped twice: its edges ripple and stream rather than ring round discs.
     p += 0.11 * float2(sin(p.y * 2.6 + b), sin(p.x * 2.3 - b + 1.3));
     p += 0.05 * float2(sin(p.y * 4.6 - a * 3.0 + 0.7), cos(p.x * 4.2 + b + 2.1));
-    half3 col = GROUND.rgb * 0.2h;
-    half sum = 0.2h;
+    half3 col = GROUND.rgb * half(0.2);
+    half sum = half(0.2);
     for (int i = 0; i < 5; i++) {
         float4 o = ORBIT[i];
         float2 d = p - o.xy;
@@ -375,8 +375,8 @@ half4 main(float2 fc) {
     }
     col /= sum;
     // A breath of grain: a dark gradient this smooth would show steps without it.
-    col += (hash(fc) - 0.5h) * (1.0h / 255.0h);
-    return half4(col, 1.0h);
+    col += (hash(fc) - half(0.5)) * half(1.0 / 255.0);
+    return half4(col, half(1.0));
 }
 """
 
