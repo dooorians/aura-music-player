@@ -367,9 +367,12 @@ fun PagedContainer(
                 ),
         ) {
             pages.forEachIndexed { index, content ->
-                // While a trip is on, the page out of sight beside this one is not drawn: its tiles cleared with the others', layer by layer.
-                val drawn = remember(hero) {
-                    androidx.compose.runtime.derivedStateOf { hero.phase == HeroPhase.Idle || abs(index - state.p) < 0.999f }
+                // The page out of sight beside this one is not drawn, at rest as during a trip: it is off the screen and clipped, so nothing of it
+                // shows, but drawn it stayed in the tree the render thread walks at every frame of the aurora (~23 a second), for nothing. Left
+                // out, that walk went from 3.2 to under 1.5 ms a frame on the iKKO (render thread 212 to 173 ms a second on Accueil at rest). It
+                // comes back the moment the pages move (its layers keep their recordings), and a swipe was measured as smooth as before.
+                val drawn = remember(state) {
+                    androidx.compose.runtime.derivedStateOf { abs(index - state.p) < 0.999f }
                 }
                 Box(
                     Modifier
