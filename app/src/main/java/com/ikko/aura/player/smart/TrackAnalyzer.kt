@@ -204,15 +204,13 @@ class TrackAnalyzer(private val context: Context) {
                     Log.w(TAG, "analysis of $trackId dropped: not asked for any more")
                     return@execute
                 }
-                // Efficient mode yields to decoding and playback rather than competing for a
-                // core. Thread count remains the speed knob.
-                Process.setThreadPriority(
-                    if (AutomixSettings.automixPerformanceMode.value == AutomixPerformanceMode.EFFICIENT) {
-                        Process.THREAD_PRIORITY_BACKGROUND
-                    } else {
-                        Process.THREAD_PRIORITY_DEFAULT
-                    },
-                )
+                // Always keep analysis at background priority so MediaCodec/ONNX work never starves
+                // 96 Hz UI & RenderThread on the two Cortex-A76 big cores.
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                // Wait briefly if the user is actively touching/animating so analysis doesn't kick off mid-transition.
+                while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 800L) {
+                    Thread.sleep(150L)
+                }
                 // [restoreOnce] queues onto this same single-threaded executor, so a stored
                 // result has landed by now if there was one — but the decision to get here was
                 // taken a tick earlier, when it had not. Without this check a track measured in

@@ -219,9 +219,15 @@ internal fun LyricsPanel(
     LaunchedEffect(prewarm) {
         if (prewarm) {
             delay(LYRICS_PREWARM_MS)
+            while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 650L) {
+                delay(150L)
+            }
             prewarmed = true
         } else {
             delay(PANELS_KEPT_MS)
+            while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 650L) {
+                delay(150L)
+            }
             prewarmed = false
         }
     }

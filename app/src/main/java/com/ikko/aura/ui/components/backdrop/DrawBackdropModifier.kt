@@ -470,7 +470,7 @@ private class DrawBackdropNode(
                 else IntOffset.Zero
             val baked = bakedLayer
             val drawnLayer = if (baked != null && hasRecordedLayer && layer.renderEffect != null && lastRecordSize.width > 0 && lastRecordSize.height > 0) {
-                if (bakedDirty || baked.size != lastRecordSize) {
+                if ((!frozen && bakedDirty) || baked.size != lastRecordSize) {
                     layer.topLeft = IntOffset.Zero
                     baked.record(size = lastRecordSize) {
                         drawLayer(layer)

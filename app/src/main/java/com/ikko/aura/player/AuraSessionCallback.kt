@@ -102,6 +102,9 @@ class AuraSessionCallback(
         if (items.isEmpty()) return
         verifyJob = scope.launch {
             kotlinx.coroutines.delay(SessionResolvePlan.VERIFY_AFTER_MS)
+            while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 1_000L) {
+                kotlinx.coroutines.delay(200L)
+            }
             val keys = items.map { TrackKey(it.mediaId) }.distinct()
             val byKey = runCatching { resolver.candidatesForAll(keys) }.getOrDefault(emptyMap())
             val better = HashMap<String, com.ikko.aura.source.PlayableSource>()

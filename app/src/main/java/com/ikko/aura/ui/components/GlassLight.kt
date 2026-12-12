@@ -80,70 +80,9 @@ class GlassLight {
 val LocalGlassLight = staticCompositionLocalOf { GlassLight() }
 
 /**
- * The app's [GlassLight], following the gravity sensor while the app is in front. Not in the system's battery saver, nor with the animations turned
- * off in Android: the light then stays at the top and the sensor is not listened to.
+ * Static top-lit [GlassLight] (`angle = 0f`).
+ * Tilt-driven gravity sensor lighting was removed so holding/tilting the phone never triggers
+ * 50 Hz sensor callbacks or 30 Hz AGSL glass shader re-bakes.
  */
 @Composable
-fun rememberGlassLight(): GlassLight {
-    val light = remember { GlassLight() }
-    val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(context, lifecycle) {
-        val sensors = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
-        val gravity = sensors?.getDefaultSensor(Sensor.TYPE_GRAVITY)
-        val power = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        var smoothed = 0f
-        var lastAt = 0L
-        var lastWritten = 0L
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent) {
-                val now = SystemClock.uptimeMillis()
-                val target = TiltLight.target(event.values[0], event.values[1], event.values[2])
-                smoothed = if (lastAt == 0L) target else TiltLight.smooth(smoothed, target, now - lastAt)
-                lastAt = now
-                val shown = TiltLight.shown(light.angle, smoothed)
-                // Pause tilt-light shader re-bakes while the user is actively tapping/swiping so hand vibration
-                // during taps or rapid track skips never forces all 6 glass surfaces to re-bake mid-animation.
-                val touching = now - AuroraPace.lastTouchAt < 500L
-                // At most about 30 times a second, and only when it has moved by a degree.
-                if (!touching && shown != light.angle && now - lastWritten >= WRITE_EVERY_MS) {
-                    light.angle = shown
-                    lastWritten = now
-                }
-            }
-
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-        }
-        var listening = false
-        fun allowed(): Boolean =
-            gravity != null && power?.isPowerSaveMode != true &&
-                Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
-        fun start() {
-            if (listening || !allowed()) return
-            lastAt = 0L
-            listening = sensors!!.registerListener(listener, gravity, SensorManager.SENSOR_DELAY_GAME)
-        }
-        fun stop() {
-            if (!listening) return
-            sensors?.unregisterListener(listener)
-            listening = false
-            light.angle = 0f
-        }
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_RESUME -> start()
-                Lifecycle.Event.ON_PAUSE -> stop()
-                else -> Unit
-            }
-        }
-        lifecycle.addObserver(observer)
-        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) start()
-        onDispose {
-            lifecycle.removeObserver(observer)
-            stop()
-        }
-    }
-    return light
-}
-
-private const val WRITE_EVERY_MS = 33L
+fun rememberGlassLight(): GlassLight = remember { GlassLight() }

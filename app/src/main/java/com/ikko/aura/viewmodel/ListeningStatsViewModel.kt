@@ -75,7 +75,12 @@ internal fun <T, R> kotlinx.coroutines.flow.Flow<T>.settledLatest(quietMs: Long,
         var computed = false
         emitAll(
             this@settledLatest.transformLatest { value ->
-                if (computed) kotlinx.coroutines.delay(quietMs)
+                if (computed) {
+                    kotlinx.coroutines.delay(quietMs)
+                    while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 1_000L) {
+                        kotlinx.coroutines.delay(200L)
+                    }
+                }
                 emit(compute(value))
                 // Seulement une fois donnée : une première valeur remplacée pendant son calcul n'a rien montré, la suivante est encore immédiate.
                 computed = true

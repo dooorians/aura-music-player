@@ -1153,13 +1153,22 @@ fun NowPlayingScreen(
                     behindPx = { queue.deckPx + lyricsGapPx },
                 )
                 }
-                // The lyrics, in the same room: the names have left it, and the lyric line's place under it is the page's too.
+                // Freeze LyricsPanel's state & colours while closed (matching QueuePanel) so reopening
+                // the player within PANELS_KEPT_MS after a track skip never recomposes hidden lyrics on Frame 0.
+                val lyricsVisible = lyrics.open || lyrics.progress > 0.001f
+                val frozenLyricsState = remember { mutableStateOf(lyricsState) }
+                val frozenLyricsTrack = remember { mutableStateOf(uiState.currentTrack) }
+                if (lyricsVisible || frozenLyricsTrack.value == null) {
+                    frozenLyricsState.value = lyricsState
+                    frozenLyricsTrack.value = uiState.currentTrack
+                }
+                com.ikko.aura.ui.theme.HeldColoursWhileHidden(hidden = !lyricsVisible) {
                 LyricsPanel(
                     slide = lyrics,
-                    lyricsState = lyricsState,
-                    track = uiState.currentTrack,
+                    lyricsState = frozenLyricsState.value,
+                    track = frozenLyricsTrack.value,
                     livePosition = viewModel::livePositionMs,
-                    isPlaying = if (lyrics.open || lyrics.progress > 0f) uiState.isPlaying else false,
+                    isPlaying = if (lyricsVisible) uiState.isPlaying else false,
                     onSeek = viewModel::seekTo,
                     modifier = Modifier.padding(horizontal = SCREEN_PADDING - QUEUE_ROW_INSET),
                     // As far down as the screen goes: the words run behind the bar and the buttons, on a dark that deepens towards them.
@@ -1169,6 +1178,7 @@ fun NowPlayingScreen(
                     onToggleFullscreen = { lyricsFull = !lyricsFull },
                     immersive = { fullP.value },
                 )
+                }
             }
 
             // Above the playback row in the stacking order: where their touch areas overlap — the transport reaches up under
@@ -1575,8 +1585,8 @@ private suspend fun loadGround(
             val (baked, preBlurred) = kept ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 val startedAt = android.os.SystemClock.uptimeMillis()
                 bakeGroundWithBlurred(art, cover, bw, bh) {
-                    if (ahead && GroundPace.closedSince(startedAt)) {
-                        throw kotlinx.coroutines.CancellationException("Le lecteur se ferme : l'image d'avance attendra.")
+                    if (ahead && (GroundPace.closedSince(startedAt) || GroundPace.openedSince(startedAt))) {
+                        throw kotlinx.coroutines.CancellationException("Le lecteur bouge : l'image d'avance attendra.")
                     }
                 }
             }.also { (made, twin) -> if (diskKey != null) GroundDiskCache.writeLater(context, diskKey, made, twin) }
@@ -1845,11 +1855,12 @@ fun PlayerGroundWarmer(playerViewModel: PlayerViewModel, deepAhead: Boolean = tr
             }
     }.collectAsStateWithLifecycle(GroundTargets(null, null, emptyList()))
     LaunchedEffect(tracks, deepAhead) {
-        // Once the track change has settled, and while the player is closed never bake
-        // full-screen software ground bitmaps while the user is still tapping or scrolling a list.
+        // Warm tracks.current quickly once a tap/skip settles (~400ms) so opening the fullscreen player
+        // right after a skip hits groundCache instead of falling back to a full-screen 54px GPU blur.
+        // Keep the longer 2.5s quiet gate only for tracks.next while the player is closed.
         kotlinx.coroutines.delay(GROUND_PREFETCH_DELAY_MS)
-        while (!deepAhead && android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 2_500L) {
-            kotlinx.coroutines.delay(250)
+        while (!deepAhead && android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 400L) {
+            kotlinx.coroutines.delay(100)
         }
         tracks.current?.let { loadGround(context, it, metrics.widthPixels, metrics.heightPixels) }
         if (!deepAhead) kotlinx.coroutines.delay(1_800L)
@@ -1954,6 +1965,9 @@ internal object GroundPace {
 
     /** Whether the player has started closing since [time] (a picture ahead begun then is given up). */
     fun closedSince(time: Long, closedAt: Long = this.closedAt): Boolean = closedAt >= time
+
+    /** Whether the player has started opening since [time] (a picture ahead begun then is given up). */
+    fun openedSince(time: Long, openedAt: Long = this.openedAt): Boolean = openedAt >= time
 
     suspend fun awaitSettled() {
         val left = waitLeft(android.os.SystemClock.uptimeMillis())

@@ -56,15 +56,21 @@ fun LiveAudioWaveform(
     val bridgePlaying by LiveSpectrumBridge.audioActive.collectAsStateWithLifecycle()
     val effectivePlaying = isPlaying ?: bridgePlaying
 
+    val sheetCard = com.ikko.aura.LocalSheetCard.current
+    val sheetFrozen by remember(sheetCard) { androidx.compose.runtime.derivedStateOf { sheetCard.frozen } }
+    val runLoop = active && !sheetFrozen
+
     val smoothed = remember { FloatArray(LiveAudioSpectrum.BAND_COUNT) }
     val targets = remember { FloatArray(LiveAudioSpectrum.BAND_COUNT) }
     // Read strictly inside Canvas draw so each frame redraws only this tiny isolated layer with zero recomposition.
     var frameTick by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(active, effectivePlaying) {
-        if (!active) {
-            for (i in smoothed.indices) smoothed[i] = 0f
-            frameTick++
+    LaunchedEffect(runLoop, effectivePlaying) {
+        if (!runLoop) {
+            if (!active) {
+                for (i in smoothed.indices) smoothed[i] = 0f
+                frameTick++
+            }
             return@LaunchedEffect
         }
         var lastNanos = 0L

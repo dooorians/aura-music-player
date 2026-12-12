@@ -294,10 +294,16 @@ internal fun QueuePanel(
     LaunchedEffect(prewarm) {
         if (prewarm) {
             kotlinx.coroutines.delay(QUEUE_PREWARM_MS)
+            while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 650L) {
+                kotlinx.coroutines.delay(150L)
+            }
             prewarmed = true
         } else {
-            // Not taken down on the first frame of the closing (see [PANELS_KEPT_MS]).
+            // Not taken down on the first frame of the closing (see [PANELS_KEPT_MS]), and never mid-touch/animation.
             kotlinx.coroutines.delay(PANELS_KEPT_MS)
+            while (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 650L) {
+                kotlinx.coroutines.delay(150L)
+            }
             prewarmed = false
         }
     }
