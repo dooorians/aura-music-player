@@ -285,7 +285,7 @@ fun PlaylistScreen(
             AlbumGround(ground = resolvedTheme.solid, listState = listState, arrival = groundArrival)
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize().heroRipple(pageKey = "playlist:").heroPageOut(),
+                modifier = Modifier.fillMaxSize().heroRipple(pageKey = "playlist:$playlistId").heroPageOut(),
                 contentPadding = PaddingValues(bottom = LocalPlayerPillHeight.current + 12.dp),
                 verticalArrangement = Arrangement.spacedBy(0.dp),
                 flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
