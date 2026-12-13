@@ -94,9 +94,13 @@ object ArtistNames {
     private val SPLITS = com.ikko.aura.util.BoundedCache<String, List<String>>(8192)
 
     /** The artists a title credits ("Song (feat. B & C)"), as keys. */
-    fun featuredIn(title: String): List<String> =
+    fun featuredIn(title: String): List<String> = FEATURED.getOrPut(title) {
         TITLE_CREDIT.findAll(title).flatMap { m -> m.groupValues.drop(1).filter { it.isNotBlank() }.asSequence() }
             .flatMap { split(it).asSequence() }.distinct().toList()
+    }
+
+    // Home asks it for every tile, in every row it tries, at each of its rebuilds: a regular expression over the same titles each time.
+    private val FEATURED = com.ikko.aura.util.BoundedCache<String, List<String>>(8192)
 
     /**
      * Every artist a song is credited to: its artist field, the title's "feat.", and [extra] (what a source lists

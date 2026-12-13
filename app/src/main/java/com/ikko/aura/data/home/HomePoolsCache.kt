@@ -62,6 +62,10 @@ class HomePoolsCache @Inject constructor(
 
     @Volatile private var loadedSnapshot: Snapshot? = null
 
+    /** What the file was last written from (see [write]). */
+    private class Written(val inputs: List<Any>, val refs: Map<String, String>, val covers: Map<String, String>, val opened: Set<String>)
+    private var lastWritten: Written? = null
+
     fun read(): Snapshot {
         loadedSnapshot?.let { return it }
         synchronized(lock) {
@@ -165,6 +169,14 @@ class HomePoolsCache @Inject constructor(
         synchronized(lock) {
             runCatching {
                 albumRefs.putAll(resolverRefs)
+                // Asked again with nothing new (the same snapshots of the flows, the same maps of its own): the file already holds
+                // exactly this, so it is not encoded again. The flows' values are compared by identity, since a set of tags with
+                // the same members in another order would write other tags first; this cache's own maps, which only grow, by content.
+                val inputs = listOf<Any>(chartAlbums, chosenAlbums, externalTags, tasteTags, slowBpms, relatedArtistKeys)
+                val written = lastWritten
+                if (written != null && written.inputs.size == inputs.size && written.inputs.indices.all { written.inputs[it] === inputs[it] } &&
+                    written.refs == albumRefs && written.covers == albumCovers && written.opened == openedKeys
+                ) return@runCatching
                 val root = JSONObject()
                 val chartsObj = JSONObject()
                 for ((genreId, list) in chartAlbums) {
@@ -206,6 +218,7 @@ class HomePoolsCache @Inject constructor(
                     file.delete()
                     part.renameTo(file)
                 }
+                lastWritten = Written(inputs, HashMap(albumRefs), HashMap(albumCovers), HashSet(openedKeys))
                 loadedSnapshot = Snapshot(
                     chartAlbums = chartAlbums,
                     chosenAlbums = chosenAlbums,

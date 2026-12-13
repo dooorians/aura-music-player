@@ -134,8 +134,13 @@ object HomeRotation {
     internal fun rowArtists(a: SectionAlbum): Set<String> = when {
         a.isArtist -> setOf(ArtistNames.key(a.title))
         a.playsItems -> emptySet()
-        else -> (creditKeys(a) + ArtistNames.featuredIn(a.title)).filter { it.isNotEmpty() }.toSet()
+        // Asked several times per tile and per rebuild (free, distinctRow, spareFor): kept by artist and title, all it depends on.
+        else -> ROW_ARTISTS.getOrPut(a.artist + '\u0000' + a.title) {
+            (creditKeys(a) + ArtistNames.featuredIn(a.title)).filter { it.isNotEmpty() }.toSet()
+        }
     }
+
+    private val ROW_ARTISTS = com.ikko.aura.util.BoundedCache<String, Set<String>>(8192)
 
     /** Not shown yet, and by no artist that is already shown in any row. */
     private fun free(a: SectionAlbum, used: Set<String>) = a.key !in used && rowArtists(a).none { (MARK + it) in used }
@@ -272,7 +277,10 @@ object HomeRotation {
 
     /** An album of a concert: "Live at…", "Unplugged", "En concert", "(Live)". A song called "Live Forever" is not one. */
     private val LIVE_TITLE = Regex("(?i)(?:[(\\[]\\s*live\\b|\\blive (?:at|in|from|on|à|au|aux|session|sessions|and|\\d{4})\\b|\\blive[!.]?\\s*$|[-–:]\\s*live\\b|unplugged|en concert|in concert|en direct|\\bconcert\\b)")
-    fun isLiveAlbum(title: String): Boolean = LIVE_TITLE.containsMatchIn(title)
+    fun isLiveAlbum(title: String): Boolean = LIVE_TITLES.getOrPut(title) { LIVE_TITLE.containsMatchIn(title) }
+
+    // Asked for every candidate at each rebuild of Home: the same titles, the same long expression.
+    private val LIVE_TITLES = com.ikko.aura.util.BoundedCache<String, Boolean>(8192)
 
     private class Family(val id: String, val titles: List<String>, val subtitle: String? = null, val tags: List<String>, val needs: List<String> = emptyList(), val not: List<String> = emptyList(), val allowed: Set<String>? = null)
 
