@@ -91,7 +91,7 @@ fun AddToPlaylistMenuRows(
     DesignMenuRow(
         label = "Ajouter à la playlist",
         onClick = onBack,
-        iconName = "chevron_left",
+        icon = CupertinoIcons.ChevronLeft,
         keepOpen = true,
     )
     DesignMenuDivider()

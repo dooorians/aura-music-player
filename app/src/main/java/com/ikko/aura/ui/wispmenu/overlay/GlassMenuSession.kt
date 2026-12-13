@@ -41,14 +41,8 @@ internal class GlassMenuSession(
   private val state = GlassSurfaceState()
   // Its rows draw each thing once and nothing over anything else (separators, titles, icons): its fade is applied to each drawing, with no
   // offscreen layer for the group (an alpha below one made the render thread draw the rows into a layer of the menu's size, at each frame of it).
-  private var rowsNode: RenderNode? = if (supportsGlass) RenderNode("GlassMenu.rows").apply { setHasOverlappingRendering(false) } else null
-  private var outgoingRowsNode: RenderNode? = if (supportsGlass) RenderNode("GlassMenu.outgoingRows").apply { setHasOverlappingRendering(false) } else null
+  private val rowsNode: RenderNode? = if (supportsGlass) RenderNode("GlassMenu.rows").apply { setHasOverlappingRendering(false) } else null
   private var rowsDirty = true
-  private var hasOutgoingRows = false
-  private val pageTransition = GlassSpring(0.002f, 0.01f).apply { reset(1f) }
-  private var pageDirection = 1f
-  private val insetsTop: Float
-  private val insetsBottom: Float
   private val shown = RectF()
   private val captureBounds = RectF()
   private var lockedFieldStep = 0f
@@ -75,6 +69,8 @@ internal class GlassMenuSession(
   private var dismissOnUp = false
   private val availableWidth: Float
   private val maximumHeight: Float
+  private val insetsTop: Float
+  private val insetsBottom: Float
   private val opensAbove: Boolean
   private val opensFromRight: Boolean
 
@@ -106,7 +102,7 @@ internal class GlassMenuSession(
   }
 
   val needsFrame: Boolean
-    get() = animating || !pageTransition.isSettled || !plateAlpha.isSettled || !plateTop.isSettled || !plateHeight.isSettled ||
+    get() = animating || !plateAlpha.isSettled || !plateTop.isSettled || !plateHeight.isSettled ||
       !plateLeft.isSettled || !plateWidth.isSettled || !jelly.isSettled
 
   init {
@@ -153,17 +149,6 @@ internal class GlassMenuSession(
 
   fun refreshItems() {
     if (!expanded) return
-    // Preserve the current rendered page in outgoingRowsNode (O(1) swap) so we can smoothly
-    // slide & crossfade into the new submenu inside the morphing glass panel.
-    if (rowsNode != null && outgoingRowsNode != null && !rowsDirty) {
-      val prev = rowsNode
-      rowsNode = outgoingRowsNode
-      outgoingRowsNode = prev
-      hasOutgoingRows = true
-    } else {
-      hasOutgoingRows = false
-    }
-    pageDirection = if (anchor.items.firstOrNull()?.icon == "chevron_left") 1f else -1f
     content.setItems(anchor.items, anchor.menuWidth, availableWidth, anchor.fontFamily)
     val height = min(content.height, maximumHeight)
     maximumScroll = max(content.height - height, 0f)
@@ -172,19 +157,13 @@ internal class GlassMenuSession(
     plateVisible = false
     plateAlpha.reset(0f)
     rowsDirty = true
-    pageTransition.reset(0f)
-    pageTransition.target(1f, PageSlideSpring)
     if (height != target.height() || content.width != target.width()) {
       val left = if (opensFromRight) target.right - content.width else target.left
       val rawTop = if (opensAbove) target.bottom - height else target.top
-      val clampedTop = rawTop.coerceIn(insetsTop, max(insetsBottom - height, insetsTop))
-      target.set(left, clampedTop, left + content.width, clampedTop + height)
+      val top = rawTop.coerceIn(insetsTop, max(insetsBottom - height, insetsTop))
+      target.set(left, top, left + content.width, top + height)
       updateCaptureBounds()
       motion.updateTarget(target, CornerRadius * density)
-      animating = true
-    } else {
-      // Tall scrollable menus where both pages fill maximumHeight still get an elastic glass breath.
-      motion.nudgeSubmenu()
       animating = true
     }
     overlay.requestFrame()
@@ -219,10 +198,6 @@ internal class GlassMenuSession(
   fun tick(seconds: Float): Boolean {
     val settled = if (animating) motion.advanceBy(seconds) else true
     if (settled) animating = false
-    if (!pageTransition.isSettled) {
-      pageTransition.advance(seconds)
-      if (pageTransition.isSettled) hasOutgoingRows = false
-    }
     plateLeft.advance(seconds)
     plateWidth.advance(seconds)
     plateTop.advance(seconds)
@@ -306,51 +281,16 @@ internal class GlassMenuSession(
     val rows = recordRows() ?: return
     val width = target.width()
     val height = target.height()
-    val transitioningPage = !pageTransition.isSettled
-    val pageT = pageTransition.value.coerceIn(0f, 1f)
-    val slidePx = 18f * density
     val zoom = if (frost != null) 1f else frame.contentZoom
     rows.setPivotX(0f)
     rows.setPivotY(0f)
-    if (transitioningPage) {
-      // Keep 1:1 natural scale during submenu morph so rows never squash/stretch while the panel resizes.
-      rows.setScaleX(1f)
-      rows.setScaleY(1f)
-      rows.setTranslationX(shown.left + pageDirection * slidePx * (1f - pageT))
-      rows.setTranslationY(shown.top)
-      val inAlpha = smoothstep(((pageT - 0.10f) / 0.90f).coerceIn(0f, 1f))
-      rows.setAlpha(frame.rowsOpacity * inAlpha)
-      rows.setRenderEffect(null)
-    } else if (frost != null) {
-      // Uniform scale inside the expanding frosted clip path: crisp undistorted rows even on tall scrollable menus.
-      val uniformScale = (0.88f + 0.12f * frame.contentProgress).coerceIn(0.88f, 1f)
-      rows.setScaleX(uniformScale)
-      rows.setScaleY(uniformScale)
-      rows.setTranslationX(shown.left + (shown.width() - width * uniformScale) * 0.5f)
-      rows.setTranslationY(if (opensAbove) shown.bottom - height * uniformScale else shown.top)
-      rows.setAlpha(frame.rowsOpacity)
-      rows.setRenderEffect(null)
-    } else {
-      rows.setScaleX(shown.width() / width * zoom)
-      rows.setScaleY(shown.height() / height * zoom)
-      rows.setTranslationX(shown.left + shown.width() * .5f * (1f - zoom))
-      rows.setTranslationY(shown.top + shown.height() * .5f * (1f - zoom))
-      rows.setAlpha(frame.rowsOpacity)
-      val morphBlur = anchor.config.morphBlur
-      rows.setRenderEffect(rowsBlur.of(frame.contentBlur * morphBlur / max(min(rows.scaleX, rows.scaleY), MinimumRowsScale)))
-    }
-    val outRows = if (transitioningPage && hasOutgoingRows) outgoingRowsNode else null
-    if (outRows != null) {
-      val outAlpha = (1f - pageT) * (1f - pageT)
-      outRows.setPivotX(0f)
-      outRows.setPivotY(0f)
-      outRows.setScaleX(1f)
-      outRows.setScaleY(1f)
-      outRows.setTranslationX(shown.left - pageDirection * slidePx * pageT)
-      outRows.setTranslationY(shown.top)
-      outRows.setAlpha(frame.rowsOpacity * outAlpha)
-    }
+    rows.setScaleX(shown.width() / width * zoom)
+    rows.setScaleY(shown.height() / height * zoom)
+    rows.setTranslationX(shown.left + shown.width() * .5f * (1f - zoom))
+    rows.setTranslationY(shown.top + shown.height() * .5f * (1f - zoom))
+    rows.setAlpha(frame.rowsOpacity)
     val morphBlur = if (frost != null) 0f else anchor.config.morphBlur
+    rows.setRenderEffect(rowsBlur.of(frame.contentBlur * morphBlur / max(min(rows.scaleX, rows.scaleY), MinimumRowsScale)))
 
     val trigger = anchor.recordContent(goingBack = !expanded)
     val lobe = state.source
@@ -385,7 +325,6 @@ internal class GlassMenuSession(
       if (anchor.glass && frame.sourceOpacity > .001f) recording.drawRenderNode(trigger)
       if (frame.rowsOpacity > .001f) {
         if (plate != null) recording.drawRenderNode(plate)
-        if (outRows != null && outRows.alpha > .001f) recording.drawRenderNode(outRows)
         recording.drawRenderNode(rows)
       }
     }
@@ -597,7 +536,6 @@ internal class GlassMenuSession(
 
   fun release() {
     rowsNode?.discardDisplayList()
-    outgoingRowsNode?.discardDisplayList()
     plateNode?.discardDisplayList()
   }
 
@@ -618,6 +556,5 @@ internal class GlassMenuSession(
     const val PlateKeySize = 11
     val PlateSlide = GlassSpringSpec(.85f, .13f)
     val PlateFade = GlassSpringSpec(1f, .14f)
-    val PageSlideSpring = GlassSpringSpec(.92f, .30f)
   }
 }
