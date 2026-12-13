@@ -158,13 +158,20 @@ fun MediaContextHost(
             else -> null
         }
         val at = menuOrigin ?: pressTracker.press
-        if (key == null || at == null) { navController.navigate(route); return }
-        val anchor = HeroAnchor().also { it.fixed = Rect(at.x - 24f, at.y - 24f, at.x + 24f, at.y + 24f) }
-        if (hero.begin(
-                key = key, uri = null, cacheKey = null, cover = anchor, radiusPx = 0f,
-                title = null, sub = null, drawCover = false, anyOfKind = true,
-            )
-        ) navController.navigate(route)
+        // Let the glass pop-up menu collapse cleanly first (~135ms) so the page transition runs on a clear screen.
+        scope.launch {
+            kotlinx.coroutines.delay(135L)
+            if (key == null || at == null) {
+                navController.navigate(route)
+                return@launch
+            }
+            val anchor = HeroAnchor().also { it.fixed = Rect(at.x - 24f, at.y - 24f, at.x + 24f, at.y + 24f) }
+            if (hero.begin(
+                    key = key, uri = null, cacheKey = null, cover = anchor, radiusPx = 0f,
+                    title = null, sub = null, drawCover = false, anyOfKind = true,
+                )
+            ) navController.navigate(route)
+        }
     }
 
     // What an action applies to: for an album of another source, its songs are fetched first.
