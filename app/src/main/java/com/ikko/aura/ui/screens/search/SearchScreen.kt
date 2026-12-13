@@ -377,7 +377,12 @@ fun SearchPanel(
         }
 
         Box(modifier = modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().layerBackdrop(ground)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = progressProvider().coerceIn(0f, 1f) }
+                    .layerBackdrop(ground),
+            ) {
                 Box(Modifier.fillMaxSize().layerBackdrop(meshGround)) {
                     EctoMesh(LocalEctoPalette.current, drifting = false)
                 }

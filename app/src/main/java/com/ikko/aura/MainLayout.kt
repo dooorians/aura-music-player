@@ -1030,11 +1030,7 @@ fun MainLayout() {
             } else {
                 searchPull.animateTo(
                     1f,
-                    androidx.compose.animation.core.spring(
-                        dampingRatio = 0.94f,
-                        stiffness = 195f,
-                        visibilityThreshold = 0.0005f,
-                    ),
+                    tween(360, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
                 )
             }
         }
@@ -1049,11 +1045,7 @@ fun MainLayout() {
             } else {
                 searchPull.animateTo(
                     0f,
-                    androidx.compose.animation.core.spring(
-                        dampingRatio = 0.96f,
-                        stiffness = 240f,
-                        visibilityThreshold = 0.0005f,
-                    ),
+                    tween(300, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
                 )
             }
         }
