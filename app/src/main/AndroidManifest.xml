@@ -21,8 +21,8 @@
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_launcher_3d_amethyste"
-        android:roundIcon="@mipmap/ic_launcher_3d_amethyste"
+        android:icon="@mipmap/ic_launcher_flat_amethyste"
+        android:roundIcon="@mipmap/ic_launcher_flat_amethyste"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:usesCleartextTraffic="true"
@@ -37,11 +37,11 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.Aura" />
 
-        <!-- One launcher entry per icon of the app (Android cannot change an icon on the fly): only one is enabled at a time, Améthyste 3D by default.
+        <!-- One launcher entry per icon of the app (Android cannot change an icon on the fly): only one is enabled at a time, Améthyste Flat by default.
              The launcher intent is theirs, not the activity's. Chosen in Settings > Appearance (see ui/icons/AppIcon.kt). -->
         <activity-alias
             android:name=".Wisp3dAmethyste"
-            android:enabled="true"
+            android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_3d_amethyste"
             android:roundIcon="@mipmap/ic_launcher_3d_amethyste"
@@ -167,7 +167,7 @@
 
         <activity-alias
             android:name=".WispFlatAmethyste"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_flat_amethyste"
             android:roundIcon="@mipmap/ic_launcher_flat_amethyste"
