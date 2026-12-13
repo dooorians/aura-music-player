@@ -224,74 +224,120 @@ fun WavyProgressBar(
                     size = size,
                     cornerRadius = radius,
                 )
-                val filled = size.width * value
-                if (filled > 0f) {
-                    val fillColor = if (mix > 0.001f) lerp(accent, Color.White, 0.18f * mix) else accent
-                    drawRoundRect(
-                        color = fillColor.copy(alpha = 0.92f + 0.08f * mix),
-                        size = Size(filled.coerceAtLeast(size.height).coerceAtMost(size.width), size.height),
-                        cornerRadius = radius,
-                    )
-                }
 
-                // Liquid luminous shimmer sweeping across the capsule during an active Automix blend.
-                if (mix > 0.001f && size.width > 1f) {
+                val window = transitionWindow()
+                val filled = (size.width * value).coerceIn(0f, size.width)
+                val needsCapsuleClip = mix > 0.001f || window != null
+
+                if (needsCapsuleClip && size.width > 1f) {
                     capsulePath.reset()
                     capsulePath.addRoundRect(RoundRect(Rect(Offset.Zero, size), radius))
                     clipPath(capsulePath) {
-                        val halfSpan = (size.width * 0.34f).coerceAtLeast(24.dp.toPx())
-                        val sweepCenter = (-0.36f + phase * 1.72f) * size.width
-                        drawRect(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    glowTint.copy(alpha = 0.34f * mix),
-                                    Color.White.copy(alpha = 0.74f * mix),
-                                    glowTint.copy(alpha = 0.34f * mix),
-                                    Color.Transparent,
+                        // Upcoming Automix zone: full capsule height from the mix-out anchor all the way
+                        // to the right end of the bar, so it sits cleanly inside the rounded capsule.
+                        if (window != null) {
+                            val x0 = (size.width * window.start).coerceIn(0f, size.width)
+                            val zoneW = (size.width - x0).coerceAtLeast(0f)
+                            if (zoneW > 0.5f) {
+                                val zoneTint = lerp(accent, Color.White, 0.58f)
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(
+                                            zoneTint.copy(alpha = 0.44f),
+                                            zoneTint.copy(alpha = 0.26f),
+                                        ),
+                                        startX = x0,
+                                        endX = size.width,
+                                    ),
+                                    topLeft = Offset(x0, 0f),
+                                    size = Size(zoneW, size.height),
+                                )
+                            }
+                        }
+
+                        // Filled progress bar: fills full capsule height cleanly right through the Automix zone.
+                        if (filled > 0f) {
+                            val fillColor = if (mix > 0.001f) lerp(accent, Color.White, 0.18f * mix) else accent
+                            drawRoundRect(
+                                color = fillColor.copy(alpha = 0.92f + 0.08f * mix),
+                                size = Size(filled.coerceAtLeast(size.height).coerceAtMost(size.width), size.height),
+                                cornerRadius = radius,
+                            )
+                            // Subtle luminous highlight over the portion already inside the Automix zone.
+                            if (window != null) {
+                                val x0 = (size.width * window.start).coerceIn(0f, size.width)
+                                val overlap = (filled - x0).coerceAtLeast(0f)
+                                if (overlap > 0.5f) {
+                                    drawRect(
+                                        color = Color.White.copy(alpha = 0.24f),
+                                        topLeft = Offset(x0, 0f),
+                                        size = Size(overlap, size.height),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Crisp subtle marker line at the exact Automix entry point when not yet passed.
+                        if (window != null) {
+                            val x0 = (size.width * window.start).coerceIn(0f, size.width)
+                            if (x0 > 1f && x0 < size.width - 1f) {
+                                val markW = 1.5.dp.toPx()
+                                drawRect(
+                                    color = Color.White.copy(alpha = if (filled >= x0) 0.45f else 0.78f),
+                                    topLeft = Offset((x0 - markW / 2f).coerceAtLeast(0f), 0f),
+                                    size = Size(markW, size.height),
+                                )
+                            }
+                        }
+
+                        // Liquid luminous shimmer sweeping across the capsule during an active Automix blend.
+                        if (mix > 0.001f) {
+                            val halfSpan = (size.width * 0.34f).coerceAtLeast(24.dp.toPx())
+                            val sweepCenter = (-0.36f + phase * 1.72f) * size.width
+                            drawRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        glowTint.copy(alpha = 0.34f * mix),
+                                        Color.White.copy(alpha = 0.74f * mix),
+                                        glowTint.copy(alpha = 0.34f * mix),
+                                        Color.Transparent,
+                                    ),
+                                    start = Offset(sweepCenter - halfSpan, 0f),
+                                    end = Offset(sweepCenter + halfSpan, size.height),
                                 ),
-                                start = Offset(sweepCenter - halfSpan, 0f),
-                                end = Offset(sweepCenter + halfSpan, size.height),
-                            ),
-                        )
-                        // Secondary counter-phase sheen so the bar feels continuously alive and fluid.
-                        val phase2 = (phase + 0.5f) % 1f
-                        val sweepCenter2 = (-0.32f + phase2 * 1.64f) * size.width
-                        val halfSpan2 = (size.width * 0.26f).coerceAtLeast(18.dp.toPx())
-                        drawRect(
-                            brush = Brush.linearGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.32f * mix * breath),
-                                    Color.Transparent,
+                            )
+                            // Secondary counter-phase sheen so the bar feels continuously alive and fluid.
+                            val phase2 = (phase + 0.5f) % 1f
+                            val sweepCenter2 = (-0.32f + phase2 * 1.64f) * size.width
+                            val halfSpan2 = (size.width * 0.26f).coerceAtLeast(18.dp.toPx())
+                            drawRect(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = 0.32f * mix * breath),
+                                        Color.Transparent,
+                                    ),
+                                    start = Offset(sweepCenter2 - halfSpan2, 0f),
+                                    end = Offset(sweepCenter2 + halfSpan2, 0f),
                                 ),
-                                start = Offset(sweepCenter2 - halfSpan2, 0f),
-                                end = Offset(sweepCenter2 + halfSpan2, 0f),
-                            ),
+                            )
+                        }
+                    }
+                    if (mix > 0.001f) {
+                        // Subtle luminous glass rim around the active mixing capsule.
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = 0.34f * mix * breath),
+                            size = size,
+                            cornerRadius = radius,
+                            style = Stroke(width = 1.dp.toPx()),
                         )
                     }
-                    // Subtle luminous glass rim around the active mixing capsule.
+                } else if (filled > 0f) {
                     drawRoundRect(
-                        color = Color.White.copy(alpha = 0.34f * mix * breath),
-                        size = size,
+                        color = accent.copy(alpha = 0.92f),
+                        size = Size(filled.coerceAtLeast(size.height).coerceAtMost(size.width), size.height),
                         cornerRadius = radius,
-                        style = Stroke(width = 1.dp.toPx()),
-                    )
-                }
-
-                // Where the Automix will take over: a bright slot in the middle of the track, as wide as the blend lasts
-                // (never thinner than a notch you can see), so the listener knows when the next song starts to come in.
-                transitionWindow()?.let { w ->
-                    val barH = size.height * 0.46f
-                    val x0 = (size.width * w.start).coerceIn(0f, size.width)
-                    val x1 = (size.width * w.end).coerceIn(x0, size.width)
-                    val wide = (x1 - x0).coerceAtLeast(3.dp.toPx())
-                    val left = x0.coerceAtMost(size.width - wide)
-                    drawRoundRect(
-                        color = Color.White.copy(alpha = 0.9f),
-                        topLeft = Offset(left, (size.height - barH) / 2f),
-                        size = Size(wide, barH),
-                        cornerRadius = CornerRadius(barH / 2f),
                     )
                 }
             }

@@ -1345,22 +1345,22 @@ private fun PlayerCoverGround(
     // while loadGround bakes the full progressive frosted ground in the background.
     val shown = groundCache.get(key) ?: if (currentKey == key) current else null
 
-    // Automix cover transition: keep the outgoing track's pre-baked ground alive while Automix
-    // blends into the incoming track so the artwork morphs smoothly in sync with the audio fade.
-    val mixProgressState = com.ikko.aura.player.smart.AutomixSettings.smartMixProgress.collectAsStateWithLifecycle()
+    // Automix cover transition: keep the outgoing track's pre-baked ground alive for a crisp,
+    // Choreographer-locked ~950 ms iOS-curved crossfade (strictly 2 quads, zero audio-tick jitter).
     var outgoing by remember { mutableStateOf<GroundPicture?>(null) }
+    var mixAnimEpoch by remember { mutableIntStateOf(0) }
+    val mixReadyEpoch = remember { mutableIntStateOf(0) }
     val lastShownRef = remember { arrayOfNulls<GroundPicture>(1) }
     val lastKeyRef = remember { arrayOfNulls<String>(1) }
-    val smoothMixProgress = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val coverMixAnim = remember { androidx.compose.animation.core.Animatable(1f) }
 
     if (key != lastKeyRef[0]) {
         val prev = lastShownRef[0]
-        if (isMixing && prev != null) {
+        if (isMixing && prev != null && !batterySaver) {
             outgoing = prev
-            smoothMixProgress.floatValue = mixProgressState.value.coerceIn(0f, 1f)
-        } else if (!isMixing) {
+            mixAnimEpoch++
+        } else {
             outgoing = null
-            smoothMixProgress.floatValue = 0f
         }
         lastKeyRef[0] = key
     }
@@ -1368,46 +1368,18 @@ private fun PlayerCoverGround(
         lastShownRef[0] = shown
     }
 
-    LaunchedEffect(isMixing, batterySaver) {
-        if (isMixing) {
-            if (batterySaver) {
-                // Still follow the blend cleanly in battery-saver mode without a 96 fps frame loop.
-                snapshotFlow { mixProgressState.value }.collect { p ->
-                    smoothMixProgress.floatValue = p.coerceIn(0f, 1f)
-                }
-            } else {
-                var lastNanos = 0L
-                while (true) {
-                    withFrameNanos { frameNanos ->
-                        val target = mixProgressState.value.coerceIn(0f, 1f)
-                        if (lastNanos != 0L) {
-                            val dt = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                            val alphaStep = 1f - kotlin.math.exp(-dt * 14f)
-                            smoothMixProgress.floatValue =
-                                smoothMixProgress.floatValue + (target - smoothMixProgress.floatValue) * alphaStep
-                        } else {
-                            smoothMixProgress.floatValue = target
-                        }
-                        lastNanos = frameNanos
-                    }
-                }
-            }
-        } else if (outgoing != null) {
-            val start = smoothMixProgress.floatValue.coerceIn(0f, 1f)
-            if (start < 0.995f && !batterySaver) {
-                animate(
-                    initialValue = start,
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-                ) { v, _ ->
-                    smoothMixProgress.floatValue = v
-                }
-            }
-            outgoing = null
-            smoothMixProgress.floatValue = 0f
-        } else {
-            smoothMixProgress.floatValue = 0f
-        }
+    LaunchedEffect(mixAnimEpoch) {
+        if (mixAnimEpoch == 0 || outgoing == null) return@LaunchedEffect
+        coverMixAnim.snapTo(0f)
+        mixReadyEpoch.intValue = mixAnimEpoch
+        coverMixAnim.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = 950,
+                easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f),
+            ),
+        )
+        outgoing = null
     }
 
     LaunchedEffect(key) {
@@ -1452,8 +1424,7 @@ private fun PlayerCoverGround(
                     picture = shown,
                     blur = blur,
                     outgoing = outgoing,
-                    mixActive = isMixing || outgoing != null,
-                    mixProgress = { smoothMixProgress.floatValue },
+                    mixProgress = { if (mixReadyEpoch.intValue == mixAnimEpoch) coverMixAnim.value else 0f },
                 )
             } else if (outgoing != null) {
                 // Keep the outgoing cover seamlessly on screen for the ~10 ms while the incoming ground finishes baking.
@@ -1557,16 +1528,15 @@ private fun PlayerCoverGround(
 
 /**
  * One picture of the ground: a single, already-composed image, and over it, as far as [blur] says (0 to 1), its blurred twin.
- * When an Automix transition is active ([mixActive]), organically morphs [outgoing] into [picture] with subtle depth zoom,
- * mid-transition soft focus (reusing the pre-baked blurred twins — zero extra GPU blur), and a delicate luminous sheen.
+ * When an Automix transition hands off to a new album ([outgoing] != null), smoothly crossfades in 2 GPU quads total
+ * (no extra full-screen blur or gradient passes) so the morph stays locked at 96 fps.
  */
 @Composable
 private fun GroundLayer(
     picture: GroundPicture,
     blur: () -> Float,
     outgoing: GroundPicture? = null,
-    mixActive: Boolean = false,
-    mixProgress: () -> Float = { 0f },
+    mixProgress: () -> Float = { 1f },
 ) {
     Box(
         Modifier
@@ -1574,7 +1544,8 @@ private fun GroundLayer(
             .drawBehind {
                 val to = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())
                 val queueBlur = blur().coerceIn(0f, 1f)
-                if (!mixActive && outgoing == null) {
+                val out = outgoing
+                if (out == null || out === picture) {
                     drawImage(picture.baked, dstSize = to, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
                     // Faded up over the sharp one by the queue's progress: a progressive blur for the price of one more textured quad.
                     val blurred = picture.blurred
@@ -1584,67 +1555,33 @@ private fun GroundLayer(
                     return@drawBehind
                 }
 
-                val p = mixProgress().coerceIn(0f, 1f)
-                val t = p * p * (3f - 2f * p)
-                val midPeak = kotlin.math.sin(p * kotlin.math.PI.toFloat()).coerceIn(0f, 1f)
-                val pivot = Offset(size.width * 0.5f, size.width * 0.5f)
-                val hasDistinctOutgoing = outgoing != null && outgoing !== picture
-
-                if (hasDistinctOutgoing) {
-                    // Outgoing cover underneath at full opacity so the midpoint never dips dark,
-                    // gently receding with soft focus as the incoming track emerges over it.
+                val t = mixProgress().coerceIn(0f, 1f)
+                // When the queue or lyrics are fully open, crossfade only the 2 pre-blurred twins (2 quads total).
+                val outBlurred = out.blurred
+                val inBlurred = picture.blurred
+                if (queueBlur >= 0.999f && outBlurred != null && inBlurred != null) {
                     if (t < 0.999f) {
-                        val outScale = 1f + 0.032f * t
-                        withTransform({ scale(outScale, outScale, pivot) }) {
-                            drawImage(outgoing!!.baked, dstSize = to, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
-                            val outBlur = maxOf(queueBlur, midPeak * 0.36f)
-                            val outBlurred = outgoing.blurred
-                            if (outBlur > 0.001f && outBlurred != null) {
-                                drawImage(outBlurred, dstSize = to, alpha = outBlur, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
-                            }
-                        }
+                        drawImage(outBlurred, dstSize = to, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
                     }
-                    // Incoming cover settling gently forward into crisp focus.
                     if (t > 0.001f) {
-                        val inScale = 1.036f - 0.036f * t
-                        withTransform({ scale(inScale, inScale, pivot) }) {
-                            drawImage(picture.baked, dstSize = to, alpha = t, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
-                            val inBlur = maxOf(queueBlur, midPeak * 0.42f) * t
-                            val inBlurred = picture.blurred
-                            if (inBlur > 0.001f && inBlurred != null) {
-                                drawImage(inBlurred, dstSize = to, alpha = inBlur.coerceAtMost(1f), filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
-                            }
-                        }
+                        drawImage(inBlurred, dstSize = to, alpha = t, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
                     }
-                } else {
-                    // Same-album Automix: subtle organic breath and soft mid-transition focus pulse.
-                    val breathScale = 1f + 0.020f * midPeak
-                    withTransform({ scale(breathScale, breathScale, pivot) }) {
-                        drawImage(picture.baked, dstSize = to, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
-                        val softBlur = maxOf(queueBlur, midPeak * 0.16f)
-                        val blurred = picture.blurred
-                        if (softBlur > 0.001f && blurred != null) {
-                            drawImage(blurred, dstSize = to, alpha = softBlur, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
-                        }
-                    }
+                    return@drawBehind
                 }
 
-                // Delicate diagonal liquid-light sheen gliding across the cover area during the blend.
-                val sheenAlpha = 0.13f * midPeak * (1f - queueBlur)
-                if (sheenAlpha > 0.002f && size.width > 1f) {
-                    val span = size.width * 0.55f
-                    val cx = (-0.30f + p * 1.60f) * size.width
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.White.copy(alpha = sheenAlpha),
-                                Color.Transparent,
-                            ),
-                            start = Offset(cx - span, 0f),
-                            end = Offset(cx + span, size.width),
-                        ),
-                    )
+                // Normal player view: strictly 2 textured quads — outgoing base + incoming gently settling into place.
+                if (t < 0.999f) {
+                    drawImage(out.baked, dstSize = to, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
+                }
+                if (t > 0.001f) {
+                    val inScale = 1.028f - 0.028f * t
+                    val pivot = Offset(size.width * 0.5f, size.width * 0.5f)
+                    withTransform({ scale(inScale, inScale, pivot) }) {
+                        drawImage(picture.baked, dstSize = to, alpha = t, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
+                    }
+                }
+                if (queueBlur > 0f && inBlurred != null) {
+                    drawImage(inBlurred, dstSize = to, alpha = queueBlur, filterQuality = androidx.compose.ui.graphics.FilterQuality.Low)
                 }
             },
     )
