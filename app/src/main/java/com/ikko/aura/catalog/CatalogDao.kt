@@ -136,12 +136,16 @@ interface CatalogDao {
     )
     suspend fun updateAlbumMeta(albumRef: String, year: Int, genre: String)
 
-    /** The YouTube Music albums of songs the app keeps (in the library or downloaded) of which no song has its place on the album yet. */
+    /**
+     * The YouTube Music and JioSaavn albums of songs the app keeps (in the library or downloaded), of more than one song, of which no song has
+     * its place on the album yet.
+     */
     @Query(
-        "SELECT albumRef FROM catalog_tracks WHERE `key` LIKE 'ytm:%' AND albumRef != '' AND albumRef NOT LIKE '%:%' " +
-            "AND (inLibrary = 1 OR `key` IN (SELECT `key` FROM ytm_downloads)) GROUP BY albumRef HAVING MAX(trackNumber) = 0",
+        "SELECT albumRef FROM catalog_tracks WHERE albumRef != '' " +
+            "AND ((`key` LIKE 'ytm:%' AND albumRef NOT LIKE '%:%') OR (`key` LIKE 'jiosaavn:%' AND albumRef LIKE 'jiosaavn:%')) " +
+            "AND (inLibrary = 1 OR `key` IN (SELECT `key` FROM ytm_downloads)) GROUP BY albumRef HAVING MAX(trackNumber) = 0 AND COUNT(*) > 1",
     )
-    suspend fun ytmAlbumsWithoutOrder(): List<String>
+    suspend fun albumsWithoutOrder(): List<String>
 
     /** A song's place on its album, as the source lists the album; a song met through another album is left alone. */
     @Query("UPDATE catalog_tracks SET trackNumber = :trackNumber WHERE `key` = :key AND albumRef = :albumRef AND trackNumber != :trackNumber")

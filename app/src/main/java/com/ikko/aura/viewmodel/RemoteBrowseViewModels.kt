@@ -154,6 +154,23 @@ class RemoteAlbumViewModel @Inject constructor(
         _state.value.tracks.firstOrNull()?.let { favoritesStore.toggle(it.albumId) }
     }
 
+    /** Asks JioSaavn for the album's order, keeps it, and puts the device's page in it if that page is still the one shown. */
+    private fun learnOrder() {
+        viewModelScope.launch {
+            val ref = "$sourceId:$albumId"
+            val raw = runCatching { jioSaavn.albumDetails(albumId) }.getOrNull() ?: return@launch
+            library.saveTrackNumbers(ref, raw.songs.map { "jiosaavn:${it.id}" })
+            if (_online.value) return@launch
+            val view = library.albumOnDevice(ref)
+            val shown = _state.value.tracks
+            if (view.downloaded.isNotEmpty() && view.downloaded.map { it.id } != shown.map { it.id } &&
+                view.downloaded.mapTo(HashSet()) { it.id } == shown.mapTo(HashSet()) { it.id }
+            ) {
+                _state.value = _state.value.copy(tracks = view.downloaded)
+            }
+        }
+    }
+
     /** [keepPage]: the source switch changes the songs of the page that is there, it does not empty it first. */
     fun load(keepPage: Boolean = false) {
         if (!keepPage) _state.value = YtmAlbumState()
@@ -168,6 +185,9 @@ class RemoteAlbumViewModel @Inject constructor(
                         coverUrl = onDevice.first().artworkUri?.toString(),
                         tracks = onDevice,
                     )
+                    // Songs saved before the app kept their place on the album: the order is asked of JioSaavn once, kept, and the page
+                    // put in it.
+                    if (sourceId == JIOSAAVN && onDevice.any { it.trackNumber <= 0 }) learnOrder()
                     return@launch
                 } else {
                     // Nothing downloaded on device: switch cleanly to En ligne so the switch matches what is shown.
@@ -189,6 +209,7 @@ class RemoteAlbumViewModel @Inject constructor(
                         tracks = saved,
                     )
                 } else {
+                    library.saveTrackNumbers(ref, raw.songs.map { "jiosaavn:${it.id}" })
                     val title = JioSaavnTracks.unescape(raw.title)
                     val cleanArtist = com.ikko.aura.reco.ArtistNames.primary(raw.artist).ifBlank { raw.artist }
                     YtmAlbumState(

@@ -261,8 +261,26 @@ class YtmLibrary @Inject constructor(
         orderedKeys.forEachIndexed { index, key -> dao.setTrackNumber(key, albumRef, index + 1) }
     }
 
-    /** The kept YouTube Music albums whose order is not known yet. */
-    suspend fun albumsWithoutOrder(): List<String> = dao.ytmAlbumsWithoutOrder()
+    /** The kept YouTube Music and JioSaavn albums whose order is not known yet. */
+    suspend fun albumsWithoutOrder(): List<String> = dao.albumsWithoutOrder()
+
+    /** The album's name and artist, as its kept songs carry them; null when the app keeps none of it. */
+    suspend fun albumNameOf(albumRef: String): Pair<String, String>? =
+        dao.streamedOfAlbum(albumRef).firstOrNull()?.let { it.album to it.artist }
+
+    /**
+     * The album's order given by its songs' titles ([orderedTitles], first song first), for an album whose songs the app kept are not the
+     * very songs its source lists now (an album taken down and put up again): each kept song with no place yet takes its title's place.
+     */
+    suspend fun saveTrackNumbersByTitle(albumRef: String, orderedTitles: List<String>) {
+        if (albumRef.isBlank()) return
+        val places = HashMap<String, Int>()
+        orderedTitles.forEachIndexed { index, title -> places.putIfAbsent(AlbumTitles.key(title), index + 1) }
+        for (row in dao.streamedOfAlbum(albumRef)) {
+            if (row.trackNumber > 0) continue
+            places[AlbumTitles.key(row.title)]?.let { dao.setTrackNumber(row.key, albumRef, it) }
+        }
+    }
 
     suspend fun storedGenreOfAlbum(albumRef: String): String? =
         if (albumRef.isBlank()) null else dao.genreOfAlbum(albumRef)?.takeIf { it.isNotBlank() }

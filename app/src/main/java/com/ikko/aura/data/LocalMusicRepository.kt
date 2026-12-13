@@ -46,6 +46,7 @@ class LocalMusicRepository @Inject constructor(
     private val tagScanner: com.ikko.aura.reco.TrackTagScanner,
     private val jioSaavnAlbums: com.ikko.aura.source.jiosaavn.JioSaavnAlbumLinker,
     private val ytmClient: dagger.Lazy<com.ikko.aura.source.ytm.YtmClient>,
+    private val jioSaavn: dagger.Lazy<com.ikko.aura.source.jiosaavn.JioSaavnClient>,
 ) : MusicRepository {
 
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -92,31 +93,51 @@ class LocalMusicRepository @Inject constructor(
     }
 
     /**
-     * The kept albums saved before the app kept each song's place on its album: their order is asked of YouTube Music once, one album after
-     * the other, so each opens in its order the first time, with no network and nothing moving. An album asked once is not asked again (its
-     * songs may not be on the album as the source lists it); with no network the rest waits for the next launch.
+     * The kept albums saved before the app kept each song's place on its album: their order is asked of their source once, one album after
+     * the other, so each opens in its order the first time, with no network and nothing moving. A YouTube Music album taken down is looked
+     * for by its name, and its songs placed by their titles. An album asked once is not asked again; with no network the rest waits for
+     * the next launch.
      */
     private suspend fun learnAlbumOrders() {
         val prefs = context.getSharedPreferences("aura_maintenance", Context.MODE_PRIVATE)
         val asked = prefs.getStringSet(ALBUM_ORDER_ASKED, emptySet()).orEmpty().toMutableSet()
         val missing = ytmLibrary.albumsWithoutOrder().filter { it !in asked }
         if (missing.isEmpty()) return
-        val client = ytmClient.get()
         try {
             for (ref in missing) {
-                val answer = runCatching { withContext(Dispatchers.IO) { client.album(ref) } }
-                // No network: the rest waits for the next launch. An album the source will not list (its reference is not a list it shows)
-                // is asked once and left as it is.
-                if (answer.exceptionOrNull()?.let(::isNetworkFailure) == true) break
-                answer.getOrNull()?.let { album ->
-                    ytmLibrary.saveTrackNumbers(ref, album.songs.map { com.ikko.aura.source.ytm.YtmLibrary.trackOf(it).id })
-                }
+                val learned = runCatching { learnAlbumOrder(ref) }
+                if (learned.exceptionOrNull()?.let(::isNetworkFailure) == true) break
                 asked += ref
                 delay(ALBUM_ORDER_PAUSE_MS)
             }
         } finally {
             prefs.edit().putStringSet(ALBUM_ORDER_ASKED, HashSet(asked)).apply()
         }
+    }
+
+    private suspend fun learnAlbumOrder(ref: String) = withContext(Dispatchers.IO) {
+        if (ref.startsWith("jiosaavn:")) {
+            val album = jioSaavn.get().albumDetails(ref.removePrefix("jiosaavn:")) ?: throw java.io.IOException("no answer")
+            ytmLibrary.saveTrackNumbers(ref, album.songs.map { "jiosaavn:${it.id}" })
+            return@withContext
+        }
+        val client = ytmClient.get()
+        val album = runCatching { client.album(ref) }
+        album.getOrNull()?.let { found ->
+            ytmLibrary.saveTrackNumbers(ref, found.songs.map { com.ikko.aura.source.ytm.YtmLibrary.trackOf(it).id })
+            return@withContext
+        }
+        val error = album.exceptionOrNull()!!
+        if (isNetworkFailure(error)) throw error
+        // Taken down: the same album under its new reference, found by its name and artist, gives the order by its songs' titles.
+        val (name, artist) = ytmLibrary.albumNameOf(ref) ?: return@withContext
+        val titles = com.ikko.aura.source.ytm.AlbumTitles
+        val found = client.searchAlbums("$name $artist").filter { it.id != ref }
+        // The same name first; else the same name before its subtitle ("Victorious 2.0: More Music From…" for "Victorious 2.0 (More Music…)").
+        val again = found.firstOrNull { titles.key(it.title) == titles.key(name) }
+            ?: found.firstOrNull { titles.head(it.title) == titles.head(name) }
+            ?: return@withContext
+        ytmLibrary.saveTrackNumbersByTitle(ref, client.album(again.id).songs.map { it.title })
     }
 
     override val albums: StateFlow<List<Album>> = combine(_tracks, _scanned) { local, scanned ->
@@ -489,7 +510,7 @@ internal fun preferKnownFormat(probed: AudioFormat, fromMediaStore: AudioFormat)
 private fun isNetworkFailure(error: Throwable): Boolean =
     generateSequence(error) { it.cause }.take(8).any { it is java.io.IOException }
 
-private const val ALBUM_ORDER_ASKED = "album_order_asked_v1"
+private const val ALBUM_ORDER_ASKED = "album_order_asked_v3"
 
 /** Between two albums asked of YouTube Music: the asking stays in the background, never a burst. */
 private const val ALBUM_ORDER_PAUSE_MS = 400L
