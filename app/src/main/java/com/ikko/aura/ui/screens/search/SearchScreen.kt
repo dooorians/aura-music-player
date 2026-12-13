@@ -1611,35 +1611,61 @@ private fun SearchField(
         }
         Spacer(Modifier.width(u * 20f))
         Box(
-            Modifier
-                .weight(1f)
-                .graphicsLayer {
-                    alpha = if (closing) 1f - timeline.t(0f, 110f) else 1f
-                },
+            Modifier.weight(1f),
             contentAlignment = Alignment.CenterStart,
         ) {
             val style = TextStyle(
                 fontFamily = AuraFontFamily, fontWeight = FontWeight.SemiBold,
                 fontSize = designSp(40f), lineHeight = designSp(48f), letterSpacing = designSp(40f * -0.02f), color = Color.White,
             )
-            val hint = style.copy(color = Color.White.copy(alpha = 0.5f))
-            if (query.isEmpty()) {
-                AnimatedContent(
-                    targetState = placeholder,
-                    transitionSpec = { fadeIn(tween(180, delayMillis = 100)) togetherWith fadeOut(tween(90)) },
-                    label = "search-placeholder",
-                    modifier = Modifier.graphicsLayer {
-                        alpha = if (closing) 1f else timeline.t(110f, 180f)
-                    },
-                ) { text -> Text(text, style = hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            // Smoothly crossfade Home's greeting phrase out on open and back in on close so the text never snaps at p == 0.
+            val homePhrase = com.ikko.aura.ui.components.BarPhrase.text
+            if (!homePhrase.isNullOrEmpty()) {
+                Text(
+                    text = homePhrase,
+                    color = Color.White.copy(alpha = 0.88f),
+                    style = style,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val p = progressProvider().coerceIn(0f, 1f)
+                            alpha = if (closing) {
+                                ((0.55f - p) / 0.55f).coerceIn(0f, 1f)
+                            } else {
+                                (1f - p * 3.5f).coerceIn(0f, 1f)
+                            }
+                        },
+                )
             }
-            SearchCursorTextField(
-                query = query,
-                onQuery = onQuery,
-                focusRequester = focusRequester,
-                style = style,
-                accent = accent,
-            )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = if (closing) 1f - timeline.t(0f, 110f) else 1f
+                    },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                val hint = style.copy(color = Color.White.copy(alpha = 0.5f))
+                if (query.isEmpty()) {
+                    AnimatedContent(
+                        targetState = placeholder,
+                        transitionSpec = { fadeIn(tween(180, delayMillis = 100)) togetherWith fadeOut(tween(90)) },
+                        label = "search-placeholder",
+                        modifier = Modifier.graphicsLayer {
+                            alpha = if (closing) 1f else timeline.t(110f, 180f)
+                        },
+                    ) { text -> Text(text, style = hint, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+                SearchCursorTextField(
+                    query = query,
+                    onQuery = onQuery,
+                    focusRequester = focusRequester,
+                    style = style,
+                    accent = accent,
+                )
+            }
         }
         val clearAlpha = remember { Animatable(0f) }
         LaunchedEffect(query.isNotEmpty()) {

@@ -101,7 +101,7 @@ fun CommonHeader(
                     .weight(1f)
                     .fillMaxHeight()
                     .graphicsLayer {
-                        alpha = if (searchProgress() > 0.001f) 0f else 1f
+                        alpha = if (searchProgress() > 0f) 0f else 1f
                     }
                     .wispGlass(
                         androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)),
