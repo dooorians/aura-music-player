@@ -511,7 +511,7 @@ class DeezerClient(
             if (genresArr != null) {
                 for (i in 0 until genresArr.length()) {
                     val g = genresArr.getJSONObject(i).optString("name").trim()
-                    if (g.isNotEmpty() && !g.equals("All", ignoreCase = true) && !g.equals("Tous", ignoreCase = true)) {
+                    if (g.isNotEmpty() && !isUmbrellaGenre(g)) {
                         genre = g
                         break
                     }
@@ -522,14 +522,23 @@ class DeezerClient(
         }.getOrNull()
     }
 
-    private companion object {
-        const val BASE_URL = "https://api.deezer.com"
-        const val MIN_INTERVAL_MS = 110L
-        const val QUOTA_RETRY_MS = 1_200L
-        const val QUOTA_TRIES = 3
+    companion object {
+        private const val BASE_URL = "https://api.deezer.com"
+        private const val MIN_INTERVAL_MS = 110L
+        private const val QUOTA_RETRY_MS = 1_200L
+        private const val QUOTA_TRIES = 3
         /** A Deezer answer is reused for a day without asking again: catalogues and charts move slower than that. */
-        const val CACHE_MAX_AGE_MS = 24L * 3600 * 1000
-        const val QUOTA_CODE = 4
-        const val USER_AGENT = "AuraMusicPlayer/1.0.0 ( dooorians15@gmail.com )"
+        private const val CACHE_MAX_AGE_MS = 24L * 3600 * 1000
+        private const val QUOTA_CODE = 4
+        private const val USER_AGENT = "AuraMusicPlayer/1.0.0 ( dooorians15@gmail.com )"
+
+        private val UMBRELLA_GENRES = setOf(
+            "all", "tous", "music", "musique", "various", "other", "autre",
+            "asian music", "musique asiatique", "international", "world", "world music",
+            "musiques du monde", "films/games", "films/jeux vidéo",
+        )
+
+        fun isUmbrellaGenre(raw: String?): Boolean =
+            raw.isNullOrBlank() || raw.trim().lowercase() in UMBRELLA_GENRES
     }
 }

@@ -450,9 +450,8 @@ fun ArtistPageContent(
                                 val artistGenre by remember(uiState.name, sampleAlbum) {
                                     links.genre(uiState.name, sampleAlbum)
                                 }.collectAsStateWithLifecycle()
-                                val summary = remember(artistGenre, uiState.albums.size, uiState.singles.size, uiState.tracks.size) {
+                                val countsLine = remember(uiState.albums.size, uiState.singles.size, uiState.tracks.size) {
                                     buildList {
-                                        artistGenre?.takeIf { it.isNotBlank() }?.let { add(it) }
                                         if (uiState.albums.isNotEmpty()) {
                                             add("${uiState.albums.size} album${if (uiState.albums.size > 1) "s" else ""}")
                                         }
@@ -464,8 +463,8 @@ fun ArtistPageContent(
                                         }
                                     }.joinToString(" · ")
                                 }
-                                if (summary.isNotEmpty()) Text(
-                                    text = summary,
+                                if (countsLine.isNotEmpty()) Text(
+                                    text = countsLine,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = com.ikko.aura.ui.components.designSp(32f),
                                     lineHeight = com.ikko.aura.ui.components.designSp(40f),
@@ -474,6 +473,18 @@ fun ArtistPageContent(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.arriving(0, loadedAt, beganLoading),
                                 )
+                                artistGenre?.takeIf { it.isNotBlank() }?.let { genreLabel ->
+                                    Text(
+                                        text = genreLabel,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = com.ikko.aura.ui.components.designSp(30f),
+                                        lineHeight = com.ikko.aura.ui.components.designSp(38f),
+                                        color = com.ikko.aura.ui.theme.vibrantMeta(AuraColors.TextSecondary).copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.arriving(0, loadedAt, beganLoading),
+                                    )
+                                }
                             }
                         }
                     }

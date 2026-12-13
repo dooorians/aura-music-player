@@ -32,6 +32,7 @@ class ArtistLinksViewModel @Inject constructor(
     private val discographies: ArtistDiscographies,
     private val engine: com.ikko.aura.reco.RecommendationEngine,
     private val deezer: com.ikko.aura.data.deezer.DeezerClient,
+    private val musicBrainz: com.ikko.aura.data.musicbrainz.MusicBrainzClient,
     private val others: ArtistOtherSources,
 ) : ViewModel() {
     /** The keys of the artists the listener likes (the taste picker's choice, the ones typed in) and of the ones they blocked. */
@@ -76,18 +77,20 @@ class ArtistLinksViewModel @Inject constructor(
     private val similarFlows = HashMap<String, MutableStateFlow<List<SimilarArtist>>>()
     private val genreFlows = HashMap<String, MutableStateFlow<String?>>()
 
-    /** Primary genre of [name] (from Deezer album metadata, cached on disk/memory). */
+    /** Primary specific sub-genre of [name] (MusicBrainz sub-genre first, Deezer non-umbrella fallback). */
     fun genre(name: String, sampleAlbumTitle: String? = null): StateFlow<String?> {
-        val key = ArtistNames.primaryKey(ArtistNames.askName(name))
+        val cleanName = ArtistNames.askName(name)
+        val key = ArtistNames.primaryKey(cleanName)
         if (key.isEmpty()) return MutableStateFlow(null)
         genreFlows[key]?.let { existing ->
-            if (existing.value != null || sampleAlbumTitle.isNullOrBlank()) return existing
+            if (existing.value != null) return existing
         }
         val flow = genreFlows.getOrPut(key) { MutableStateFlow(null) }
         val albumTitle = sampleAlbumTitle?.trim().orEmpty()
-        if (flow.value == null && albumTitle.isNotEmpty()) {
+        if (flow.value == null) {
             viewModelScope.launch(Dispatchers.IO) {
-                val g = deezer.albumMeta(ArtistNames.askName(name), albumTitle)?.genre
+                val mb = musicBrainz.topSubGenre(cleanName)
+                val g = mb ?: if (albumTitle.isNotEmpty()) deezer.albumMeta(cleanName, albumTitle)?.genre else null
                 if (!g.isNullOrBlank()) flow.value = g
             }
         }

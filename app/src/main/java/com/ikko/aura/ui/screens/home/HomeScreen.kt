@@ -1190,7 +1190,7 @@ private fun MixBanner(
                             contentDescription = card.heading,
                             shape = squareShape,
                             modifier = Modifier
-                                .weight(1.2f)
+                                .weight(1f)
                                 .fillMaxHeight(),
                             targetSizeDp = u * 340f,
                             cacheKey = c0.toString(),

@@ -105,6 +105,7 @@ class YtmAlbumViewModel @Inject constructor(
     private val library: YtmLibrary,
     private val favoritesStore: FavoritesStore,
     private val deezer: com.ikko.aura.data.deezer.DeezerClient,
+    private val musicBrainz: com.ikko.aura.data.musicbrainz.MusicBrainzClient,
     @param:ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val albumId: String = savedStateHandle.get<String>("albumId").orEmpty()
@@ -183,15 +184,17 @@ class YtmAlbumViewModel @Inject constructor(
         metaFetchedKey = key
         viewModelScope.launch(Dispatchers.IO) {
             val storedGenre = library.storedGenreOfAlbum(ref)
+                ?.takeUnless { com.ikko.aura.data.deezer.DeezerClient.isUmbrellaGenre(it) }
             val trackYear = tracks.maxOfOrNull { it.year } ?: 0
             if (storedGenre != null || trackYear > 0) {
                 _tags.value = FileTags(genre = storedGenre, year = trackYear)
             }
             if (storedGenre == null || trackYear == 0) {
                 val meta = deezer.albumMeta(primaryArtist, title)
-                if (meta != null) {
-                    val resolvedYear = meta.year.takeIf { it > 0 } ?: trackYear
-                    val resolvedGenre = meta.genre ?: storedGenre
+                val mbGenre = if (storedGenre == null) musicBrainz.topSubGenre(primaryArtist) else null
+                val resolvedYear = meta?.year?.takeIf { it > 0 } ?: trackYear
+                val resolvedGenre = mbGenre ?: meta?.genre ?: storedGenre
+                if (resolvedYear > 0 || resolvedGenre != null) {
                     _tags.value = FileTags(genre = resolvedGenre, year = resolvedYear)
                     library.saveAlbumMeta(ref, resolvedYear, resolvedGenre)
                 }

@@ -136,6 +136,45 @@ class MusicBrainzClient(
         }
     }
 
+    /**
+     * Returns the most representative specific sub-genre for [artistName] from MusicBrainz community tags
+     * (e.g. "K-Pop", "J-Pop", "City Pop", "French Rap", "Shoegaze"), skipping nationality/noise/umbrella tags.
+     */
+    suspend fun topSubGenre(artistName: String): String? {
+        val clean = artistName.trim()
+        if (clean.isEmpty()) return null
+        val artists = searchArtist(clean)
+        if (artists.isEmpty()) return null
+        val best = artists.firstOrNull { it.name.equals(clean, ignoreCase = true) }
+            ?: artists.maxByOrNull { it.score }
+            ?: return null
+        val ranked = best.tags
+            .filter { (raw, count) -> count > 0 && isValidGenreTag(raw) }
+            .sortedByDescending { it.second }
+        if (ranked.isEmpty()) return null
+        // Prefer a specific sub-genre over a bare top-level label ("pop", "rock") when both have votes.
+        val top = ranked.firstOrNull { (raw, _) -> raw.trim().lowercase() !in BROAD_TAGS } ?: ranked.first()
+        return formatGenreTag(top.first)
+    }
+
+    private fun isValidGenreTag(raw: String): Boolean {
+        val t = raw.trim().lowercase()
+        if (t.length < 2 || t.length > 28) return false
+        if (t in NOISE_TAGS) return false
+        if (t.all { it.isDigit() || it == 's' }) return false // decades like "2010s"
+        return true
+    }
+
+    private fun formatGenreTag(raw: String): String {
+        val t = raw.trim().lowercase()
+        SPECIAL_GENRE_CASING[t]?.let { return it }
+        return t.split(' ').joinToString(" ") { word ->
+            word.split('-').joinToString("-") { part ->
+                SPECIAL_GENRE_CASING[part] ?: part.replaceFirstChar { it.uppercase() }
+            }
+        }
+    }
+
     suspend fun getArtistReleaseGroups(mbid: String): List<MusicBrainzReleaseGroup> {
         val cleanMbid = mbid.trim()
         if (cleanMbid.isEmpty()) return emptyList()
@@ -246,5 +285,29 @@ class MusicBrainzClient(
         const val MAX_APPEARANCE_PAGES = 2
         /** The pauses before each try of [fetchPatiently]: at once, then after 1.5, 3 and 5 seconds. */
         val BUSY_PAUSES_MS = longArrayOf(0L, 1_500L, 3_000L, 5_000L)
+
+        val NOISE_TAGS = setOf(
+            "seen live", "female vocalists", "male vocalists", "singer-songwriter", "singer", "vocalist",
+            "japanese", "korean", "chinese", "french", "american", "british", "english", "german",
+            "spanish", "italian", "canadian", "australian", "swedish", "brazilian", "indian", "russian",
+            "south korean", "uk", "usa", "japan", "korea", "france",
+            "asian music", "asian", "world", "world music", "international", "all", "music",
+            "band", "group", "duo", "solo", "boy band", "girl group", "idol", "anime",
+            "favorites", "favourite", "my favorite", "awesome", "love", "check out",
+        )
+
+        val BROAD_TAGS = setOf("pop", "rock", "electronic", "rap", "hip hop", "hip-hop", "metal", "jazz", "indie")
+
+        val SPECIAL_GENRE_CASING = mapOf(
+            "k-pop" to "K-Pop", "kpop" to "K-Pop",
+            "j-pop" to "J-Pop", "jpop" to "J-Pop",
+            "j-rock" to "J-Rock", "jrock" to "J-Rock",
+            "c-pop" to "C-Pop", "cpop" to "C-Pop",
+            "r&b" to "R&B", "rnb" to "R&B", "contemporary r&b" to "Contemporary R&B",
+            "hip hop" to "Hip-Hop", "hip-hop" to "Hip-Hop",
+            "lo-fi" to "Lo-Fi", "lofi" to "Lo-Fi",
+            "edm" to "EDM", "idm" to "IDM", "ebm" to "EBM", "dnb" to "DnB",
+            "uk" to "UK", "us" to "US", "ost" to "OST", "mpb" to "MPB",
+        )
     }
 }
