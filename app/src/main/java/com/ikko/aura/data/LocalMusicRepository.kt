@@ -45,6 +45,7 @@ class LocalMusicRepository @Inject constructor(
     private val ytmLibrary: com.ikko.aura.source.ytm.YtmLibrary,
     private val tagScanner: com.ikko.aura.reco.TrackTagScanner,
     private val jioSaavnAlbums: com.ikko.aura.source.jiosaavn.JioSaavnAlbumLinker,
+    private val ytmClient: dagger.Lazy<com.ikko.aura.source.ytm.YtmClient>,
 ) : MusicRepository {
 
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -86,6 +87,35 @@ class LocalMusicRepository @Inject constructor(
             com.ikko.aura.startup.FirstFrame.await()
             delay(com.ikko.aura.startup.StartupBackground.NETWORK_POOLS_DELAY_MS)
             runCatching { jioSaavnAlbums.linkMissing() }
+            runCatching { learnAlbumOrders() }
+        }
+    }
+
+    /**
+     * The kept albums saved before the app kept each song's place on its album: their order is asked of YouTube Music once, one album after
+     * the other, so each opens in its order the first time, with no network and nothing moving. An album asked once is not asked again (its
+     * songs may not be on the album as the source lists it); with no network the rest waits for the next launch.
+     */
+    private suspend fun learnAlbumOrders() {
+        val prefs = context.getSharedPreferences("aura_maintenance", Context.MODE_PRIVATE)
+        val asked = prefs.getStringSet(ALBUM_ORDER_ASKED, emptySet()).orEmpty().toMutableSet()
+        val missing = ytmLibrary.albumsWithoutOrder().filter { it !in asked }
+        if (missing.isEmpty()) return
+        val client = ytmClient.get()
+        try {
+            for (ref in missing) {
+                val answer = runCatching { withContext(Dispatchers.IO) { client.album(ref) } }
+                // No network: the rest waits for the next launch. An album the source will not list (its reference is not a list it shows)
+                // is asked once and left as it is.
+                if (answer.exceptionOrNull()?.let(::isNetworkFailure) == true) break
+                answer.getOrNull()?.let { album ->
+                    ytmLibrary.saveTrackNumbers(ref, album.songs.map { com.ikko.aura.source.ytm.YtmLibrary.trackOf(it).id })
+                }
+                asked += ref
+                delay(ALBUM_ORDER_PAUSE_MS)
+            }
+        } finally {
+            prefs.edit().putStringSet(ALBUM_ORDER_ASKED, HashSet(asked)).apply()
         }
     }
 
@@ -454,3 +484,12 @@ private fun String?.knownOr(fallback: String): String =
 /** What the probe made of a file, unless it could not name the codec: then what MediaStore said it was. */
 internal fun preferKnownFormat(probed: AudioFormat, fromMediaStore: AudioFormat): AudioFormat =
     probed.takeIf { it != AudioFormat.UNKNOWN } ?: fromMediaStore
+
+/** Whether [error] comes from the network (anywhere in its causes), not from the source's answer. */
+private fun isNetworkFailure(error: Throwable): Boolean =
+    generateSequence(error) { it.cause }.take(8).any { it is java.io.IOException }
+
+private const val ALBUM_ORDER_ASKED = "album_order_asked_v1"
+
+/** Between two albums asked of YouTube Music: the asking stays in the background, never a burst. */
+private const val ALBUM_ORDER_PAUSE_MS = 400L

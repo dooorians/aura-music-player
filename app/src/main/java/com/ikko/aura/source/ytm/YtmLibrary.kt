@@ -261,6 +261,9 @@ class YtmLibrary @Inject constructor(
         orderedKeys.forEachIndexed { index, key -> dao.setTrackNumber(key, albumRef, index + 1) }
     }
 
+    /** The kept YouTube Music albums whose order is not known yet. */
+    suspend fun albumsWithoutOrder(): List<String> = dao.ytmAlbumsWithoutOrder()
+
     suspend fun storedGenreOfAlbum(albumRef: String): String? =
         if (albumRef.isBlank()) null else dao.genreOfAlbum(albumRef)?.takeIf { it.isNotBlank() }
 
