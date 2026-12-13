@@ -10,6 +10,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -59,11 +61,13 @@ class YtmLibrary @Inject constructor(
         if (attachments.isNotEmpty()) dao.attachAlbums(attachments)
     }
 
-    /** Puts these songs in the library. */
+    /** Puts these songs in the library in a single batch transaction (no per-track Room observer storm). */
     suspend fun keep(tracks: List<Track>) {
-        tracks.filter(::isStreamed).forEach { dao.saveItem(entity(it, inLibrary = true), binding(it)) }
+        val streamed = tracks.filter(::isStreamed)
+        if (streamed.isEmpty()) return
+        dao.saveItems(streamed.map { entity(it, inLibrary = true) }, streamed.map(::binding))
         // A JioSaavn song comes from a search with no album: the catalogue gives it, and the song is then under its album in the library.
-        if (tracks.any { it.id.startsWith("jiosaavn:") }) runCatching { jioSaavnAlbums.linkMissing() }
+        if (streamed.any { it.id.startsWith("jiosaavn:") }) runCatching { jioSaavnAlbums.linkMissing() }
     }
 
     /** Takes a song out of the library. Still known, so a playlist that holds it keeps it. */
@@ -74,10 +78,10 @@ class YtmLibrary @Inject constructor(
     /** What the library lists: the kept songs, while the source is on. */
     fun observeKept(): Flow<List<Track>> =
         combine(
-            dao.observeSaved(),
+            dao.observeSaved().distinctUntilChanged(),
             settings.ytmEnabled,
-            downloads.observeDoneTimes(),
-            dao.observeStreamedSeenTimes(),
+            downloads.observeDoneTimes().distinctUntilChanged(),
+            dao.observeStreamedSeenTimes().distinctUntilChanged(),
             remote.enabledIds,
         ) { rows, on, doneTimes, seenTimes, others ->
             val doneMap = doneTimes.associate { it.key to it.updatedAt }
@@ -87,15 +91,15 @@ class YtmLibrary @Inject constructor(
                 val addedMs = maxOf(seenMap[row.key] ?: 0L, doneMap[row.key] ?: 0L)
                 trackOf(row).let { if (addedMs > 0L) it.copy(addedAtSec = addedMs / 1000L) else it }
             }
-        }.flowOn(kotlinx.coroutines.Dispatchers.Default) // The whole table, rebuilt: not on the thread that draws, whoever collects.
+        }.conflate().flowOn(kotlinx.coroutines.Dispatchers.Default) // The whole table, rebuilt: not on the thread that draws, whoever collects.
 
     /** Every song the app knows, kept or not, while the source is on (and the downloaded ones always). */
     fun observeKnown(): Flow<List<Track>> =
         combine(
-            dao.observeStreamed(),
+            dao.observeStreamed().distinctUntilChanged(),
             settings.ytmEnabled,
-            downloads.observeDoneTimes(),
-            dao.observeStreamedSeenTimes(),
+            downloads.observeDoneTimes().distinctUntilChanged(),
+            dao.observeStreamedSeenTimes().distinctUntilChanged(),
             remote.enabledIds,
         ) { rows, on, doneTimes, seenTimes, others ->
             val doneMap = doneTimes.associate { it.key to it.updatedAt }
@@ -104,7 +108,7 @@ class YtmLibrary @Inject constructor(
                 val addedMs = maxOf(seenMap[row.key] ?: 0L, doneMap[row.key] ?: 0L)
                 trackOf(row).let { if (addedMs > 0L) it.copy(addedAtSec = addedMs / 1000L) else it }
             }
-        }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+        }.conflate().flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     suspend fun known(): List<Track> = observeKnown().first()
 
@@ -112,7 +116,7 @@ class YtmLibrary @Inject constructor(
     suspend fun findById(id: String): Track? = dao.trackByKey(id)?.let(::trackOf)
 
     /** The keys of the songs that are files of the device (downloaded). */
-    fun observeDoneKeys(): Flow<List<String>> = downloads.observeDoneKeys()
+    fun observeDoneKeys(): Flow<List<String>> = downloads.observeDoneKeys().distinctUntilChanged()
 
     /**
      * What can be played without a network, from these songs: the device's own files and the downloaded ones. A song of

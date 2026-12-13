@@ -18,6 +18,8 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -48,14 +50,14 @@ class YtmDownloads @Inject constructor(
     private val running = MutableStateFlow<Map<String, Float>>(emptyMap())
 
     /** Every song with a download row, with its state; a running one carries its progress. */
-    val entries: Flow<Map<String, DownloadEntry>> = combine(dao.observeAll(), running) { rows, progress ->
+    val entries: Flow<Map<String, DownloadEntry>> = combine(dao.observeAll().distinctUntilChanged(), running) { rows, progress ->
         rows.associate { row ->
             row.key to DownloadEntry(
                 state = runCatching { DownloadState.valueOf(row.state) }.getOrDefault(DownloadState.FAILED),
                 progress = progress[row.key] ?: if (row.state == "DONE") 1f else 0f,
             )
         }
-    }.flowOn(kotlinx.coroutines.Dispatchers.Default) // Rebuilt off the main thread, whoever is listening.
+    }.conflate().distinctUntilChanged().flowOn(kotlinx.coroutines.Dispatchers.Default) // Rebuilt off the main thread, whoever is listening.
 
     val doneBytes: Flow<Long> = dao.observeAll().map { rows -> rows.filter { it.state == "DONE" }.sumOf { it.bytes } }
     val doneCount: Flow<Int> = dao.observeAll().map { rows -> rows.count { it.state == "DONE" } }
@@ -218,53 +220,70 @@ class YtmDownloads @Inject constructor(
     private class ExpiredAddress : IOException()
 
     private suspend fun fetch(url: String, part: File, key: String): Fetched {
-        var contentType: String? = null
-        var position = if (part.exists()) part.length() else 0L
-        var total = -1L
-        val gate = DownloadProgressGate()
-        fun publish(position: Long, force: Boolean) {
-            if (total > 0 && gate.shouldPublish(System.currentTimeMillis(), force)) {
-                running.update { it + (key to (position.toFloat() / total).coerceIn(0f, 1f)) }
+        val prevPriority = runCatching { android.os.Process.getThreadPriority(android.os.Process.myTid()) }.getOrNull()
+        runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
+        try {
+            var contentType: String? = null
+            var position = if (part.exists()) part.length() else 0L
+            var total = -1L
+            var lastPublishedAt = 0L
+            var lastPublishedStep = -1
+            val buffer = ByteArray(128 * 1024)
+            fun publish(pos: Long, force: Boolean) {
+                if (total <= 0) return
+                val now = System.currentTimeMillis()
+                val frac = (pos.toFloat() / total).coerceIn(0f, 1f)
+                val step = (frac * 50f).toInt() // 2% steps: keeps progress smooth without spamming Compose
+                if (!force) {
+                    if (step == lastPublishedStep) return
+                    if (now - lastPublishedAt < 250L) return
+                    // Avoid triggering UI recompositions during active touch / scroll / page transitions.
+                    if (android.os.SystemClock.uptimeMillis() - com.ikko.aura.ui.components.AuroraPace.lastTouchAt < 300L) return
+                }
+                lastPublishedAt = now
+                lastPublishedStep = step
+                running.update { it + (key to frac) }
             }
-        }
-        RandomAccessFile(part, "rw").use { out ->
-            out.seek(position)
-            while (total < 0 || position < total) {
-                if (dao.get(key) == null) return Fetched(total, contentType) // removed: stop
-                val connection = URL(url).openConnection() as HttpURLConnection
-                try {
-                    connection.connectTimeout = 15_000
-                    connection.readTimeout = 20_000
-                    connection.setRequestProperty("User-Agent", USER_AGENT)
-                    connection.setRequestProperty("Range", "bytes=$position-${position + CHUNK - 1}")
-                    val code = connection.responseCode
-                    if (code == 403 || code == 410) throw ExpiredAddress()
-                    if (code == 416) break // past the end: it was whole
-                    if (code != 200 && code != 206) throw IOException("HTTP $code")
-                    contentType = contentType ?: connection.contentType
-                    connection.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()?.let { total = it }
-                    if (code == 200) { // The server ignored the range: it sends everything; start over with it.
-                        out.setLength(0); out.seek(0); position = 0
-                        total = connection.contentLengthLong
-                    }
-                    val buffer = ByteArray(64 * 1024)
-                    connection.inputStream.use { input ->
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read < 0) break
-                            out.write(buffer, 0, read)
-                            position += read
-                            publish(position, force = false)
+            RandomAccessFile(part, "rw").use { out ->
+                out.seek(position)
+                while (total < 0 || position < total) {
+                    if (dao.get(key) == null) return Fetched(total, contentType) // removed: stop
+                    val connection = URL(url).openConnection() as HttpURLConnection
+                    try {
+                        connection.connectTimeout = 15_000
+                        connection.readTimeout = 20_000
+                        connection.setRequestProperty("User-Agent", USER_AGENT)
+                        connection.setRequestProperty("Range", "bytes=$position-${position + CHUNK - 1}")
+                        val code = connection.responseCode
+                        if (code == 403 || code == 410) throw ExpiredAddress()
+                        if (code == 416) break // past the end: it was whole
+                        if (code != 200 && code != 206) throw IOException("HTTP $code")
+                        contentType = contentType ?: connection.contentType
+                        connection.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()?.let { total = it }
+                        if (code == 200) { // The server ignored the range: it sends everything; start over with it.
+                            out.setLength(0); out.seek(0); position = 0
+                            total = connection.contentLengthLong
                         }
+                        connection.inputStream.use { input ->
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                out.write(buffer, 0, read)
+                                position += read
+                                publish(position, force = false)
+                            }
+                        }
+                        publish(position, force = true)
+                        if (code == 200) break
+                    } finally {
+                        connection.disconnect()
                     }
-                    publish(position, force = true)
-                    if (code == 200) break
-                } finally {
-                    connection.disconnect()
                 }
             }
+            return Fetched(if (total > 0) total else position, contentType)
+        } finally {
+            if (prevPriority != null) runCatching { android.os.Process.setThreadPriority(prevPriority) }
         }
-        return Fetched(if (total > 0) total else position, contentType)
     }
 
     private companion object {

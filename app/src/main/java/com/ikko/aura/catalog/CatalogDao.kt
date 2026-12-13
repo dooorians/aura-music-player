@@ -241,6 +241,13 @@ interface CatalogDao {
         insertBindings(listOf(binding))
     }
 
+    /** Batch-saves a whole album or selection in one Room transaction instead of N individual wakeups. */
+    @Transaction
+    suspend fun saveItems(tracks: List<CatalogTrackEntity>, bindings: List<TrackBindingEntity>) {
+        if (tracks.isNotEmpty()) upsertTracks(tracks)
+        if (bindings.isNotEmpty()) insertBindings(bindings)
+    }
+
     @Transaction
     suspend fun forgetKeys(keys: Collection<String>) {
         keys.chunked(SQL_IN_CHUNK).forEach {
