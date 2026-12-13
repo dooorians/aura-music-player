@@ -110,7 +110,6 @@ suspend fun buildAlbumTheme(context: Context, track: Track): AlbumTheme =
 /** The theme of an already-decoded cover; the player view model reads it off the bitmap it has. */
 fun albumThemeFromBitmap(bitmap: Bitmap, seed: Int): AlbumTheme {
     val palette = Palette.from(bitmap).maximumColorCount(16).resizeBitmapArea(96 * 96).generate()
-    val stats = coverPixelStats(bitmap)
     val swatchHcts = palette.swatches.map { sw ->
         val c = Color(sw.rgb)
         Triple(c, Hct.of(c), sw.population)
@@ -119,6 +118,7 @@ fun albumThemeFromBitmap(bitmap: Bitmap, seed: Int): AlbumTheme {
     // Meaningful chromatic swatches: ignores tiny 1-2 RGB step JPEG noise on pure black/white sleeves.
     val vividSwatches = swatchHcts.filter { (_, hct, _) -> hct.chroma >= 20.0 }
     val tintedSwatches = swatchHcts.filter { (_, hct, _) -> hct.chroma >= 7.0 }
+    val stats = coverPixelStats(bitmap, computeTint = vividSwatches.isEmpty())
     val totalPop = swatchHcts.sumOf { it.third }.coerceAtLeast(1)
     val vividShare = vividSwatches.sumOf { it.third }.toFloat() / totalPop
 
@@ -201,7 +201,7 @@ private object AlbumThemeNative {
 
 private class CoverStats(val meanLuma: Float, val tintHue: Float?, val tintChroma: Double, val tintSample: Color?)
 
-private fun coverPixelStats(art: Bitmap): CoverStats {
+private fun coverPixelStats(art: Bitmap, computeTint: Boolean = true): CoverStats {
     val pixels = AlbumThemeNative.scratch576.get()!!
     val usedNative = AlbumThemeNative.available && AlbumThemeNative.nativeDownsample24(art, pixels)
     if (!usedNative) {
@@ -210,6 +210,15 @@ private fun coverPixelStats(art: Bitmap): CoverStats {
         if (small !== art) small.recycle()
     }
     var lumaSum = 0.0
+    if (!computeTint) {
+        for (px in pixels) {
+            val cr = (px ushr 16) and 0xFF
+            val cg = (px ushr 8) and 0xFF
+            val cb = px and 0xFF
+            lumaSum += (0.2126 * cr + 0.7152 * cg + 0.0722 * cb) / 255.0
+        }
+        return CoverStats((lumaSum / pixels.size).toFloat().coerceIn(0f, 1f), null, 0.0, null)
+    }
     var x = 0.0; var y = 0.0; var tintWeight = 0.0
     var rSum = 0.0; var gSum = 0.0; var bSum = 0.0
     for (px in pixels) {

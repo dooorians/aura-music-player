@@ -93,6 +93,25 @@ class DspEngine(private val parameters: DspParameters) {
 
         val target = targetGain(config)
         val ch = channels
+
+        // Steady-state fast path: when neither gain ramp, EQ glide, nor bypass crossfade is moving,
+        // process the whole buffer in one pass instead of slicing into 64-frame blocks (16-32x fewer JNI calls).
+        if (wet == 1f && targetWet == 1f && gain == target && !cascade.isGliding) {
+            if (gain != 1.0) {
+                val gf = gain.toFloat()
+                val samples = frames * ch
+                for (i in 0 until samples) buffer[i] *= gf
+            }
+            cascade.process(buffer, 0, frames)
+            limiter.process(buffer, 0, frames)
+            if (cascade.recovered || limiter.sawNonFinite) {
+                cascade.reset()
+                cascade.clearRecovered()
+                limiter.clearNonFinite()
+            }
+            return
+        }
+
         var start = 0
         while (start < frames) {
             val n = min(BLOCK_FRAMES, frames - start)

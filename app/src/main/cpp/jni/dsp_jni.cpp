@@ -400,4 +400,26 @@ Java_com_ikko_aura_core_audio_dsp_DspNative_nativeLoudnessChunk(
     return stepEnergy;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_ikko_aura_core_audio_dsp_DspNative_nativeEncodeFloat(
+    JNIEnv* env,
+    jclass,
+    jfloatArray srcArray,
+    jint samples,
+    jobject dstBuffer
+) {
+    if (samples <= 0) return JNI_TRUE;
+    auto* dst = static_cast<uint8_t*>(env->GetDirectBufferAddress(dstBuffer));
+    if (!dst) return JNI_FALSE;
+    const jlong cap = env->GetDirectBufferCapacity(dstBuffer);
+    const size_t bytes = static_cast<size_t>(samples) * sizeof(float);
+    if (cap < static_cast<jlong>(bytes)) return JNI_FALSE;
+
+    auto* src = static_cast<float*>(env->GetPrimitiveArrayCritical(srcArray, nullptr));
+    if (!src) return JNI_FALSE;
+    std::memcpy(dst, src, bytes);
+    env->ReleasePrimitiveArrayCritical(srcArray, src, JNI_ABORT);
+    return JNI_TRUE;
+}
+
 } // extern "C"

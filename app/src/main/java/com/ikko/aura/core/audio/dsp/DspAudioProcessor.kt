@@ -86,7 +86,11 @@ class DspAudioProcessor(parameters: DspParameters) : BaseAudioProcessor() {
         engine.process(scratch, frames)
 
         val output = replaceOutputBuffer(samples * Float.SIZE_BYTES)
-        output.asFloatBuffer().put(scratch, 0, samples)
+        if (!DspNative.available || !output.isDirect || output.order() != ByteOrder.nativeOrder() ||
+            !DspNative.nativeEncodeFloat(scratch, samples, output)
+        ) {
+            output.asFloatBuffer().put(scratch, 0, samples)
+        }
         output.position(samples * Float.SIZE_BYTES)
         output.flip()
     }

@@ -131,6 +131,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.ikko.aura.data.lyrics.LyricLine
@@ -1148,7 +1149,9 @@ fun NowPlayingScreen(
                 // The queue, in the whole room the names have left.
                 // Freeze QueuePanel's uiState while the queue is closed so tapping Play/Pause or
                 // spamming Next/Prev never recomposes the entire offscreen LazyColumn on the UI thread.
-                val queueVisible = queue.open || queue.progress > 0.001f
+                val queueVisible by remember(queue) {
+                    androidx.compose.runtime.derivedStateOf { queue.open || queue.progress > 0.001f }
+                }
                 val frozenQueueUiState = remember { mutableStateOf(uiState) }
                 if (queueVisible || frozenQueueUiState.value.queue.isEmpty()) {
                     frozenQueueUiState.value = uiState
@@ -1171,7 +1174,9 @@ fun NowPlayingScreen(
                 }
                 // Freeze LyricsPanel's state & colours while closed (matching QueuePanel) so reopening
                 // the player within PANELS_KEPT_MS after a track skip never recomposes hidden lyrics on Frame 0.
-                val lyricsVisible = lyrics.open || lyrics.progress > 0.001f
+                val lyricsVisible by remember(lyrics) {
+                    androidx.compose.runtime.derivedStateOf { lyrics.open || lyrics.progress > 0.001f }
+                }
                 val frozenLyricsState = remember { mutableStateOf(lyricsState) }
                 val frozenLyricsTrack = remember { mutableStateOf(uiState.currentTrack) }
                 val frozenLyricsTheme = remember { mutableStateOf(uiState.albumTheme) }
@@ -2811,12 +2816,17 @@ private fun AudioOutputType.label(): String = when (this) {
 @Composable
 private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectWhileActive(active: Boolean): androidx.compose.runtime.State<T> {
     val state = remember(this) { mutableStateOf(value) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     if (active) {
         val current = value
         if (state.value != current) state.value = current
     }
-    LaunchedEffect(this, active) {
-        if (active) collect { state.value = it }
+    LaunchedEffect(this, active, lifecycle) {
+        if (active) {
+            lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                collect { state.value = it }
+            }
+        }
     }
     return state
 }

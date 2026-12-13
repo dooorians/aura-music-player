@@ -1956,16 +1956,18 @@ fun MainLayout() {
                 } }
             val headerOwnLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
             val buttonsOwnLayer = androidx.compose.ui.graphics.rememberGraphicsLayer()
-            headerSlot.value?.let { headerContent ->
-                Box(Modifier.fillMaxSize().then(headerRecede(headerOwnLayer, headerHostAlphaState))) {
-                    CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop, com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides pillGlassSettle) { headerContent() }
-                }
-            }
-            buttonsSlot.value?.let { buttonsContent ->
-                Box(Modifier.fillMaxSize().then(headerRecede(buttonsOwnLayer, buttonsHostAlphaState))) {
-                    CompositionLocalProvider(LocalAuraBackdrop provides sampleBackdrop, com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides pillGlassSettle) { buttonsContent() }
-                }
-            }
+            IsolatedSlotHost(
+                slot = headerSlot,
+                modifier = Modifier.fillMaxSize().then(headerRecede(headerOwnLayer, headerHostAlphaState)),
+                backdrop = sampleBackdrop,
+                glassSettle = pillGlassSettle,
+            )
+            IsolatedSlotHost(
+                slot = buttonsSlot,
+                modifier = Modifier.fillMaxSize().then(headerRecede(buttonsOwnLayer, buttonsHostAlphaState)),
+                backdrop = sampleBackdrop,
+                glassSettle = pillGlassSettle,
+            )
 
             // BitChord progressive top fade scrim at app root: exactly as BitChord's MainActivity (L3715-3721)
             // One single app-level scrim across the entire app so it never superposes, blinks, or pops during page transitions.
@@ -2811,51 +2813,82 @@ private fun TabPager(
             val profileTripKey = com.ikko.aura.navigation.settingsTripKey(AuraDestination.Settings.route)
             val headerSlot = LocalHeaderSlot.current
             val sharedSearchBarJelly = LocalSearchBarJelly.current
-            val headerContent: @Composable () -> Unit = {
-                com.ikko.aura.ui.components.CommonHeader(
-                    enabled = !headerGone,
-                    phrase = barPhraseText,
-                    profileUri = profileUri,
-                    onSearch = openSearch,
-                    // The picture opens the settings as a row opens its page: a trip from it, what is on Home or the library stepping
-                    // back from it, and back from it on the way back.
-                    onProfile = {
-                        if (profileTripHero.begin(
-                                key = profileTripKey, uri = null, cacheKey = null, cover = profileAnchor, radiusPx = 0f,
-                                title = null, sub = null, drawCover = false,
-                            )
-                        ) navController.navigate(AuraDestination.Settings.route) { launchSingleTop = true }
-                    },
-                    profileAnchor = profileAnchor,
-                    profileTripKey = profileTripKey,
-                    jelly = sharedSearchBarJelly ?: com.ikko.aura.ui.components.rememberWispJelly(),
-                    modifier = Modifier
-                        .offset {
-                            val libWeight = motion.p.coerceIn(0f, 1f)
-                            IntOffset(0, (libraryCollapseOffsetPx.floatValue * libWeight - unitPx * 60f * (1f - headerShown.value)).roundToInt())
-                        }
-                        .drawWithContent {
-                            // Skip drawing CommonHeader (and its wispGlass backdrop pass) completely while scrolled out of sight.
-                            if (headerShown.value > 0.005f) drawContent()
+            val headerGoneState = rememberUpdatedState(headerGone)
+            val barPhraseState = rememberUpdatedState(barPhraseText)
+            val profileUriState = rememberUpdatedState(profileUri)
+            val openSearchState = rememberUpdatedState(openSearch)
+            val headerContent: @Composable () -> Unit = remember(
+                profileTripHero, profileAnchor, profileTripKey, sharedSearchBarJelly,
+                navController, motion, libraryCollapseOffsetPx, headerShown, libraryPageProgress,
+                unitPx, fadeSpanPx, density,
+            ) {
+                {
+                    com.ikko.aura.ui.components.CommonHeader(
+                        enabled = !headerGoneState.value,
+                        phrase = barPhraseState.value,
+                        profileUri = profileUriState.value,
+                        onSearch = { openSearchState.value() },
+                        // The picture opens the settings as a row opens its page: a trip from it, what is on Home or the library stepping
+                        // back from it, and back from it on the way back.
+                        onProfile = {
+                            if (profileTripHero.begin(
+                                    key = profileTripKey, uri = null, cacheKey = null, cover = profileAnchor, radiusPx = 0f,
+                                    title = null, sub = null, drawCover = false,
+                                )
+                            ) navController.navigate(AuraDestination.Settings.route) { launchSingleTop = true }
                         },
-                    // Folded into the header's own layers (the title's is blended into the mesh: a layer above would blank it).
-                    groupAlpha = {
-                        val libWeight = motion.p.coerceIn(0f, 1f)
-                        val dy = libraryCollapseOffsetPx.floatValue * libWeight
-                        // A page that opens from a row of the menu is a trip: the header clears and comes back with it, as Home's does, on
-                        // the ripple's own clock. The slow fade below is for a page asked for with no trip (nothing else clears the header).
-                        val tripOn = libraryOwnTrip(profileTripHero)
-                        (1f + dy / fadeSpanPx).coerceIn(0f, 1f) * (if (tripOn) 1f else 1f - libraryPageProgress.floatValue * libWeight) * headerShown.value.coerceIn(0f, 1f)
-                    },
-                    // With a page pushed on the library, and no trip to clear it, it goes with the menu: 30 dp to the left, and out.
-                    shiftX = {
-                        if (libraryOwnTrip(profileTripHero)) 0f
-                        else -30f * density.density * libraryPageProgress.floatValue * motion.p.coerceIn(0f, 1f)
-                    },
-                )
+                        profileAnchor = profileAnchor,
+                        profileTripKey = profileTripKey,
+                        jelly = sharedSearchBarJelly ?: com.ikko.aura.ui.components.rememberWispJelly(),
+                        modifier = Modifier
+                            .offset {
+                                val libWeight = motion.p.coerceIn(0f, 1f)
+                                IntOffset(0, (libraryCollapseOffsetPx.floatValue * libWeight - unitPx * 60f * (1f - headerShown.value)).roundToInt())
+                            }
+                            .drawWithContent {
+                                // Skip drawing CommonHeader (and its wispGlass backdrop pass) completely while scrolled out of sight.
+                                if (headerShown.value > 0.005f) drawContent()
+                            },
+                        // Folded into the header's own layers (the title's is blended into the mesh: a layer above would blank it).
+                        groupAlpha = {
+                            val libWeight = motion.p.coerceIn(0f, 1f)
+                            val dy = libraryCollapseOffsetPx.floatValue * libWeight
+                            // A page that opens from a row of the menu is a trip: the header clears and comes back with it, as Home's does, on
+                            // the ripple's own clock. The slow fade below is for a page asked for with no trip (nothing else clears the header).
+                            val tripOn = libraryOwnTrip(profileTripHero)
+                            (1f + dy / fadeSpanPx).coerceIn(0f, 1f) * (if (tripOn) 1f else 1f - libraryPageProgress.floatValue * libWeight) * headerShown.value.coerceIn(0f, 1f)
+                        },
+                        // With a page pushed on the library, and no trip to clear it, it goes with the menu: 30 dp to the left, and out.
+                        shiftX = {
+                            if (libraryOwnTrip(profileTripHero)) 0f
+                            else -30f * density.density * libraryPageProgress.floatValue * motion.p.coerceIn(0f, 1f)
+                        },
+                    )
+                }
             }
-            androidx.compose.runtime.SideEffect { headerSlot?.value = headerContent }
+            androidx.compose.runtime.SideEffect {
+                if (headerSlot != null && headerSlot.value !== headerContent) {
+                    headerSlot.value = headerContent
+                }
+            }
             androidx.compose.runtime.DisposableEffect(headerSlot) { onDispose { headerSlot?.value = null } }
+        }
+    }
+}
+
+@Composable
+private fun IsolatedSlotHost(
+    slot: androidx.compose.runtime.MutableState<(@Composable () -> Unit)?>,
+    modifier: Modifier,
+    backdrop: com.ikko.aura.ui.components.backdrop.Backdrop,
+    glassSettle: com.ikko.aura.ui.components.backdrop.GlassSettle,
+) {
+    slot.value?.let { content ->
+        Box(modifier) {
+            CompositionLocalProvider(
+                LocalAuraBackdrop provides backdrop,
+                com.ikko.aura.ui.components.backdrop.LocalGlassSettle provides glassSettle,
+            ) { content() }
         }
     }
 }

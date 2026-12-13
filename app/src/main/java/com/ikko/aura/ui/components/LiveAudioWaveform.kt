@@ -47,18 +47,31 @@ fun LiveAudioWaveform(
     height: Dp = 22.dp,
     barWidth: Dp = 3.0.dp,
 ) {
-    DisposableEffect(active) {
-        if (!active) return@DisposableEffect onDispose {}
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var started by remember(lifecycleOwner) {
+        androidx.compose.runtime.mutableStateOf(
+            lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED),
+        )
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            started = lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val liveActive = active && started
+    DisposableEffect(liveActive) {
+        if (!liveActive) return@DisposableEffect onDispose {}
         LiveSpectrumBridge.retain()
         onDispose { LiveSpectrumBridge.release() }
     }
 
-    val bridgePlaying by LiveSpectrumBridge.audioActive.collectAsStateWithLifecycle()
-    val effectivePlaying = isPlaying ?: bridgePlaying
+    val effectivePlaying = isPlaying ?: LiveSpectrumBridge.audioActive.collectAsStateWithLifecycle().value
 
     val sheetCard = com.ikko.aura.LocalSheetCard.current
     val sheetFrozen by remember(sheetCard) { androidx.compose.runtime.derivedStateOf { sheetCard.frozen } }
-    val runLoop = active && !sheetFrozen
+    val runLoop = liveActive && !sheetFrozen
 
     val smoothed = remember { FloatArray(LiveAudioSpectrum.BAND_COUNT) }
     val targets = remember { FloatArray(LiveAudioSpectrum.BAND_COUNT) }
@@ -161,6 +174,8 @@ fun PlayingCoverVeil(
     barWidth: Dp = 2.8.dp,
     modifier: Modifier = Modifier,
 ) {
+    val sheetCard = com.ikko.aura.LocalSheetCard.current
+    val covered by remember(sheetCard) { androidx.compose.runtime.derivedStateOf { sheetCard.coversPages } }
     val barTint = remember(color) { lerp(color, Color.White, 0.32f) }
     Box(
         modifier = modifier
@@ -171,6 +186,7 @@ fun PlayingCoverVeil(
         LiveAudioWaveform(
             color = barTint,
             isPlaying = isPlaying,
+            active = !covered,
             width = width,
             height = height,
             barWidth = barWidth,

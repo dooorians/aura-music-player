@@ -182,11 +182,18 @@ internal fun jellySwellDelta(w: Float, h: Float, density: Float): Float =
 
 /** The control's swell and lean (GlassJelly.deformControl): it grows, stretches towards a dragging finger, and leans a little with it. */
 private fun androidx.compose.ui.graphics.GraphicsLayerScope.deform(jelly: WispJelly, density: Density) {
-    val w = size.width.coerceAtLeast(1f)
-    val h = size.height.coerceAtLeast(1f)
     val press = jelly.press.value
     val dx = jelly.dragX.value
     val dy = jelly.dragY.value
+    if (press == 0f && dx == 0f && dy == 0f) {
+        scaleX = 1f
+        scaleY = 1f
+        translationX = 0f
+        translationY = 0f
+        return
+    }
+    val w = size.width.coerceAtLeast(1f)
+    val h = size.height.coerceAtLeast(1f)
     val scaleDelta = jellySwellDelta(w, h, density.density)
     val scale = 1f + press * scaleDelta
     val longest = max(w, h)
@@ -360,58 +367,63 @@ fun Modifier.wispGlass(
     // The edge is the shader's own: a rim that takes the colours behind it, lit from where the phone's tilt puts the light (GlassLight).
     val scale = resolutionScale.coerceIn(0.25f, 1f)
     val sd = d * scale
+    val shapeProvider = remember(shape) { { shape } }
+    val frozenProvider = remember(jelly) { if (jelly != null) ({ jelly.isDeformed }) else null }
+    val lightAngle = light.angle
+    val effectsBlock: com.ikko.aura.ui.components.backdrop.BackdropEffectScope.() -> Unit = remember(
+        shape, scale, sd, clear, dark, tint, tintAlpha, dispersion, softBlur, lightAngle,
+    ) {
+        val recipe = if (clear) ClearLens else if (dark) AppDarkGlass else ControlLight
+        val lightDirX = kotlin.math.sin(lightAngle)
+        val lightDirY = -kotlin.math.cos(lightAngle)
+        val keyThreshold = if (dark) .2588f else -.2756f
+        val rimAlpha = if (dark) 1f else .55f
+        val tintR = tint?.red ?: .042f
+        val tintG = tint?.green ?: .042f
+        val tintB = tint?.blue ?: .042f
+        val softBlurF = if (softBlur) 1f else 0f
+        {
+            val w = size.width
+            val h = size.height
+            val fullSize = androidx.compose.ui.geometry.Size(w / scale, h / scale)
+            val radius = min(shape.topStart.toPx(fullSize, density) * scale, min(w, h) / 2f)
+            val extent = min(w, h) / sd
+            val innerHeight = min(extent * .25f, 20f) * sd
+            val innerAmount = min(extent * .5f, 60f) * sd
+            val outerHeight = max(16f, extent * .2f) * sd
+            val outerAmount = max(16f, extent * .25f) * sd
+            runtimeShaderEffect("WispGlass", WispGlassShader, "content") {
+                setFloatUniform("nodeOrigin", -padding, -padding)
+                setFloatUniform("sampleExtent", w + 2f * padding, h + 2f * padding)
+                setFloatUniform("density", sd)
+                setFloatUniform("center", w / 2f, h / 2f)
+                setFloatUniform("halfSize", w / 2f, h / 2f)
+                setFloatUniform("cornerRadii", radius, radius)
+                setFloatUniform("face", recipe.saturation, recipe.black, recipe.white, recipe.rollOff)
+                setFloatUniform("faceFill", 1f, 1f, 1f, recipe.fillAlpha)
+                setFloatUniform("tint", tintR, tintG, tintB, tintAlpha)
+                setFloatUniform("lensHeight", innerHeight)
+                setFloatUniform("lensAmount", -innerAmount)
+                setFloatUniform("outerHeight", outerHeight)
+                setFloatUniform("outerAmount", -outerAmount)
+                setFloatUniform("keyThreshold", keyThreshold)
+                setFloatUniform("highlightAlpha", 1f)
+                setFloatUniform("lightDir", lightDirX, lightDirY)
+                setFloatUniform("rimAlpha", rimAlpha)
+                setFloatUniform("dispersion", dispersion)
+                setFloatUniform("softBlur", softBlurF)
+                setFloatUniform("ground", GROUND.red, GROUND.green, GROUND.blue, 1f)
+            }
+        }
+    }
     return this
         .then(if (jelly != null) Modifier.graphicsLayer { deform(jelly, density) } else Modifier)
         .drawBackdrop(
             backdrop = backdrop,
-            shape = { shape },
+            shape = shapeProvider,
             backdropScale = scale,
-            positionFrozenProvider = if (jelly != null) ({ jelly.isDeformed }) else null,
-            effects = {
-                val w = size.width
-                val h = size.height
-                val fullSize = androidx.compose.ui.geometry.Size(w / scale, h / scale)
-                val radius = min(shape.topStart.toPx(fullSize, density) * scale, min(w, h) / 2f)
-                val recipe = if (clear) ClearLens else if (dark) AppDarkGlass else ControlLight
-                val extent = min(w, h) / sd
-                val innerHeight = min(extent * .25f, 20f) * sd
-                val innerAmount = min(extent * .5f, 60f) * sd
-                val outerHeight = max(16f, extent * .2f) * sd
-                val outerAmount = max(16f, extent * .25f) * sd
-                // Read here so a new angle rebuilds the effect: the glass is redrawn with its light moved.
-                val lightAngle = light.angle
-                runtimeShaderEffect("WispGlass", WispGlassShader, "content") {
-                    setFloatUniform("nodeOrigin", -padding, -padding)
-                    setFloatUniform("sampleExtent", w + 2f * padding, h + 2f * padding)
-                    setFloatUniform("density", sd)
-                    setFloatUniform("center", w / 2f, h / 2f)
-                    setFloatUniform("halfSize", w / 2f, h / 2f)
-                    setFloatUniform("cornerRadii", radius, radius)
-                    setFloatUniform("face", recipe.saturation, recipe.black, recipe.white, recipe.rollOff)
-                    setFloatUniform("faceFill", 1f, 1f, 1f, recipe.fillAlpha)
-                    setFloatUniform("tint", tint?.red ?: .042f, tint?.green ?: .042f, tint?.blue ?: .042f, tintAlpha)
-                    setFloatUniform("lensHeight", innerHeight)
-                    setFloatUniform("lensAmount", -innerAmount)
-                    setFloatUniform("outerHeight", outerHeight)
-                    setFloatUniform("outerAmount", -outerAmount)
-                    setFloatUniform("keyThreshold", if (dark) .2588f else -.2756f)
-                    // The menus' values: a lit arc on the light's side and a rim all round, both the colours behind the glass, made brighter.
-                    setFloatUniform("highlightAlpha", 1f)
-                    setFloatUniform("lightAngle", lightAngle)
-                    setFloatUniform("rimAlpha", if (dark) 1f else .55f)
-                    setFloatUniform("surfaceOpacity", 1f)
-                    setFloatUniform("dispersion", dispersion)
-                    setFloatUniform("softBlur", if (softBlur) 1f else 0f)
-                    // Press light is drawn in onDrawSurface below so jelly touch/swipe springs never rebuild
-                    // or re-execute the full-resolution AGSL refraction shader every frame.
-                    setFloatUniform("press", w / 2f, h / 2f, LIGHT_RADIUS_DP * sd, 0f)
-                    setFloatUniform("pressLift", 0f)
-                    setFloatUniform("rimLift", 0f)
-                    setFloatUniform("ground", GROUND.red, GROUND.green, GROUND.blue, 1f)
-                    setFloatUniform("flatMode", if (flat) 1f else 0f)
-                    setFloatUniform("flatFill", flatFill.red, flatFill.green, flatFill.blue, flatFill.alpha)
-                }
-            },
+            positionFrozenProvider = frozenProvider,
+            effects = effectsBlock,
             // Press light is drawn in a separate lightweight overlay modifier below so jelly.glow
             // animations never invalidate DrawBackdropNode.draw() on every frame.
             onDrawSurface = null,
@@ -577,16 +589,17 @@ float nativeGlassRingCoverage(float shiftedDistance, float coverage, float densi
     return clamp(nativeGaussianTail(a) - nativeGaussianTail(b), 0.0, 1.0) * .06 * coverage;
 }
 float nativeCasdfHighlightCoverage(float signedDistance, float2 gradient,
-    float height, float angle, float curvature) {
+    float height, float2 dir, float curvature) {
     float depth = -signedDistance;
     if (depth < -5.0) return 0.0;
     float2 normal = normalize(gradient);
     float aa = max(abs(normal.x) + abs(normal.y), 0.0001);
-    float alignment = dot(normal, float2(sin(angle), -cos(angle)));
+    float alignment = dot(normal, dir);
     float direct = nativeHighlightStrip(depth, height, curvature, aa);
     float diffuse = nativeHighlightStrip(depth, height * 8.0, 1.0, aa);
-    float spread = cos(1.3962634015954636);
-    float diffuseSpread = cos(1.3962634015954636 * 0.65);
+    // Compile-time constants for cos(80 deg) and cos(52 deg) — zero per-pixel trig.
+    const float spread = 0.17364818;
+    const float diffuseSpread = 0.61566148;
     float key = direct * nativeHighlightAngular(alignment, spread);
     float fill = direct * nativeHighlightAngular(-alignment, spread);
     float diffuseKey = diffuse * nativeHighlightAngular(alignment, diffuseSpread);
@@ -610,17 +623,9 @@ uniform float4 faceFill;
 uniform float4 tint;
 uniform float keyThreshold;
 uniform float highlightAlpha;
-uniform float lightAngle;
+uniform float2 lightDir;
 uniform float rimAlpha;
-uniform float surfaceOpacity;
-uniform float4 press;
-uniform float pressLift;
-uniform float rimLift;
-// What stands in for a backdrop that has nothing recorded (it is transparent there), and the translucent mode: no sampling at all, a fill the
-// page shows through, the lit rim and the light on top (the player, whose cover is drawn behind its buttons and recorded nowhere).
 uniform float4 ground;
-uniform float flatMode;
-uniform float4 flatFill;
 // How far the colours part where the glass bends: red bent this share further, blue as much less. 0: one read.
 uniform float dispersion;
 // 1.0 when sampling detailed page content: inline 4-tap Kawase softening (exact ~1 dp frosted blur, 0 extra FBO passes).
@@ -690,53 +695,51 @@ half4 main(float2 coord) {
     }
     if (coverage <= 0.0 && key <= .000001) return half4(0.0);
 
-    half3 original = glassSample(coord);
-    half3 filtered = original;
+    bool useLens = coverage > 0.0 && lensHeight > 0.0 && depth < lensHeight;
+    half3 original = half3(0.0);
+    bool haveOriginal = false;
+    half3 filtered;
+    if (useLens) {
+        filtered = bentSample(coord, glassDisplacement(field.x, 1.0 / lensHeight, lensAmount) * field.yz);
+    } else {
+        original = glassSample(coord);
+        haveOriginal = true;
+        filtered = original;
+    }
     if (coverage > 0.0) {
-        float2 grad = field.yz;
-        if (lensHeight > 0.0 && depth < lensHeight) {
-            filtered = bentSample(coord, glassDisplacement(field.x, 1.0 / lensHeight, lensAmount) * grad);
-        }
         float weight = clamp((field.x + density) / density, 0.0, 1.0) * .6;
         if (outerHeight > 0.0 && weight > 0.0) {
-            half3 outer = bentSample(coord, glassDisplacement(field.x, 1.0 / outerHeight, outerAmount) * grad);
+            half3 outer = bentSample(coord, glassDisplacement(field.x, 1.0 / outerHeight, outerAmount) * field.yz);
             filtered = mix(filtered, outer, weight);
         }
     }
 
-    half4 covered = (flatMode > 0.5 ? half4(flatFill.rgb * flatFill.a, flatFill.a) : half4(glassFace(filtered), 1.0)) * coverage;
+    half4 covered = half4(glassFace(filtered), 1.0) * coverage;
     if (ring > 0.0) {
         covered.rgb *= 1.0 - ring;
         covered.a = covered.a * (1.0 - ring) + ring;
     }
 
-    if (flatMode < 0.5 && key > .000001 && covered.a < 1.0) {
+    if (key > .000001 && covered.a < 1.0) {
+        if (!haveOriginal) { original = glassSample(coord); haveOriginal = true; }
         half3 corrected = min(glassFace(original), original);
         covered.rgb += (1.0 - covered.a) * mix(original, corrected, key);
         covered.a = mix(covered.a, 1.0, key);
     }
 
-    float pool = 0.0;
-    if (coverage > 0.0 && (press.w > 0.0 || pressLift > 0.0)) {
-        float2 v = p - press.xy;
-        pool = exp(-dot(v, v) / (2.0 * press.z * press.z));
-        covered.rgb += (pressLift + pool * press.w) * coverage * covered.a;
-    }
-
     float mask = 0.0;
-    float strip = 0.0;
     if (drawShaderEdge && depth < 9.0 * density) {
         float aa = max(abs(field.y) + abs(field.z), .0001);
-        strip = nativeHighlightStrip(depth, density, .75, aa);
-        float directional = nativeCasdfHighlightCoverage(field.x, field.yz, density, lightAngle, .75) * highlightAlpha;
+        float strip = nativeHighlightStrip(depth, density, .75, aa);
+        float directional = nativeCasdfHighlightCoverage(field.x, field.yz, density, lightDir, .75) * highlightAlpha;
         mask = clamp(max(directional, strip * rimAlpha), 0.0, 1.0);
     }
     if (mask > 0.0) {
+        if (!haveOriginal && covered.a < 1.0) { original = glassSample(coord); }
         half3 actual = covered.rgb + (1.0 - covered.a) * original;
-        half3 light = flatMode > 0.5 ? half3(.34) : clamp(glassVibrant(actual), half3(-.75), half3(1.2));
+        half3 light = clamp(glassVibrant(actual), half3(-.75), half3(1.2));
         covered = half4(light * mask + covered.rgb * (1.0 - mask), mask + covered.a * (1.0 - mask));
-        covered.rgb += (rimLift * (.45 + .55 * pool)) * strip;
     }
-    return half4(covered * surfaceOpacity);
+    return covered;
 }
 """

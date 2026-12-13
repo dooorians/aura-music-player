@@ -8,13 +8,18 @@ import com.ikko.aura.data.SettingsStore
 import com.ikko.aura.data.model.Track
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 
 /**
  * The streamed songs the app knows. Two tiers, one table: the ones the user *kept* (in the library, listed under
@@ -32,6 +37,46 @@ class YtmLibrary @Inject constructor(
     private val remote: com.ikko.aura.source.remote.RemoteSources,
     private val jioSaavnAlbums: com.ikko.aura.source.jiosaavn.JioSaavnAlbumLinker,
 ) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val keptShared: Flow<List<Track>> =
+        combine(
+            dao.observeSaved().distinctUntilChanged(),
+            settings.ytmEnabled,
+            downloads.observeDoneTimes().distinctUntilChanged(),
+            dao.observeStreamedSeenTimes().distinctUntilChanged(),
+            remote.enabledIds,
+        ) { rows, on, doneTimes, seenTimes, others ->
+            val doneMap = doneTimes.associate { it.key to it.updatedAt }
+            val seenMap = seenTimes.associate { it.trackKey to it.seenAtMs }
+            // Downloaded songs are files: they stay whatever the switch says.
+            rows.filter { offered(it.key, on, others) || it.key in doneMap }.map { row ->
+                val addedMs = maxOf(seenMap[row.key] ?: 0L, doneMap[row.key] ?: 0L)
+                trackOf(row).let { if (addedMs > 0L) it.copy(addedAtSec = addedMs / 1000L) else it }
+            }
+        }
+            .conflate()
+            .distinctUntilChanged()
+            .shareIn(scope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
+
+    private val knownShared: Flow<List<Track>> =
+        combine(
+            dao.observeStreamed().distinctUntilChanged(),
+            settings.ytmEnabled,
+            downloads.observeDoneTimes().distinctUntilChanged(),
+            dao.observeStreamedSeenTimes().distinctUntilChanged(),
+            remote.enabledIds,
+        ) { rows, on, doneTimes, seenTimes, others ->
+            val doneMap = doneTimes.associate { it.key to it.updatedAt }
+            val seenMap = seenTimes.associate { it.trackKey to it.seenAtMs }
+            rows.filter { offered(it.key, on, others) || it.key in doneMap }.map { row ->
+                val addedMs = maxOf(seenMap[row.key] ?: 0L, doneMap[row.key] ?: 0L)
+                trackOf(row).let { if (addedMs > 0L) it.copy(addedAtSec = addedMs / 1000L) else it }
+            }
+        }
+            .conflate()
+            .distinctUntilChanged()
+            .shareIn(scope, SharingStarted.WhileSubscribed(5_000L), replay = 1)
     private fun entity(track: Track, inLibrary: Boolean) = CatalogTrackEntity(
         key = track.id,
         title = track.title,
@@ -76,39 +121,10 @@ class YtmLibrary @Inject constructor(
     }
 
     /** What the library lists: the kept songs, while the source is on. */
-    fun observeKept(): Flow<List<Track>> =
-        combine(
-            dao.observeSaved().distinctUntilChanged(),
-            settings.ytmEnabled,
-            downloads.observeDoneTimes().distinctUntilChanged(),
-            dao.observeStreamedSeenTimes().distinctUntilChanged(),
-            remote.enabledIds,
-        ) { rows, on, doneTimes, seenTimes, others ->
-            val doneMap = doneTimes.associate { it.key to it.updatedAt }
-            val seenMap = seenTimes.associate { it.trackKey to it.seenAtMs }
-            // Downloaded songs are files: they stay whatever the switch says.
-            rows.filter { offered(it.key, on, others) || it.key in doneMap }.map { row ->
-                val addedMs = maxOf(seenMap[row.key] ?: 0L, doneMap[row.key] ?: 0L)
-                trackOf(row).let { if (addedMs > 0L) it.copy(addedAtSec = addedMs / 1000L) else it }
-            }
-        }.conflate().flowOn(kotlinx.coroutines.Dispatchers.Default) // The whole table, rebuilt: not on the thread that draws, whoever collects.
+    fun observeKept(): Flow<List<Track>> = keptShared
 
     /** Every song the app knows, kept or not, while the source is on (and the downloaded ones always). */
-    fun observeKnown(): Flow<List<Track>> =
-        combine(
-            dao.observeStreamed().distinctUntilChanged(),
-            settings.ytmEnabled,
-            downloads.observeDoneTimes().distinctUntilChanged(),
-            dao.observeStreamedSeenTimes().distinctUntilChanged(),
-            remote.enabledIds,
-        ) { rows, on, doneTimes, seenTimes, others ->
-            val doneMap = doneTimes.associate { it.key to it.updatedAt }
-            val seenMap = seenTimes.associate { it.trackKey to it.seenAtMs }
-            rows.filter { offered(it.key, on, others) || it.key in doneMap }.map { row ->
-                val addedMs = maxOf(seenMap[row.key] ?: 0L, doneMap[row.key] ?: 0L)
-                trackOf(row).let { if (addedMs > 0L) it.copy(addedAtSec = addedMs / 1000L) else it }
-            }
-        }.conflate().flowOn(kotlinx.coroutines.Dispatchers.Default)
+    fun observeKnown(): Flow<List<Track>> = knownShared
 
     suspend fun known(): List<Track> = observeKnown().first()
 
@@ -134,12 +150,12 @@ class YtmLibrary @Inject constructor(
      * library", and the tab said otherwise.
      */
     fun observeLibraryAlbums(): Flow<List<com.ikko.aura.data.model.Album>> =
-        combine(observeKnown(), observeKept(), downloads.observeDoneKeys()) { known, kept, done ->
+        combine(observeKnown(), observeKept(), downloads.observeDoneKeys().distinctUntilChanged()) { known, kept, done ->
             val mine = HashSet<String>(kept.size + done.size)
             kept.mapTo(mine) { it.id }
             mine.addAll(done)
             albumsOf(known.filter { it.id in mine })
-        }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+        }.conflate().distinctUntilChanged().flowOn(Dispatchers.Default)
 
     /**
      * The artists of the songs added to the library from the other sources, as the library's Artists tab lists them beside the device's own: an
@@ -158,12 +174,12 @@ class YtmLibrary @Inject constructor(
                 )
             }
             .sortedBy { it.name.lowercase() }
-    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+    }.conflate().distinctUntilChanged().flowOn(Dispatchers.Default)
 
     /** What the library lists say of each streamed album (by the id they carry): [off] has a song that is not on the device, [whole] has all of its songs there. */
-    class AlbumDeviceState(val off: Set<Long>, val whole: Set<Long>)
+    data class AlbumDeviceState(val off: Set<Long>, val whole: Set<Long>)
 
-    fun observeAlbumDeviceState(): Flow<AlbumDeviceState> = combine(observeKept(), downloads.observeDoneKeys()) { kept, done ->
+    fun observeAlbumDeviceState(): Flow<AlbumDeviceState> = combine(observeKept(), downloads.observeDoneKeys().distinctUntilChanged()) { kept, done ->
         val onDevice = done.toHashSet()
         val off = HashSet<Long>()
         val seen = HashSet<Long>()
@@ -174,14 +190,14 @@ class YtmLibrary @Inject constructor(
             if (t.id !in onDevice) off += id
         }
         AlbumDeviceState(off, seen - off)
-    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+    }.conflate().distinctUntilChanged().flowOn(Dispatchers.Default)
 
     /**
      * When each downloaded album last gained a song, in seconds, by the id it has in the lists (see [albumsOf]): what the
      * library's "Ajoutés récemment" orders them by, beside the device's own files' dates.
      */
     fun observeDownloadedAlbumDates(): Flow<Map<Long, Long>> =
-        combine(observeKnown(), downloads.observeDoneTimes()) { known, done ->
+        combine(observeKnown(), downloads.observeDoneTimes().distinctUntilChanged()) { known, done ->
             val finished = done.associate { it.key to it.updatedAt }
             val newest = HashMap<Long, Long>()
             for (t in known) {
@@ -190,7 +206,7 @@ class YtmLibrary @Inject constructor(
                 newest.merge(pseudoAlbumId(remote), at / 1000L, ::maxOf)
             }
             newest
-        }
+        }.conflate().distinctUntilChanged().flowOn(Dispatchers.Default)
 
     /**
      * What an album page can show without a network: the downloaded songs of the album [albumRef] (a playlist id, or
@@ -238,7 +254,11 @@ class YtmLibrary @Inject constructor(
     suspend fun storedGenreOfAlbum(albumRef: String): String? =
         if (albumRef.isBlank()) null else dao.genreOfAlbum(albumRef)?.takeIf { it.isNotBlank() }
 
-    fun observeKeptIds(): Flow<Set<String>> = observeKept().map { list -> list.mapTo(HashSet()) { it.id } }
+    fun observeKeptIds(): Flow<Set<String>> = observeKept()
+        .map { list -> list.mapTo(HashSet()) { it.id } }
+        .conflate()
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     suspend fun prune(now: Long = System.currentTimeMillis()) {
         dao.pruneStreamed(since = now - PRUNE_AFTER_MS)

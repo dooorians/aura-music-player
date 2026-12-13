@@ -225,7 +225,8 @@ fun rememberPageVibrantInk(
 ): VibrantInk {
     val active = page.value?.takeIf { !it.isAchromatic }
     val neutral = page.value?.takeIf { it.isAchromatic }
-    return rememberVibrantInk(active, neutral, LocalNowPlayingMesh.current.value, waiting)
+    val mesh = if (active == null && neutral == null) LocalNowPlayingMesh.current.value else emptyList()
+    return rememberVibrantInk(active, neutral, mesh, waiting)
 }
 
 @Composable

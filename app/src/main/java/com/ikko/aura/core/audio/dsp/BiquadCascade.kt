@@ -37,6 +37,15 @@ class BiquadCascade(val capacity: Int = MAX_FILTERS) {
 
     val filterCount: Int get() = count
 
+    /** True while any filter is still gliding toward its target gain. */
+    val isGliding: Boolean
+        get() {
+            for (i in 0 until count) {
+                if (currentGains[i] != targetGains[i]) return true
+            }
+            return false
+        }
+
     fun configure(sampleRate: Int, channels: Int) {
         val resized = channels != this.channels
         this.sampleRate = sampleRate

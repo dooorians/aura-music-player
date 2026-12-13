@@ -25,6 +25,13 @@ internal object DspNative {
     ): Boolean
 
     @JvmStatic
+    external fun nativeEncodeFloat(
+        srcArray: FloatArray,
+        samples: Int,
+        dstBuffer: ByteBuffer,
+    ): Boolean
+
+    @JvmStatic
     external fun nativeBiquadProcess(
         buffer: FloatArray,
         startFrame: Int,

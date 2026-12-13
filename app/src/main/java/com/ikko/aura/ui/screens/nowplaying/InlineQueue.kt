@@ -874,8 +874,22 @@ private fun Modifier.queueFadingEdges(
         onDrawWithContent {
             if (fadeAlpha() <= 0f) return@onDrawWithContent
             drawContent()
-            drawRect(brush = topMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
-            drawRect(brush = bottomMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+            if (topEnd > 0f) {
+                drawRect(
+                    brush = topMask,
+                    topLeft = androidx.compose.ui.geometry.Offset.Zero,
+                    size = androidx.compose.ui.geometry.Size(size.width, topEnd),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+            }
+            if (fadeBottom > 0f) {
+                drawRect(
+                    brush = bottomMask,
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - fadeBottom),
+                    size = androidx.compose.ui.geometry.Size(size.width, fadeBottom),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+            }
         }
     }
 
@@ -925,8 +939,22 @@ internal fun Modifier.fadingEdges(
             // Not seen: nothing is drawn, so nothing in it is drawn again while it waits.
             if (fadeAlpha() <= 0f) return@onDrawWithContent
             drawContent()
-            drawRect(brush = topMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
-            drawRect(brush = bottomMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+            if (fadeTop > 0f) {
+                drawRect(
+                    brush = topMask,
+                    topLeft = androidx.compose.ui.geometry.Offset.Zero,
+                    size = androidx.compose.ui.geometry.Size(size.width, fadeTop),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+            }
+            if (fadeBottom > 0f) {
+                drawRect(
+                    brush = bottomMask,
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - fadeBottom),
+                    size = androidx.compose.ui.geometry.Size(size.width, fadeBottom),
+                    blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                )
+            }
         }
     }
 
