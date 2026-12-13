@@ -618,8 +618,8 @@ private fun QueueHeading(
     }
 
     // Clean, compact Aura proportions: frameless Now Playing + clear Liquid Glass controls (no dark smoked boxes).
-    val headerButtonSize = u * 88f
-    val headerIconSize = u * 40f
+    val headerButtonSize = u * 100f
+    val headerIconSize = u * 46f
     val pillShape = RoundedCornerShape(u * 28f)
     val currentTrack = uiState.currentTrack
 
@@ -860,14 +860,14 @@ private fun QueueHeading(
                             },
                             clear = true,
                         )
-                        .padding(horizontal = u * 26f, vertical = u * 12f),
+                        .padding(horizontal = u * 34f, vertical = u * 16f),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = "Effacer",
                         fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = designSp(28f),
+                        fontSize = designSp(31f),
                         color = accent,
                     )
                 }
