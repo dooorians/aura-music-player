@@ -446,6 +446,7 @@ class CrossfadeController(
         listeningTo = null
         active().volume = 1f
         AutomixSettings.smartMixInProgress.value = false
+        AutomixSettings.smartMixProgress.value = 0f
         filters.open()
     }
 
@@ -1007,6 +1008,10 @@ class CrossfadeController(
         // firing on a player this class is about to demote.
         listenTo(into)
         handedOff = true
+        // Published before [onHandoff] so the UI sees `smartMixInProgress == true` on the very
+        // frame the incoming track becomes current (no 1-frame snap before the cover crossfade starts).
+        AutomixSettings.smartMixProgress.value = 0f
+        AutomixSettings.smartMixInProgress.value = isRealMix()
         onHandoff(out, into)
 
         // The outgoing player holds the whole queue too, and a standard
@@ -1022,7 +1027,6 @@ class CrossfadeController(
             out.removeMediaItems(out.currentMediaItemIndex + 1, out.mediaItemCount)
         }
 
-        AutomixSettings.smartMixInProgress.value = isRealMix()
         // The queue has just moved on, so the marker's fractions now refer to a
         // track the session player is no longer showing a position for.
         AutomixSettings.smartTransitionWindow.value = null
@@ -1085,6 +1089,9 @@ class CrossfadeController(
         val span = minOf(fadeMs, incomingCap).coerceAtLeast(1L)
         val elapsed = (player.currentPosition - incomingCueTimeMs).coerceAtLeast(0L)
         val progress = (elapsed.toFloat() / span).coerceIn(0f, 1f)
+        if (AutomixSettings.smartMixInProgress.value) {
+            AutomixSettings.smartMixProgress.value = progress
+        }
 
         player.volume = riseGain(progress)
         out.volume = fallGain(progress)
@@ -1143,6 +1150,7 @@ class CrossfadeController(
         if (phase == Phase.IDLE || phase == Phase.BAILING) return
         Log.w(TAG, "bail from $phase ($reason)")
         AutomixSettings.smartMixInProgress.value = false
+        AutomixSettings.smartMixProgress.value = 0f
         if (!handedOff) {
             // Nothing was ever audible; no ramp to run.
             finish()
@@ -1170,6 +1178,7 @@ class CrossfadeController(
             settledAt = SystemClock.elapsedRealtime()
         }
         AutomixSettings.smartMixInProgress.value = false
+        AutomixSettings.smartMixProgress.value = 0f
         // Unconditional and idempotent, like the speed reset below: correct
         // whether or not this transition ever filtered anything.
         filters.open()

@@ -92,6 +92,13 @@ object AutomixSettings {
      */
     val smartMixInProgress = MutableStateFlow(false)
 
+    /**
+     * Live 0..1 progress of the active Automix blend while [smartMixInProgress] is true.
+     * Driven from [com.ikko.aura.player.CrossfadeController.driveFade] and reset to 0 on exit,
+     * so the player's cover art and progress bar can stay locked to the audible transition.
+     */
+    val smartMixProgress = MutableStateFlow(0f)
+
     /** How much of the *upcoming* transition has been analysed. */
     val smartAnalysis = MutableStateFlow(SmartAnalysis())
 
