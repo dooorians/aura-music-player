@@ -2101,6 +2101,7 @@ fun MainLayout() {
                         navController = navController,
                         playerViewModel = playerViewModel,
                         searchBarJelly = searchBarJelly,
+                        homeBackdrop = sampleBackdrop,
                     )
                 }
             }
@@ -2932,6 +2933,7 @@ private fun SearchOverlay(
     navController: NavHostController,
     playerViewModel: PlayerViewModel,
     searchBarJelly: com.ikko.aura.ui.components.WispJelly,
+    homeBackdrop: com.ikko.aura.ui.components.backdrop.Backdrop,
 ) {
     // Kept composed (but unplaced when hidden behind a pushed page/player) so Search preserves its query,
     // results, and scroll position at zero overdraw and zero touch interception until Back returns to it.
@@ -2953,20 +2955,14 @@ private fun SearchOverlay(
             },
         content = {
             Box(Modifier.fillMaxSize()) {
-                val searchPalette = com.ikko.aura.ui.components.LocalEctoPalette.current
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = progressProvider() }
-                        .background(searchPalette.ground)
                         // Tapping what is left of the page puts it back — the same way the gesture came.
                         .pointerInput(covered) {
                             if (!covered) detectTapGestures { onDismiss() }
                         },
-                ) {
-                    // The app's own ground under the search, as every page has it (the search's glass reads over it), and not a black plate.
-                    com.ikko.aura.ui.components.EctoMesh(searchPalette, drifting = false)
-                }
+                )
 
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -2981,6 +2977,7 @@ private fun SearchOverlay(
                         covered = covered,
                         progressProvider = progressProvider,
                         searchBarJelly = searchBarJelly,
+                        homeBackdrop = homeBackdrop,
                     )
                 }
             }

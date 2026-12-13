@@ -212,6 +212,8 @@ fun SearchPanel(
     progressProvider: () -> Float = { 1f },
     /** Shared jelly state from CommonHeader so the bar's elastic rebound continues unbroken into SearchField. */
     searchBarJelly: WispJelly? = null,
+    /** Home/Library live backdrop (mesh + scrolled content) so SearchField's glass dissolves seamlessly to/from whatever sits behind the bar. */
+    homeBackdrop: Backdrop? = null,
     searchViewModel: SearchViewModel = hiltViewModel(),
 ) {
     val uiState by searchViewModel.uiState.collectAsStateWithLifecycle()
@@ -361,21 +363,23 @@ fun SearchPanel(
     }
 
     MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
-        // Sample the exact same LocalMeshBackdrop (meshSnapshot) as CommonHeader's search bar, combined with Search's
-        // scrolling results layer: zero luminance/phase mismatch on open/close handoff and no duplicate EctoMesh pass.
+        // Record the fading Search layer (EctoMesh + results, with alpha = progressProvider()) on top of Home/Library's
+        // live backdrop (meshSnapshot + scrolled cards): on open the card behind the bar dissolves smoothly into Search,
+        // and on close the exact element behind the bar re-emerges inside the glass in real time before CommonHeader takes over.
+        val baseBackdrop = homeBackdrop ?: com.ikko.aura.ui.components.LocalMeshBackdrop.current
+        val overlayBackdrop = rememberLayerBackdrop()
         val meshBackdrop = com.ikko.aura.ui.components.LocalMeshBackdrop.current
-        val resultsBackdrop = rememberLayerBackdrop()
-        val fieldBackdrop = if (meshBackdrop != null) {
-            com.ikko.aura.ui.components.backdrop.backdrops.rememberCombinedBackdrop(meshBackdrop, resultsBackdrop)
+        val fieldBackdrop = if (baseBackdrop != null) {
+            com.ikko.aura.ui.components.backdrop.backdrops.rememberCombinedBackdrop(baseBackdrop, overlayBackdrop)
         } else {
-            resultsBackdrop
+            overlayBackdrop
         }
         val listTop = u * (PageHeader.BAR_TOP + PageHeader.BAR_HEIGHT + 24f)
         val scopeSwitch: @Composable () -> Unit = {
             ScopeSwitch(
                 scope = scope,
                 onScope = { scope = it },
-                backdrop = meshBackdrop ?: resultsBackdrop,
+                backdrop = meshBackdrop ?: overlayBackdrop,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = u * 40f)
@@ -388,9 +392,13 @@ fun SearchPanel(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = progressProvider().coerceIn(0f, 1f) }
-                    .layerBackdrop(resultsBackdrop),
+                    .layerBackdrop(overlayBackdrop)
+                    .graphicsLayer { alpha = progressProvider().coerceIn(0f, 1f) },
             ) {
+                val searchPalette = LocalEctoPalette.current
+                Box(Modifier.fillMaxSize().background(searchPalette.ground)) {
+                    EctoMesh(searchPalette, drifting = false)
+                }
 
                 val localHas = showLocal && uiState.hasResults
                 val onlineHas = showOnline && unifiedRemote.hasContent
