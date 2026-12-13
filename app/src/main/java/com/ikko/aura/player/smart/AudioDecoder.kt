@@ -50,6 +50,11 @@ object AudioDecoder {
     private const val TAG = "AuraAudioDecoder"
     private const val TIMEOUT_US = 10_000L
 
+    /** Opus in this process: room for any packet the extractor hands out, 120 ms of output per packet, always 48 kHz. */
+    private const val MAX_OPUS_PACKET = 256 * 1024
+    private const val MAX_OPUS_FRAMES = 960 * 6
+    private const val OPUS_RATE = 48_000.0
+
     /** Decoded mono PCM at the container's own sample rate; the caller resamples. */
     data class Pcm(val samples: FloatArray, val sampleRate: Double)
 
@@ -171,6 +176,10 @@ object AudioDecoder {
             val endUs = (endSeconds * 1_000_000).toLong()
             extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
 
+            // Opus (the streamed songs) decoded in this process by the phone's own libopus, as the playback does (see
+            // player/opus): the system decoder's samples, without a round trip to media.swcodec for every 20 ms packet.
+            opusInProcess(extractor, format, mime, endUs, onBuffer)?.let { return it.getOrNull() }
+
             codec = runCatching { MediaCodec.createDecoderByType(mime) }
                 .onFailure { Log.w(TAG, "No decoder for $mime", it) }
                 .getOrNull() ?: return null
@@ -243,6 +252,65 @@ object AudioDecoder {
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
             runCatching { extractor.release() }
+        }
+    }
+
+    /**
+     * The decode loop for Opus with [com.ikko.aura.player.opus.OpusNative], or null when this stream is not one it takes (then
+     * the system decoder does it). It hands [onBuffer] what c2.android.opus.decoder would have: one buffer per packet, the
+     * packet's own time, the codec delay dropped at the start (see OpusFrontTrim), the same 16-bit samples. Wrapped in a
+     * Result so "decoded nothing" (null inside) stays apart from "not taken" (null outside).
+     */
+    private fun opusInProcess(
+        extractor: MediaExtractor,
+        format: MediaFormat,
+        mime: String,
+        endUs: Long,
+        onBuffer: (ByteBuffer, MediaCodec.BufferInfo, Int) -> Unit,
+    ): Result<Pair<Double, Double>?>? {
+        if (mime != MediaFormat.MIMETYPE_AUDIO_OPUS || !com.ikko.aura.player.opus.OpusNative.available) return null
+        fun csd(name: String): ByteArray? = format.getByteBuffer(name)?.let { b -> ByteArray(b.remaining()).also { b.duplicate().get(it) } }
+        val head = csd("csd-0") ?: return null
+        val setup = com.ikko.aura.player.opus.OpusSetup.from(buildList {
+            add(head)
+            val delay = csd("csd-1") ?: return@buildList
+            add(delay)
+            csd("csd-2")?.let(::add)
+        }) ?: return null
+        val handle = com.ikko.aura.player.opus.OpusNative.nativeCreate(setup.channels, setup.gainQ8)
+        if (handle == 0L) return null
+        try {
+            val trim = com.ikko.aura.player.opus.OpusFrontTrim(setup.codecDelay, setup.seekPreRoll)
+            val frameBytes = 2 * setup.channels
+            val input = ByteBuffer.allocateDirect(MAX_OPUS_PACKET)
+            val output = ByteBuffer.allocateDirect(MAX_OPUS_FRAMES * frameBytes).order(ByteOrder.LITTLE_ENDIAN)
+            val info = MediaCodec.BufferInfo()
+            var actualStartSeconds = -1.0
+            var sawFirstSample = false
+            while (true) {
+                AnalysisWant.checkpoint()
+                input.clear()
+                val size = extractor.readSampleData(input, 0)
+                val timeUs = extractor.sampleTime
+                if (size < 0 || (timeUs in 0..Long.MAX_VALUE && timeUs > endUs)) break
+                extractor.advance()
+                trim.beforeDecode(timeUs)
+                output.clear()
+                val frames = com.ikko.aura.player.opus.OpusNative.nativeDecode(handle, input, 0, size, output)
+                if (frames < 0) throw IllegalStateException("libopus: erreur de décodage $frames")
+                val kept = trim.keep(frames)
+                if (kept == 0) continue
+                if (!sawFirstSample) {
+                    actualStartSeconds = timeUs / 1_000_000.0
+                    sawFirstSample = true
+                }
+                info.set(trim.offsetFrames * frameBytes, kept * frameBytes, timeUs, 0)
+                onBuffer(output, info, setup.channels)
+                if (timeUs > endUs) break
+            }
+            return Result.success(if (sawFirstSample) OPUS_RATE to actualStartSeconds else null)
+        } finally {
+            com.ikko.aura.player.opus.OpusNative.nativeRelease(handle)
         }
     }
 
