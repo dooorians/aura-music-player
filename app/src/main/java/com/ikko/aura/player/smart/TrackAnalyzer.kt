@@ -170,10 +170,53 @@ class TrackAnalyzer(private val context: Context) {
      * is nothing to get ahead of and the whole-track pass runs straight away. The rendition
      * search, the head fetches and the cache escalation went with it.
      */
+    // Power saving and heat, as the system announces them: asked of the system once, then kept up to date by its own
+    // notices, rather than two calls to another process at each of the watcher's ticks (three songs a tick).
+    @Volatile private var powerSave = false
+    @Volatile private var thermalStatus = android.os.PowerManager.THERMAL_STATUS_NONE
+    private var watching = false
+    private var powerReceiver: android.content.BroadcastReceiver? = null
+    private var thermalListener: android.os.PowerManager.OnThermalStatusChangedListener? = null
+
+    /** Whether the phone is saving power or warm enough that a measure (seconds of decoding and inference) should wait. */
+    private fun constrained(): Boolean {
+        val pm = context.getSystemService(android.os.PowerManager::class.java) ?: return false
+        synchronized(this) {
+            if (!watching) {
+                watching = true
+                powerSave = pm.isPowerSaveMode
+                thermalStatus = pm.currentThermalStatus
+                val receiver = object : android.content.BroadcastReceiver() {
+                    override fun onReceive(c: Context, intent: android.content.Intent) { powerSave = pm.isPowerSaveMode }
+                }
+                val filter = android.content.IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                if (android.os.Build.VERSION.SDK_INT >= 33) {
+                    context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    context.registerReceiver(receiver, filter)
+                }
+                powerReceiver = receiver
+                val listener = android.os.PowerManager.OnThermalStatusChangedListener { thermalStatus = it }
+                pm.addThermalStatusListener(context.mainExecutor, listener)
+                thermalListener = listener
+            }
+        }
+        return powerSave || thermalStatus >= android.os.PowerManager.THERMAL_STATUS_MODERATE
+    }
+
+    private fun stopWatching() {
+        synchronized(this) {
+            powerReceiver?.let { r -> runCatching { context.unregisterReceiver(r) } }
+            thermalListener?.let { l -> runCatching { context.getSystemService(android.os.PowerManager::class.java)?.removeThermalStatusListener(l) } }
+            powerReceiver = null
+            thermalListener = null
+            watching = false
+        }
+    }
+
     fun request(trackId: String, uri: Uri, durationSeconds: Double) {
         if (trackId.isBlank()) return
-        val pm = context.getSystemService(android.os.PowerManager::class.java)
-        if (pm != null && (pm.isPowerSaveMode || pm.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_MODERATE)) return
+        if (constrained()) return
         // The watcher asks again every tick for what it still wants: a song nobody asks for any more (skipped, the queue changed) is left out
         // of the line below instead of costing the seconds a measure takes ahead of the songs that are due.
         val now = android.os.SystemClock.elapsedRealtime()
@@ -654,6 +697,7 @@ class TrackAnalyzer(private val context: Context) {
     )
 
     fun release() {
+        stopWatching()
         executor.shutdownNow()
         restoreAttempted.clear()
         shortDecodes.clear()
