@@ -223,6 +223,23 @@ class YtmAlbumViewModel @Inject constructor(
         _state.value.tracks.firstOrNull()?.let { favoritesStore.toggle(it.albumId) }
     }
 
+    /** Asks the source for the album's order, keeps it, and puts the device's page in it if that page is still the one shown. */
+    private fun learnOrder() {
+        viewModelScope.launch {
+            val album = runCatching { withContext(Dispatchers.IO) { client.album(albumId) } }.getOrNull() ?: return@launch
+            if (album.songs.isEmpty()) return@launch
+            library.saveTrackNumbers(albumId, album.songs.map { YtmLibrary.trackOf(it).id })
+            if (_online.value) return@launch
+            val view = library.albumOnDevice(albumId)
+            val shown = _state.value.tracks
+            if (view.downloaded.isNotEmpty() && view.downloaded.map { it.id } != shown.map { it.id } &&
+                view.downloaded.mapTo(HashSet()) { it.id } == shown.mapTo(HashSet()) { it.id }
+            ) {
+                _state.value = _state.value.copy(tracks = view.downloaded)
+            }
+        }
+    }
+
     /** [keepPage]: the source switch changes the songs of the page that is there, it does not empty it first. */
     fun load(keepPage: Boolean = false) {
         if (!keepPage) _state.value = YtmAlbumState()
@@ -237,6 +254,9 @@ class YtmAlbumViewModel @Inject constructor(
             // (not the same list, nor in the same order) to replace them a moment later.
             if (opening is AlbumOpening.OnDevice) {
                 _state.value = pageOf(opening.tracks)
+                // Songs saved before the app kept their place on the album: the album's order is asked of the source once, kept, and the
+                // page put in it. Once kept, the album opens in its order straight away, with no network.
+                if (opening.tracks.any { it.trackNumber <= 0 }) learnOrder()
                 return@launch
             }
             // What the app already knows of the album is on the page at once, while the source answers (a second or more for an album it
@@ -253,12 +273,11 @@ class YtmAlbumViewModel @Inject constructor(
                 if (saved.isEmpty()) YtmAlbumState(loading = false, failed = true)
                 else pageOf(saved)
             } else {
-                val answered = album.songs.map(YtmLibrary::trackOf)
+                val answered = album.songs.map(YtmLibrary::trackOf).mapIndexed { index, track -> track.copy(trackNumber = index + 1) }
+                library.saveTrackNumbers(albumId, answered.map { it.id })
                 val shown = _state.value
-                // The same songs as the page already shows: it stays as it is (no reordering, nothing blinks).
-                if (provisional != null && !shown.loading && shown.tracks.size == answered.size &&
-                    shown.tracks.mapTo(HashSet()) { it.id } == answered.mapTo(HashSet()) { it.id }
-                ) shown
+                // The same songs, in the same order, as the page already shows: it stays as it is (nothing blinks).
+                if (provisional != null && !shown.loading && shown.tracks.map { it.id } == answered.map { it.id }) shown
                 else YtmAlbumState(
                     loading = false,
                     title = album.ref.title,

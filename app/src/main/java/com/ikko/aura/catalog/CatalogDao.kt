@@ -136,6 +136,10 @@ interface CatalogDao {
     )
     suspend fun updateAlbumMeta(albumRef: String, year: Int, genre: String)
 
+    /** A song's place on its album, as the source lists the album; a song met through another album is left alone. */
+    @Query("UPDATE catalog_tracks SET trackNumber = :trackNumber WHERE `key` = :key AND albumRef = :albumRef AND trackNumber != :trackNumber")
+    suspend fun setTrackNumber(key: String, albumRef: String, trackNumber: Int)
+
     @Query("SELECT genre FROM catalog_tracks WHERE albumRef = :albumRef AND genre != '' LIMIT 1")
     suspend fun genreOfAlbum(albumRef: String): String?
 

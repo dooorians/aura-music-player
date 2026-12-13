@@ -17,8 +17,8 @@ class AlbumOnDevice(val known: List<Track>, val downloaded: List<Track>) {
     companion object {
         val None = AlbumOnDevice(emptyList(), emptyList())
 
-        /** [candidates] are the album's known songs, as they are kept; [doneKeys] the keys of the downloads that have finished (others' included). */
+        /** [candidates] are the album's known songs, as they are kept (a song with no known place on the album after those that have one); [doneKeys] the keys of the downloads that have finished (others' included). */
         fun of(candidates: List<Track>, doneKeys: Set<String>): AlbumOnDevice =
-            AlbumOnDevice(candidates, candidates.filter { it.id in doneKeys }.sortedBy { it.trackNumber })
+            AlbumOnDevice(candidates, candidates.filter { it.id in doneKeys }.sortedBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE })
     }
 }

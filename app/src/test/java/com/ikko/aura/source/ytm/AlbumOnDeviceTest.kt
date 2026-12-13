@@ -52,6 +52,12 @@ class AlbumOnDeviceTest {
     }
 
     @Test
+    fun `a downloaded song with no known place comes after the numbered ones, not before`() {
+        val view = AlbumOnDevice.of(listOf(song("x"), song("b", 2), song("a", 1)), doneKeys = setOf("ytm:a", "ytm:b", "ytm:x"))
+        assertEquals(listOf("ytm:a", "ytm:b", "ytm:x"), view.downloaded.map { it.id })
+    }
+
+    @Test
     fun `a download of another album changes nothing`() {
         val view = AlbumOnDevice.of(listOf(song("a")), doneKeys = setOf("ytm:a", "ytm:zzz"))
         assertEquals(listOf("ytm:a"), view.downloaded.map { it.id })

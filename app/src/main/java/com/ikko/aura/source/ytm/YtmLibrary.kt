@@ -252,6 +252,15 @@ class YtmLibrary @Inject constructor(
         dao.updateAlbumMeta(albumRef, year.coerceAtLeast(0), genre.orEmpty().trim())
     }
 
+    /**
+     * The album's order as its source lists it ([orderedKeys], first song first), kept on each of its songs the app has: an album opened
+     * from the device (its downloaded songs, no network) is then in the album's order, not in the order its songs were saved.
+     */
+    suspend fun saveTrackNumbers(albumRef: String, orderedKeys: List<String>) {
+        if (albumRef.isBlank()) return
+        orderedKeys.forEachIndexed { index, key -> dao.setTrackNumber(key, albumRef, index + 1) }
+    }
+
     suspend fun storedGenreOfAlbum(albumRef: String): String? =
         if (albumRef.isBlank()) null else dao.genreOfAlbum(albumRef)?.takeIf { it.isNotBlank() }
 
