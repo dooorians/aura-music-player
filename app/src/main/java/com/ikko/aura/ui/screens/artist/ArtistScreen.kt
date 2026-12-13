@@ -445,16 +445,36 @@ fun ArtistPageContent(
                                     Text("\u00A0", style = MaterialTheme.typography.bodyLarge, color = androidx.compose.ui.graphics.Color.Transparent, maxLines = 1)
                                     LoadingBar(Modifier.width(150.dp).height(14.dp))
                                 }
-                            } else Text(
-                                text = "${uiState.albums.size} album${if (uiState.albums.size > 1) "s" else ""} · " +
-                                    "${uiState.tracks.size} titre${if (uiState.tracks.size > 1) "s" else ""}",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = com.ikko.aura.ui.components.designSp(32f),
-                                lineHeight = com.ikko.aura.ui.components.designSp(40f),
-                                color = com.ikko.aura.ui.theme.vibrantMeta(AuraColors.TextSecondary),
-                                maxLines = 1,
-                                modifier = Modifier.arriving(0, loadedAt, beganLoading),
-                            )
+                            } else {
+                                val sampleAlbum = uiState.albums.firstOrNull()?.title ?: uiState.singles.firstOrNull()?.title
+                                val artistGenre by remember(uiState.name, sampleAlbum) {
+                                    links.genre(uiState.name, sampleAlbum)
+                                }.collectAsStateWithLifecycle()
+                                val summary = remember(artistGenre, uiState.albums.size, uiState.singles.size, uiState.tracks.size) {
+                                    buildList {
+                                        artistGenre?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                        if (uiState.albums.isNotEmpty()) {
+                                            add("${uiState.albums.size} album${if (uiState.albums.size > 1) "s" else ""}")
+                                        }
+                                        if (uiState.singles.isNotEmpty()) {
+                                            add("${uiState.singles.size} single${if (uiState.singles.size > 1) "s" else ""}")
+                                        }
+                                        if (uiState.tracks.isNotEmpty()) {
+                                            add("${uiState.tracks.size} titre${if (uiState.tracks.size > 1) "s" else ""}")
+                                        }
+                                    }.joinToString(" · ")
+                                }
+                                if (summary.isNotEmpty()) Text(
+                                    text = summary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = com.ikko.aura.ui.components.designSp(32f),
+                                    lineHeight = com.ikko.aura.ui.components.designSp(40f),
+                                    color = com.ikko.aura.ui.theme.vibrantMeta(AuraColors.TextSecondary),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.arriving(0, loadedAt, beganLoading),
+                                )
+                            }
                         }
                     }
 

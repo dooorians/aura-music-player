@@ -228,7 +228,7 @@ fun GlassSegmentedSwitch(
                     scaleX = s
                     scaleY = s
                 }
-                .wispGlass(CircleShape, backdrop = backdrop, resolutionScale = 0.70f)
+                .wispGlass(CircleShape, backdrop = backdrop)
                 .clip(CircleShape),
         ) {
             // The capsule lights up under the finger.

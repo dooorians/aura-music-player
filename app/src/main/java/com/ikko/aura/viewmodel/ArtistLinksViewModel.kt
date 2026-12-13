@@ -74,6 +74,25 @@ class ArtistLinksViewModel @Inject constructor(
     val rankingShown = HashMap<String, List<String>>()
 
     private val similarFlows = HashMap<String, MutableStateFlow<List<SimilarArtist>>>()
+    private val genreFlows = HashMap<String, MutableStateFlow<String?>>()
+
+    /** Primary genre of [name] (from Deezer album metadata, cached on disk/memory). */
+    fun genre(name: String, sampleAlbumTitle: String? = null): StateFlow<String?> {
+        val key = ArtistNames.primaryKey(ArtistNames.askName(name))
+        if (key.isEmpty()) return MutableStateFlow(null)
+        genreFlows[key]?.let { existing ->
+            if (existing.value != null || sampleAlbumTitle.isNullOrBlank()) return existing
+        }
+        val flow = genreFlows.getOrPut(key) { MutableStateFlow(null) }
+        val albumTitle = sampleAlbumTitle?.trim().orEmpty()
+        if (flow.value == null && albumTitle.isNotEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val g = deezer.albumMeta(ArtistNames.askName(name), albumTitle)?.genre
+                if (!g.isNullOrBlank()) flow.value = g
+            }
+        }
+        return flow
+    }
 
     /**
      * The artists close to [name], found on their own: the page of an artist of the library (an artist whose albums are only on the device)
@@ -163,7 +182,11 @@ class ArtistLinksViewModel @Inject constructor(
         val localId = localIdOf(name)
         val dlTracks = downloadedFor(name, downloaded)
         if (localId == null && dlTracks.isEmpty()) return null
-        val dlAlbums: List<com.ikko.aura.data.model.Album> = if (dlTracks.isNotEmpty()) com.ikko.aura.source.ytm.YtmLibrary.albumsOf(dlTracks) else emptyList()
+        val dlAlbums: List<com.ikko.aura.data.model.Album> = if (dlTracks.isNotEmpty()) {
+            com.ikko.aura.source.ytm.YtmLibrary.albumsOf(dlTracks).map { a ->
+                if (a.year > 0 || d == null) a else a.copy(year = d.yearOf(a.title))
+            }
+        } else emptyList()
         val base = localId?.let { id ->
             localArtistUiState(id, tracks, albums, d, dlAlbums, mb, withAppearances)
         }
