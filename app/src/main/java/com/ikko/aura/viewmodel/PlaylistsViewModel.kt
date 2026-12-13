@@ -76,11 +76,15 @@ class PlaylistsViewModel @Inject constructor(
         viewModelScope.launch { playlistRepository.addTrack(playlistId, trackId); settingsStore.markPlaylistUsed(playlistId) }
     }
 
-    fun createPlaylistAndAddTracks(name: String, trackIds: List<String>) {
+    fun createPlaylistAndAddTracks(name: String, trackIds: List<String>, customArtworkUri: String? = null) {
         val trimmed = name.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
             val id = playlistRepository.createPlaylist(trimmed)
+            if (customArtworkUri != null) {
+                uriAccessGuard.keep(customArtworkUri)
+                playlistRepository.setPlaylistCustomArtwork(id, customArtworkUri)
+            }
             trackIds.forEach { playlistRepository.addTrack(id, it) }
             settingsStore.markPlaylistUsed(id)
         }

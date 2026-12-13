@@ -1,6 +1,9 @@
 package com.ikko.aura.ui.screens.playlist
 
 import com.ikko.aura.ui.components.heroPageOut
+import com.ikko.aura.ui.components.pressScale
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.sp
 import com.ikko.aura.ui.components.coverArrival
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.background
@@ -601,29 +604,152 @@ fun PlaylistScreen(
 
 @Composable
 private fun RenameField(initialName: String, onConfirm: (String) -> Unit, onCancel: () -> Unit) {
-    var text by remember { mutableStateOf(initialName) }
+    var text by remember(initialName) { mutableStateOf(initialName) }
+    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val haptics = com.ikko.aura.ui.components.rememberHaptics()
+    val canConfirm = text.trim().isNotEmpty()
+    val fieldShape = RoundedCornerShape(16.dp)
+    val glassFill = Color.White.copy(alpha = 0.12f)
+    val glassBorder = Color.White.copy(alpha = 0.18f)
+
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
+
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            modifier = Modifier.weight(1f),
-            singleLine = true,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = AuraColors.TextPrimary,
-                unfocusedTextColor = AuraColors.TextPrimary,
-                focusedBorderColor = AuraColors.TextPrimary,
-                unfocusedBorderColor = AuraColors.GlassBorder,
-            ),
-        )
-        AuraIconButton(onClick = { onConfirm(text) }, tone = ButtonTone.Primary, size = 40.dp) {
-            Icon(CupertinoIcons.Check, contentDescription = "Valider", modifier = Modifier.size(18.dp))
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .height(46.dp)
+                .clip(fieldShape)
+                .background(glassFill)
+                .border(1.dp, glassBorder, fieldShape)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (text.isEmpty()) {
+                    Text(
+                        text = "Nom de la playlist",
+                        style = androidx.compose.ui.text.TextStyle(
+                            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 15.sp,
+                        ),
+                        color = Color.White.copy(alpha = 0.46f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                androidx.compose.foundation.text.BasicTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                        color = Color.White,
+                    ),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+                    ),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                        onDone = {
+                            if (canConfirm) {
+                                haptics.perform(com.ikko.aura.ui.components.Haptic.Confirm)
+                                onConfirm(text.trim())
+                            }
+                        },
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                )
+            }
+            if (text.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                            onClick = { text = "" },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        CupertinoIcons.Close,
+                        contentDescription = "Effacer",
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
+            }
         }
-        Spacer(Modifier.width(6.dp))
-        AuraIconButton(onClick = onCancel, size = 40.dp) {
-            Icon(CupertinoIcons.Close, contentDescription = "Annuler", modifier = Modifier.size(16.dp))
+
+        // Confirm circular glass button
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .pressScale(pressedScale = 0.90f, highlightAlpha = 0.14f, highlightRadius = 23.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(if (canConfirm) Color.White.copy(alpha = 0.92f) else glassFill)
+                .border(1.dp, if (canConfirm) Color.White.copy(alpha = 0.30f) else glassBorder, androidx.compose.foundation.shape.CircleShape)
+                .clickable(
+                    enabled = canConfirm,
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = {
+                        haptics.perform(com.ikko.aura.ui.components.Haptic.Confirm)
+                        onConfirm(text.trim())
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                CupertinoIcons.Check,
+                contentDescription = "Valider",
+                tint = if (canConfirm) Color(0xFF141418) else Color.White.copy(alpha = 0.36f),
+                modifier = Modifier.size(19.dp),
+            )
+        }
+
+        // Cancel circular glass button
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .pressScale(pressedScale = 0.90f, highlightAlpha = 0.14f, highlightRadius = 23.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(glassFill)
+                .border(1.dp, glassBorder, androidx.compose.foundation.shape.CircleShape)
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = {
+                        haptics.perform(com.ikko.aura.ui.components.Haptic.Tap)
+                        onCancel()
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                CupertinoIcons.Close,
+                contentDescription = "Annuler",
+                tint = Color.White.copy(alpha = 0.90f),
+                modifier = Modifier.size(17.dp),
+            )
         }
     }
 }
