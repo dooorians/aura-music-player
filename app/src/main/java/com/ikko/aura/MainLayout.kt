@@ -2981,11 +2981,7 @@ private fun SearchOverlay(
                         .fillMaxSize()
                         // Above the keyboard: the panel is the height that is left, so the prompt is centred in what can be seen
                         // and not under the keys. From the top of the screen: the field is laid out in the design's own units.
-                        .imePadding()
-                        .graphicsLayer {
-                            // The field is the header's own, carried over: it must be there from the first frame, not fade in.
-                            alpha = (progressProvider() * 4f).coerceAtMost(1f)
-                        },
+                        .imePadding(),
                 ) {
                     // Kept while the search closes: it has its own way out (the board's close is not its open played backwards).
                     SearchPanel(

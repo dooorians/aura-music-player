@@ -94,10 +94,15 @@ fun CommonHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Glass search bar: keeps the 16 dp corner radius, chunky magnifier on the left, phrase in the middle.
+            // Hidden while SearchOverlay's SearchField is taking over (p > 0) so there is only ever ONE search bar
+            // drawn during open/close — eliminating any double-glass seam as SearchField expands or contracts.
             Row(
                 Modifier
                     .weight(1f)
                     .fillMaxHeight()
+                    .graphicsLayer {
+                        alpha = if (searchProgress() > 0.001f) 0f else 1f
+                    }
                     .wispGlass(
                         androidx.compose.foundation.shape.RoundedCornerShape(androidx.compose.ui.unit.Dp(16f)),
                         jelly,
@@ -165,11 +170,12 @@ private fun ProfileOrb(
             .graphicsLayer {
                 val p = searchProgress().coerceIn(0f, 1f)
                 if (p > 0.001f) {
-                    val s = 1f - 0.14f * p
+                    val reveal = (1f - p / 0.65f).coerceIn(0f, 1f)
+                    val s = 0.86f + 0.14f * reveal
                     scaleX = s
                     scaleY = s
-                    translationX = p * (u * 18f).toPx()
-                    alpha = (1f - p * 1.9f).coerceIn(0f, 1f)
+                    translationX = (1f - reveal) * (u * 14f).toPx()
+                    alpha = reveal
                 }
             }
             .wispGlass(CircleShape, profileJelly, backdrop = LocalAuraBackdrop.current, resolutionScale = 0.75f)
