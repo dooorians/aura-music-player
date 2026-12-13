@@ -2969,11 +2969,7 @@ private fun SearchOverlay(
                 }
 
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        // Above the keyboard: the panel is the height that is left, so the prompt is centred in what can be seen
-                        // and not under the keys. From the top of the screen: the field is laid out in the design's own units.
-                        .imePadding(),
+                    modifier = Modifier.fillMaxSize(),
                 ) {
                     // Kept while the search closes: it has its own way out (the board's close is not its open played backwards).
                     SearchPanel(

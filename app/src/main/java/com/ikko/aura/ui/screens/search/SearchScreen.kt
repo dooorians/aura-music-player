@@ -25,9 +25,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -402,7 +404,7 @@ fun SearchPanel(
                             fadeOut(tween(120, easing = EaseIn))
                     },
                     label = "search-state",
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().imePadding(),
                 ) { state ->
                     when (state) {
                         SearchContent.PROMPT -> if (recents.isEmpty()) {
@@ -1611,7 +1613,7 @@ private fun SearchField(
         }
         Spacer(Modifier.width(u * 20f))
         Box(
-            Modifier.weight(1f),
+            Modifier.weight(1f).fillMaxHeight(),
             contentAlignment = Alignment.CenterStart,
         ) {
             val style = TextStyle(
@@ -1619,6 +1621,7 @@ private fun SearchField(
                 fontSize = designSp(40f), lineHeight = designSp(48f), letterSpacing = designSp(40f * -0.02f), color = Color.White,
             )
             // Smoothly crossfade Home's greeting phrase out on open and back in on close so the text never snaps at p == 0.
+            // Uses exact 24u total end padding (8u Row + 16u here) matching CommonHeader so long phrases never truncate differently.
             val homePhrase = com.ikko.aura.ui.components.BarPhrase.text
             if (!homePhrase.isNullOrEmpty()) {
                 Text(
@@ -1629,6 +1632,7 @@ private fun SearchField(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(end = u * 16f)
                         .graphicsLayer {
                             val p = progressProvider().coerceIn(0f, 1f)
                             alpha = if (closing) {
@@ -1642,6 +1646,7 @@ private fun SearchField(
             Box(
                 Modifier
                     .fillMaxWidth()
+                    .padding(end = if (query.isNotEmpty()) u * 72f else u * 16f)
                     .graphicsLayer {
                         alpha = if (closing) 1f - timeline.t(0f, 110f) else 1f
                     },
@@ -1666,25 +1671,26 @@ private fun SearchField(
                     accent = accent,
                 )
             }
-        }
-        val clearAlpha = remember { Animatable(0f) }
-        LaunchedEffect(query.isNotEmpty()) {
-            if (query.isNotEmpty()) {
-                delay(60)
-                clearAlpha.animateTo(1f, tween(200))
-            } else {
-                clearAlpha.animateTo(0f, tween(120))
+            val clearAlpha = remember { Animatable(0f) }
+            LaunchedEffect(query.isNotEmpty()) {
+                if (query.isNotEmpty()) {
+                    delay(60)
+                    clearAlpha.animateTo(1f, tween(200))
+                } else {
+                    clearAlpha.animateTo(0f, tween(120))
+                }
             }
-        }
-        Box(
-            Modifier
-                .size(u * 80f)
-                .graphicsLayer { alpha = clearAlpha.value * (if (closing) 1f - timeline.t(0f, 110f) else 1f) }
-                .clip(CircleShape)
-                .clickable(enabled = query.isNotEmpty()) { onQuery("") },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(CupertinoIcons.Close, "Effacer", tint = Color.White, modifier = Modifier.size(u * 46f))
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(u * 80f)
+                    .graphicsLayer { alpha = clearAlpha.value * (if (closing) 1f - timeline.t(0f, 110f) else 1f) }
+                    .clip(CircleShape)
+                    .clickable(enabled = query.isNotEmpty()) { onQuery("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(CupertinoIcons.Close, "Effacer", tint = Color.White, modifier = Modifier.size(u * 46f))
+            }
         }
     }
 }
