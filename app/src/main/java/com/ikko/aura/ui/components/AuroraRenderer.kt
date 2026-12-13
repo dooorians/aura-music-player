@@ -51,30 +51,29 @@ internal const val AURORA_W = 80
 internal const val AURORA_H = 92
 
 /**
- * The colour and the light of the background are the cover's own — measured from it, not pushed past
- * it. A fixed boost turned a cover that was already vivid (a blue-to-red gradient, say) into neon that
- * looked nothing like the record, so the saturation and the brightness the background is brought to
- * follow the cover's: a vivid sleeve stays as vivid as it is, a dull one is lifted to a floor so it
- * still has colour, and no pixel goes further past the cover's mean than the headroom below.
+ * The colour and the light of the background follow the cover faithfully across the full dynamic range:
+ *  - Dark / black covers stay deep and velvety (never lifted into muddy grey by a high V floor).
+ *  - White / bright covers stay luminous frosted pearl/silver (never crushed down to dark #484848 grey),
+ *    while the soft highlight knee still protects white UI typography on top.
+ *  - Vivid covers preserve distinct swirling colour pools instead of averaging into grey soup.
  */
-private const val MIN_TARGET_S = 0.30f
-private const val MAX_TARGET_S = 0.56f
-private const val MIN_TARGET_V = 0.30f
-private const val MAX_TARGET_V = 0.56f
-private const val S_HEADROOM = 0.04f
-private const val S_CEILING = 0.60f
-private const val V_HEADROOM = 0.10f
+private const val MIN_TARGET_S = 0.24f
+private const val MAX_TARGET_S = 0.68f
+private const val MIN_TARGET_V = 0.06f
+private const val MAX_TARGET_V = 0.78f
+private const val S_HEADROOM = 0.06f
+private const val S_CEILING = 0.74f
+private const val V_HEADROOM = 0.12f
 
 /** Where the brightness ceiling begins (of 255), and how much of what is above it is kept. */
-private const val KNEE = 78f
-private const val KNEE_SLOPE = 0.22f
+private const val KNEE = 148f
+private const val KNEE_SLOPE = 0.32f
 
 /**
- * Deep enough that nothing of the cover can be read — no faces, no lettering, and above all no edges
- * of the four squares: three passes of a 14-pixel window is a Gaussian of about a ninth of the
- * screen's width. Apple's is the same: a field of soft colour, with nothing in it to look at.
+ * Deep enough that nothing of the cover can be read — no faces, no lettering, and no hard edges of
+ * the four circles — while tight enough that distinct colour pools stay recognisable.
  */
-private const val BLUR_RADIUS = 9
+private const val BLUR_RADIUS = 8
 private const val BLUR_PASSES = 3
 
 private const val MESH_W = 14
@@ -113,6 +112,7 @@ internal class AuroraRenderer(originalArt: Bitmap, private val vivid: Boolean = 
     private val ground: Int
 
     // What the background is graded to, from the cover's own colour and light.
+    private val coverV: Float
     private val targetS: Float
     private val targetV: Float
     private val sCap: Float
@@ -142,12 +142,12 @@ internal class AuroraRenderer(originalArt: Bitmap, private val vivid: Boolean = 
             vSum += h[2]
             sWeighted += h[1] * h[2]
         }
-        val coverV = vSum / sample.size
+        coverV = vSum / sample.size
         val coverS = if (vSum > 0f) sWeighted / vSum else 0f
         targetS = coverS.coerceIn(MIN_TARGET_S, MAX_TARGET_S)
         targetV = coverV.coerceIn(MIN_TARGET_V, MAX_TARGET_V)
         sCap = (targetS + S_HEADROOM).coerceAtMost(S_CEILING)
-        vCap = (targetV + V_HEADROOM).coerceAtMost(0.80f)
+        vCap = (targetV + V_HEADROOM).coerceAtMost(0.88f)
     }
 
     fun render(clock: Float) {
@@ -255,14 +255,24 @@ internal class AuroraRenderer(originalArt: Bitmap, private val vivid: Boolean = 
             }
             val meanV = vSum / AURORA_PIXELS
             val meanS = if (vSum > 0f) sWeighted / vSum else 0f
-            boost = (targetS / meanS.coerceAtLeast(0.02f)).coerceIn(0.85f, 2.2f)
-            vGain = (targetV / meanV.coerceAtLeast(0.05f)).coerceIn(0.55f, 1.5f)
+            boost = (targetS / meanS.coerceAtLeast(0.02f)).coerceIn(0.85f, 2.4f)
+            // Preserve true darkness on black/dark covers (never lift obsidian sleeves into grey),
+            // and allow bright/white covers to stay luminous instead of crushing them to mid-grey.
+            val maxGain = if (coverV < 0.25f) 1.05f else 1.38f
+            val minGain = if (coverV > 0.72f) 0.74f else 0.58f
+            vGain = (targetV / meanV.coerceAtLeast(0.04f)).coerceIn(minGain, maxGain)
             if (vivid) {
-                boost = (boost * 2.3f).coerceAtMost(4.5f)
-                vGain = (vGain * 1.12f).coerceAtMost(1.6f)
+                boost = (boost * 2.1f).coerceAtMost(4.2f)
+                vGain = if (coverV < 0.25f) {
+                    (vGain * 1.04f).coerceAtMost(1.12f)
+                } else {
+                    (vGain * 1.08f).coerceAtMost(1.45f)
+                }
             }
             calibrated = true
         }
+        // Subtle shadow anchor on dark covers so dark areas stay deep velvet while colored accents still glow.
+        val shadowDepth = if (coverV < 0.28f) ((0.28f - coverV) / 0.28f).coerceIn(0f, 1f) * 0.35f else 0f
         for (i in 0 until AURORA_PIXELS) {
             var nr = outR[i] / 256f
             var ng = outG[i] / 256f
@@ -271,10 +281,12 @@ internal class AuroraRenderer(originalArt: Bitmap, private val vivid: Boolean = 
             nr = maxOf(0f, lum + (nr - lum) * boost) * vGain
             ng = maxOf(0f, lum + (ng - lum) * boost) * vGain
             nb = maxOf(0f, lum + (nb - lum) * boost) * vGain
-            // A soft ceiling on brightness. Every screen has white type on it, and a cover with white in
-            // it (a pale sleeve, a sky, a highlight) otherwise made a patch of background as light as the
-            // text: above the knee the light is compressed, keeping the hue, so the brightest part of any
-            // background is a light colour and never white.
+            if (shadowDepth > 0f) {
+                val darkFactor = 1f - shadowDepth * (1f - (lum / 96f).coerceIn(0f, 1f))
+                nr *= darkFactor; ng *= darkFactor; nb *= darkFactor
+            }
+            // A soft ceiling on brightness so white typography stays legible even on pure-white covers,
+            // while keeping white covers unmistakably luminous pearl/silver rather than dark grey.
             val ny = 0.2126f * nr + 0.7152f * ng + 0.0722f * nb
             if (ny > KNEE) {
                 val k = (KNEE + (ny - KNEE) * KNEE_SLOPE) / ny
