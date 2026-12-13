@@ -157,15 +157,17 @@ internal class GlassMenuSession(
     plateVisible = false
     plateAlpha.reset(0f)
     rowsDirty = true
-    if (height != target.height() || content.width != target.width()) {
+    val resized = height != target.height() || content.width != target.width()
+    if (resized) {
       val left = if (opensFromRight) target.right - content.width else target.left
       val rawTop = if (opensAbove) target.bottom - height else target.top
       val top = rawTop.coerceIn(insetsTop, max(insetsBottom - height, insetsTop))
       target.set(left, top, left + content.width, top + height)
       updateCaptureBounds()
       motion.updateTarget(target, CornerRadius * density)
-      animating = true
     }
+    motion.onSubmenuSwitch(resized)
+    animating = true
     overlay.requestFrame()
     overlay.invalidate()
   }
