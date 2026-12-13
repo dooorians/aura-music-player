@@ -78,8 +78,10 @@ import com.ikko.aura.ui.theme.AuraShapes
 import com.ikko.aura.ui.theme.CupertinoIcons
 import com.ikko.aura.ui.theme.vibrantSubtitle
 import com.ikko.aura.ui.theme.vibrantTitle
+import com.ikko.aura.ui.screens.album.rememberAlbumButtonColors
 import com.ikko.aura.viewmodel.PlayerUiState
 import com.ikko.aura.viewmodel.PlayerViewModel
+import com.ikko.aura.viewmodel.RepeatMode
 import com.ikko.aura.viewmodel.keyAt
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -106,6 +108,8 @@ fun QueueList(
     modifier: Modifier = Modifier,
     /** When true, displays recently played tracks in reverse chronological order instead of upcoming tracks. */
     showHistory: Boolean = false,
+    /** Subtle adaptive darkening tint alpha applied to clear glass buttons over bright covers. */
+    adaptiveDimAlpha: Float = 0f,
     /** Greys what is behind the playing entry: heard, until it is played again (then it is the playing one). */
     dimPlayed: Boolean = true,
     /** False while the queue is still coming in under a finger: the list then must not scroll with the pull that brings it. */
@@ -179,6 +183,11 @@ fun QueueList(
     val upNextStart = currentIndex + 1
     val upNextCount = (queueSize - upNextStart).coerceAtLeast(0)
     val autoplayDividerAt = autoplayFrom?.takeIf { it > currentIndex }
+    val buttonColors = rememberAlbumButtonColors()
+    val upNextRemainingMs = remember(uiState.queue, currentIndex) {
+        if (upNextStart !in uiState.queue.indices) 0L
+        else (upNextStart until queueSize).sumOf { uiState.queue[it].durationMs.coerceAtLeast(0L) }
+    }
 
     LazyColumn(
         state = listState,
@@ -187,6 +196,153 @@ fun QueueList(
         userScrollEnabled = userScrollEnabled && draggedIndex == null,
         flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
     ) {
+        // Scrollable controls & queue progress header (glides smoothly under the pinned Now Playing header when scrolling).
+        item(key = "queue-controls-bar", contentType = "queue_controls_bar") {
+            val pillShape = RoundedCornerShape(u * 28f)
+            val tick: () -> Unit = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+            val shuffle = uiState.shuffleEnabled
+            val repeatMode = uiState.repeatMode
+            val autoplay = uiState.autoplaySimilar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = QUEUE_ROW_INSET)
+                    .padding(top = u * 14f),
+                horizontalArrangement = Arrangement.spacedBy(u * 16f),
+            ) {
+                QueueControlPill(
+                    icon = CupertinoIcons.Shuffle,
+                    contentDescription = if (shuffle) "Lecture aléatoire activée" else "Activer la lecture aléatoire",
+                    active = shuffle,
+                    shape = pillShape,
+                    height = u * 90f,
+                    iconSize = u * 42f,
+                    primaryFill = buttonColors.primaryFill,
+                    primaryInk = buttonColors.primaryInk,
+                    inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.90f)),
+                    adaptiveDimAlpha = adaptiveDimAlpha,
+                    onClick = {
+                        tick()
+                        playerViewModel.toggleShuffle()
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                QueueControlPill(
+                    icon = if (repeatMode == RepeatMode.ONE) CupertinoIcons.RepeatOne else CupertinoIcons.Repeat,
+                    contentDescription = when (repeatMode) {
+                        RepeatMode.OFF -> "Répétition désactivée"
+                        RepeatMode.ALL -> "Répéter la file"
+                        RepeatMode.ONE -> "Répéter le titre"
+                    },
+                    active = repeatMode != RepeatMode.OFF,
+                    shape = pillShape,
+                    height = u * 90f,
+                    iconSize = u * 42f,
+                    primaryFill = buttonColors.primaryFill,
+                    primaryInk = buttonColors.primaryInk,
+                    inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.90f)),
+                    adaptiveDimAlpha = adaptiveDimAlpha,
+                    onClick = {
+                        tick()
+                        playerViewModel.cycleRepeatMode()
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                QueueControlPill(
+                    icon = CupertinoIcons.Radio,
+                    contentDescription = if (autoplay) "Titres similaires activés" else "Activer les titres similaires",
+                    active = autoplay,
+                    shape = pillShape,
+                    height = u * 90f,
+                    iconSize = u * 42f,
+                    primaryFill = buttonColors.primaryFill,
+                    primaryInk = buttonColors.primaryInk,
+                    inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.90f)),
+                    adaptiveDimAlpha = adaptiveDimAlpha,
+                    onClick = {
+                        tick()
+                        playerViewModel.toggleAutoplaySimilar()
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        item(key = "queue-progress-header", contentType = "queue_progress_header") {
+            val durLabel = formatTrackTotalDuration(upNextRemainingMs).ifEmpty { "0 min" }
+            val positionLabel = if (showHistory) {
+                if (currentIndex == 1) "1 titre écouté" else "$currentIndex titres écoutés"
+            } else {
+                "${currentIndex + 1} sur $queueSize titres"
+            }
+            val progressFraction = if (queueSize > 0) ((currentIndex + 1).toFloat() / queueSize.toFloat()).coerceIn(0f, 1f) else 0f
+            val animatedProgress by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = progressFraction,
+                animationSpec = androidx.compose.animation.core.tween(durationMillis = 320),
+                label = "queueProgress",
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = QUEUE_ROW_INSET)
+                    .padding(top = u * 22f, bottom = u * 14f),
+                verticalArrangement = Arrangement.spacedBy(u * 12f),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(u * 10f),
+                ) {
+                    Icon(
+                        imageVector = CupertinoIcons.ClockFilled,
+                        contentDescription = null,
+                        tint = vibrantSubtitle(Color.White.copy(alpha = 0.70f)),
+                        modifier = Modifier.size(u * 30f),
+                    )
+                    Text(
+                        text = if (showHistory) "Historique" else durLabel,
+                        fontFamily = AuraFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = designSp(30f),
+                        color = vibrantSubtitle(Color.White.copy(alpha = 0.74f)),
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "·",
+                        fontFamily = AuraFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = designSp(30f),
+                        color = vibrantSubtitle(Color.White.copy(alpha = 0.50f)),
+                    )
+                    Text(
+                        text = positionLabel,
+                        fontFamily = AuraFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = designSp(30f),
+                        color = vibrantSubtitle(Color.White.copy(alpha = 0.74f)),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (!showHistory) {
+                    // Joi Tunes–inspired sleek queue progress bar.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.5.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.16f)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(animatedProgress)
+                                .height(3.5.dp)
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.90f)),
+                        )
+                    }
+                }
+            }
+        }
         if (showHistory) {
             // Apple Music History view: most recently played first, clean swipe-to-remove and tap-to-play.
             if (currentIndex > 0) {
@@ -222,7 +378,7 @@ fun QueueList(
                                     .fillMaxWidth()
                                     .alpha(if (dimPlayed) PLAYED_ALPHA else 1f)
                                     .semantics { stateDescription = "Déjà écouté" },
-                                leadingContent = null,
+                                trailingContent = null,
                             )
                         }
                         if (offset < currentIndex - 1) {
@@ -279,10 +435,9 @@ fun QueueList(
                             },
                             onLongClick = { onRowLongClick(track) },
                             modifier = Modifier.fillMaxWidth(),
-                            leadingContent = {
+                            trailingContent = {
                                 Box(
                                     modifier = Modifier
-                                        .systemGestureExclusion()
                                         .size(width = u * 92f, height = u * 124f)
                                         .pointerInput(itemKey) {
                                             fun settleDrop() {
@@ -307,8 +462,8 @@ fun QueueList(
                                                     }
                                                 }
                                             }
-                                            // Immediate pointer capture on Initial pass so neither Android's left-edge
-                                            // back gesture, LazyColumn vertical scroll, nor SwipeToRemoveRow can steal it.
+                                            // Immediate pointer capture on Initial pass so neither LazyColumn vertical scroll
+                                            // nor SwipeToRemoveRow horizontal swipe can steal the reorder gesture.
                                             awaitEachGesture {
                                                 val down = awaitFirstDown(
                                                     requireUnconsumed = false,
@@ -387,7 +542,7 @@ fun QueueList(
                         )
                     }
                     if (showDivider && !isDragged) {
-                        QueueRowHairline(leadingInset = QUEUE_ROW_INSET + u * 92f + artSize + u * 24f)
+                        QueueRowHairline(leadingInset = QUEUE_ROW_INSET + artSize + u * 24f)
                     }
                 }
             }
@@ -756,7 +911,7 @@ private fun QueueTrackRow(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
     isDragged: Boolean = false,
-    leadingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val u = designUnit()
     val cleanTitle = remember(track.title) { TrackCredits.cleanTitle(track.title) }
@@ -766,18 +921,15 @@ private fun QueueTrackRow(
         modifier = modifier
             .heightIn(min = u * 148f)
             .padding(
-                start = if (leadingContent != null) 2.dp else QUEUE_ROW_INSET,
-                end = QUEUE_ROW_INSET,
-                top = u * 10f,
-                bottom = u * 10f,
+                start = QUEUE_ROW_INSET,
+                end = if (trailingContent != null) 2.dp else QUEUE_ROW_INSET,
+                top = u * 6f,
+                bottom = u * 6f,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (leadingContent != null) {
-            leadingContent()
-        }
         // Unified Aura selection highlight (same 16 dp / 0.10 alpha indicator for both drag-reorder and press/long-press,
-        // strictly on the track content — never shifting layout and never touching the drag handle or hairline divider).
+        // strictly on the track content — with padding inside clip(ROW_SHAPE) so ROW_SHAPE never clips AlbumArt's 8.dp corners!).
         Row(
             modifier = Modifier
                 .weight(1f)
@@ -802,7 +954,8 @@ private fun QueueTrackRow(
                     indication = null,
                     onClick = onClick,
                     onLongClick = onLongClick,
-                ),
+                )
+                .padding(horizontal = u * 8f, vertical = u * 6f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AlbumArt(
@@ -842,6 +995,47 @@ private fun QueueTrackRow(
                 )
             }
         }
+        if (trailingContent != null) {
+            trailingContent()
+        }
+    }
+}
+
+@Composable
+private fun QueueControlPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    active: Boolean,
+    shape: androidx.compose.foundation.shape.CornerBasedShape,
+    height: androidx.compose.ui.unit.Dp,
+    iconSize: androidx.compose.ui.unit.Dp,
+    primaryFill: Color,
+    primaryInk: Color,
+    inactiveTint: Color,
+    adaptiveDimAlpha: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .height(height)
+            .wispGlassButton(
+                shape = shape,
+                onClick = onClick,
+                flat = active,
+                flatFill = primaryFill,
+                clear = !active,
+                tint = if (active) null else Color.Black,
+                tintAlpha = if (active) 0f else adaptiveDimAlpha,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (active) primaryInk else inactiveTint,
+            modifier = Modifier.size(iconSize),
+        )
     }
 }
 

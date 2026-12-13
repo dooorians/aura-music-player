@@ -54,12 +54,12 @@ internal fun listIndexOfEntry(queueIndex: Int, currentIndex: Int, autoplayFrom: 
 
 /**
  * Maps an upcoming [queueIndex] (`currentIndex + 1 until queueSize`) to its exact item index
- * inside the Apple Music–style [QueueList] when showing "À suivre" (no history or now-playing
- * rows above it, only an optional "Lecture automatique" heading before [autoplayFrom]).
+ * inside the Apple Music–style [QueueList] when showing "À suivre":
+ * `[0]` 3-pill control bar, `[1]` queue progress header, `[2..]` upcoming tracks (plus optional "Lecture automatique" heading).
  */
 internal fun upcomingListIndexOfEntry(queueIndex: Int, currentIndex: Int, autoplayFrom: Int?): Int {
     val cur = currentIndex.coerceAtLeast(0)
-    val base = (queueIndex - cur - 1).coerceAtLeast(0)
+    val base = 2 + (queueIndex - cur - 1).coerceAtLeast(0)
     val hasAutoplayDivider = autoplayFrom != null && autoplayFrom > cur
     return if (hasAutoplayDivider && queueIndex >= autoplayFrom) base + 1 else base
 }

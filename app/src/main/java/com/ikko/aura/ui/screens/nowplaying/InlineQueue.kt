@@ -3,7 +3,8 @@ package com.ikko.aura.ui.screens.nowplaying
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.draw.shadow
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.luminance
 import com.ikko.aura.ui.screens.home.darkGlass
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
@@ -345,6 +346,11 @@ internal fun QueuePanel(
     LaunchedEffect(showHistory) {
         onDeckHiddenNow.value(false)
     }
+    val adaptiveDimAlpha by animateFloatAsState(
+        targetValue = adaptiveGlassDimAlpha(uiState.albumTheme),
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "queueGlassDim",
+    )
 
     Box(
         modifier
@@ -448,6 +454,7 @@ internal fun QueuePanel(
             listState = listState,
             userScrollEnabled = arrived,
             showHistory = showHistory,
+            adaptiveDimAlpha = adaptiveDimAlpha,
             // The list is as tall as the screen: its first row rests under the heading, and what scrolls up passes behind it, to the top.
             contentPadding = PaddingValues(
                 start = 0.dp,
@@ -518,6 +525,7 @@ internal fun QueuePanel(
             uiState = uiState,
             viewModel = viewModel,
             showHistory = showHistory,
+            adaptiveDimAlpha = adaptiveDimAlpha,
             onToggleHistory = { showHistory = !showHistory },
             onClose = slide::close,
             onFeedback = { feedbackBanner = it },
@@ -561,16 +569,16 @@ internal fun QueuePanel(
 private val QUEUE_CONTROL_PILL_SHAPE = RoundedCornerShape(14.dp)
 
 /**
- * Apple Music Pure queue header:
- *  - Row 1: Compact pinned Now Playing bar (cover + title + artist, tap to close) + circular History toggle + Overflow ⋯
- *  - Row 2: 3-pill Liquid Glass playback control bar (Shuffle, Repeat, Autoplay)
- *  - Row 3: Section header ("À suivre" / "Historique" + count/duration) + sleek Liquid Glass "Effacer" pill
+ * Pinned Aura queue header:
+ *  - Compact Now Playing row (cover + title + artist, tap to close) + circular History toggle + Overflow ⋯.
+ *  - Everything below (3-pill controls, clock/remaining time/X-of-Y progress bar, and track rows) scrolls cleanly underneath.
  */
 @Composable
 private fun QueueHeading(
     uiState: PlayerUiState,
     viewModel: PlayerViewModel,
     showHistory: Boolean,
+    adaptiveDimAlpha: Float,
     onToggleHistory: () -> Unit,
     onClose: () -> Unit,
     onFeedback: (String) -> Unit,
@@ -579,8 +587,6 @@ private fun QueueHeading(
     val view = LocalView.current
     val tick: () -> Unit = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
     val autoplay = uiState.autoplaySimilar
-    val shuffle = uiState.shuffleEnabled
-    val repeatMode = uiState.repeatMode
     val accent = rememberPlayerInk()
     val buttonColors = rememberAlbumButtonColors()
     val actionsMenu = rememberGlassMenuState()
@@ -588,10 +594,6 @@ private fun QueueHeading(
     val cur = uiState.queueIndex.coerceAtLeast(0)
     val upNextCount = (uiState.queue.size - cur - 1).coerceAtLeast(0)
     val historyCount = cur.coerceAtLeast(0)
-    val upNextRemainingMs = remember(uiState.queue, cur) {
-        if (cur + 1 !in uiState.queue.indices) 0L
-        else (cur + 1 until uiState.queue.size).sumOf { uiState.queue[it].durationMs.coerceAtLeast(0L) }
-    }
     // Hors du fil de l'interface : il normalise le titre et l'artiste de toute la file (1 695 titres dans « Morceaux »), et compté en
     // composition à chaque changement de file ou de chanson, il prenait ~7 % de ce fil pendant l'ouverture qui suit un « Aléatoire ». Il
     // ne sert qu'à une ligne du menu ⋯, qui le reçoit dès qu'il est prêt.
@@ -599,278 +601,134 @@ private fun QueueHeading(
         val queue = uiState.queue
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { countQueueDuplicates(queue, cur) }
     }
-    val sectionSubtitle = remember(showHistory, upNextCount, historyCount, upNextRemainingMs) {
-        if (showHistory) {
-            when (historyCount) {
-                0 -> "Aucun titre écouté"
-                1 -> "1 titre écouté"
-                else -> "$historyCount titres écoutés"
-            }
-        } else {
-            val countLabel = when (upNextCount) {
-                0 -> "Fin de la file"
-                1 -> "1 titre"
-                else -> "$upNextCount titres"
-            }
-            val durLabel = formatQueueDuration(upNextRemainingMs)
-            if (durLabel.isNotEmpty() && upNextCount > 0) "$countLabel · $durLabel" else countLabel
-        }
-    }
 
-    // Clean, compact Aura proportions: frameless Now Playing + clear Liquid Glass controls (no dark smoked boxes).
     val headerButtonSize = u * 100f
     val headerIconSize = u * 46f
-    val pillShape = RoundedCornerShape(u * 28f)
     val currentTrack = uiState.currentTrack
 
-    Column(
+    // Pinned Row 1: Frameless Now Playing row directly on the frosted backdrop + circular History & Overflow glass buttons
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = QUEUE_ROW_INSET)
-            .padding(top = 2.dp, bottom = 2.dp),
+            .padding(top = 2.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Row 1: Frameless Now Playing row directly on the frosted backdrop + circular History & Overflow glass buttons
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .weight(1f)
+                .pressScale(pressedScale = 0.97f, highlightAlpha = 0f)
+                .clip(RoundedCornerShape(u * 28f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {
+                        tick()
+                        onClose()
+                    },
+                )
+                .padding(vertical = u * 6f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .pressScale(pressedScale = 0.97f, highlightAlpha = 0f)
-                    .clip(RoundedCornerShape(u * 28f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {
-                            tick()
-                            onClose()
-                        },
-                    )
-                    .padding(vertical = u * 6f),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (currentTrack != null) {
-                    AlbumArt(
-                        uri = currentTrack.artworkUri,
-                        contentDescription = currentTrack.album,
-                        shape = AuraShapes.AlbumCover,
-                        modifier = Modifier.size(u * 116f).clip(AuraShapes.AlbumCover),
-                        targetSizeDp = u * 116f,
-                        cacheKey = currentTrack.albumId.toString(),
-                    )
-                    androidx.compose.foundation.layout.Spacer(Modifier.size(u * 24f))
-                    val cleanTitle = remember(currentTrack.title) { TrackCredits.cleanTitle(currentTrack.title) }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = cleanTitle,
-                            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = designSp(45f),
-                            lineHeight = designSp(53f),
-                            color = vibrantTitle(Color.White),
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = currentTrack.artist,
-                            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = designSp(35f),
-                            lineHeight = designSp(42f),
-                            color = vibrantSubtitle(Color.White.copy(alpha = 0.72f)),
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        )
-                    }
-                } else {
+            if (currentTrack != null) {
+                AlbumArt(
+                    uri = currentTrack.artworkUri,
+                    contentDescription = currentTrack.album,
+                    shape = AuraShapes.AlbumCover,
+                    modifier = Modifier.size(u * 116f).clip(AuraShapes.AlbumCover),
+                    targetSizeDp = u * 116f,
+                    cacheKey = currentTrack.albumId.toString(),
+                )
+                androidx.compose.foundation.layout.Spacer(Modifier.size(u * 24f))
+                val cleanTitle = remember(currentTrack.title) { TrackCredits.cleanTitle(currentTrack.title) }
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "File d'attente",
+                        text = cleanTitle,
                         fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = designSp(46f),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = designSp(45f),
+                        lineHeight = designSp(53f),
                         color = vibrantTitle(Color.White),
                         maxLines = 1,
-                        modifier = Modifier.weight(1f),
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = currentTrack.artist,
+                        fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = designSp(35f),
+                        lineHeight = designSp(42f),
+                        color = vibrantSubtitle(Color.White.copy(alpha = 0.72f)),
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
-            }
-            androidx.compose.foundation.layout.Spacer(Modifier.size(u * 16f))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(u * 14f),
-            ) {
-                // History toggle (clock icon): filled accent pill when viewing History, clear Liquid Glass when viewing Up Next.
-                Box(
-                    Modifier
-                        .size(headerButtonSize)
-                        .wispGlassButton(
-                            CircleShape,
-                            onClick = {
-                                tick()
-                                onToggleHistory()
-                            },
-                            flat = showHistory,
-                            flatFill = buttonColors.primaryFill,
-                            clear = !showHistory,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (showHistory) DoubleRim(buttonColors.primaryFill)
-                    Icon(
-                        CupertinoIcons.ClockFilled,
-                        contentDescription = if (showHistory) "Afficher À suivre" else "Afficher l'historique",
-                        tint = if (showHistory) buttonColors.primaryInk else accent,
-                        modifier = Modifier.size(headerIconSize),
-                    )
-                }
-                // Overflow ⋯ menu for power actions.
-                Box(
-                    Modifier
-                        .glassMenuAnchor(actionsMenu)
-                        .size(headerButtonSize)
-                        .wispGlassButton(
-                            CircleShape,
-                            onClick = {
-                                tick()
-                                actionsMenu.open()
-                            },
-                            clear = true,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        CupertinoIcons.MoreVertical,
-                        contentDescription = "Options de la file d'attente",
-                        tint = accent,
-                        modifier = Modifier.size(headerIconSize),
-                    )
-                }
-            }
-        }
-
-        // Row 2: Compact 3-pill clear Liquid Glass bar (Shuffle · Repeat · Autoplay)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = u * 18f),
-            horizontalArrangement = Arrangement.spacedBy(u * 16f),
-        ) {
-            QueueControlPill(
-                icon = CupertinoIcons.Shuffle,
-                contentDescription = if (shuffle) "Lecture aléatoire activée" else "Activer la lecture aléatoire",
-                active = shuffle,
-                shape = pillShape,
-                height = u * 88f,
-                iconSize = u * 42f,
-                primaryFill = buttonColors.primaryFill,
-                primaryInk = buttonColors.primaryInk,
-                inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.88f)),
-                onClick = {
-                    tick()
-                    viewModel.toggleShuffle()
-                },
-                modifier = Modifier.weight(1f),
-            )
-            QueueControlPill(
-                icon = if (repeatMode == RepeatMode.ONE) CupertinoIcons.RepeatOne else CupertinoIcons.Repeat,
-                contentDescription = when (repeatMode) {
-                    RepeatMode.OFF -> "Répétition désactivée"
-                    RepeatMode.ALL -> "Répéter la file"
-                    RepeatMode.ONE -> "Répéter le titre"
-                },
-                active = repeatMode != RepeatMode.OFF,
-                shape = pillShape,
-                height = u * 88f,
-                iconSize = u * 42f,
-                primaryFill = buttonColors.primaryFill,
-                primaryInk = buttonColors.primaryInk,
-                inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.88f)),
-                onClick = {
-                    tick()
-                    viewModel.cycleRepeatMode()
-                },
-                modifier = Modifier.weight(1f),
-            )
-            QueueControlPill(
-                icon = CupertinoIcons.Radio,
-                contentDescription = if (autoplay) "Titres similaires activés" else "Activer les titres similaires",
-                active = autoplay,
-                shape = pillShape,
-                height = u * 88f,
-                iconSize = u * 42f,
-                primaryFill = buttonColors.primaryFill,
-                primaryInk = buttonColors.primaryInk,
-                inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.88f)),
-                onClick = {
-                    tick()
-                    viewModel.toggleAutoplaySimilar()
-                },
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        // Row 3: Tight single-line section bar ("À suivre · 12 titres" + "Effacer" pill)
-        val canClear = if (showHistory) historyCount > 0 else upNextCount > 0
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = u * 20f, bottom = u * 6f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(u * 14f),
-            ) {
+            } else {
                 Text(
-                    text = if (showHistory) "Historique" else "À suivre",
+                    text = "File d'attente",
                     fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = designSp(46f),
-                    lineHeight = designSp(52f),
                     color = vibrantTitle(Color.White),
                     maxLines = 1,
-                )
-                Text(
-                    text = "· $sectionSubtitle",
-                    fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = designSp(31f),
-                    lineHeight = designSp(38f),
-                    color = vibrantSubtitle(Color.White.copy(alpha = 0.62f)),
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
             }
-            if (canClear) {
-                Box(
-                    modifier = Modifier
-                        .wispGlassButton(
-                            RoundedCornerShape(50),
-                            onClick = {
-                                tick()
-                                if (showHistory) {
-                                    viewModel.clearHistory()
-                                    onFeedback("Historique effacé")
-                                } else {
-                                    viewModel.clearUpcoming()
-                                    onFeedback("Suite effacée")
-                                }
-                            },
-                            clear = true,
-                        )
-                        .padding(horizontal = u * 34f, vertical = u * 16f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "Effacer",
-                        fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = designSp(31f),
-                        color = accent,
-                    )
-                }
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.size(u * 16f))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(u * 14f),
+        ) {
+            // History toggle (clock icon): filled accent pill when viewing History, adaptive clear Liquid Glass when viewing Up Next.
+            Box(
+                Modifier
+                    .size(headerButtonSize)
+                    .wispGlassButton(
+                        CircleShape,
+                        onClick = {
+                            tick()
+                            onToggleHistory()
+                        },
+                        flat = showHistory,
+                        flatFill = buttonColors.primaryFill,
+                        clear = !showHistory,
+                        tint = if (showHistory) null else Color.Black,
+                        tintAlpha = if (showHistory) 0f else adaptiveDimAlpha,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (showHistory) DoubleRim(buttonColors.primaryFill)
+                Icon(
+                    CupertinoIcons.ClockFilled,
+                    contentDescription = if (showHistory) "Afficher À suivre" else "Afficher l'historique",
+                    tint = if (showHistory) buttonColors.primaryInk else accent,
+                    modifier = Modifier.size(headerIconSize),
+                )
+            }
+            // Overflow ⋯ menu for power actions.
+            Box(
+                Modifier
+                    .glassMenuAnchor(actionsMenu)
+                    .size(headerButtonSize)
+                    .wispGlassButton(
+                        CircleShape,
+                        onClick = {
+                            tick()
+                            actionsMenu.open()
+                        },
+                        clear = true,
+                        tint = Color.Black,
+                        tintAlpha = adaptiveDimAlpha,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    CupertinoIcons.MoreVertical,
+                    contentDescription = "Options de la file d'attente",
+                    tint = accent,
+                    modifier = Modifier.size(headerIconSize),
+                )
             }
         }
     }
@@ -941,47 +799,13 @@ private fun QueueHeading(
     }
 }
 
-@Composable
-private fun QueueControlPill(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    contentDescription: String,
-    active: Boolean,
-    shape: androidx.compose.foundation.shape.CornerBasedShape,
-    height: androidx.compose.ui.unit.Dp,
-    iconSize: androidx.compose.ui.unit.Dp,
-    primaryFill: Color,
-    primaryInk: Color,
-    inactiveTint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .height(height)
-            .wispGlassButton(
-                shape = shape,
-                onClick = onClick,
-                flat = active,
-                flatFill = primaryFill,
-                clear = !active,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (active) primaryInk else inactiveTint,
-            modifier = Modifier.size(iconSize),
-        )
-    }
-}
-
-private fun formatQueueDuration(totalMs: Long): String {
-    val totalMin = (totalMs / 60_000L).toInt()
-    if (totalMin <= 0) return ""
-    val h = totalMin / 60
-    val m = totalMin % 60
-    return if (h > 0) "${h} h ${m.toString().padStart(2, '0')}" else "$m min"
+/**
+ * Computes a gentle, imperceptible darkening tint alpha (0..0.20) for clear Liquid Glass buttons
+ * when the album backdrop behind them is bright/white, preserving contrast without looking heavy.
+ */
+private fun adaptiveGlassDimAlpha(theme: com.ikko.aura.ui.components.AlbumTheme): Float {
+    val luma = maxOf(theme.solid.luminance(), theme.accentSoft.luminance() * 0.72f)
+    return (((luma - 0.28f) / 0.52f).coerceIn(0f, 1f) * 0.20f)
 }
 
 /**

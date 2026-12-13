@@ -470,6 +470,9 @@ fun Modifier.wispGlassButton(
     flatFill: Color = Color.Black.copy(alpha = 0.26f),
     /** Pure clear Liquid Glass with no dark dimming tint. */
     clear: Boolean = false,
+    /** Optional adaptive tint (e.g. subtle darkening over bright/white covers). */
+    tint: Color? = null,
+    tintAlpha: Float = 0f,
     /** What a press feels like: a light tap, or the action's own (playback starting for a play button). */
     haptic: Haptic? = Haptic.Tap,
 ): Modifier {
@@ -479,7 +482,7 @@ fun Modifier.wispGlassButton(
             role = Role.Button
             onClick { if (enabled) { onClick(); true } else false }
         }
-        .wispGlass(shape, jelly, backdrop, flat = flat, flatFill = flatFill, clear = clear)
+        .wispGlass(shape, jelly, backdrop, tint = tint, tintAlpha = tintAlpha, flat = flat, flatFill = flatFill, clear = clear)
         .wispGlassTouch(jelly, enabled, onClick, haptic)
 }
 
