@@ -137,6 +137,8 @@ class PlayerViewModel @Inject constructor(
      */
     private var listeningContext: String? = null
     private var refilling = false
+    private var pendingRefillAfterFlight = false
+    private var queueEpoch = 0L
 
     /** When a search for songs to add found none (nothing online, or offline): not tried again for a minute — it reads the whole library each time. */
     private var refillFoundNothingAtMs = Long.MIN_VALUE
@@ -144,30 +146,44 @@ class PlayerViewModel @Inject constructor(
     private var lastAutoplayTrackId: String? = null
 
     /**
-     * Keeps the queue going with similar music (live YouTube Music Radio + local taste fallback) when few songs
-     * are left, or immediately when [force] is true (e.g. toggling Autoplay ON or tapping "Renouveler").
+     * Keeps the queue going infinitely with similar music (live YouTube Music Radio + local taste fallback):
+     *  - Populates immediately when Autoplay is already ON (even at startup / on a fresh queue) if fewer than
+     *    [RecommendationConfig.REFILL_BELOW] upcoming Autoplay tracks are present at the end of the queue.
+     *  - Seeds from the tail of the queue so each batch of 5 chains smoothly into the next forever without stopping.
      */
     private fun refillIfNeeded(force: Boolean = false) {
         val state = _uiState.value
         val current = state.currentTrack ?: return
-        if (!state.autoplaySimilar || refilling) return
+        if (!state.autoplaySimilar) return
+        if (refilling) {
+            pendingRefillAfterFlight = true
+            return
+        }
         if (lastAutoplayTrackId != current.id) {
             lastAutoplayTrackId = current.id
             refillFoundNothingAtMs = Long.MIN_VALUE
         }
         val remaining = state.queue.size - state.queueIndex - 1
-        if (!force && remaining >= com.ikko.aura.reco.RecommendationConfig.REFILL_BELOW) return
+        val upcomingAutoplayCount = (state.queueIndex + 1 until state.queue.size).count {
+            state.queueKeys.keyAt(it) in state.autoplayKeys
+        }
+        val needsMore = remaining < com.ikko.aura.reco.RecommendationConfig.REFILL_BELOW ||
+            upcomingAutoplayCount < com.ikko.aura.reco.RecommendationConfig.REFILL_BELOW
+        if (!force && !needsMore) return
         if (!force && nowMs() - refillFoundNothingAtMs < REFILL_RETRY_MS) return
         refilling = true
+        pendingRefillAfterFlight = false
+        val startedEpoch = queueEpoch
         _uiState.update { it.copy(autoplayLoading = true) }
+        val seed = state.queue.lastOrNull() ?: current
         val excludeIds = state.queue.mapTo(HashSet(state.queue.size)) { it.id }
         val excludeCanon = state.queue.mapTo(HashSet(state.queue.size)) { com.ikko.aura.reco.TrackIdentity.key(it.title, it.artist) }
         viewModelScope.launch {
             try {
                 val next = withContext(Dispatchers.Default) {
-                    runCatching {
+                    val fromSeed = runCatching {
                         smartEngine.get().nextTracks(
-                            current = current,
+                            current = seed,
                             count = com.ikko.aura.reco.RecommendationConfig.REFILL_COUNT,
                             allowStreaming = true,
                             streamedOnly = false,
@@ -175,16 +191,44 @@ class PlayerViewModel @Inject constructor(
                             excludeCanonKeys = excludeCanon,
                         )
                     }.getOrDefault(emptyList())
+                    if (fromSeed.isNotEmpty() || seed.id == current.id) {
+                        fromSeed
+                    } else {
+                        runCatching {
+                            smartEngine.get().nextTracks(
+                                current = current,
+                                count = com.ikko.aura.reco.RecommendationConfig.REFILL_COUNT,
+                                allowStreaming = true,
+                                streamedOnly = false,
+                                excludeIds = excludeIds,
+                                excludeCanonKeys = excludeCanon,
+                            )
+                        }.getOrDefault(emptyList())
+                    }
                 }
                 if (next.isEmpty()) {
                     refillFoundNothingAtMs = nowMs()
-                } else if (_uiState.value.currentTrack?.id == current.id && _uiState.value.autoplaySimilar) {
-                    refillFoundNothingAtMs = Long.MIN_VALUE
-                    addToQueue(next, origin = com.ikko.aura.reco.PlayOrigin.AUTOPLAY)
+                } else {
+                    val latest = _uiState.value
+                    if (queueEpoch == startedEpoch && latest.autoplaySimilar && latest.queue.isNotEmpty()) {
+                        refillFoundNothingAtMs = Long.MIN_VALUE
+                        val existingIds = latest.queue.mapTo(HashSet(latest.queue.size)) { it.id }
+                        val existingCanon = latest.queue.mapTo(HashSet(latest.queue.size)) { com.ikko.aura.reco.TrackIdentity.key(it.title, it.artist) }
+                        val fresh = next.filter { t ->
+                            t.id !in existingIds && com.ikko.aura.reco.TrackIdentity.key(t.title, t.artist) !in existingCanon
+                        }
+                        if (fresh.isNotEmpty()) {
+                            addToQueue(fresh, origin = com.ikko.aura.reco.PlayOrigin.AUTOPLAY)
+                        }
+                    }
                 }
             } finally {
                 refilling = false
                 _uiState.update { it.copy(autoplayLoading = false) }
+                if (pendingRefillAfterFlight && _uiState.value.autoplaySimilar) {
+                    pendingRefillAfterFlight = false
+                    refillIfNeeded()
+                }
             }
         }
     }
@@ -640,7 +684,7 @@ class PlayerViewModel @Inject constructor(
                     refillFoundNothingAtMs = Long.MIN_VALUE
                     val cur = _uiState.value
                     val hasUpcomingAutoplay = (cur.queueIndex + 1 until cur.queue.size).any { cur.queueKeys.keyAt(it) in cur.autoplayKeys }
-                    refillIfNeeded(force = wasOn == false && !hasUpcomingAutoplay)
+                    refillIfNeeded(force = !hasUpcomingAutoplay)
                 }
                 // Turned off: what it had added and has not played yet goes (the song playing goes on). Not at start-up, where the setting is only read.
                 if (wasOn == true && !enabled) removeUpcomingRecommendations()
@@ -788,6 +832,7 @@ class PlayerViewModel @Inject constructor(
         _durationMs.value = track.durationMs
         playerController.restoreQueue(queue, snapshot.index, snapshot.positionMs, snapshot.shuffle, snapshot.repeat, autoplay = { snapshot.items[it].autoplay })
         extractPalette(track)
+        refillIfNeeded()
     }
 
     /** Streamed songs of a queue are remembered as they enter it, so a playlist, a heart or a restored queue can name them. */
@@ -877,6 +922,7 @@ class PlayerViewModel @Inject constructor(
         }
 
         rememberStreamed(tracks)
+        queueEpoch++
         originalQueue = tracks
         val keys = entryKeys.fresh(tracks.size)
         originalQueueKeys = keys

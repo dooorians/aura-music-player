@@ -4,6 +4,9 @@ import android.view.HapticFeedbackConstants
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.graphics.luminance
 import com.ikko.aura.ui.screens.home.darkGlass
 import android.provider.Settings
@@ -504,11 +507,33 @@ internal fun QueuePanel(
         }
     }
     // The heading, in the room's own corner (pinned TopGround never shifts; only content blooms in with Aura's Hero motion).
+    // Swiping down anywhere on the header pulls the queue smoothly closed with release velocity.
     Box(
         Modifier
             .align(Alignment.TopStart)
             .offset { IntOffset(0, slide.abovePx) }
             .onSizeChanged { headingPx = it.height }
+            .pointerInput(slide) {
+                val velocityTracker = VelocityTracker()
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        velocityTracker.resetTracking()
+                        slide.beginDrag()
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        slide.dragTo(queueProgressAfterDrag(slide.progress, -dragAmount, slide.travelPx))
+                    },
+                    onDragEnd = {
+                        val upward = -velocityTracker.calculateVelocity().y
+                        slide.endDrag(queueSettlesOpen(slide.progress, upward, wasOpen = true), upward)
+                    },
+                    onDragCancel = {
+                        slide.endDrag(queueSettlesOpen(slide.progress, 0f, wasOpen = true), 0f)
+                    },
+                )
+            }
             .graphicsLayer {
                 val p = slide.progress
                 val s = 0.968f + 0.032f * p
