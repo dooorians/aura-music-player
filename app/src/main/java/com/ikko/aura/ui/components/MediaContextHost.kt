@@ -188,6 +188,9 @@ fun MediaContextHost(
         val keptStreamed by playerViewModel.keptStreamedIds.collectAsStateWithLifecycle()
         val downloads by playerViewModel.downloadStates.collectAsStateWithLifecycle()
         val albumsVm: com.ikko.aura.viewmodel.AlbumTracksViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+        val playlistsVm: com.ikko.aura.viewmodel.PlaylistsViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+        val playlists by playlistsVm.playlists.collectAsStateWithLifecycle()
+        val recentPlaylistIds by playlistsVm.recentIds.collectAsStateWithLifecycle()
         val favoriteAlbums by albumsVm.favoriteAlbumIds.collectAsStateWithLifecycle()
         val likedIds by playerViewModel.likedTrackIds.collectAsStateWithLifecycle()
         val likedAlbums by playerViewModel.likedAlbumKeys.collectAsStateWithLifecycle()
@@ -199,6 +202,24 @@ fun MediaContextHost(
             onAddToQueue = { withTracks(shown) { playerViewModel.addToQueue(it) } },
             // A streamed song is made known first, so the playlist can name it afterwards.
             onAddToPlaylist = {
+                withTracks(shown) { tracks ->
+                    scope.launch {
+                        playerViewModel.rememberForUse(tracks)
+                        playlistTargetIds = tracks.map { it.id }
+                    }
+                }
+            },
+            playlists = playlists,
+            recentPlaylistIds = recentPlaylistIds,
+            onSelectPlaylist = { playlist ->
+                withTracks(shown) { tracks ->
+                    scope.launch {
+                        playerViewModel.rememberForUse(tracks)
+                        tracks.forEach { playlistsVm.addTrack(playlist.id, it.id) }
+                    }
+                }
+            },
+            onCreatePlaylist = {
                 withTracks(shown) { tracks ->
                     scope.launch {
                         playerViewModel.rememberForUse(tracks)
@@ -321,9 +342,14 @@ fun MediaContextHost(
     infoTrack?.let { TrackInfoDialog(it) { infoTrack = null } }
 
     playlistTargetIds?.let { ids ->
-        AddToPlaylistDialog(
-            trackIds = ids,
+        val playlistsVm: com.ikko.aura.viewmodel.PlaylistsViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+        CreatePlaylistDialog(
             onDismiss = {
+                playlistTargetIds = null
+                target = null
+            },
+            onCreate = { name, artworkUri ->
+                playlistsVm.createPlaylistAndAddTracks(name, ids, artworkUri)
                 playlistTargetIds = null
                 target = null
             },

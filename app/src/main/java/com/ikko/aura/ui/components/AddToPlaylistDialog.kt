@@ -77,6 +77,61 @@ private val SheetGlassFill = Color.White.copy(alpha = 0.10f)
 private val SheetIosEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 /**
+ * Inline iOS-style "Ajouter à la playlist" submenu rows rendered directly inside an open [DesignMenu]
+ * (no separate fullscreen sheet): back row on top, "Nouvelle playlist…", then recent and remaining playlists.
+ */
+@Composable
+fun AddToPlaylistMenuRows(
+    playlists: List<PlaylistSummary>,
+    recentIds: List<Long>,
+    onBack: () -> Unit,
+    onSelectPlaylist: (PlaylistSummary) -> Unit,
+    onCreateNew: () -> Unit,
+) {
+    DesignMenuRow(
+        label = "Ajouter à la playlist",
+        onClick = onBack,
+        iconName = "chevron_left",
+        keepOpen = true,
+    )
+    DesignMenuDivider()
+    DesignMenuRow(
+        label = "Nouvelle playlist…",
+        onClick = onCreateNew,
+        icon = CupertinoIcons.Add,
+    )
+    val recent = remember(playlists, recentIds) {
+        recentIds.mapNotNull { id -> playlists.firstOrNull { it.id == id } }.take(3)
+    }
+    val recentSet = remember(recent) { recent.mapTo(HashSet()) { it.id } }
+    val others = remember(playlists, recentSet) {
+        playlists.filter { it.id !in recentSet }
+    }
+    if (recent.isNotEmpty()) {
+        DesignMenuDivider()
+        recent.forEach { playlist ->
+            DesignMenuRow(
+                label = playlist.name,
+                subtitle = "${playlist.trackCount} titre${if (playlist.trackCount > 1) "s" else ""}",
+                icon = if (playlist.isFavorites) CupertinoIcons.HeartFilled else CupertinoIcons.PlaylistMusic,
+                onClick = { onSelectPlaylist(playlist) },
+            )
+        }
+    }
+    if (others.isNotEmpty()) {
+        DesignMenuDivider()
+        others.forEach { playlist ->
+            DesignMenuRow(
+                label = playlist.name,
+                subtitle = "${playlist.trackCount} titre${if (playlist.trackCount > 1) "s" else ""}",
+                icon = if (playlist.isFavorites) CupertinoIcons.HeartFilled else CupertinoIcons.PlaylistMusic,
+                onClick = { onSelectPlaylist(playlist) },
+            )
+        }
+    }
+}
+
+/**
  * Wisp / Apple Music styled "Ajouter à la playlist" sheet:
  * - Translucent dark obsidian glass surface with subtle Aurora top wash, hairline rim, and interactive swipe-down grabber.
  * - Circular glass close & new-playlist buttons in the header.

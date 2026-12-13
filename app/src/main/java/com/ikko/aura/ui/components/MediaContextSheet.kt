@@ -107,6 +107,10 @@ fun MediaContextSheet(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    playlists: List<com.ikko.aura.data.playlist.PlaylistSummary> = emptyList(),
+    recentPlaylistIds: List<Long> = emptyList(),
+    onSelectPlaylist: ((com.ikko.aura.data.playlist.PlaylistSummary) -> Unit)? = null,
+    onCreatePlaylist: (() -> Unit)? = null,
     onOpenAlbum: () -> Unit,
     onOpenArtist: () -> Unit,
     onOpenArtistNamed: (String) -> Unit = { onOpenArtist() },
@@ -165,15 +169,31 @@ fun MediaContextSheet(
     val track = (target as? LibraryContextTarget.TrackTarget)?.track
     val album = (target as? LibraryContextTarget.AlbumTarget)?.album
     val remote = target as? LibraryContextTarget.RemoteAlbumTarget
+    var showingPlaylists by remember { mutableStateOf(false) }
+    val inlinePlaylists = onSelectPlaylist != null && onCreatePlaylist != null
 
     DesignMenu(state = menu, width = MenuWidth, shade = 0f) {
-        if (track != null) {
+        if (showingPlaylists && inlinePlaylists) {
+            AddToPlaylistMenuRows(
+                playlists = playlists,
+                recentIds = recentPlaylistIds,
+                onBack = { showingPlaylists = false },
+                onSelectPlaylist = { playlist -> onSelectPlaylist.invoke(playlist) },
+                onCreateNew = { onCreatePlaylist.invoke() },
+            )
+        } else if (track != null) {
             // The three quick answers of a song, as the first rows.
             DesignMenuRow(if (liked) "Je n'aime plus" else "J'aime", act(onToggleLike), if (liked) CupertinoIcons.StarFilled else CupertinoIcons.Star)
             DesignMenuRow("Je n'aime pas", act(onDislike), CupertinoIcons.Close)
             DesignMenuRow("Partager", act(onShare), CupertinoIcons.Share)
             DesignMenuDivider()
-            DesignMenuRow("Ajouter à la playlist", onAddToPlaylist, CupertinoIcons.PlaylistAdd)
+            DesignMenuRow(
+                label = "Ajouter à la playlist",
+                onClick = if (inlinePlaylists) ({ showingPlaylists = true }) else onAddToPlaylist,
+                icon = CupertinoIcons.PlaylistAdd,
+                chevron = inlinePlaylists,
+                keepOpen = inlinePlaylists,
+            )
             DesignMenuDivider()
             DesignMenuRow("Lire ensuite", act(onPlayNext), CupertinoIcons.Play)
             DesignMenuRow("Ajouter à la file d'attente", act(onAddToQueue), CupertinoIcons.Queue)
@@ -227,7 +247,13 @@ fun MediaContextSheet(
             DesignMenuDivider()
             DesignMenuRow("Lire ensuite", act(onPlayNext), CupertinoIcons.Queue)
             DesignMenuRow("Ajouter à la file d'attente", act(onAddToQueue), CupertinoIcons.Queue)
-            DesignMenuRow("Ajouter à une playlist", onAddToPlaylist, CupertinoIcons.PlaylistAdd)
+            DesignMenuRow(
+                label = "Ajouter à une playlist",
+                onClick = if (inlinePlaylists) ({ showingPlaylists = true }) else onAddToPlaylist,
+                icon = CupertinoIcons.PlaylistAdd,
+                chevron = inlinePlaylists,
+                keepOpen = inlinePlaylists,
+            )
             DesignMenuRow("Lancer la radio", act(onRadio), CupertinoIcons.Radio)
             if (onDownloadAll != null) DesignMenuRow("Tout télécharger", act(onDownloadAll), CupertinoIcons.ArrowDownCircle)
             DesignMenuDivider()
@@ -271,7 +297,13 @@ fun MediaContextSheet(
             DesignMenuDivider()
             DesignMenuRow("Lire ensuite", act(onPlayNext), CupertinoIcons.Queue)
             DesignMenuRow("Ajouter à la file d'attente", act(onAddToQueue), CupertinoIcons.Queue)
-            DesignMenuRow("Ajouter à une playlist", onAddToPlaylist, CupertinoIcons.PlaylistAdd)
+            DesignMenuRow(
+                label = "Ajouter à une playlist",
+                onClick = if (inlinePlaylists) ({ showingPlaylists = true }) else onAddToPlaylist,
+                icon = CupertinoIcons.PlaylistAdd,
+                chevron = inlinePlaylists,
+                keepOpen = inlinePlaylists,
+            )
             DesignMenuRow("Lancer la radio", act(onRadio), CupertinoIcons.Radio)
             if (onDownloadAll != null) DesignMenuRow("Tout télécharger", act(onDownloadAll), CupertinoIcons.ArrowDownCircle)
             DesignMenuDivider()

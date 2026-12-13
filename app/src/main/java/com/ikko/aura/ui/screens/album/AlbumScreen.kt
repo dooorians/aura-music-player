@@ -418,6 +418,9 @@ fun AlbumPageContent(
                             onMore = { if (!uiState.loading) moreMenuState.open() },
                             moreAnchor = Modifier.glassMenuAnchor(moreMenuState),
                             moreMenu = {
+                                val playlistsVm: com.ikko.aura.viewmodel.PlaylistsViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+                                val playlists by playlistsVm.playlists.collectAsStateWithLifecycle()
+                                val recentPlaylistIds by playlistsVm.recentIds.collectAsStateWithLifecycle()
                                 AlbumMoreMenu(
                                     state = moreMenuState,
                                     isFavorite = uiState.isFavorite,
@@ -425,6 +428,14 @@ fun AlbumPageContent(
                                     onAddToPlaylist = {
                                         if (streamed != null) scope.launch { streamed.prepare(); showAddToPlaylist = true }
                                         else showAddToPlaylist = true
+                                    },
+                                    playlists = playlists,
+                                    recentPlaylistIds = recentPlaylistIds,
+                                    onSelectPlaylist = { playlist ->
+                                        scope.launch {
+                                            streamed?.prepare()
+                                            uiState.tracks.forEach { playlistsVm.addTrack(playlist.id, it.id) }
+                                        }
                                     },
                                     onPlayNext = { playerViewModel.playNext(uiState.tracks) },
                                     streamed = streamed,
@@ -493,9 +504,13 @@ fun AlbumPageContent(
         }
 
         if (showAddToPlaylist) {
-            AddToPlaylistDialog(
-                trackIds = uiState.tracks.map { it.id },
+            val playlistsVm: com.ikko.aura.viewmodel.PlaylistsViewModel = androidx.hilt.navigation.compose.hiltViewModel()
+            com.ikko.aura.ui.components.CreatePlaylistDialog(
                 onDismiss = { showAddToPlaylist = false },
+                onCreate = { name, artworkUri ->
+                    playlistsVm.createPlaylistAndAddTracks(name, uiState.tracks.map { it.id }, artworkUri)
+                    showAddToPlaylist = false
+                },
             )
         }
     }
@@ -512,6 +527,9 @@ private fun AlbumMoreMenu(
     isFavorite: Boolean,
     onFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
+    playlists: List<com.ikko.aura.data.playlist.PlaylistSummary>,
+    recentPlaylistIds: List<Long>,
+    onSelectPlaylist: (com.ikko.aura.data.playlist.PlaylistSummary) -> Unit,
     onPlayNext: () -> Unit,
     streamed: StreamedAlbumControls?,
     tracks: List<Track>,
@@ -519,15 +537,34 @@ private fun AlbumMoreMenu(
     onShowFullAlbum: (() -> Unit)? = null,
 ) {
     var confirmRemoveDownloads by remember { mutableStateOf(false) }
+    var showingPlaylists by remember { mutableStateOf(false) }
+    LaunchedEffect(state.isOpen, state.visible) {
+        if (!state.isOpen && !state.visible) showingPlaylists = false
+    }
     // The design's album menu (760 px wide, the page's colour at 30 %).
     com.ikko.aura.ui.components.DesignMenu(state = state, width = 304.dp, shade = 0.30f) {
         val go: (() -> Unit) -> () -> Unit = { action -> { state.close(); action() } }
+        if (showingPlaylists) {
+            com.ikko.aura.ui.components.AddToPlaylistMenuRows(
+                playlists = playlists,
+                recentIds = recentPlaylistIds,
+                onBack = { showingPlaylists = false },
+                onSelectPlaylist = { playlist -> state.close(); onSelectPlaylist(playlist) },
+                onCreateNew = go(onAddToPlaylist),
+            )
+        } else {
         com.ikko.aura.ui.components.DesignMenuRow(
             if (isFavorite) "Retirer des favoris" else "Ajouter aux favoris",
             go(onFavorite),
             icon = if (isFavorite) CupertinoIcons.StarFilled else CupertinoIcons.Star,
         )
-        com.ikko.aura.ui.components.DesignMenuRow("Ajouter à la playlist", go(onAddToPlaylist), icon = CupertinoIcons.PlaylistAdd)
+        com.ikko.aura.ui.components.DesignMenuRow(
+            "Ajouter à la playlist",
+            { showingPlaylists = true },
+            icon = CupertinoIcons.PlaylistAdd,
+            chevron = true,
+            keepOpen = true,
+        )
         com.ikko.aura.ui.components.DesignMenuRow("Lire ensuite", go(onPlayNext), icon = CupertinoIcons.Queue)
         if (onShowFullAlbum != null) {
             com.ikko.aura.ui.components.DesignMenuRow("Voir l'album complet", go(onShowFullAlbum), icon = CupertinoIcons.Album)
@@ -552,6 +589,7 @@ private fun AlbumMoreMenu(
             )
         } else {
             com.ikko.aura.ui.components.DesignMenuRow("Supprimer de la bibliothèque", go(onDeleteFromLibrary), icon = CupertinoIcons.Delete, danger = true)
+        }
         }
     }
     if (confirmRemoveDownloads && streamed != null) {
