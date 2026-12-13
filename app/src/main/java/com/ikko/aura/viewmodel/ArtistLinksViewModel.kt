@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class ArtistLinksViewModel @Inject constructor(
     private val repository: MusicRepository,
+    private val ytmLibrary: com.ikko.aura.source.ytm.YtmLibrary,
     private val client: YtmClient,
     private val discographies: ArtistDiscographies,
     private val engine: com.ikko.aura.reco.RecommendationEngine,
@@ -94,6 +95,26 @@ class ArtistLinksViewModel @Inject constructor(
     private var localIdArtistsRef: List<com.ikko.aura.data.model.Artist>? = null
     private val localIdCache = HashMap<String, Long?>()
 
+    private val downloadedTracks: StateFlow<List<com.ikko.aura.data.model.Track>> =
+        combine(ytmLibrary.observeKnown(), ytmLibrary.observeDoneKeys()) { known, done ->
+            val doneSet = done.toHashSet()
+            known.filter { it.id in doneSet }
+        }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private fun downloadedFor(name: String, downloaded: List<com.ikko.aura.data.model.Track>): List<com.ikko.aura.data.model.Track> {
+        val key = ArtistNames.primaryKey(ArtistNames.askName(name))
+        if (key.isEmpty()) return emptyList()
+        return downloaded.filter { ArtistNames.primaryKey(it.artist) == key }
+    }
+
+    fun hasLocalNow(name: String): Boolean =
+        localIdOf(name) != null || downloadedFor(name, downloadedTracks.value).isNotEmpty()
+
+    fun hasLocal(name: String): kotlinx.coroutines.flow.Flow<Boolean> =
+        combine(repository.artists, downloadedTracks) { _, downloaded ->
+            localIdOf(name) != null || downloadedFor(name, downloaded).isNotEmpty()
+        }
+
     fun localIdOf(name: String): Long? {
         val current = repository.artists.value
         if (current !== localIdArtistsRef) {
@@ -130,7 +151,44 @@ class ArtistLinksViewModel @Inject constructor(
     private var localFlow: StateFlow<ArtistUiState?>? = null
     private var localName: String? = null
 
-    /** The artist's page in the library, null while the library has no artist of that name. */
+    private fun buildMergedLocalState(
+        name: String,
+        tracks: List<com.ikko.aura.data.model.Track>,
+        albums: List<com.ikko.aura.data.model.Album>,
+        downloaded: List<com.ikko.aura.data.model.Track>,
+        d: Discography?,
+        mb: com.ikko.aura.reco.authority.AppearanceList? = null,
+        withAppearances: Boolean = true,
+    ): ArtistUiState? {
+        val localId = localIdOf(name)
+        val dlTracks = downloadedFor(name, downloaded)
+        if (localId == null && dlTracks.isEmpty()) return null
+        val dlAlbums: List<com.ikko.aura.data.model.Album> = if (dlTracks.isNotEmpty()) com.ikko.aura.source.ytm.YtmLibrary.albumsOf(dlTracks) else emptyList()
+        val base = localId?.let { id ->
+            localArtistUiState(id, tracks, albums, d, dlAlbums, mb, withAppearances)
+        }
+        if (base != null) {
+            if (dlTracks.isEmpty()) return base
+            val mergedTracks = (base.tracks + dlTracks).distinctBy { it.id }
+            return base.copy(tracks = mergedTracks)
+        }
+        val (small, full) = dlAlbums.sortedByDescending { it.year }.partition { a ->
+            when (d?.typeOf(a.title)) {
+                com.ikko.aura.reco.authority.ReleaseType.SINGLE,
+                com.ikko.aura.reco.authority.ReleaseType.EP -> true
+                com.ikko.aura.reco.authority.ReleaseType.ALBUM -> false
+                null -> a.trackCount in 1..3
+            }
+        }
+        return ArtistUiState(
+            name = ArtistNames.primary(dlTracks.firstOrNull()?.artist ?: name),
+            albums = full,
+            singles = small,
+            tracks = dlTracks,
+        )
+    }
+
+    /** The artist's page in the library (MediaStore files + in-app downloads), null when nothing is on the device. */
     fun local(name: String): StateFlow<ArtistUiState?> {
         localFlow?.takeIf { localName == name }?.let { return it }
         localName = name
@@ -138,14 +196,19 @@ class ArtistLinksViewModel @Inject constructor(
             discography.value = runCatching { discographies.of(name) }.getOrNull()
             appearances.value = runCatching { discographies.appearances(name) }.getOrNull()
         }
-        // Its first value is worked out at once, not null: a null would read as "no such artist here", and the page that asked
-        // would show the other side's songs in the place of the library's for a frame.
-        val first = localIdOf(name)?.let { id ->
-            // Without « Apparaît sur », which reads every song of the library: worked out here, on the main thread, it would hold the frame.
-            localArtistUiState(id, repository.tracks.value, repository.albums.value, discography.value, emptyList(), withAppearances = false)
-        }
-        return combine(repository.tracks, repository.albums, repository.artists, discography, appearances) { tracks, albums, _, d, mb ->
-            localIdOf(name)?.let { id -> localArtistUiState(id, tracks, albums, d, emptyList(), mb) }
+        val first = buildMergedLocalState(
+            name, repository.tracks.value, repository.albums.value, downloadedTracks.value, discography.value, withAppearances = false,
+        )
+        return combine(repository.tracks, repository.albums, repository.artists, downloadedTracks, discography, appearances) { values ->
+            @Suppress("UNCHECKED_CAST")
+            val tracks = values[0] as List<com.ikko.aura.data.model.Track>
+            @Suppress("UNCHECKED_CAST")
+            val albums = values[1] as List<com.ikko.aura.data.model.Album>
+            @Suppress("UNCHECKED_CAST")
+            val downloaded = values[3] as List<com.ikko.aura.data.model.Track>
+            val d = values[4] as Discography?
+            val mb = values[5] as com.ikko.aura.reco.authority.AppearanceList?
+            buildMergedLocalState(name, tracks, albums, downloaded, d, mb)
         }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, first).also { localFlow = it }
     }
 }

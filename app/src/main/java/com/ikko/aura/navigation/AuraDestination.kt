@@ -44,8 +44,9 @@ sealed class AuraDestination(val route: String) {
     }
 
     /** An artist on YouTube Music, by name. */
-    data object YtmArtistPattern : AuraDestination("ytm_artist/{name}") {
-        fun route(name: String) = "ytm_artist/${android.net.Uri.encode(name)}"
+    data object YtmArtistPattern : AuraDestination("ytm_artist/{name}?local={local}") {
+        fun route(name: String, local: Boolean = false) =
+            "ytm_artist/${android.net.Uri.encode(name)}" + if (local) "?local=true" else ""
     }
 
     /** An album on an added source: the source's id, then the album's. */
@@ -107,9 +108,9 @@ sealed class AuraDestination(val route: String) {
     }
 }
 
-/** Where an album's page is: a streamed album's on its source, a local one's in the library. */
-fun com.ikko.aura.data.model.Album.route(): String =
-    remoteId?.let { streamedAlbumRoute(it) } ?: AuraDestination.AlbumPattern.route(id.toString())
+/** Where an album's page is: a streamed album's on its source (local downloaded first when [online] is false), a local one's in the library. */
+fun com.ikko.aura.data.model.Album.route(online: Boolean = false): String =
+    remoteId?.let { streamedAlbumRoute(it, online = online) } ?: AuraDestination.AlbumPattern.route(id.toString())
 
 /**
  * The page of a streamed album: [ref] is a YouTube Music playlist id, or `<source>:<albumId>` for an added source.

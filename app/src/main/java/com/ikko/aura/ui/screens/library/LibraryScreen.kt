@@ -1646,8 +1646,8 @@ private fun ArtistList(
                                     // The online page has its own key: matched by kind, as an album of a source is.
                                     anyOfKind = artist.id < 0,
                                 )) navController.navigate(
-                                    // An artist of the songs added from the other sources (a negative id) has the online page, by name.
-                                    if (artist.id < 0) AuraDestination.YtmArtistPattern.route(artist.name)
+                                    // An artist of the songs added from the other sources (a negative id) opens on Local when downloaded.
+                                    if (artist.id < 0) AuraDestination.YtmArtistPattern.route(artist.name, local = true)
                                     else AuraDestination.ArtistPattern.route(artist.id.toString()),
                                 )
                             },

@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -356,8 +357,10 @@ fun PlaylistScreen(
                                     style = heroNameStyle.copy(color = nameInk),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.heroTarget(
-                                        heroKey,
+                                    modifier = Modifier
+                                        .offset(x = (-1.5).dp)
+                                        .heroTarget(
+                                            heroKey,
                                         text = com.ikko.aura.ui.components.HeroText(current.name.trim(), androidx.compose.ui.geometry.Rect.Zero, heroNameStyle, nameInk, maxLines = 2),
                                     ),
                                 )

@@ -145,6 +145,7 @@ fun YtmAlbumScreen(
                     onShowLocal = if (online) { { viewModel.setOnline(false) } } else null,
                     localAvailable = hasLocal,
                     completeOnDevice = complete,
+                    decided = decided,
                 ),
             )
         }
@@ -156,6 +157,7 @@ fun YtmAlbumScreen(
 fun YtmArtistScreen(
     navController: NavHostController,
     playerViewModel: PlayerViewModel,
+    preferLocal: Boolean = false,
     viewModel: YtmArtistViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -165,7 +167,7 @@ fun YtmArtistScreen(
     when {
         state.failed -> GradientScreenScaffold { Failed(onRetry = viewModel::load) }
         !state.loading && state.tracks.isEmpty() && state.albums.isEmpty() -> GradientScreenScaffold { Centered("Rien trouvé pour ${state.name}") }
-        else -> ArtistPageContent(uiState, navController, playerViewModel, loading = state.loading, online = true, heroKey = "artist:${uiState.name}")
+        else -> ArtistPageContent(uiState, navController, playerViewModel, loading = state.loading, online = true, preferLocal = preferLocal, heroKey = "artist:${uiState.name}")
     }
 }
 
@@ -259,6 +261,7 @@ fun RemoteAlbumScreen(
                     onShowLocal = if (online) { { viewModel.setOnline(false) } } else null,
                     localAvailable = hasLocal,
                     completeOnDevice = complete,
+                    decided = decided,
                 ),
             )
         }

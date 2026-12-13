@@ -125,6 +125,9 @@ class RemoteAlbumViewModel @Inject constructor(
                         tracks = onDevice,
                     )
                     return@launch
+                } else {
+                    // Nothing downloaded on device: switch cleanly to En ligne so the switch matches what is shown.
+                    _online.value = true
                 }
             }
             if (sourceId == JIOSAAVN) {

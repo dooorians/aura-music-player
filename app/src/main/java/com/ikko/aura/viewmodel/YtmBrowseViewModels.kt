@@ -183,7 +183,11 @@ class YtmAlbumViewModel @Inject constructor(
     fun load(keepPage: Boolean = false) {
         if (!keepPage) _state.value = YtmAlbumState()
         viewModelScope.launch {
-            val opening = AlbumOpening.of(refreshLocal(), online = _online.value, keepPage = keepPage)
+            val localView = refreshLocal()
+            if (!_online.value && localView.downloaded.isEmpty()) {
+                _online.value = true
+            }
+            val opening = AlbumOpening.of(localView, online = _online.value, keepPage = keepPage)
             // Once any of it is downloaded, the album is the one on the device: its downloaded songs, no network, from
             // wherever it is opened but the search. That is the page's final state: it does not first show the songs the app knows
             // (not the same list, nor in the same order) to replace them a moment later.

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -180,6 +181,8 @@ class StreamedAlbumControls(
     val localAvailable: Boolean = true,
     /** Every song of the album the app knows is on the device (downloaded): on the "Local" side, where the page lists only those. */
     val completeOnDevice: Boolean = false,
+    /** Whether the initial read of what is downloaded on device has completed (prevents SourceSwitch -> Check morph on open). */
+    val decided: Boolean = true,
 ) {
     val downloads: Map<String, DownloadEntry> get() = downloadsState.value
 }
@@ -380,6 +383,7 @@ fun AlbumPageContent(
                             },
                             hasDownload = streamed != null && !uiState.loading,
                             streamedPage = streamed != null,
+                            actionBarReady = streamed == null || (streamed.decided && !uiState.loading),
                             downloadSlot = {
                                 if (streamed != null) AlbumDownloadButton(uiState.tracks, streamed)
                             },
@@ -680,6 +684,8 @@ private fun AlbumHeader(
     hasDownload: Boolean = false,
     /** A streamed page: its buttons are the compact ones even while it loads (the download button comes with the songs). */
     streamedPage: Boolean = false,
+    /** False until a streamed album's on-device state is decided so ActionBar mounts directly on Check or SourceSwitch without morphing. */
+    actionBarReady: Boolean = true,
     checkSlot: (@Composable () -> Unit)? = null,
     onArtist: () -> Unit = {},
     artistTripKey: String? = null,
@@ -766,6 +772,8 @@ private fun AlbumHeader(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
+                        // Compensate the wider left sidebearing of the 66f ExtraBold title so its visible ink aligns flush with the subtitle below.
+                        .offset(x = (-1.5).dp)
                         // heroTarget captures c.size.width directly inside onGloballyPositioned so AlbumHeader never
                         // triggers a second full recomposition on Frame 2 just to report titleWidth.
                         .heroTarget(heroKey, text = com.ikko.aura.ui.components.HeroText(uiState.title.trim(), androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, inkTitle, maxLines = 2)),
@@ -822,27 +830,31 @@ private fun AlbumHeader(
 
         Spacer(Modifier.height(u * 40f))
 
-        com.ikko.aura.ui.components.ActionBar(
-            online = online,
-            onSource = onSource,
-            onlineAvailable = onlineAvailable,
-            localAvailable = localAvailable,
-            onShuffle = onShuffle,
-            onPlay = onPlayAll,
-            modifier = Modifier.heroRise(1),
-            favorite = uiState.isFavorite,
-            onFavorite = onFavorite,
-            check = checkSlot,
-            download = if (hasDownload && checkSlot == null) downloadSlot else null,
-            compact = streamedPage && checkSlot == null,
-            // The three dots open the page's menu: add to a playlist, play next, download, the whole album...
-            add = {
-                Box(moreAnchor) {
-                    com.ikko.aura.ui.components.MoreButton(onClick = onMore)
-                    moreMenu()
-                }
-            },
-        )
+        if (actionBarReady) {
+            com.ikko.aura.ui.components.ActionBar(
+                online = online,
+                onSource = onSource,
+                onlineAvailable = onlineAvailable,
+                localAvailable = localAvailable,
+                onShuffle = onShuffle,
+                onPlay = onPlayAll,
+                modifier = Modifier.heroRise(1),
+                favorite = uiState.isFavorite,
+                onFavorite = onFavorite,
+                check = checkSlot,
+                download = if (hasDownload && checkSlot == null) downloadSlot else null,
+                compact = streamedPage && checkSlot == null,
+                // The three dots open the page's menu: add to a playlist, play next, download, the whole album...
+                add = {
+                    Box(moreAnchor) {
+                        com.ikko.aura.ui.components.MoreButton(onClick = onMore)
+                        moreMenu()
+                    }
+                },
+            )
+        } else {
+            Spacer(Modifier.height(u * 104f))
+        }
     }
 }
 

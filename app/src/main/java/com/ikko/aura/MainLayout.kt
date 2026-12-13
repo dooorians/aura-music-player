@@ -1811,11 +1811,15 @@ fun MainLayout() {
                         }
                     }
                 }
-                composable(AuraDestination.YtmArtistPattern.route) {
+                composable(
+                    AuraDestination.YtmArtistPattern.route,
+                    arguments = listOf(androidx.navigation.navArgument("local") { type = androidx.navigation.NavType.BoolType; defaultValue = false }),
+                ) { entry ->
+                    val preferLocal = entry.arguments?.getBoolean("local") == true
                     val returningToSearch = searchOpen && searchHostEntryId != null && currentEntryId == searchHostEntryId
                     HandsOverTouchWhenLeaving(rememberLeaving(hero) && !returningToSearch) {
                         UnderSheet {
-                            YtmArtistScreen(navController = navController, playerViewModel = playerViewModel)
+                            YtmArtistScreen(navController = navController, playerViewModel = playerViewModel, preferLocal = preferLocal)
                         }
                     }
                 }

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -99,12 +100,22 @@ fun ArtistPageContent(
     loading: Boolean = false,
     /** Whether this is the artist's page on the sources (true) or in the library (false): the side of the source switch that is on. */
     online: Boolean = false,
+    /** Opened from the library: prefer the Local side (in-app downloads / files on device) when available. */
+    preferLocal: Boolean = false,
 ) {
     val links: com.ikko.aura.viewmodel.ArtistLinksViewModel = androidx.hilt.navigation.compose.hiltViewModel()
     // The source switch changes the side shown, in place: this page's own side (the route's), or the other one, which [links] holds.
     val routeState = uiState
     val routeLoading = loading
-    var showOnline by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(online) }
+    val hasLocal by remember(routeState.name) { links.hasLocal(routeState.name) }
+        .collectAsStateWithLifecycle(initialValue = links.hasLocalNow(routeState.name))
+    var userToggledSource by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var showOnline by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableStateOf(if (preferLocal && links.hasLocalNow(routeState.name)) false else online)
+    }
+    androidx.compose.runtime.LaunchedEffect(preferLocal, hasLocal) {
+        if (preferLocal && hasLocal && !userToggledSource) showOnline = false
+    }
     val noOnline = remember { kotlinx.coroutines.flow.MutableStateFlow(com.ikko.aura.viewmodel.YtmArtistState()) }
     val noLocal = remember { kotlinx.coroutines.flow.MutableStateFlow<com.ikko.aura.viewmodel.ArtistUiState?>(null) }
     val otherOnline by (if (showOnline && !online) links.online(routeState.name) else noOnline).collectAsStateWithLifecycle()
@@ -408,8 +419,10 @@ fun ArtistPageContent(
                                 color = com.ikko.aura.ui.theme.vibrantTitle(AuraColors.TextPrimary),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.heroTarget(
-                                    heroKey ?: "",
+                                modifier = Modifier
+                                    .offset(x = (-1.5).dp)
+                                    .heroTarget(
+                                        heroKey ?: "",
                                     text = com.ikko.aura.ui.components.HeroText(
                                         uiState.name, androidx.compose.ui.geometry.Rect.Zero,
                                         // The very style of the title below: the copy must measure exactly like it, or
@@ -450,17 +463,19 @@ fun ArtistPageContent(
                     // The real row of actions stands there while the page loads (the switch, the buttons): they are the same on every
                     // artist, so grey shapes in their place only had to be swapped for them a moment later.
                     run {
-                        val localId = remember(routeState.name) { links.localIdOf(routeState.name) }
                         val toast = androidx.compose.ui.platform.LocalContext.current
                         com.ikko.aura.ui.components.ActionBar(
                             online = showOnline,
                             // The same artist, on the other side, in place: the page stays, its songs and its albums change.
                             onSource = { toOnline ->
-                                if (!toOnline && localId == null) {
+                                if (!toOnline && !hasLocal) {
                                     android.widget.Toast.makeText(toast, "Cet artiste n'est pas dans ta bibliothèque", android.widget.Toast.LENGTH_SHORT).show()
-                                } else showOnline = toOnline
+                                } else {
+                                    userToggledSource = true
+                                    showOnline = toOnline
+                                }
                             },
-                            localAvailable = localId != null || !online,
+                            localAvailable = hasLocal || !online,
                             onShuffle = { if (uiState.tracks.isNotEmpty()) playerViewModel.playShuffled(uiState.tracks) },
                             onPlay = { if (uiState.tracks.isNotEmpty()) playerViewModel.playQueue(uiState.tracks, 0) },
                             modifier = Modifier.heroRise(1),
