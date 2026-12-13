@@ -109,7 +109,7 @@ fun AddToPlaylistDialog(
         else recentIds.mapNotNull { id -> playlists.firstOrNull { it.id == id } }.take(3)
     }
 
-    val accent = rememberPlayerAccent()
+    val ectoPalette = LocalEctoPalette.current
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -149,13 +149,6 @@ fun AddToPlaylistDialog(
         dismissWithMotion()
     }
 
-    val topGlow = remember(accent) {
-        Brush.verticalGradient(
-            0.00f to accent.copy(alpha = 0.14f),
-            0.28f to Color.Transparent,
-        )
-    }
-
     Dialog(
         onDismissRequest = ::dismissWithMotion,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -189,12 +182,16 @@ fun AddToPlaylistDialog(
                         onClick = {},
                     )
                     .clip(SheetCornerShape)
-                    .background(SheetBaseColor.copy(alpha = 0.96f))
-                    .background(topGlow)
-                    .border(1.dp, SheetGlassBorder, SheetCornerShape)
-                    .navigationBarsPadding()
-                    .imePadding(),
+                    .border(1.dp, SheetGlassBorder, SheetCornerShape),
             ) {
+                EctoMesh(ectoPalette, Modifier.fillMaxSize(), drifting = false)
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.28f))
+                        .navigationBarsPadding()
+                        .imePadding(),
+                ) {
                 Column(Modifier.fillMaxSize()) {
                     // Draggable top grabber + header area (1:1 finger tracking to swipe down & close).
                     Column(
@@ -376,6 +373,7 @@ fun AddToPlaylistDialog(
                             }
                         }
                     }
+                }
                 }
             }
         }
