@@ -71,11 +71,9 @@ import com.ikko.aura.viewmodel.PlaylistsViewModel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
-private val SheetCornerShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+private val SheetCornerShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 private val SheetSearchShape = RoundedCornerShape(16.dp)
-private val SheetBaseColor = Color(0xFF141418)
-private val SheetGlassFill = Color.White.copy(alpha = 0.09f)
-private val SheetGlassBorder = Color.White.copy(alpha = 0.13f)
+private val SheetGlassFill = Color.White.copy(alpha = 0.10f)
 private val SheetIosEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 /**
@@ -181,8 +179,7 @@ fun AddToPlaylistDialog(
                         indication = null,
                         onClick = {},
                     )
-                    .clip(SheetCornerShape)
-                    .border(1.dp, SheetGlassBorder, SheetCornerShape),
+                    .clip(SheetCornerShape),
             ) {
                 EctoMesh(ectoPalette, Modifier.fillMaxSize(), drifting = false)
                 Box(
@@ -403,7 +400,6 @@ private fun SheetGlassIconButton(
             .pressScale(pressedScale = 0.90f, highlightAlpha = 0.14f, highlightRadius = 20.dp)
             .clip(CircleShape)
             .background(SheetGlassFill)
-            .border(1.dp, SheetGlassBorder, CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -426,8 +422,7 @@ private fun PlaylistSheetSearchBar(
             .fillMaxWidth()
             .height(44.dp)
             .clip(SheetSearchShape)
-            .background(Color.White.copy(alpha = 0.08f))
-            .border(1.dp, Color.White.copy(alpha = 0.11f), SheetSearchShape)
+            .background(Color.White.copy(alpha = 0.10f))
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -532,8 +527,7 @@ private fun NewPlaylistRow(onClick: () -> Unit) {
             modifier = Modifier
                 .size(u * 116f)
                 .clip(AuraShapes.AlbumCover)
-                .background(SheetGlassFill)
-                .border(1.dp, SheetGlassBorder, AuraShapes.AlbumCover),
+                .background(SheetGlassFill),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

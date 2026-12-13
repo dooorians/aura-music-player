@@ -73,10 +73,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private val CreateCardShape = RoundedCornerShape(28.dp)
+private val CreateCardShape = RoundedCornerShape(26.dp)
 private val CreateFieldShape = RoundedCornerShape(16.dp)
-private val CreateGlassFill = Color.White.copy(alpha = 0.10f)
-private val CreateGlassBorder = Color.White.copy(alpha = 0.16f)
+private val CreateGlassFill = Color.White.copy(alpha = 0.11f)
 private val CreateIosEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 /**
@@ -195,19 +194,18 @@ fun CreatePlaylistDialog(
                         translationY = (1f - p) * 28.dp.toPx()
                     }
                     .clip(CreateCardShape)
-                    .border(1.dp, CreateGlassBorder, CreateCardShape)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {},
                     ),
             ) {
-                // Wisp's live Aurora mesh under a calm dark glass veil (matches AddToPlaylistDialog & app chrome).
+                // Wisp's live Aurora mesh under a calm dark glass veil (no harsh outer outline).
                 EctoMesh(ectoPalette, Modifier.matchParentSize(), drifting = false)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.36f))
+                        .background(Color.Black.copy(alpha = 0.34f))
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 18.dp, vertical = 16.dp),
                 ) {
@@ -223,7 +221,6 @@ fun CreatePlaylistDialog(
                                 .pressScale(pressedScale = 0.90f, highlightAlpha = 0.14f, highlightRadius = 19.dp)
                                 .clip(CircleShape)
                                 .background(CreateGlassFill)
-                                .border(1.dp, CreateGlassBorder, CircleShape)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
@@ -260,11 +257,6 @@ fun CreatePlaylistDialog(
                                 .pressScale(pressedScale = 0.90f, highlightAlpha = 0.14f, highlightRadius = 19.dp)
                                 .clip(CircleShape)
                                 .background(if (canConfirm) Color.White.copy(alpha = 0.92f) else CreateGlassFill)
-                                .border(
-                                    1.dp,
-                                    if (canConfirm) Color.White.copy(alpha = 0.30f) else CreateGlassBorder,
-                                    CircleShape,
-                                )
                                 .clickable(
                                     enabled = canConfirm,
                                     interactionSource = remember { MutableInteractionSource() },
@@ -282,21 +274,20 @@ fun CreatePlaylistDialog(
                         }
                     }
 
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(14.dp))
 
-                    // Compact horizontal Cover + Name input row (fits comfortably above the keyboard on 1080×1240).
+                    // Compact horizontal Cover + Name input row: everything fits cleanly with zero clipping.
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(74.dp)
-                                .pressScale(pressedScale = 0.93f, highlightAlpha = 0.14f, highlightRadius = 10.dp)
+                                .size(54.dp)
+                                .pressScale(pressedScale = 0.92f, highlightAlpha = 0.14f, highlightRadius = 10.dp)
                                 .clip(AuraShapes.AlbumCover)
                                 .background(CreateGlassFill)
-                                .border(1.dp, CreateGlassBorder, AuraShapes.AlbumCover)
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
@@ -318,18 +309,17 @@ fun CreatePlaylistDialog(
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
-                                        .padding(4.dp)
-                                        .size(22.dp)
+                                        .padding(3.dp)
+                                        .size(18.dp)
                                         .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.62f))
-                                        .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+                                        .background(Color.Black.copy(alpha = 0.62f)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
                                         CupertinoIcons.Photo,
                                         contentDescription = "Changer la photo",
                                         tint = Color.White,
-                                        modifier = Modifier.size(12.dp),
+                                        modifier = Modifier.size(10.dp),
                                     )
                                 }
                             } else {
@@ -337,94 +327,79 @@ fun CreatePlaylistDialog(
                                     CupertinoIcons.Photo,
                                     contentDescription = "Choisir une photo",
                                     tint = Color.White.copy(alpha = 0.72f),
-                                    modifier = Modifier.size(26.dp),
+                                    modifier = Modifier.size(22.dp),
                                 )
                             }
                         }
 
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .clip(CreateFieldShape)
-                                    .background(CreateGlassFill)
-                                    .border(1.dp, CreateGlassBorder, CreateFieldShape)
-                                    .padding(horizontal = 14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                                    if (name.isEmpty()) {
-                                        Text(
-                                            text = "Nom de la playlist",
-                                            color = Color.White.copy(alpha = 0.44f),
-                                            style = TextStyle(
-                                                fontFamily = AuraFontFamily,
-                                                fontWeight = FontWeight.Medium,
-                                                fontSize = 15.sp,
-                                            ),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    BasicTextField(
-                                        value = name,
-                                        onValueChange = { name = it },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .focusRequester(focusRequester),
-                                        textStyle = TextStyle(
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(54.dp)
+                                .clip(CreateFieldShape)
+                                .background(CreateGlassFill)
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (name.isEmpty()) {
+                                    Text(
+                                        text = "Nom de la playlist",
+                                        color = Color.White.copy(alpha = 0.44f),
+                                        style = TextStyle(
                                             fontFamily = AuraFontFamily,
-                                            fontWeight = FontWeight.SemiBold,
+                                            fontWeight = FontWeight.Medium,
                                             fontSize = 15.sp,
-                                            color = Color.White,
                                         ),
-                                        cursorBrush = SolidColor(Color.White),
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(
-                                            capitalization = KeyboardCapitalization.Sentences,
-                                            imeAction = ImeAction.Done,
-                                        ),
-                                        keyboardActions = KeyboardActions(
-                                            onDone = { submit() },
-                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
-                                if (name.isNotEmpty()) {
-                                    Spacer(Modifier.width(8.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.16f))
-                                            .clickable(
-                                                interactionSource = remember { MutableInteractionSource() },
-                                                indication = null,
-                                                onClick = { name = "" },
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            CupertinoIcons.Close,
-                                            contentDescription = "Effacer",
-                                            tint = Color.White.copy(alpha = 0.85f),
-                                            modifier = Modifier.size(12.dp),
-                                        )
-                                    }
+                                BasicTextField(
+                                    value = name,
+                                    onValueChange = { name = it },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(focusRequester),
+                                    textStyle = TextStyle(
+                                        fontFamily = AuraFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 15.sp,
+                                        color = Color.White,
+                                    ),
+                                    cursorBrush = SolidColor(Color.White),
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(
+                                        capitalization = KeyboardCapitalization.Sentences,
+                                        imeAction = ImeAction.Done,
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = { submit() },
+                                    ),
+                                )
+                            }
+                            if (name.isNotEmpty()) {
+                                Spacer(Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.16f))
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = { name = "" },
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        CupertinoIcons.Close,
+                                        contentDescription = "Effacer",
+                                        tint = Color.White.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(12.dp),
+                                    )
                                 }
                             }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "Touche la pochette pour ajouter une image",
-                                color = Color.White.copy(alpha = 0.48f),
-                                style = TextStyle(
-                                    fontFamily = AuraFontFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 12.sp,
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
                     }
                 }
