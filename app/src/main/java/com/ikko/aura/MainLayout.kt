@@ -1251,7 +1251,7 @@ fun MainLayout() {
                 meshPalette,
                 drifting = !behindPlayer && !searchOpen && currentRoute !in AuraDestination.fullScreenRoutes,
                 fadeMs = effectiveMeshFadeMs,
-                pauseDrift = { pageMotion.inTransit || hero.phase != com.ikko.aura.ui.components.HeroPhase.Idle },
+                pauseDrift = { pageMotion.inTransit || hero.phase != com.ikko.aura.ui.components.HeroPhase.Idle || searchPull.value > 0f },
             )
         }
         if (amoledBackgroundEnabled && scrimAboveZero) {
@@ -1353,7 +1353,7 @@ fun MainLayout() {
                 fadeMs = effectiveMeshFadeMs,
                 snapshot = meshSnapshot,
                 drifting = !behindPlayer && !searchOpen && currentRoute !in AuraDestination.fullScreenRoutes,
-                pauseDrift = { pageMotion.inTransit || hero.phase != com.ikko.aura.ui.components.HeroPhase.Idle },
+                pauseDrift = { pageMotion.inTransit || hero.phase != com.ikko.aura.ui.components.HeroPhase.Idle || searchPull.value > 0f },
             )
         }
         val pillBackdropAllowed = rememberUpdatedState(miniPlayerGlass && showPill && (!playerOpen || playerClosingToPill))

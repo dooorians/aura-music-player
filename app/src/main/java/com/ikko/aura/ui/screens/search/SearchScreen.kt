@@ -361,15 +361,21 @@ fun SearchPanel(
     }
 
     MediaContextHost(navController = navController, playerViewModel = playerViewModel) { menu ->
-        val ground = rememberLayerBackdrop()
-        // Static EctoMesh recorded on its own so ScopeSwitch gets real live glass & tint (cannot read ground from inside ground).
-        val meshGround = rememberLayerBackdrop()
+        // Sample the exact same LocalMeshBackdrop (meshSnapshot) as CommonHeader's search bar, combined with Search's
+        // scrolling results layer: zero luminance/phase mismatch on open/close handoff and no duplicate EctoMesh pass.
+        val meshBackdrop = com.ikko.aura.ui.components.LocalMeshBackdrop.current
+        val resultsBackdrop = rememberLayerBackdrop()
+        val fieldBackdrop = if (meshBackdrop != null) {
+            com.ikko.aura.ui.components.backdrop.backdrops.rememberCombinedBackdrop(meshBackdrop, resultsBackdrop)
+        } else {
+            resultsBackdrop
+        }
         val listTop = u * (PageHeader.BAR_TOP + PageHeader.BAR_HEIGHT + 24f)
         val scopeSwitch: @Composable () -> Unit = {
             ScopeSwitch(
                 scope = scope,
                 onScope = { scope = it },
-                backdrop = meshGround,
+                backdrop = meshBackdrop ?: resultsBackdrop,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = u * 40f)
@@ -383,11 +389,8 @@ fun SearchPanel(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer { alpha = progressProvider().coerceIn(0f, 1f) }
-                    .layerBackdrop(ground),
+                    .layerBackdrop(resultsBackdrop),
             ) {
-                Box(Modifier.fillMaxSize().layerBackdrop(meshGround)) {
-                    EctoMesh(LocalEctoPalette.current, drifting = false)
-                }
 
                 val localHas = showLocal && uiState.hasResults
                 val onlineHas = showOnline && unifiedRemote.hasContent
@@ -1105,7 +1108,7 @@ fun SearchPanel(
                     placeholder = placeholder,
                     focusRequester = focusRequester,
                     accent = accent,
-                    backdrop = ground,
+                    backdrop = fieldBackdrop,
                     jelly = searchBarJelly,
                 )
             }
