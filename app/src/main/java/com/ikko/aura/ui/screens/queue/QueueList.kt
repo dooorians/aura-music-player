@@ -917,85 +917,78 @@ private fun QueueTrackRow(
     val cleanTitle = remember(track.title) { TrackCredits.cleanTitle(track.title) }
     val durationLabel = remember(track.durationMs) { formatSingleTrackDuration(track.durationMs) }
     val durationColor = vibrantSubtitle(Color.White.copy(alpha = 0.56f))
+    // Match TrackListItem's full-row press highlight (16 dp rounded shape wrapping the entire row including the drag handle,
+    // with generous vertical & horizontal padding inside so the 8.dp cover corners stay crisp and never clipped).
     Row(
         modifier = modifier
-            .heightIn(min = u * 148f)
+            .fillMaxWidth()
+            .then(
+                if (isDragged) {
+                    Modifier
+                        .clip(ROW_SHAPE)
+                        .background(Color.White.copy(alpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA))
+                } else {
+                    Modifier
+                },
+            )
+            .pressScale(
+                pressedScale = 0.965f,
+                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
+                highlightInsetY = 2.dp,
+            )
+            .clip(ROW_SHAPE)
+            .combinedClickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .heightIn(min = u * 164f)
             .padding(
                 start = QUEUE_ROW_INSET,
-                end = if (trailingContent != null) 2.dp else QUEUE_ROW_INSET,
-                top = u * 6f,
-                bottom = u * 6f,
+                end = if (trailingContent != null) 4.dp else QUEUE_ROW_INSET,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Unified Aura selection highlight (same 16 dp / 0.10 alpha indicator for both drag-reorder and press/long-press,
-        // strictly on the track content — with padding inside clip(ROW_SHAPE) so ROW_SHAPE never clips AlbumArt's 8.dp corners!).
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .then(
-                    if (isDragged) {
-                        Modifier
-                            .clip(ROW_SHAPE)
-                            .background(Color.White.copy(alpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA))
-                    } else {
-                        Modifier
-                    },
-                )
-                .pressScale(
-                    pressedScale = 0.965f,
-                    highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
-                    highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
-                    highlightInsetY = 1.dp,
-                )
-                .clip(ROW_SHAPE)
-                .combinedClickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null,
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                )
-                .padding(horizontal = u * 8f, vertical = u * 6f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AlbumArt(
-                uri = track.artworkUri,
-                contentDescription = track.album,
-                shape = artShape,
-                modifier = Modifier.size(artSize).clip(artShape),
-                targetSizeDp = artSize,
-                cacheKey = track.albumId.toString(),
+        AlbumArt(
+            uri = track.artworkUri,
+            contentDescription = track.album,
+            shape = artShape,
+            modifier = Modifier.size(artSize).clip(artShape),
+            targetSizeDp = artSize,
+            cacheKey = track.albumId.toString(),
+        )
+        Spacer(Modifier.width(u * 26f))
+        Column(modifier = Modifier.weight(1f)) {
+            BasicText(
+                text = cleanTitle,
+                style = titleStyle,
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.width(u * 24f))
-            Column(modifier = Modifier.weight(1f)) {
-                BasicText(
-                    text = cleanTitle,
-                    style = titleStyle,
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                BasicText(
-                    text = track.artist,
-                    style = subtitleStyle,
-                    color = subtitleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (durationLabel.isNotEmpty()) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = durationLabel,
-                    fontFamily = AuraFontFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = designSp(29f),
-                    color = durationColor,
-                    maxLines = 1,
-                )
-            }
+            BasicText(
+                text = track.artist,
+                style = subtitleStyle,
+                color = subtitleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (durationLabel.isNotEmpty()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = durationLabel,
+                fontFamily = AuraFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = designSp(29f),
+                color = durationColor,
+                maxLines = 1,
+            )
         }
         if (trailingContent != null) {
+            Spacer(Modifier.width(2.dp))
             trailingContent()
         }
     }
