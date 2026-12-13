@@ -390,6 +390,24 @@ class PlaybackService : MediaSessionService() {
             // silently in the gallery still plays here.
             init { setExtensionRendererMode(EXTENSION_RENDERER_MODE_ON) }
 
+            // Opus (the streamed songs) decoded in this process by the phone's own libopus, ahead of the system codec it
+            // replaces sample for sample: one 20 ms packet no longer costs a round trip to media.swcodec.
+            override fun buildAudioRenderers(
+                context: Context,
+                extensionRendererMode: Int,
+                mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                enableDecoderFallback: Boolean,
+                audioSink: AudioSink,
+                eventHandler: android.os.Handler,
+                eventListener: androidx.media3.exoplayer.audio.AudioRendererEventListener,
+                out: ArrayList<androidx.media3.exoplayer.Renderer>,
+            ) {
+                out.add(com.ikko.aura.player.opus.PhoneOpusRenderer(eventHandler, eventListener, audioSink))
+                super.buildAudioRenderers(
+                    context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, audioSink, eventHandler, eventListener, out,
+                )
+            }
+
             override fun buildVideoRenderers(
                 context: Context,
                 extensionRendererMode: Int,

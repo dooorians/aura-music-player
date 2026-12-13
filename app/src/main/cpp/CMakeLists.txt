@@ -68,3 +68,13 @@ target_link_options(aura_frost PRIVATE -Wl,-z,max-page-size=16384)
 add_library(aura_dsp SHARED jni/dsp_jni.cpp)
 target_compile_options(aura_dsp PRIVATE -O3 -fvisibility=hidden -ffp-contract=off)
 target_link_options(aura_dsp PRIVATE -Wl,-z,max-page-size=16384)
+
+# Opus decoded in the app's own process (OpusNative), through the phone's own libopus (prebuilt/README.md): the
+# system decoder's samples, without a trip to media.swcodec for every 20 ms packet.
+add_library(phone_opus SHARED IMPORTED)
+set_target_properties(phone_opus PROPERTIES IMPORTED_LOCATION
+    ${CMAKE_CURRENT_SOURCE_DIR}/prebuilt/${ANDROID_ABI}/libopus.so)
+add_library(aura_opus SHARED jni/opus_jni.cpp)
+target_compile_options(aura_opus PRIVATE -O2 -fvisibility=hidden)
+target_link_libraries(aura_opus PRIVATE phone_opus)
+target_link_options(aura_opus PRIVATE -Wl,-z,max-page-size=16384)
