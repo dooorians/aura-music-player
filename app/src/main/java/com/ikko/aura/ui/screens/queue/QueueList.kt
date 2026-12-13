@@ -933,7 +933,7 @@ private fun QueueTrackRow(
             )
             .pressScale(
                 pressedScale = 0.965f,
-                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                highlightAlpha = if (isDragged) 0f else com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
                 highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
                 highlightInsetY = 2.dp,
             )

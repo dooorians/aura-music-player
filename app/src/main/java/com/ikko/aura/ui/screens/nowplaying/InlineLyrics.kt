@@ -71,6 +71,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ikko.aura.data.lyrics.LyricLine
 import com.ikko.aura.data.model.Track
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.platform.LocalView
+import com.ikko.aura.ui.components.DoubleRim
+import com.ikko.aura.ui.screens.album.rememberAlbumButtonColors
 import com.ikko.aura.ui.components.SweepLyricLine
 import com.ikko.aura.ui.components.designSp
 import com.ikko.aura.ui.components.designUnit
@@ -212,8 +216,14 @@ internal fun LyricsPanel(
     fullscreen: Boolean = false,
     onToggleFullscreen: () -> Unit = {},
     immersive: () -> Float = { 0f },
+    albumTheme: com.ikko.aura.ui.components.AlbumTheme = com.ikko.aura.ui.components.AlbumTheme.Neutral,
 ) {
     val fade = remember { Animatable(0f) }
+    val adaptiveDimAlpha by animateFloatAsState(
+        targetValue = adaptiveGlassDimAlpha(albumTheme),
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "lyricsGlassDim",
+    )
     var prewarmed by remember { mutableStateOf(false) }
     LaunchedEffect(prewarm) {
         if (prewarm) {
@@ -313,7 +323,14 @@ internal fun LyricsPanel(
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 alpha = if (shown) fade.value else 0f
             },
-        ) { LyricsClose(fullscreen = fullscreen, onToggleFullscreen = onToggleFullscreen, onClose = slide::close) }
+        ) {
+            LyricsClose(
+                fullscreen = fullscreen,
+                adaptiveDimAlpha = adaptiveDimAlpha,
+                onToggleFullscreen = onToggleFullscreen,
+                onClose = slide::close,
+            )
+        }
     }
 }
 
@@ -378,24 +395,72 @@ internal fun Modifier.blockTouchesBehind(enabled: Boolean): Modifier =
  * player go, or come back) and the one that closes the lyrics.
  */
 @Composable
-private fun LyricsClose(fullscreen: Boolean, onToggleFullscreen: () -> Unit, onClose: () -> Unit) {
+private fun LyricsClose(
+    fullscreen: Boolean,
+    adaptiveDimAlpha: Float,
+    onToggleFullscreen: () -> Unit,
+    onClose: () -> Unit,
+) {
     val u = designUnit()
+    val view = LocalView.current
+    val tick: () -> Unit = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
     val accent = rememberPlayerInk()
+    val buttonColors = rememberAlbumButtonColors()
+    val buttonSize = u * 100f
+    val iconSize = u * 46f
     Row(
-        Modifier.padding(horizontal = QUEUE_ROW_INSET).padding(top = 8.dp, bottom = 4.dp).height(u * 112f).offset(y = u * -8f),
+        Modifier
+            .padding(horizontal = QUEUE_ROW_INSET)
+            .padding(top = 6.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(u * 16f),
+        horizontalArrangement = Arrangement.spacedBy(u * 14f),
     ) {
-        Box(Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onToggleFullscreen), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .size(buttonSize)
+                .wispGlassButton(
+                    CircleShape,
+                    onClick = {
+                        tick()
+                        onToggleFullscreen()
+                    },
+                    flat = fullscreen,
+                    flatFill = buttonColors.primaryFill,
+                    clear = !fullscreen,
+                    tint = if (fullscreen) null else Color.Black,
+                    tintAlpha = if (fullscreen) 0f else adaptiveDimAlpha,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (fullscreen) DoubleRim(buttonColors.primaryFill)
             Icon(
                 if (fullscreen) CupertinoIcons.Collapse else CupertinoIcons.Expand,
                 contentDescription = if (fullscreen) "Afficher la barre et les boutons" else "Plein écran",
-                tint = accent,
-                modifier = Modifier.size(u * 44f),
+                tint = if (fullscreen) buttonColors.primaryInk else accent,
+                modifier = Modifier.size(iconSize),
             )
         }
-        Box(Modifier.size(u * 96f).wispGlassButton(CircleShape, onClick = onClose), contentAlignment = Alignment.Center) {
-            Icon(CupertinoIcons.ChevronDown, contentDescription = "Fermer les paroles", tint = accent, modifier = Modifier.size(u * 44f))
+        Box(
+            Modifier
+                .size(buttonSize)
+                .wispGlassButton(
+                    CircleShape,
+                    onClick = {
+                        tick()
+                        onClose()
+                    },
+                    clear = true,
+                    tint = Color.Black,
+                    tintAlpha = adaptiveDimAlpha,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                CupertinoIcons.ChevronDown,
+                contentDescription = "Fermer les paroles",
+                tint = accent,
+                modifier = Modifier.size(iconSize),
+            )
         }
     }
 }

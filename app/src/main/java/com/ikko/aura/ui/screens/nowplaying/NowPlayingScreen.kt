@@ -1174,9 +1174,11 @@ fun NowPlayingScreen(
                 val lyricsVisible = lyrics.open || lyrics.progress > 0.001f
                 val frozenLyricsState = remember { mutableStateOf(lyricsState) }
                 val frozenLyricsTrack = remember { mutableStateOf(uiState.currentTrack) }
+                val frozenLyricsTheme = remember { mutableStateOf(uiState.albumTheme) }
                 if (lyricsVisible || frozenLyricsTrack.value == null) {
                     frozenLyricsState.value = lyricsState
                     frozenLyricsTrack.value = uiState.currentTrack
+                    frozenLyricsTheme.value = uiState.albumTheme
                 }
                 com.ikko.aura.ui.theme.HeldColoursWhileHidden(hidden = !lyricsVisible) {
                 LyricsPanel(
@@ -1193,6 +1195,7 @@ fun NowPlayingScreen(
                     fullscreen = lyricsFull,
                     onToggleFullscreen = { lyricsFull = !lyricsFull },
                     immersive = { fullP.value },
+                    albumTheme = frozenLyricsTheme.value,
                 )
                 }
             }

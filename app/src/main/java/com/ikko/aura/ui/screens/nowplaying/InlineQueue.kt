@@ -803,7 +803,7 @@ private fun QueueHeading(
  * Computes a gentle, imperceptible darkening tint alpha (0..0.20) for clear Liquid Glass buttons
  * when the album backdrop behind them is bright/white, preserving contrast without looking heavy.
  */
-private fun adaptiveGlassDimAlpha(theme: com.ikko.aura.ui.components.AlbumTheme): Float {
+internal fun adaptiveGlassDimAlpha(theme: com.ikko.aura.ui.components.AlbumTheme): Float {
     val luma = maxOf(theme.solid.luminance(), theme.accentSoft.luminance() * 0.72f)
     return (((luma - 0.28f) / 0.52f).coerceIn(0f, 1f) * 0.20f)
 }
