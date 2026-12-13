@@ -122,19 +122,16 @@ internal class GlassMotion {
   }
 
   /**
-   * Smooths an in-place submenu switch using the menu's own native springs: fades the new rows in
-   * on [RowsRevealSpring] and, when the outer height stayed clamped at maximumHeight, adds a gentle
-   * elastic glass pulse on [EjectSpring] so tall scrollable menus never feel like a dry hard cut.
+   * When switching submenus whose outer height stayed clamped at maximumHeight, adds a gentle
+   * elastic glass pulse on [EjectSpring] without ever dropping [rowsReveal] to 0.
    */
   fun onSubmenuSwitch(resized: Boolean) {
     if (!initialized || !expanded) return
-    rowsReveal.reset(0f)
-    rowsReveal.target(1f, RowsRevealSpring)
     if (!resized) {
-      incomingScale.reset(0.962f)
+      incomingScale.reset(0.968f)
       incomingScale.target(1f, EjectSpring)
+      publish()
     }
-    publish()
   }
 
   fun retarget(nextExpanded: Boolean) {
