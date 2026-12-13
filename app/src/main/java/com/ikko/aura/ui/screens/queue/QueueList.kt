@@ -776,24 +776,16 @@ private fun QueueTrackRow(
         if (leadingContent != null) {
             leadingContent()
         }
-        // Depth effect (shadow, highlight, press scale) applies ONLY to the track item — never touching the greyish drag handle or hairline divider.
+        // Unified Aura selection highlight (same 16 dp / 0.10 alpha indicator for both drag-reorder and press/long-press,
+        // strictly on the track content — never shifting layout and never touching the drag handle or hairline divider).
         Row(
             modifier = Modifier
                 .weight(1f)
                 .then(
                     if (isDragged) {
                         Modifier
-                            .shadow(
-                                elevation = 18.dp,
-                                shape = ROW_SHAPE,
-                                clip = false,
-                                ambientColor = Color.Black.copy(alpha = 0.32f),
-                                spotColor = Color.Black.copy(alpha = 0.42f),
-                            )
                             .clip(ROW_SHAPE)
-                            .background(Color.White.copy(alpha = 0.16f))
-                            .border(1.dp, Color.White.copy(alpha = 0.28f), ROW_SHAPE)
-                            .padding(horizontal = u * 14f, vertical = u * 8f)
+                            .background(Color.White.copy(alpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA))
                     } else {
                         Modifier
                     },
