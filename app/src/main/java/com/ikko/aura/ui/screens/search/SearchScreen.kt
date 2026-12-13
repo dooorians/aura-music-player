@@ -786,14 +786,17 @@ fun SearchPanel(
                                 flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
                             ) {
                                 item(key = "scope", contentType = "scope") { scopeSwitch() }
+                                var staggerSlot = 3
 
                                 // Artistes: slightly larger horizontal carousel to save vertical space.
                                 if (artistCards.isNotEmpty()) {
+                                    val artistLabelSlot = staggerSlot++
+                                    val artistCarouselSlot = staggerSlot++
                                     item(key = "section_artists", contentType = "group_label") {
-                                        GroupLabel("Artistes", scopeSlideMod)
+                                        GroupLabel("Artistes", scopeSlideMod.settle(timeline, artistLabelSlot.coerceAtMost(11)))
                                     }
                                     item(key = "carousel_artists", contentType = "artist_carousel") {
-                                        Box(scopeSlideMod) {
+                                        Box(scopeSlideMod.settle(timeline, artistCarouselSlot.coerceAtMost(11))) {
                                         SearchArtistsCarousel(
                                             items = artistCards,
                                             query = query,
@@ -836,11 +839,13 @@ fun SearchPanel(
 
                                 // Albums: slightly larger horizontal carousel.
                                 if (albumCards.isNotEmpty()) {
+                                    val albumLabelSlot = staggerSlot++
+                                    val albumCarouselSlot = staggerSlot++
                                     item(key = "section_albums", contentType = "group_label") {
-                                        GroupLabel("Albums", scopeSlideMod)
+                                        GroupLabel("Albums", scopeSlideMod.settle(timeline, albumLabelSlot.coerceAtMost(11)))
                                     }
                                     item(key = "carousel_albums", contentType = "release_carousel") {
-                                        Box(scopeSlideMod) {
+                                        Box(scopeSlideMod.settle(timeline, albumCarouselSlot.coerceAtMost(11))) {
                                         SearchReleasesCarousel(
                                             items = albumCards,
                                             query = query,
@@ -889,11 +894,13 @@ fun SearchPanel(
 
                                 // Singles & EP: dedicated slightly larger horizontal carousel matching ArtistScreen.
                                 if (singleCards.isNotEmpty()) {
+                                    val singleLabelSlot = staggerSlot++
+                                    val singleCarouselSlot = staggerSlot++
                                     item(key = "section_singles", contentType = "group_label") {
-                                        GroupLabel("Singles & EP", scopeSlideMod)
+                                        GroupLabel("Singles & EP", scopeSlideMod.settle(timeline, singleLabelSlot.coerceAtMost(11)))
                                     }
                                     item(key = "carousel_singles", contentType = "release_carousel") {
-                                        Box(scopeSlideMod) {
+                                        Box(scopeSlideMod.settle(timeline, singleCarouselSlot.coerceAtMost(11))) {
                                         SearchReleasesCarousel(
                                             items = singleCards,
                                             query = query,
@@ -941,8 +948,10 @@ fun SearchPanel(
                                 }
 
                                 if (localTracks.isNotEmpty() || onlineSongs.isNotEmpty() || onlineLoading || onlineError) {
+                                    val tracksLabelSlot = staggerSlot++
+                                    val tracksBaseSlot = staggerSlot
                                     item(key = "section_tracks", contentType = "group_label") {
-                                        GroupLabel("Titres", scopeSlideMod)
+                                        GroupLabel("Titres", scopeSlideMod.settle(timeline, tracksLabelSlot.coerceAtMost(11)))
                                     }
                                     itemsIndexed(
                                         items = localTracks,
@@ -959,7 +968,7 @@ fun SearchPanel(
                                             }
                                         }
                                         SearchRow(
-                                            modifier = scopeSlideMod,
+                                            modifier = scopeSlideMod.settle(timeline, (tracksBaseSlot + index).coerceAtMost(11)),
                                             title = track.title,
                                             subtitle = track.artist,
                                             query = query,
@@ -1008,7 +1017,7 @@ fun SearchPanel(
                                             }
                                         }
                                         SearchRow(
-                                            modifier = scopeSlideMod,
+                                            modifier = scopeSlideMod.settle(timeline, (tracksBaseSlot + localTracks.size + index).coerceAtMost(11)),
                                             title = track.title,
                                             subtitle = "${track.artist} · $sourceLabel",
                                             query = query,
