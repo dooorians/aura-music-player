@@ -161,11 +161,12 @@ fun QueueList(
     val autoplayFromNow by rememberUpdatedState(autoplayFrom)
 
     val u = designUnit()
-    val artSize = u * 104f
-    val titleSize = designSp(38f)
-    val titleLine = designSp(46f)
-    val subtitleSize = designSp(30f)
-    val subtitleLine = designSp(38f)
+    val artSize = u * 114f
+    val artShape = remember(u) { RoundedCornerShape(u * 28f) }
+    val titleSize = designSp(40f)
+    val titleLine = designSp(48f)
+    val subtitleSize = designSp(32f)
+    val subtitleLine = designSp(40f)
     val titleStyle = remember(titleSize, titleLine) { QUEUE_ROW_TITLE_STYLE.copy(fontSize = titleSize, lineHeight = titleLine) }
     val subtitleStyle = remember(subtitleSize, subtitleLine) { QUEUE_ROW_SUBTITLE_STYLE.copy(fontSize = subtitleSize, lineHeight = subtitleLine) }
     val titleColor = vibrantTitle(Color.White)
@@ -183,7 +184,7 @@ fun QueueList(
         state = listState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = contentPadding,
-        userScrollEnabled = userScrollEnabled,
+        userScrollEnabled = userScrollEnabled && draggedIndex == null,
         flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
     ) {
         if (showHistory) {
@@ -197,16 +198,17 @@ fun QueueList(
                     val index = currentIndex - 1 - offset
                     val track = uiState.queue[index]
                     val itemKey = uiState.queueKeys.keyAt(index)
-                    SwipeToRemoveRow(
-                        itemKey = itemKey,
-                        onRemove = {
-                            playerViewModel.removeFromQueue(index)
-                        },
-                    ) {
-                        Column(Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth()) {
+                        SwipeToRemoveRow(
+                            itemKey = itemKey,
+                            onRemove = {
+                                playerViewModel.removeFromQueue(index)
+                            },
+                        ) {
                             QueueTrackRow(
                                 track = track,
                                 artSize = artSize,
+                                artShape = artShape,
                                 titleStyle = titleStyle,
                                 subtitleStyle = subtitleStyle,
                                 titleColor = titleColorProducer,
@@ -222,9 +224,9 @@ fun QueueList(
                                     .semantics { stateDescription = "Déjà écouté" },
                                 leadingContent = null,
                             )
-                            if (offset < currentIndex - 1) {
-                                QueueRowHairline(leadingInset = QUEUE_ROW_INSET + artSize + u * 26f)
-                            }
+                        }
+                        if (offset < currentIndex - 1) {
+                            QueueRowHairline(leadingInset = QUEUE_ROW_INSET + artSize + u * 24f)
                         }
                     }
                 }
@@ -242,64 +244,46 @@ fun QueueList(
                 val isDragged = draggedIndex == index
                 val isSettling = !isDragged && settlingKey == itemKey
 
-                SwipeToRemoveRow(
-                    itemKey = itemKey,
-                    enabled = !reorderActive,
-                    onRemove = {
-                        playerViewModel.removeFromQueue(rowIndex)
-                    },
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(
-                            if (isDragged || isSettling) {
-                                Modifier
-                                    .zIndex(1f)
-                                    .graphicsLayer {
-                                        val s = if (isDragged) dragLiftScale.value else 1f
-                                        scaleX = s
-                                        scaleY = s
-                                        translationY = if (isDragged) dragOffset else settlingOffset.value
-                                        shadowElevation = if (isDragged) 22.dp.toPx() else 0f
-                                        shape = ROW_SHAPE
-                                        clip = false
-                                    }
-                            } else if (reorderActive) {
-                                Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
-                            } else {
-                                Modifier
-                            },
-                        ),
+                        .animateItem(fadeInSpec = null, fadeOutSpec = null)
+                        .zIndex(if (isDragged || isSettling) 1f else 0f)
+                        .graphicsLayer {
+                            val s = if (isDragged) dragLiftScale.value else 1f
+                            scaleX = s
+                            scaleY = s
+                            translationY = if (isDragged) dragOffset else if (isSettling) settlingOffset.value else 0f
+                        },
                 ) {
-                    Column(Modifier.fillMaxWidth()) {
+                    SwipeToRemoveRow(
+                        itemKey = itemKey,
+                        enabled = !reorderActive,
+                        onRemove = {
+                            playerViewModel.removeFromQueue(rowIndex)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         QueueTrackRow(
                             track = track,
                             artSize = artSize,
+                            artShape = artShape,
                             titleStyle = titleStyle,
                             subtitleStyle = subtitleStyle,
                             titleColor = titleColorProducer,
                             subtitleColor = subtitleColorProducer,
+                            isDragged = isDragged,
                             onClick = {
                                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                 onSelectTrack(index)
                             },
                             onLongClick = { onRowLongClick(track) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(
-                                    if (isDragged) {
-                                        Modifier
-                                            .clip(ROW_SHAPE)
-                                            .background(Color.White.copy(alpha = 0.16f))
-                                            .border(1.dp, Color.White.copy(alpha = 0.28f), ROW_SHAPE)
-                                    } else {
-                                        Modifier
-                                    },
-                                ),
+                            modifier = Modifier.fillMaxWidth(),
                             leadingContent = {
                                 Box(
                                     modifier = Modifier
                                         .systemGestureExclusion()
-                                        .size(width = u * 88f, height = u * 114f)
+                                        .size(width = u * 92f, height = u * 124f)
                                         .pointerInput(itemKey) {
                                             fun settleDrop() {
                                                 val releaseOffset = dragOffset
@@ -323,10 +307,13 @@ fun QueueList(
                                                     }
                                                 }
                                             }
-                                            // Immediate pointer capture on the drag handle so neither Android's left-edge
+                                            // Immediate pointer capture on Initial pass so neither Android's left-edge
                                             // back gesture, LazyColumn vertical scroll, nor SwipeToRemoveRow can steal it.
                                             awaitEachGesture {
-                                                val down = awaitFirstDown(requireUnconsumed = false)
+                                                val down = awaitFirstDown(
+                                                    requireUnconsumed = false,
+                                                    pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                                                )
                                                 down.consume()
                                                 settlingKey = null
                                                 draggedIndex = rowIndex
@@ -334,7 +321,9 @@ fun QueueList(
                                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 try {
                                                     while (true) {
-                                                        val event = awaitPointerEvent()
+                                                        val event = awaitPointerEvent(
+                                                            pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                                                        )
                                                         val change = event.changes.firstOrNull { it.id == down.id }
                                                             ?: event.changes.firstOrNull()
                                                             ?: break
@@ -391,14 +380,14 @@ fun QueueList(
                                         imageVector = CupertinoIcons.DragHandle,
                                         contentDescription = "Déplacer dans la file",
                                         tint = if (isDragged) Color.White else handleTint,
-                                        modifier = Modifier.size(u * 44f),
+                                        modifier = Modifier.size(u * 46f),
                                     )
                                 }
                             },
                         )
-                        if (showDivider && !isDragged) {
-                            QueueRowHairline(leadingInset = QUEUE_ROW_INSET + u * 88f + artSize + u * 22f)
-                        }
+                    }
+                    if (showDivider && !isDragged) {
+                        QueueRowHairline(leadingInset = QUEUE_ROW_INSET + u * 92f + artSize + u * 24f)
                     }
                 }
             }
@@ -524,6 +513,8 @@ private fun SwipeToRemoveRow(
     val thresholdPx = with(density) { 86.dp.toPx() }
     val maxSwipePx = with(density) { 160.dp.toPx() }
     val onRemoveNow by rememberUpdatedState(onRemove)
+    val enabledNow by rememberUpdatedState(enabled)
+    val dismissingNow by rememberUpdatedState(dismissing)
 
     val armedScale by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (crossedThreshold) 1.12f else 1f,
@@ -605,72 +596,69 @@ private fun SwipeToRemoveRow(
                 .graphicsLayer {
                     translationX = offsetX.value
                 }
-                .then(
-                    if (enabled && !dismissing) {
-                        Modifier.pointerInput(itemKey) {
-                            val rowWidthPx = size.width.toFloat().coerceAtLeast(320f)
-                            detectHorizontalDragGestures(
-                                onDragEnd = {
-                                    if (offsetX.value <= -thresholdPx) {
-                                        dismissing = true
-                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                        scope.launch {
-                                            // Fly out horizontally, then smoothly collapse row height before mutating the queue.
-                                            offsetX.animateTo(
-                                                targetValue = -rowWidthPx * 1.05f,
-                                                animationSpec = androidx.compose.animation.core.tween(
-                                                    durationMillis = 170,
-                                                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
-                                                ),
-                                            )
-                                            collapse.animateTo(
-                                                targetValue = 0f,
-                                                animationSpec = androidx.compose.animation.core.tween(
-                                                    durationMillis = 160,
-                                                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
-                                                ),
-                                            )
-                                            onRemoveNow()
-                                        }
-                                    } else {
-                                        crossedThreshold = false
-                                        scope.launch {
-                                            offsetX.animateTo(
-                                                0f,
-                                                androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 460f),
-                                            )
-                                        }
-                                    }
-                                },
-                                onDragCancel = {
-                                    crossedThreshold = false
-                                    scope.launch {
-                                        offsetX.animateTo(
-                                            0f,
-                                            androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 460f),
-                                        )
-                                    }
-                                },
-                                onHorizontalDrag = { change, dragAmount ->
-                                    // Rubber-band damping past threshold for iOS tactile resistance.
-                                    val damping = if (offsetX.value < -thresholdPx && dragAmount < 0f) 0.35f else 1f
-                                    val next = (offsetX.value + dragAmount * damping).coerceIn(-maxSwipePx, 0f)
-                                    if (next < 0f || offsetX.value < 0f) {
-                                        change.consume()
-                                        val nowCrossed = next <= -thresholdPx
-                                        if (nowCrossed != crossedThreshold) {
-                                            crossedThreshold = nowCrossed
-                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                        }
-                                        scope.launch { offsetX.snapTo(next) }
-                                    }
-                                },
-                            )
-                        }
-                    } else {
-                        Modifier
-                    },
-                ),
+                // Keep pointerInput unconditionally attached so toggling `enabled` during drag-reorder
+                // never detaches/cancels the child drag handle's active pointer stream!
+                .pointerInput(itemKey) {
+                    val rowWidthPx = size.width.toFloat().coerceAtLeast(320f)
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            if (!enabledNow || dismissingNow) return@detectHorizontalDragGestures
+                            if (offsetX.value <= -thresholdPx) {
+                                dismissing = true
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                scope.launch {
+                                    offsetX.animateTo(
+                                        targetValue = -rowWidthPx * 1.05f,
+                                        animationSpec = androidx.compose.animation.core.tween(
+                                            durationMillis = 170,
+                                            easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                                        ),
+                                    )
+                                    collapse.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = androidx.compose.animation.core.tween(
+                                            durationMillis = 160,
+                                            easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                                        ),
+                                    )
+                                    onRemoveNow()
+                                }
+                            } else {
+                                crossedThreshold = false
+                                scope.launch {
+                                    offsetX.animateTo(
+                                        0f,
+                                        androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 460f),
+                                    )
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            crossedThreshold = false
+                            scope.launch {
+                                offsetX.animateTo(
+                                    0f,
+                                    androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 460f),
+                                )
+                            }
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            if (!enabledNow || dismissingNow) return@detectHorizontalDragGestures
+                            // Rubber-band damping past threshold for iOS tactile resistance.
+                            val damping = if (offsetX.value < -thresholdPx && dragAmount < 0f) 0.35f else 1f
+                            val next = (offsetX.value + dragAmount * damping).coerceIn(-maxSwipePx, 0f)
+                            if (next < 0f || offsetX.value < 0f) {
+                                change.consume()
+                                val nowCrossed = next <= -thresholdPx
+                                if (nowCrossed != crossedThreshold) {
+                                    crossedThreshold = nowCrossed
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                }
+                                scope.launch { offsetX.snapTo(next) }
+                            }
+                        },
+                    )
+                },
         ) {
             content()
         }
@@ -759,6 +747,7 @@ private fun NowPlayingQueueCard(
 private fun QueueTrackRow(
     track: Track,
     artSize: androidx.compose.ui.unit.Dp,
+    artShape: RoundedCornerShape,
     titleStyle: TextStyle,
     subtitleStyle: TextStyle,
     titleColor: ColorProducer,
@@ -766,6 +755,7 @@ private fun QueueTrackRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isDragged: Boolean = false,
     leadingContent: (@Composable () -> Unit)? = null,
 ) {
     val u = designUnit()
@@ -774,7 +764,7 @@ private fun QueueTrackRow(
     val durationColor = vibrantSubtitle(Color.White.copy(alpha = 0.56f))
     Row(
         modifier = modifier
-            .heightIn(min = u * 132f)
+            .heightIn(min = u * 148f)
             .padding(
                 start = if (leadingContent != null) 2.dp else QUEUE_ROW_INSET,
                 end = QUEUE_ROW_INSET,
@@ -786,9 +776,28 @@ private fun QueueTrackRow(
         if (leadingContent != null) {
             leadingContent()
         }
+        // Depth effect (shadow, highlight, press scale) applies ONLY to the track item — never touching the greyish drag handle or hairline divider.
         Row(
             modifier = Modifier
                 .weight(1f)
+                .then(
+                    if (isDragged) {
+                        Modifier
+                            .shadow(
+                                elevation = 18.dp,
+                                shape = ROW_SHAPE,
+                                clip = false,
+                                ambientColor = Color.Black.copy(alpha = 0.32f),
+                                spotColor = Color.Black.copy(alpha = 0.42f),
+                            )
+                            .clip(ROW_SHAPE)
+                            .background(Color.White.copy(alpha = 0.16f))
+                            .border(1.dp, Color.White.copy(alpha = 0.28f), ROW_SHAPE)
+                            .padding(horizontal = u * 14f, vertical = u * 8f)
+                    } else {
+                        Modifier
+                    },
+                )
                 .pressScale(
                     pressedScale = 0.965f,
                     highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
@@ -807,12 +816,12 @@ private fun QueueTrackRow(
             AlbumArt(
                 uri = track.artworkUri,
                 contentDescription = track.album,
-                shape = AuraShapes.AlbumCover,
+                shape = artShape,
                 modifier = Modifier.size(artSize),
                 targetSizeDp = artSize,
                 cacheKey = track.albumId.toString(),
             )
-            Spacer(Modifier.width(u * 22f))
+            Spacer(Modifier.width(u * 24f))
             Column(modifier = Modifier.weight(1f)) {
                 BasicText(
                     text = cleanTitle,
@@ -835,7 +844,7 @@ private fun QueueTrackRow(
                     text = durationLabel,
                     fontFamily = AuraFontFamily,
                     fontWeight = FontWeight.Medium,
-                    fontSize = designSp(28f),
+                    fontSize = designSp(29f),
                     color = durationColor,
                     maxLines = 1,
                 )

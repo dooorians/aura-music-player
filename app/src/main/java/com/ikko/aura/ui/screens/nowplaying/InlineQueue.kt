@@ -651,12 +651,13 @@ private fun QueueHeading(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (currentTrack != null) {
+                    val coverShape = RoundedCornerShape(u * 26f)
                     AlbumArt(
                         uri = currentTrack.artworkUri,
                         contentDescription = currentTrack.album,
-                        shape = AuraShapes.AlbumCover,
-                        modifier = Modifier.size(u * 100f),
-                        targetSizeDp = u * 100f,
+                        shape = coverShape,
+                        modifier = Modifier.size(u * 108f),
+                        targetSizeDp = u * 108f,
                         cacheKey = currentTrack.albumId.toString(),
                     )
                     androidx.compose.foundation.layout.Spacer(Modifier.size(u * 24f))
