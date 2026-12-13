@@ -137,13 +137,28 @@ class PlayerViewModel @Inject constructor(
      */
     private var listeningContext: String? = null
     private var refilling = false
+    private var refillJob: Job? = null
     private var pendingRefillAfterFlight = false
     private var queueEpoch = 0L
 
-    /** When a search for songs to add found none (nothing online, or offline): not tried again for a minute — it reads the whole library each time. */
+    /** When a search for songs to add found none (nothing online, or offline): short retry if queue is empty, else 60s. */
     private var refillFoundNothingAtMs = Long.MIN_VALUE
 
     private var lastAutoplayTrackId: String? = null
+
+    /** Public trigger called when opening the Queue UI while Autoplay is ON so it never sits empty. */
+    fun ensureAutoplayFilled() {
+        val state = _uiState.value
+        if (!state.autoplaySimilar || refilling) return
+        val remaining = state.queue.size - state.queueIndex - 1
+        val upcomingAutoplayCount = (state.queueIndex + 1 until state.queue.size).count {
+            state.queueKeys.keyAt(it) in state.autoplayKeys
+        }
+        if (remaining == 0 || upcomingAutoplayCount < com.ikko.aura.reco.RecommendationConfig.REFILL_BELOW) {
+            if (remaining == 0) refillFoundNothingAtMs = Long.MIN_VALUE
+            refillIfNeeded()
+        }
+    }
 
     /**
      * Keeps the queue going infinitely with similar music (live YouTube Music Radio + local taste fallback):
@@ -170,7 +185,8 @@ class PlayerViewModel @Inject constructor(
         val needsMore = remaining < com.ikko.aura.reco.RecommendationConfig.REFILL_BELOW ||
             upcomingAutoplayCount < com.ikko.aura.reco.RecommendationConfig.REFILL_BELOW
         if (!force && !needsMore) return
-        if (!force && nowMs() - refillFoundNothingAtMs < REFILL_RETRY_MS) return
+        val retryCooldownMs = if (remaining == 0) 5_000L else REFILL_RETRY_MS
+        if (!force && nowMs() - refillFoundNothingAtMs < retryCooldownMs) return
         refilling = true
         pendingRefillAfterFlight = false
         val startedEpoch = queueEpoch
@@ -178,7 +194,7 @@ class PlayerViewModel @Inject constructor(
         val seed = state.queue.lastOrNull() ?: current
         val excludeIds = state.queue.mapTo(HashSet(state.queue.size)) { it.id }
         val excludeCanon = state.queue.mapTo(HashSet(state.queue.size)) { com.ikko.aura.reco.TrackIdentity.key(it.title, it.artist) }
-        viewModelScope.launch {
+        refillJob = viewModelScope.launch {
             try {
                 val next = withContext(Dispatchers.Default) {
                     val fromSeed = runCatching {
@@ -223,11 +239,13 @@ class PlayerViewModel @Inject constructor(
                     }
                 }
             } finally {
-                refilling = false
-                _uiState.update { it.copy(autoplayLoading = false) }
-                if (pendingRefillAfterFlight && _uiState.value.autoplaySimilar) {
-                    pendingRefillAfterFlight = false
-                    refillIfNeeded()
+                if (queueEpoch == startedEpoch) {
+                    refilling = false
+                    _uiState.update { it.copy(autoplayLoading = false) }
+                    if (pendingRefillAfterFlight && _uiState.value.autoplaySimilar) {
+                        pendingRefillAfterFlight = false
+                        refillIfNeeded()
+                    }
                 }
             }
         }
@@ -784,6 +802,7 @@ class PlayerViewModel @Inject constructor(
         _positionMs.value = player.currentPosition.coerceAtLeast(0L)
         _durationMs.value = player.duration.coerceAtLeast(0L)
         queue[index].let(::extractPalette)
+        refillIfNeeded()
     }
 
     /**
@@ -923,6 +942,11 @@ class PlayerViewModel @Inject constructor(
 
         rememberStreamed(tracks)
         queueEpoch++
+        refillJob?.cancel()
+        refillJob = null
+        refilling = false
+        pendingRefillAfterFlight = false
+        refillFoundNothingAtMs = Long.MIN_VALUE
         originalQueue = tracks
         val keys = entryKeys.fresh(tracks.size)
         originalQueueKeys = keys
@@ -948,6 +972,8 @@ class PlayerViewModel @Inject constructor(
                     isPlaying = true,
                     queue = newQueue,
                     queueKeys = newKeys,
+                    autoplayKeys = emptySet(),
+                    autoplayLoading = false,
                     queueIndex = newIndex,
                     shuffleEnabled = true,
                 ).withTrackPalette(startTrack)
@@ -963,6 +989,8 @@ class PlayerViewModel @Inject constructor(
                     isPlaying = true,
                     queue = tracks,
                     queueKeys = keys,
+                    autoplayKeys = emptySet(),
+                    autoplayLoading = false,
                     queueIndex = safeStartIndex,
                     shuffleEnabled = false,
                 ).withTrackPalette(startTrack)

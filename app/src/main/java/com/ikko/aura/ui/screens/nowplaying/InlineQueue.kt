@@ -381,6 +381,7 @@ internal fun QueuePanel(
         LaunchedEffect(shown, showHistory) {
             if (shown) {
                 listState.scrollToItem(0)
+                if (!showHistory) viewModel.ensureAutoplayFilled()
             }
         }
         LaunchedEffect(uiState.queueIndex) {
