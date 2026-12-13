@@ -80,10 +80,15 @@ class AnalysisStore(private val context: Context) {
         if (trackId.isBlank()) return null
         cache[trackId]?.let { return it }
         if (known[trackId] == false) return null
-        val fileName = fileNameFor(trackId)
-        if (fileName !in existingFiles) {
-            known[trackId] = false
-            return null
+        val binName = fileNameFor(trackId)
+        val jsonName = jsonNameFor(trackId)
+        val fileName = when {
+            binName in existingFiles -> binName
+            jsonName in existingFiles -> jsonName
+            else -> {
+                known[trackId] = false
+                return null
+            }
         }
         val file = File(directory, fileName)
         if (!file.exists()) {
@@ -92,11 +97,24 @@ class AnalysisStore(private val context: Context) {
             return null
         }
         return runCatching {
-            val stored = json.decodeFromString(Stored.serializer(), file.readText())
+            val stored = if (fileName == binName) {
+                StoredBinary.read(file.readBytes())
+            } else {
+                // Written by a build that stored text: read once more as text, then kept as binary (the same numbers,
+                // bit for bit), so the next launch reads it without parsing.
+                json.decodeFromString(Stored.serializer(), file.readText())
+            }
             // An entry from an older build may hold numbers computed a different
             // way, and a wrong beat grid is worse than none — so it is dropped
             // and re-earned rather than migrated.
             require(stored.version == SCHEMA_VERSION) { "schema ${stored.version}" }
+            if (fileName == jsonName) {
+                write(binName, stored)
+                if (binName in existingFiles) {
+                    file.delete()
+                    existingFiles.remove(jsonName)
+                }
+            }
             stored.toAnalysis(trackId)
         }
             .onSuccess {
@@ -125,18 +143,21 @@ class AnalysisStore(private val context: Context) {
         if (trackId.isBlank() || !analysis.isUsable) return
         runCatching {
             directory.mkdirs()
-            val fileName = fileNameFor(trackId)
-            val file = File(directory, fileName)
-            // Written aside and renamed, so a kill mid-write leaves the old
-            // entry rather than a truncated one.
-            val temporary = File(directory, file.name + ".tmp")
-            temporary.writeText(json.encodeToString(Stored.serializer(), Stored.of(analysis)))
-            if (!temporary.renameTo(file)) temporary.delete()
-            existingFiles.add(fileName)
+            write(fileNameFor(trackId), Stored.of(analysis))
+            if (File(directory, jsonNameFor(trackId)).delete()) existingFiles.remove(jsonNameFor(trackId))
             cache[trackId] = analysis
             known[trackId] = true
         }.onFailure { Log.w(TAG, "Could not store analysis for $trackId", it) }
         prune()
+    }
+
+    private fun write(fileName: String, stored: Stored) {
+        val file = File(directory, fileName)
+        // Written aside and renamed, so a kill mid-write leaves the old
+        // entry rather than a truncated one.
+        val temporary = File(directory, file.name + ".tmp")
+        temporary.writeBytes(StoredBinary.write(stored))
+        if (!temporary.renameTo(file)) temporary.delete() else existingFiles.add(fileName)
     }
 
     /**
@@ -159,7 +180,10 @@ class AnalysisStore(private val context: Context) {
     }
 
     /** Hashed rather than used raw: a track id is not guaranteed to be a legal filename. */
-    private fun fileNameFor(trackId: String): String = "${trackId.hashCode().toUInt()}_${trackId.length}.json"
+    private fun fileNameFor(trackId: String): String = "${trackId.hashCode().toUInt()}_${trackId.length}.bin"
+
+    /** The name the same entry had when it was stored as text (JSON), before the binary form. */
+    private fun jsonNameFor(trackId: String): String = "${trackId.hashCode().toUInt()}_${trackId.length}.json"
 
     /**
      * The persisted subset, kept separate from [TrackAnalysis] so that adding a
@@ -170,7 +194,7 @@ class AnalysisStore(private val context: Context) {
      * different way, and a wrong beat grid is worse than no beat grid.
      */
     @Serializable
-    private data class Stored(
+    internal data class Stored(
         val version: Int = SCHEMA_VERSION,
         val duration: Double = 0.0,
         val bpm: Double = 0.0,
@@ -250,8 +274,69 @@ class AnalysisStore(private val context: Context) {
         }
     }
 
+    /**
+     * [Stored] as raw numbers: the same doubles the text held, read without parsing (the 1,500 entries of a library were
+     * 23 MB of JSON decoded at every launch, ~2.8 s of processor).
+     */
+    internal object StoredBinary {
+        private const val MAGIC = 0x41414E31 // "AAN1"
+
+        fun write(s: Stored): ByteArray {
+            val bytes = java.io.ByteArrayOutputStream(4096)
+            java.io.DataOutputStream(bytes).run {
+                writeInt(MAGIC); writeInt(s.version)
+                for (v in doubleArrayOf(s.duration, s.bpm, s.beatInterval, s.beatConfidence, s.firstBeat)) writeDouble(v)
+                doubles(s.downbeats); doubles(s.phraseBoundaries)
+                writeUTF(s.key); writeDouble(s.keyConfidence)
+                nullable(s.audibleStartTime); nullable(s.pickupTime)
+                for (v in doubleArrayOf(s.introEndTime, s.outroStartTime, s.contentEndTime, s.mixInTime, s.mixOutTime)) writeDouble(v)
+                cues(s.mixInCandidates); cues(s.mixOutCandidates)
+                energies(s.energyCurve); energies(s.lowEnergyCurve)
+                doubles(s.vocalActivityMask); writeDouble(s.vocalProbability)
+                flush()
+            }
+            return bytes.toByteArray()
+        }
+
+        fun read(data: ByteArray): Stored {
+            val b = java.io.DataInputStream(java.io.ByteArrayInputStream(data))
+            require(b.readInt() == MAGIC) { "not an analysis" }
+            val version = b.readInt()
+            val duration = b.readDouble(); val bpm = b.readDouble(); val beatInterval = b.readDouble()
+            val beatConfidence = b.readDouble(); val firstBeat = b.readDouble()
+            val downbeats = b.doubles(); val phraseBoundaries = b.doubles()
+            val key = b.readUTF(); val keyConfidence = b.readDouble()
+            val audibleStartTime = b.nullable(); val pickupTime = b.nullable()
+            val introEndTime = b.readDouble(); val outroStartTime = b.readDouble(); val contentEndTime = b.readDouble()
+            val mixInTime = b.readDouble(); val mixOutTime = b.readDouble()
+            val mixIn = b.cues(); val mixOut = b.cues()
+            val energy = b.energies(); val lowEnergy = b.energies()
+            val vocal = b.doubles(); val vocalProbability = b.readDouble()
+            require(b.available() == 0) { "trailing bytes" }
+            return Stored(
+                version, duration, bpm, beatInterval, beatConfidence, firstBeat, downbeats, phraseBoundaries, key, keyConfidence,
+                audibleStartTime, pickupTime, introEndTime, outroStartTime, contentEndTime, mixInTime, mixOutTime,
+                mixIn, mixOut, energy, lowEnergy, vocal, vocalProbability,
+            )
+        }
+
+        private fun java.io.DataOutputStream.doubles(list: List<Double>) { writeInt(list.size); list.forEach(::writeDouble) }
+        private fun java.io.DataOutputStream.nullable(v: Double?) { writeBoolean(v != null); if (v != null) writeDouble(v) }
+        private fun java.io.DataOutputStream.cues(list: List<StoredCue>) {
+            writeInt(list.size); list.forEach { writeDouble(it.time); writeDouble(it.score); writeUTF(it.type) }
+        }
+        private fun java.io.DataOutputStream.energies(list: List<StoredEnergy>) {
+            writeInt(list.size); list.forEach { writeDouble(it.time); writeDouble(it.energy) }
+        }
+
+        private fun java.io.DataInputStream.doubles(): List<Double> = List(readInt()) { readDouble() }
+        private fun java.io.DataInputStream.nullable(): Double? = if (readBoolean()) readDouble() else null
+        private fun java.io.DataInputStream.cues(): List<StoredCue> = List(readInt()) { StoredCue(readDouble(), readDouble(), readUTF()) }
+        private fun java.io.DataInputStream.energies(): List<StoredEnergy> = List(readInt()) { StoredEnergy(readDouble(), readDouble()) }
+    }
+
     @Serializable
-    private data class StoredCue(val time: Double, val score: Double, val type: String) {
+    internal data class StoredCue(val time: Double, val score: Double, val type: String) {
         fun toCue() = MixCandidate(time = time, score = score, type = type)
 
         companion object {
@@ -260,7 +345,7 @@ class AnalysisStore(private val context: Context) {
     }
 
     @Serializable
-    private data class StoredEnergy(val time: Double, val energy: Double) {
+    internal data class StoredEnergy(val time: Double, val energy: Double) {
         fun toSample() = EnergySample(time = time, energy = energy)
 
         companion object {
