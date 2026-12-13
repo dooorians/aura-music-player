@@ -19,26 +19,28 @@ enum class AppIcon(
     @StringRes val label: Int,
     @DrawableRes val preview: Int,
 ) {
-    VioletNuit("WispVioletNuit", R.string.icon_violet_nuit, R.drawable.icon_preview_violet_nuit),
-    Emeraude("WispEmeraude", R.string.icon_emeraude, R.drawable.icon_preview_emeraude),
-    BordeauxRose("WispBordeauxRose", R.string.icon_bordeaux_rose, R.drawable.icon_preview_bordeaux_rose),
-    BleuAbysse("WispBleuAbysse", R.string.icon_bleu_abysse, R.drawable.icon_preview_bleu_abysse),
-    AmbreBrule("WispAmbreBrule", R.string.icon_ambre_brule, R.drawable.icon_preview_ambre_brule),
-    IndigoOr("WispIndigoOr", R.string.icon_indigo_or, R.drawable.icon_preview_indigo_or),
-    PetroleCorail("WispPetroleCorail", R.string.icon_petrole_corail, R.drawable.icon_preview_petrole_corail),
-    PruneCitron("WispPruneCitron", R.string.icon_prune_citron, R.drawable.icon_preview_prune_citron),
-    Saphir("WispSaphir", R.string.icon_saphir, R.drawable.icon_preview_saphir),
-    EmeraudeProfond("WispEmeraudeProfond", R.string.icon_emeraude_profond, R.drawable.icon_preview_emeraude_profond),
-    Rubis("WispRubis", R.string.icon_rubis, R.drawable.icon_preview_rubis),
-    AmbreProfond("WispAmbreProfond", R.string.icon_ambre_profond, R.drawable.icon_preview_ambre_profond),
-    Amethyste("WispAmethyste", R.string.icon_amethyste, R.drawable.icon_preview_amethyste),
-    Turquoise("WispTurquoise", R.string.icon_turquoise, R.drawable.icon_preview_turquoise),
-    Magenta("WispMagenta", R.string.icon_magenta, R.drawable.icon_preview_magenta),
-    OrAntique("WispOrAntique", R.string.icon_or_antique, R.drawable.icon_preview_or_antique);
+    Amethyste3D("Wisp3dAmethyste", R.string.icon_3d_amethyste, R.drawable.icon_preview_3d_amethyste),
+    Indigo3D("Wisp3dIndigo", R.string.icon_3d_indigo, R.drawable.icon_preview_3d_indigo),
+    BleuNuit3D("Wisp3dBleuNuit", R.string.icon_3d_bleu_nuit, R.drawable.icon_preview_3d_bleu_nuit),
+    Sarcelle3D("Wisp3dSarcelle", R.string.icon_3d_sarcelle, R.drawable.icon_preview_3d_sarcelle),
+    Emeraude3D("Wisp3dEmeraude", R.string.icon_3d_emeraude, R.drawable.icon_preview_3d_emeraude),
+    Ambre3D("Wisp3dAmbre", R.string.icon_3d_ambre, R.drawable.icon_preview_3d_ambre),
+    Bordeaux3D("Wisp3dBordeaux", R.string.icon_3d_bordeaux, R.drawable.icon_preview_3d_bordeaux),
+    Prune3D("Wisp3dPrune", R.string.icon_3d_prune, R.drawable.icon_preview_3d_prune),
+    Graphite3D("Wisp3dGraphite", R.string.icon_3d_graphite, R.drawable.icon_preview_3d_graphite),
+    AmethysteFlat("WispFlatAmethyste", R.string.icon_flat_amethyste, R.drawable.icon_preview_flat_amethyste),
+    IndigoFlat("WispFlatIndigo", R.string.icon_flat_indigo, R.drawable.icon_preview_flat_indigo),
+    BleuNuitFlat("WispFlatBleuNuit", R.string.icon_flat_bleu_nuit, R.drawable.icon_preview_flat_bleu_nuit),
+    SarcelleFlat("WispFlatSarcelle", R.string.icon_flat_sarcelle, R.drawable.icon_preview_flat_sarcelle),
+    EmeraudeFlat("WispFlatEmeraude", R.string.icon_flat_emeraude, R.drawable.icon_preview_flat_emeraude),
+    AmbreFlat("WispFlatAmbre", R.string.icon_flat_ambre, R.drawable.icon_preview_flat_ambre),
+    BordeauxFlat("WispFlatBordeaux", R.string.icon_flat_bordeaux, R.drawable.icon_preview_flat_bordeaux),
+    PruneFlat("WispFlatPrune", R.string.icon_flat_prune, R.drawable.icon_preview_flat_prune),
+    GraphiteFlat("WispFlatGraphite", R.string.icon_flat_graphite, R.drawable.icon_preview_flat_graphite);
 
     companion object {
         /** The one enabled in the manifest. */
-        val Default = VioletNuit
+        val Default = Amethyste3D
     }
 }
 

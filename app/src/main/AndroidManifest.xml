@@ -21,8 +21,8 @@
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
-        android:icon="@mipmap/ic_wisp_violet_nuit"
-        android:roundIcon="@mipmap/ic_wisp_violet_nuit"
+        android:icon="@mipmap/ic_launcher_3d_amethyste"
+        android:roundIcon="@mipmap/ic_launcher_3d_amethyste"
         android:label="@string/app_name"
         android:largeHeap="true"
         android:usesCleartextTraffic="true"
@@ -37,14 +37,14 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.Aura" />
 
-        <!-- One launcher entry per icon of the app (Android cannot change an icon on the fly): only one is enabled at a time, the violet one at
-             first. The launcher intent is theirs, not the activity's. Chosen in Settings > Appearance (see ui/icons/AppIcon.kt). -->
+        <!-- One launcher entry per icon of the app (Android cannot change an icon on the fly): only one is enabled at a time, Améthyste 3D by default.
+             The launcher intent is theirs, not the activity's. Chosen in Settings > Appearance (see ui/icons/AppIcon.kt). -->
         <activity-alias
-            android:name=".WispVioletNuit"
+            android:name=".Wisp3dAmethyste"
             android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_violet_nuit"
-            android:roundIcon="@mipmap/ic_wisp_violet_nuit"
+            android:icon="@mipmap/ic_launcher_3d_amethyste"
+            android:roundIcon="@mipmap/ic_launcher_3d_amethyste"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -54,11 +54,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".WispEmeraude"
+            android:name=".Wisp3dIndigo"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_emeraude"
-            android:roundIcon="@mipmap/ic_wisp_emeraude"
+            android:icon="@mipmap/ic_launcher_3d_indigo"
+            android:roundIcon="@mipmap/ic_launcher_3d_indigo"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -68,11 +68,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".WispBordeauxRose"
+            android:name=".Wisp3dBleuNuit"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_bordeaux_rose"
-            android:roundIcon="@mipmap/ic_wisp_bordeaux_rose"
+            android:icon="@mipmap/ic_launcher_3d_bleu_nuit"
+            android:roundIcon="@mipmap/ic_launcher_3d_bleu_nuit"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -82,11 +82,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".WispBleuAbysse"
+            android:name=".Wisp3dSarcelle"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_bleu_abysse"
-            android:roundIcon="@mipmap/ic_wisp_bleu_abysse"
+            android:icon="@mipmap/ic_launcher_3d_sarcelle"
+            android:roundIcon="@mipmap/ic_launcher_3d_sarcelle"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -96,11 +96,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".WispAmbreBrule"
+            android:name=".Wisp3dEmeraude"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_ambre_brule"
-            android:roundIcon="@mipmap/ic_wisp_ambre_brule"
+            android:icon="@mipmap/ic_launcher_3d_emeraude"
+            android:roundIcon="@mipmap/ic_launcher_3d_emeraude"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -110,11 +110,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".WispIndigoOr"
+            android:name=".Wisp3dAmbre"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_indigo_or"
-            android:roundIcon="@mipmap/ic_wisp_indigo_or"
+            android:icon="@mipmap/ic_launcher_3d_ambre"
+            android:roundIcon="@mipmap/ic_launcher_3d_ambre"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -124,11 +124,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".WispPetroleCorail"
+            android:name=".Wisp3dBordeaux"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_petrole_corail"
-            android:roundIcon="@mipmap/ic_wisp_petrole_corail"
+            android:icon="@mipmap/ic_launcher_3d_bordeaux"
+            android:roundIcon="@mipmap/ic_launcher_3d_bordeaux"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -138,11 +138,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".WispPruneCitron"
+            android:name=".Wisp3dPrune"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_prune_citron"
-            android:roundIcon="@mipmap/ic_wisp_prune_citron"
+            android:icon="@mipmap/ic_launcher_3d_prune"
+            android:roundIcon="@mipmap/ic_launcher_3d_prune"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -152,11 +152,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".WispSaphir"
+            android:name=".Wisp3dGraphite"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_saphir"
-            android:roundIcon="@mipmap/ic_wisp_saphir"
+            android:icon="@mipmap/ic_launcher_3d_graphite"
+            android:roundIcon="@mipmap/ic_launcher_3d_graphite"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -166,11 +166,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".WispEmeraudeProfond"
+            android:name=".WispFlatAmethyste"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_emeraude_profond"
-            android:roundIcon="@mipmap/ic_wisp_emeraude_profond"
+            android:icon="@mipmap/ic_launcher_flat_amethyste"
+            android:roundIcon="@mipmap/ic_launcher_flat_amethyste"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -180,11 +180,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".WispRubis"
+            android:name=".WispFlatIndigo"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_rubis"
-            android:roundIcon="@mipmap/ic_wisp_rubis"
+            android:icon="@mipmap/ic_launcher_flat_indigo"
+            android:roundIcon="@mipmap/ic_launcher_flat_indigo"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -194,11 +194,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".WispAmbreProfond"
+            android:name=".WispFlatBleuNuit"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_ambre_profond"
-            android:roundIcon="@mipmap/ic_wisp_ambre_profond"
+            android:icon="@mipmap/ic_launcher_flat_bleu_nuit"
+            android:roundIcon="@mipmap/ic_launcher_flat_bleu_nuit"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -208,11 +208,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".WispAmethyste"
+            android:name=".WispFlatSarcelle"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_amethyste"
-            android:roundIcon="@mipmap/ic_wisp_amethyste"
+            android:icon="@mipmap/ic_launcher_flat_sarcelle"
+            android:roundIcon="@mipmap/ic_launcher_flat_sarcelle"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -222,11 +222,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".WispTurquoise"
+            android:name=".WispFlatEmeraude"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_turquoise"
-            android:roundIcon="@mipmap/ic_wisp_turquoise"
+            android:icon="@mipmap/ic_launcher_flat_emeraude"
+            android:roundIcon="@mipmap/ic_launcher_flat_emeraude"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -236,11 +236,11 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".WispMagenta"
+            android:name=".WispFlatAmbre"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_magenta"
-            android:roundIcon="@mipmap/ic_wisp_magenta"
+            android:icon="@mipmap/ic_launcher_flat_ambre"
+            android:roundIcon="@mipmap/ic_launcher_flat_ambre"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -250,11 +250,39 @@
         </activity-alias>
 
         <activity-alias
-            android:name=".WispOrAntique"
+            android:name=".WispFlatBordeaux"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_wisp_or_antique"
-            android:roundIcon="@mipmap/ic_wisp_or_antique"
+            android:icon="@mipmap/ic_launcher_flat_bordeaux"
+            android:roundIcon="@mipmap/ic_launcher_flat_bordeaux"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".WispFlatPrune"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_flat_prune"
+            android:roundIcon="@mipmap/ic_launcher_flat_prune"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".WispFlatGraphite"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_flat_graphite"
+            android:roundIcon="@mipmap/ic_launcher_flat_graphite"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>

@@ -1,19 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="icon_violet_nuit">Violet nuit</string>
-    <string name="icon_emeraude">Émeraude</string>
-    <string name="icon_bordeaux_rose">Bordeaux rose</string>
-    <string name="icon_bleu_abysse">Bleu abysse</string>
-    <string name="icon_ambre_brule">Ambre brûlé</string>
-    <string name="icon_indigo_or">Indigo et or</string>
-    <string name="icon_petrole_corail">Pétrole corail</string>
-    <string name="icon_prune_citron">Prune citron</string>
-    <string name="icon_saphir">Saphir</string>
-    <string name="icon_emeraude_profond">Émeraude profond</string>
-    <string name="icon_rubis">Rubis</string>
-    <string name="icon_ambre_profond">Ambre profond</string>
-    <string name="icon_amethyste">Améthyste</string>
-    <string name="icon_turquoise">Turquoise</string>
-    <string name="icon_magenta">Magenta</string>
-    <string name="icon_or_antique">Or antique</string>
+    <string name="icon_3d_amethyste">Améthyste 3D</string>
+    <string name="icon_3d_indigo">Indigo 3D</string>
+    <string name="icon_3d_bleu_nuit">Bleu nuit 3D</string>
+    <string name="icon_3d_sarcelle">Sarcelle 3D</string>
+    <string name="icon_3d_emeraude">Émeraude 3D</string>
+    <string name="icon_3d_ambre">Ambre 3D</string>
+    <string name="icon_3d_bordeaux">Bordeaux 3D</string>
+    <string name="icon_3d_prune">Prune 3D</string>
+    <string name="icon_3d_graphite">Graphite 3D</string>
+    <string name="icon_flat_amethyste">Améthyste Flat</string>
+    <string name="icon_flat_indigo">Indigo Flat</string>
+    <string name="icon_flat_bleu_nuit">Bleu nuit Flat</string>
+    <string name="icon_flat_sarcelle">Sarcelle Flat</string>
+    <string name="icon_flat_emeraude">Émeraude Flat</string>
+    <string name="icon_flat_ambre">Ambre Flat</string>
+    <string name="icon_flat_bordeaux">Bordeaux Flat</string>
+    <string name="icon_flat_prune">Prune Flat</string>
+    <string name="icon_flat_graphite">Graphite Flat</string>
 </resources>
