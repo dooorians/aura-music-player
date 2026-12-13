@@ -341,7 +341,7 @@ class CrossfadeController(
             // The listener moving the playhead is something no half-finished
             // crossfade should survive. Nothing this class does registers here
             // any more: the handoff is a role swap, not a seek.
-            if (reason == Player.DISCONTINUITY_REASON_SEEK) bail()
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) bail("seek")
             wake.trySend(Unit)
         }
 
@@ -353,8 +353,15 @@ class CrossfadeController(
                 // does *not* fire when AutoPlay appends to the end, since the
                 // playing item doesn't change: extending the queue mid-fade is
                 // harmless and shouldn't cost the listener the blend.
-                Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> bail()
-                Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> bail()
+                // Replacing the *same* playing item in place with updated metadata
+                // (e.g. PlayerController.updateItemArtwork attaching the notification
+                // cover ~500 ms after handoff) also reports PLAYLIST_CHANGED with
+                // the same mediaId and must not abort the blend in flight.
+                Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> {
+                    val expectedId = if (handedOff) armedNextId else outgoing?.currentMediaItem?.mediaId
+                    if (expectedId == null || mediaItem?.mediaId != expectedId) bail("playlist-changed")
+                }
+                Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> bail("transition-seek")
                 // A song that ended and the next one started with nothing blended between them: the cut. What armed or did not arm is in the log
                 // line before it (the plan, the arm, a standby that was not ready).
                 Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ->
@@ -362,7 +369,7 @@ class CrossfadeController(
             }
         }
 
-        override fun onPlayerError(error: PlaybackException) = bail()
+        override fun onPlayerError(error: PlaybackException) = bail("player-error")
     }
 
     /**
@@ -1132,9 +1139,9 @@ class CrossfadeController(
      * has been announced), so the only thing left is to take the outgoing track
      * away gracefully.
      */
-    private fun bail() {
+    private fun bail(reason: String = "unknown") {
         if (phase == Phase.IDLE || phase == Phase.BAILING) return
-        Log.w(TAG, "bail from $phase")
+        Log.w(TAG, "bail from $phase ($reason)")
         AutomixSettings.smartMixInProgress.value = false
         if (!handedOff) {
             // Nothing was ever audible; no ramp to run.

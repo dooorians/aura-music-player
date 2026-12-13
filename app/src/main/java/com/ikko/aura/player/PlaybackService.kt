@@ -556,11 +556,13 @@ class PlaybackService : MediaSessionService() {
 
         // A new queue (a song chosen in an album, a list) comes from the app already faded down: the way up is done here, from silence.
         override fun setMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long) {
+            crossfade.onSkipRequested()
             super.setMediaItems(mediaItems, startIndex, startPositionMs)
             smooth.riseFromSilence()
         }
 
         override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) {
+            crossfade.onSkipRequested()
             super.setMediaItem(mediaItem, startPositionMs)
             smooth.riseFromSilence()
         }
