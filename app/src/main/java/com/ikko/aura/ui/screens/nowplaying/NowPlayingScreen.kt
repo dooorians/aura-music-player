@@ -2091,17 +2091,6 @@ private fun HeroPanel(
                             com.ikko.aura.ui.components.PlayerMorph.NAMES_CLOSER +
                                 if (com.ikko.aura.ui.components.PlayerMorph.artistNeedsLift(shownArtistLine)) com.ikko.aura.ui.components.PlayerMorph.ARTIST_SCRIPT_LIFT else 0f
                         }
-                        // Soft GPU micro-fade on track skip so fullscreen title/artist never hard-cuts (matching mini-player).
-                        val namesFade = remember { androidx.compose.animation.core.Animatable(1f) }
-                        var prevShownId by remember { mutableStateOf(shown?.id) }
-                        LaunchedEffect(shown?.id) {
-                            val id = shown?.id
-                            if (id != null && prevShownId != null && id != prevShownId) {
-                                namesFade.snapTo(0.25f)
-                                namesFade.animateTo(1f, tween(160, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)))
-                            }
-                            prevShownId = id
-                        }
                         Text(
                             text = shownTitle,
                             style = MaterialTheme.typography.titleLarge.copy(
@@ -2119,7 +2108,6 @@ private fun HeroPanel(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .then(Modifier.morphAnchor(com.ikko.aura.ui.components.MorphAnchor.TITLE, inPill = false))
-                                .graphicsLayer { alpha = namesFade.value }
                                 // The line is tall enough for Latin descenders (y, g, p, q, j) while still bounding taller fallback scripts.
                                 .height(designUnit() * 82f)
                                 .clip(RoundedCornerShape(6.dp))
@@ -2146,7 +2134,6 @@ private fun HeroPanel(
                                 // anchor, so the travelling artist lands where it is drawn.
                                 .offset(y = designUnit() * -artistLift)
                                 .then(Modifier.morphAnchor(com.ikko.aura.ui.components.MorphAnchor.ARTIST, inPill = false))
-                                .graphicsLayer { alpha = namesFade.value }
                                 .height(designUnit() * 60f)
                                 .glassMenuAnchor(artistMenu)
                                 .clip(RoundedCornerShape(6.dp))
