@@ -117,7 +117,24 @@ internal class GlassMotion {
     if (!initialized) return
     destination.set(target)
     destinationRadius = min(targetRadius, min(target.width(), target.height()) / 2f)
-    if (expanded) configureExpansionGeometry() else configureCollapse()
+    if (expanded) {
+      x.target(destination.centerX(), SubmenuResizeSpring)
+      y.target(destination.centerY(), SubmenuResizeSpring)
+      width.target(destination.width(), SubmenuResizeSpring)
+      height.target(destination.height(), SubmenuResizeSpring)
+      radiusX.target(destinationRadius, SubmenuResizeSpring)
+      radiusY.target(destinationRadius, SubmenuResizeSpring)
+    } else {
+      configureCollapse()
+    }
+    publish()
+  }
+
+  /** Subtle elastic glass breath when switching submenus whose outer height stays unchanged. */
+  fun nudgeSubmenu() {
+    if (!initialized || !expanded) return
+    incomingScale.reset(0.974f)
+    incomingScale.target(1f, SubmenuResizeSpring)
     publish()
   }
 
@@ -362,6 +379,7 @@ internal class GlassMotion {
     const val AbsorbSmoothingReleaseDelay = 0.1f * GeometrySpeed
     val CollapseSpring = GlassSpringSpec(1f, 0.3f * GeometrySpeed)
     val EjectSpring = GlassSpringSpec(0.75f, 0.32f)
+    val SubmenuResizeSpring = GlassSpringSpec(0.86f, 0.34f)
     val CorrectionSpring = EjectSpring
     val KickSpring = GlassSpringSpec(1f, 0.2f * GeometrySpeed)
     val BlurInSpring = GlassSpringSpec(1f, 0.3f * GeometrySpeed)
