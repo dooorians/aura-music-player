@@ -263,18 +263,6 @@ fun WavyProgressBar(
                                 size = Size(filled.coerceAtLeast(size.height).coerceAtMost(size.width), size.height),
                                 cornerRadius = radius,
                             )
-                            // Subtle luminous highlight over the portion already inside the Automix zone.
-                            if (window != null) {
-                                val x0 = (size.width * window.start).coerceIn(0f, size.width)
-                                val overlap = (filled - x0).coerceAtLeast(0f)
-                                if (overlap > 0.5f) {
-                                    drawRect(
-                                        color = Color.White.copy(alpha = 0.24f),
-                                        topLeft = Offset(x0, 0f),
-                                        size = Size(overlap, size.height),
-                                    )
-                                }
-                            }
                         }
 
                         // Crisp subtle marker line at the exact Automix entry point when not yet passed.
