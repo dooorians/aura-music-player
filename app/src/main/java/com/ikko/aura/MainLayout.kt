@@ -466,8 +466,8 @@ private class SheetFlags(private val card: SheetCard) {
  * itself again ([BACK_FROM], [BACK_TO]) — their glass shows what is behind it, and with the page still blurred and
  * shrunk (and the fade not done) it was see-through for the first moments, the text of the page showing in it.
  */
-private const val BACK_FROM = 0.22f
-private const val BACK_TO = 0.04f
+private const val BACK_FROM = 0.72f
+private const val BACK_TO = 0.08f
 
 private fun searchClear(pull: Float, closing: Boolean): Float {
     val out = (1f - pull * 2f).coerceIn(0f, 1f)
@@ -1045,7 +1045,7 @@ fun MainLayout() {
             } else {
                 searchPull.animateTo(
                     0f,
-                    tween(300, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
+                    tween(340, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
                 )
             }
         }
@@ -1492,6 +1492,10 @@ fun MainLayout() {
                         clip = true
                     }
                     if (p == 0f) return@graphicsLayer
+                    if (d == 0f) {
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.30f)
+                        translationY = 12.dp.toPx() * p
+                    }
                     val shrink = (1f - PAGE_RECEDE * p) * (1f - 0.08f * d)
                     scaleX = shrink
                     scaleY = shrink
@@ -2286,14 +2290,15 @@ fun MainLayout() {
                                     val pillBottom = sheetCard.pillFrame?.bottom ?: sheetCard.screenHeightPx
                                     landing * com.ikko.aura.ui.components.PlayerMorph.safeLandingDropPx(pillBottom, sheetCard.screenHeightPx)
                                 } else 0f
-                                // The mini player rides the closing landing bounce identically to the card and MorphTravellers.
-                                translationY = (1f - a) * PageMotionSpec.CAPSULE_RISE_DP.dp.toPx() + landingDrop
-                                if (landing != 0f) {
-                                    scaleX = com.ikko.aura.ui.components.PlayerMorph.landingScaleX(landing)
-                                    scaleY = com.ikko.aura.ui.components.PlayerMorph.landingScaleY(landing)
-                                }
+                                val sc = searchClear(effectiveSearchPull(), !searchActiveOnTop)
+                                // The mini player rides the closing landing bounce identically to the card and MorphTravellers,
+                                // and glides gently up with a subtle scale as Search closes.
+                                translationY = (1f - a) * PageMotionSpec.CAPSULE_RISE_DP.dp.toPx() + landingDrop + (1f - sc) * 14.dp.toPx()
+                                val searchScale = 0.94f + 0.06f * sc
+                                scaleX = (if (landing != 0f) com.ikko.aura.ui.components.PlayerMorph.landingScaleX(landing) else 1f) * searchScale
+                                scaleY = (if (landing != 0f) com.ikko.aura.ui.components.PlayerMorph.landingScaleY(landing) else 1f) * searchScale
                                 // Must be >= 0.01f (matching WARMING_ALPHA) so Android HWUI does not cull the RenderNode draw pass during preCloseWarm.
-                                alpha = if (preCloseWarm) 0.01f else pAlpha * (1.6f * a).coerceIn(0f, 1f) * searchClear(effectiveSearchPull(), !searchActiveOnTop)
+                                alpha = if (preCloseWarm) 0.01f else pAlpha * (1.6f * a).coerceIn(0f, 1f) * sc
                             }
                             .drawWithContent {
                                 val warmActive = sheetCard.closeWarmActive
@@ -2990,8 +2995,8 @@ private fun SearchOverlay(
     }
 }
 
-/** How much the page shrinks and slides as it recedes. */
-private const val PAGE_RECEDE = 0f
+/** How much the page shrinks and slides as it recedes behind Search. */
+private const val PAGE_RECEDE = 0.036f
 
 /** The blur of the page behind the search, at full pull. */
 private const val SEARCH_BLUR_DP = 0f
