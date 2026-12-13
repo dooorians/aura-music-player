@@ -23,6 +23,12 @@ data class CatalogTrackEntity(
     val inLibrary: Boolean = true,
     /** A streamed song's album on its source (a playlist id), if it was met through one. */
     val albumRef: String = "",
+    /** Original release year of the album/track, persisted for offline/Local display. */
+    val year: Int = 0,
+    /** 1-based track number on the album so Local album view preserves the real tracklist order. */
+    val trackNumber: Int = 0,
+    /** Normalized genre name (e.g. from Deezer/MusicBrainz), persisted for offline/Local display. */
+    val genre: String = "",
 )
 
 @Entity(
@@ -52,7 +58,7 @@ object CatalogAlbumSql {
      * then the newest) and cut the same way, so the album's songs are the very rows that read would have given for it.
      */
     const val STREAMED_OF_ALBUM =
-        "SELECT `key`, title, artist, album, durationMs, substr(artworkUrl, 1, 1024) AS artworkUrl, inLibrary, albumRef " +
+        "SELECT `key`, title, artist, album, durationMs, substr(artworkUrl, 1, 1024) AS artworkUrl, inLibrary, albumRef, year, trackNumber, genre " +
             "FROM catalog_tracks WHERE albumRef = :albumRef AND `key` LIKE '%:%' " +
             "ORDER BY (inLibrary = 1 OR `key` IN (SELECT trackId FROM playlist_tracks) OR `key` IN (SELECT `key` FROM ytm_downloads)) DESC, rowid DESC"
 
@@ -102,7 +108,7 @@ interface CatalogDao {
     fun observeSaved(): Flow<List<CatalogTrackEntity>>
 
     @Query(
-        "SELECT `key`, title, artist, album, durationMs, substr(artworkUrl, 1, 1024) AS artworkUrl, inLibrary, albumRef " +
+        "SELECT `key`, title, artist, album, durationMs, substr(artworkUrl, 1, 1024) AS artworkUrl, inLibrary, albumRef, year, trackNumber, genre " +
             "FROM catalog_tracks WHERE `key` = :key LIMIT 1",
     )
     suspend fun trackByKey(key: String): CatalogTrackEntity?
@@ -112,12 +118,23 @@ interface CatalogDao {
      * or among the most recently met), bounded so the result never overflows Android's 2 MB CursorWindow.
      */
     @Query(
-        "SELECT `key`, title, artist, album, durationMs, substr(artworkUrl, 1, 1024) AS artworkUrl, inLibrary, albumRef " +
+        "SELECT `key`, title, artist, album, durationMs, substr(artworkUrl, 1, 1024) AS artworkUrl, inLibrary, albumRef, year, trackNumber, genre " +
             "FROM catalog_tracks WHERE `key` LIKE '%:%' " +
             "ORDER BY (inLibrary = 1 OR `key` IN (SELECT trackId FROM playlist_tracks) OR `key` IN (SELECT `key` FROM ytm_downloads)) DESC, rowid DESC " +
             "LIMIT 1500",
     )
     fun observeStreamed(): Flow<List<CatalogTrackEntity>>
+
+    @Query(
+        "UPDATE catalog_tracks " +
+            "SET year = CASE WHEN :year > 0 THEN :year ELSE year END, " +
+            "genre = CASE WHEN :genre != '' THEN :genre ELSE genre END " +
+            "WHERE albumRef = :albumRef",
+    )
+    suspend fun updateAlbumMeta(albumRef: String, year: Int, genre: String)
+
+    @Query("SELECT genre FROM catalog_tracks WHERE albumRef = :albumRef AND genre != '' LIMIT 1")
+    suspend fun genreOfAlbum(albumRef: String): String?
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertTracksIfAbsent(tracks: List<CatalogTrackEntity>)
@@ -238,3 +255,12 @@ private const val SQL_IN_CHUNK = 500
 
 /** A song's album, to be set where it is not yet known (see [CatalogDao.attachAlbums]). */
 data class AlbumAttachment(val key: String, val album: String, val ref: String)
+
+/** Additive migration persisting release year, track number, and genre on external catalog tracks. */
+val MIGRATION_22_23 = object : androidx.room.migration.Migration(22, 23) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE catalog_tracks ADD COLUMN year INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE catalog_tracks ADD COLUMN trackNumber INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE catalog_tracks ADD COLUMN genre TEXT NOT NULL DEFAULT ''")
+    }
+}

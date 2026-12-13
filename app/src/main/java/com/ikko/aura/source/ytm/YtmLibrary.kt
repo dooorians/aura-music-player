@@ -39,6 +39,8 @@ class YtmLibrary @Inject constructor(
         artworkUrl = track.artworkUri?.toString().orEmpty(),
         inLibrary = inLibrary,
         albumRef = track.remoteAlbumId.orEmpty(),
+        year = track.year,
+        trackNumber = track.trackNumber,
     )
 
     private fun binding(track: Track) = TrackBindingEntity(
@@ -215,9 +217,22 @@ class YtmLibrary @Inject constructor(
         val offeredOrDownloaded = rows.filter { offered(it.key, ytmOn, others) || it.key in doneMap }.map { row ->
             val addedMs = maxOf(seenMap[row.key] ?: 0L, doneMap[row.key] ?: 0L)
             trackOf(row).let { if (addedMs > 0L) it.copy(addedAtSec = addedMs / 1000L) else it }
+        }.let { list ->
+            if (list.any { it.trackNumber > 0 }) {
+                list.sortedWith(compareBy<Track>({ if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }, { it.title }))
+            } else list
         }
         return AlbumOnDevice.of(offeredOrDownloaded, doneMap.keys)
     }
+
+    /** Persists enriched original year and genre for an external album so offline/Local views show them immediately. */
+    suspend fun saveAlbumMeta(albumRef: String, year: Int, genre: String?) {
+        if (albumRef.isBlank() || (year <= 0 && genre.isNullOrBlank())) return
+        dao.updateAlbumMeta(albumRef, year.coerceAtLeast(0), genre.orEmpty().trim())
+    }
+
+    suspend fun storedGenreOfAlbum(albumRef: String): String? =
+        if (albumRef.isBlank()) null else dao.genreOfAlbum(albumRef)?.takeIf { it.isNotBlank() }
 
     fun observeKeptIds(): Flow<Set<String>> = observeKept().map { list -> list.mapTo(HashSet()) { it.id } }
 
@@ -245,14 +260,17 @@ class YtmLibrary @Inject constructor(
                 remoteAlbumId = row.albumRef.ifEmpty { null },
                 artworkUri = row.artworkUrl.takeIf { it.isNotEmpty() }?.let(android.net.Uri::parse),
                 contentUri = android.net.Uri.Builder().scheme("jiosaavn").authority(songId).build(),
-                durationMs = row.durationMs, bitrateKbps = 320, sampleRateHz = 44100, bitDepth = 16,
+                durationMs = row.durationMs, trackNumber = row.trackNumber, year = row.year,
+                bitrateKbps = 320, sampleRateHz = 44100, bitDepth = 16,
             )
         } else if (!row.key.startsWith("${YTM.value}:")) {
             com.ikko.aura.source.remote.RemoteTracks.trackOf(
                 row.key, row.title, row.artist, row.durationMs, row.artworkUrl,
                 row.albumRef.ifEmpty { null }, row.album.ifEmpty { null },
-            )
+                year = row.year,
+            ).let { if (row.trackNumber > 0) it.copy(trackNumber = row.trackNumber) else it }
         } else trackOf(row.key.substringAfter(':'), row.title, row.artist, row.durationMs, row.artworkUrl, row.albumRef.ifEmpty { null }, row.album.ifEmpty { null })
+            .copy(year = row.year, trackNumber = row.trackNumber)
 
     companion object {
         private const val PRUNE_AFTER_MS = 30L * 24 * 60 * 60 * 1000
@@ -266,11 +284,11 @@ class YtmLibrary @Inject constructor(
                     com.ikko.aura.data.model.Album(
                         id = pseudoAlbumId(remote.orEmpty()),
                         title = first.album,
-                        artist = first.artist,
+                        artist = com.ikko.aura.reco.ArtistNames.primary(first.artist),
                         artistId = 0L,
                         artworkUri = first.artworkUri,
                         trackCount = songs.size,
-                        year = 0,
+                        year = songs.maxOf { it.year },
                         remoteId = remote,
                     )
                 }

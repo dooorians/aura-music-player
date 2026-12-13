@@ -1211,7 +1211,7 @@ private fun DownloadedMenu(
 private fun albumMeta(tracks: List<Track>, tags: FileTags): String {
     if (tracks.isEmpty()) return ""
     val genre = tags.genre
-    val year = tracks.maxOf { it.year }.takeIf { it > 0 } ?: tags.year.takeIf { it > 0 }
+    val year = tags.year.takeIf { it > 0 } ?: tracks.maxOf { it.year }.takeIf { it > 0 }
     val quality = when {
         tracks.any { it.isHiRes } -> "Hi-Res"
         tracks.any { it.isLossless } -> "Lossless"

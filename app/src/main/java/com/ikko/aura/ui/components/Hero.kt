@@ -477,7 +477,11 @@ class HeroState {
     }
 
     internal var returnRunning by mutableStateOf(false)
-    private fun clearMs(): Float = if (clearRunning) clearClock.value else 0f
+    private fun clearMs(): Float = when {
+        clearRunning -> clearClock.value
+        phase == HeroPhase.Settled -> 1000f
+        else -> 0f
+    }
     private fun returnMs(): Float = if (returnRunning) returnClock.value else 0f
 
     /**
@@ -1527,7 +1531,7 @@ fun HeroOverlay(hero: HeroState = LocalHero.current, reduceMotion: Boolean = fal
                 val closeDur = if (hero.lyricsMode) 280 else 260
                 val closeEasing = if (hero.lyricsMode) FastOutSlowInEasing else CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
                 coroutineScope {
-                    launch { hero.contentOut.animateTo(1f, tween(ms(if (hero.lyricsMode) 260 else 140), easing = FastOutSlowInEasing)) }
+                    launch { hero.contentOut.animateTo(1f, tween(ms(if (hero.lyricsMode) 260 else HeroState.PAGE_OUT_MS), easing = EaseOut)) }
                     launch { hero.coverP.animateTo(0f, tween(ms(closeDur), easing = closeEasing)) }
                     launch { hero.textP.animateTo(0f, tween(ms(closeDur), easing = closeEasing)) }
                     launch {

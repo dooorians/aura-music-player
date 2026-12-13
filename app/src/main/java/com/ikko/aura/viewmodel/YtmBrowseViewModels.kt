@@ -104,6 +104,7 @@ class YtmAlbumViewModel @Inject constructor(
     private val client: YtmClient,
     private val library: YtmLibrary,
     private val favoritesStore: FavoritesStore,
+    private val deezer: com.ikko.aura.data.deezer.DeezerClient,
     @param:ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val albumId: String = savedStateHandle.get<String>("albumId").orEmpty()
@@ -158,16 +159,56 @@ class YtmAlbumViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AlbumUiState())
 
+    private val _tags = MutableStateFlow(FileTags())
+
     /** Its colours, read off the cover as a local album's are; null until the album and its cover are in. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val page: StateFlow<AlbumPage?> = _state
+    private val themeFlow: StateFlow<com.ikko.aura.ui.components.AlbumTheme?> = _state
         .map { it.tracks.firstOrNull() }
         .distinctUntilChangedBy { it?.albumId to it?.artworkUri }
-        .mapLatest { track -> track?.let { AlbumPage(buildAlbumTheme(context, it), FileTags()) } }
+        .mapLatest { track -> track?.let { buildAlbumTheme(context, it) } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val page: StateFlow<AlbumPage?> = combine(themeFlow, _tags) { theme, tags ->
+        theme?.let { AlbumPage(it, tags) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private var metaFetchedKey: String? = null
+
+    private fun enrichMetadata(title: String, artist: String, tracks: List<Track>) {
+        if (title.isBlank()) return
+        val primaryArtist = com.ikko.aura.reco.ArtistNames.primary(artist).ifBlank { artist }
+        val key = "$primaryArtist|$title"
+        if (metaFetchedKey == key) return
+        metaFetchedKey = key
+        viewModelScope.launch(Dispatchers.IO) {
+            val storedGenre = library.storedGenreOfAlbum(ref)
+            val trackYear = tracks.maxOfOrNull { it.year } ?: 0
+            if (storedGenre != null || trackYear > 0) {
+                _tags.value = FileTags(genre = storedGenre, year = trackYear)
+            }
+            if (storedGenre == null || trackYear == 0) {
+                val meta = deezer.albumMeta(primaryArtist, title)
+                if (meta != null) {
+                    val resolvedYear = meta.year.takeIf { it > 0 } ?: trackYear
+                    val resolvedGenre = meta.genre ?: storedGenre
+                    _tags.value = FileTags(genre = resolvedGenre, year = resolvedYear)
+                    library.saveAlbumMeta(ref, resolvedYear, resolvedGenre)
+                }
+            }
+        }
+    }
 
     init {
         load()
+        // Enrich YTM album metadata (genre + original release year) via Deezer and persist for offline/Local view.
+        viewModelScope.launch {
+            _state.collect { s ->
+                if (!s.loading && s.title.isNotBlank() && s.tracks.isNotEmpty()) {
+                    enrichMetadata(s.title, s.artist, s.tracks)
+                }
+            }
+        }
         // The "Local" side opens as soon as a song of this album is on the device (downloaded), and closes when the last one goes:
         // it is not worked out once, when the page opens. Drop the initial emission since load() already runs refreshLocal().
         viewModelScope.launch {

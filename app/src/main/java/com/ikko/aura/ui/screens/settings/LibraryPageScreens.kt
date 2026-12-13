@@ -175,7 +175,7 @@ private fun GenresPage(navController: NavHostController, playerViewModel: Player
                         val anchor = remember(genre.name) { HeroAnchor() }
                         Box(
                             Modifier
-                                .heroRipple(pageKey = pageKey)
+                                .heroRipple(tripKey, pageKey = pageKey)
                                 .heroRise(index, rows = true)
                                 .padding(horizontal = u * 40f)
                                 .heroAnchor(tripKey, anchor),

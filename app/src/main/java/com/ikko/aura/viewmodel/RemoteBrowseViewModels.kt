@@ -46,6 +46,7 @@ class RemoteAlbumViewModel @Inject constructor(
     private val library: com.ikko.aura.source.ytm.YtmLibrary,
     private val favoritesStore: FavoritesStore,
     private val jioSaavn: JioSaavnClient,
+    private val deezer: com.ikko.aura.data.deezer.DeezerClient,
     @param:ApplicationContext private val context: Context,
 ) : ViewModel() {
     private val sourceId: String = savedStateHandle.get<String>("source").orEmpty()
@@ -92,15 +93,55 @@ class RemoteAlbumViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AlbumUiState())
 
+    private val _tags = MutableStateFlow(FileTags())
+
     @OptIn(ExperimentalCoroutinesApi::class)
-    val page: StateFlow<AlbumPage?> = _state
+    private val themeFlow: StateFlow<com.ikko.aura.ui.components.AlbumTheme?> = _state
         .map { it.tracks.firstOrNull() }
         .distinctUntilChangedBy { it?.albumId to it?.artworkUri }
-        .mapLatest { track -> track?.let { AlbumPage(buildAlbumTheme(context, it), FileTags()) } }
+        .mapLatest { track -> track?.let { buildAlbumTheme(context, it) } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val page: StateFlow<AlbumPage?> = combine(themeFlow, _tags) { theme, tags ->
+        theme?.let { AlbumPage(it, tags) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private var metaFetchedKey: String? = null
+
+    private fun enrichMetadata(title: String, artist: String, tracks: List<Track>) {
+        if (title.isBlank()) return
+        val primaryArtist = com.ikko.aura.reco.ArtistNames.primary(artist).ifBlank { artist }
+        val key = "$primaryArtist|$title"
+        if (metaFetchedKey == key) return
+        metaFetchedKey = key
+        viewModelScope.launch(Dispatchers.IO) {
+            val storedGenre = library.storedGenreOfAlbum(ref)
+            val trackYear = tracks.maxOfOrNull { it.year } ?: 0
+            if (storedGenre != null || trackYear > 0) {
+                _tags.value = FileTags(genre = storedGenre, year = trackYear)
+            }
+            if (storedGenre == null || trackYear == 0 || sourceId == JIOSAAVN) {
+                val meta = deezer.albumMeta(primaryArtist, title)
+                if (meta != null) {
+                    val resolvedYear = meta.year.takeIf { it > 0 } ?: trackYear
+                    val resolvedGenre = meta.genre ?: storedGenre
+                    _tags.value = FileTags(genre = resolvedGenre, year = resolvedYear)
+                    library.saveAlbumMeta(ref, resolvedYear, resolvedGenre)
+                }
+            }
+        }
+    }
 
     init {
         load()
+        // Enrich external album metadata (genre + original release year) as soon as title/tracks arrive.
+        viewModelScope.launch {
+            _state.collect { s ->
+                if (!s.loading && s.title.isNotBlank() && s.tracks.isNotEmpty()) {
+                    enrichMetadata(s.title, s.artist, s.tracks)
+                }
+            }
+        }
         // Downloads finishing or going change what is on the device and whether it is all there, while the page is open.
         // Drop the initial emission since load() already calls refreshLocal().
         viewModelScope.launch { library.observeDoneKeys().drop(1).collect { refreshLocal() } }
@@ -146,10 +187,11 @@ class RemoteAlbumViewModel @Inject constructor(
                     )
                 } else {
                     val title = JioSaavnTracks.unescape(raw.title)
+                    val cleanArtist = com.ikko.aura.reco.ArtistNames.primary(raw.artist).ifBlank { raw.artist }
                     YtmAlbumState(
                         loading = false,
                         title = title,
-                        artist = raw.artist,
+                        artist = cleanArtist,
                         coverUrl = raw.image.replace(Regex("150x150|50x50"), "500x500").replace(Regex("^http://"), "https://").ifEmpty { null },
                         tracks = raw.songs.mapIndexed { index, song ->
                             // Every song carries its album, whatever the listing said.

@@ -27,6 +27,12 @@ data class DeezerAlbumInfo(
     val releaseDate: String? = null,
 )
 
+/** Authoritative release year and primary genre for an album, fetched once from Deezer and cached on disk. */
+data class DeezerAlbumMeta(
+    val year: Int = 0,
+    val genre: String? = null,
+)
+
 /** An album, EP or single of an artist: its type ("album", "ep", "single"), its date ("2024-05-03") and its cover. */
 data class DeezerRelease(val id: Long, val title: String, val type: String, val releaseDate: String, val cover: String)
 
@@ -71,6 +77,7 @@ class DeezerClient(
     private val chartCache = ConcurrentHashMap<Int, List<DeezerChartAlbum>>()
     private val coveredAlbumsCache = ConcurrentHashMap<Long, List<DeezerChartAlbum>>()
     private val releasesCache = ConcurrentHashMap<Long, List<DeezerRelease>>()
+    private val albumMetaCache = ConcurrentHashMap<String, DeezerAlbumMeta>()
 
     /**
      * One answer, never an error taken for an answer: requests are spaced out, and Deezer's "quota exceeded" (it comes with HTTP
@@ -445,6 +452,74 @@ class DeezerClient(
             }
             result.also { relatedCache[artistId] = it }
         }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Resolves an album's authoritative release year and primary genre via Deezer's album search + detail endpoint.
+     * Cached in memory and on disk (via NetGuard) so repeated opens are instant and free on data.
+     */
+    suspend fun albumMeta(artist: String, title: String): DeezerAlbumMeta? {
+        val cleanArtist = artist.trim()
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return null
+        val cacheKey = "${cleanArtist.lowercase()}|${cleanTitle.lowercase()}"
+        albumMetaCache[cacheKey]?.let { return it }
+
+        return runCatching {
+            val queryStr = if (cleanArtist.isNotEmpty()) {
+                "artist:\"$cleanArtist\" album:\"$cleanTitle\""
+            } else {
+                cleanTitle
+            }
+            val encoded = URLEncoder.encode(queryStr, "UTF-8")
+            val searchJson = JSONObject(fetch("$BASE_URL/search/album?q=$encoded&limit=5"))
+            var data = searchJson.optJSONArray("data")
+            if ((data == null || data.length() == 0) && cleanArtist.isNotEmpty()) {
+                val loose = URLEncoder.encode("$cleanArtist $cleanTitle", "UTF-8")
+                data = JSONObject(fetch("$BASE_URL/search/album?q=$loose&limit=5")).optJSONArray("data")
+            }
+            if (data == null || data.length() == 0) return@runCatching null
+
+            val wantedTitle = cleanTitle.lowercase()
+            val wantedArtist = cleanArtist.lowercase()
+            var bestId = 0L
+            var bestScore = Int.MIN_VALUE
+            for (i in 0 until data.length()) {
+                val item = data.getJSONObject(i)
+                val id = item.optLong("id")
+                if (id <= 0L) continue
+                val t = item.optString("title").trim().lowercase()
+                val a = item.optJSONObject("artist")?.optString("name")?.trim()?.lowercase().orEmpty()
+                var score = 0
+                if (t == wantedTitle) score += 10
+                else if (t.contains(wantedTitle) || wantedTitle.contains(t)) score += 5
+                if (wantedArtist.isNotEmpty()) {
+                    if (a == wantedArtist) score += 10
+                    else if (a.contains(wantedArtist) || wantedArtist.contains(a)) score += 5
+                }
+                if (score > bestScore) {
+                    bestScore = score
+                    bestId = id
+                }
+            }
+            if (bestId <= 0L || bestScore < 5) return@runCatching null
+
+            val detail = JSONObject(fetch("$BASE_URL/album/$bestId"))
+            val year = detail.optString("release_date").take(4).toIntOrNull()?.takeIf { it in 1900..2035 } ?: 0
+            val genresArr = detail.optJSONObject("genres")?.optJSONArray("data")
+            var genre: String? = null
+            if (genresArr != null) {
+                for (i in 0 until genresArr.length()) {
+                    val g = genresArr.getJSONObject(i).optString("name").trim()
+                    if (g.isNotEmpty() && !g.equals("All", ignoreCase = true) && !g.equals("Tous", ignoreCase = true)) {
+                        genre = g
+                        break
+                    }
+                }
+            }
+            if (year == 0 && genre == null) return@runCatching null
+            DeezerAlbumMeta(year = year, genre = genre).also { albumMetaCache[cacheKey] = it }
+        }.getOrNull()
     }
 
     private companion object {
