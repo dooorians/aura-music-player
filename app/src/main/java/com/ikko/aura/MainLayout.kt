@@ -1571,21 +1571,20 @@ fun MainLayout() {
                     // whole: a transparent fade that does nothing but keep the page alive for as long.
                     val fromTabs = initialState.destination.route == AuraDestination.Tabs.route
                     val fromArtist = isArtistRoute(initialState.destination.route)
+                    val fromPlaylist = initialState.destination.route.orEmpty().startsWith("playlist/")
                     // An album that opens its artist's page leaves the way an artist's page leaves for an album.
                     val albumToArtist = isAlbumKind(initialState.destination.route) && isArtistRoute(targetState.destination.route)
-                    // A settings page that opens another one (the hub opens its pages, a page opens its menus) leaves the same way.
-                    val settingsToSettings = com.ikko.aura.navigation.isSettingsPageRoute(initialState.destination.route) &&
-                        (com.ikko.aura.navigation.isSettingsPageRoute(targetState.destination.route) ||
-                            // The page of all an artist's releases opens albums: it leaves for them as an artist's page does.
-                            ((initialState.destination.route.orEmpty().startsWith("releases/") || initialState.destination.route.orEmpty().startsWith("homesection/") || initialState.destination.route.orEmpty().startsWith("librarypage/")) &&
-                                (isAlbumKind(targetState.destination.route) || isArtistRoute(targetState.destination.route))) ||
-                            // The Favoris page opens the Favoris playlist the way the library's Favoris folder used to.
-                            (initialState.destination.route.orEmpty().startsWith("librarypage/") && targetState.destination.route.orEmpty().startsWith("playlist/")))
-                    if (hero.armed && isAlbumRoute(targetState) && (fromTabs || fromArtist || albumToArtist || settingsToSettings) &&
+                    // Any settings-family page (Settings, LibraryPage, Releases, HomeSection, Ranking, Similar) opening
+                    // another settings page or any Hero destination (Album, Artist, Playlist) uses the unified Hero exit.
+                    val settingsToHero = com.ikko.aura.navigation.isSettingsPageRoute(initialState.destination.route) &&
+                        (com.ikko.aura.navigation.isSettingsPageRoute(targetState.destination.route) || isHeroPageRoute(targetState.destination.route))
+                    if (hero.armed && isAlbumRoute(targetState) && (fromTabs || fromArtist || fromPlaylist || albumToArtist || settingsToHero) &&
                         hero.matchesEntry(targetState.destination.route, targetState.arguments)
                     ) {
-                        if (fromArtist || albumToArtist || settingsToSettings) {
-                            fadeOut(tween(125, easing = PageEaseOut))
+                        if (fromArtist || fromPlaylist || albumToArtist || settingsToHero) {
+                            // Delay fadeOut slightly (40ms) so AlbumGround/PlaylistGround never exposes the background
+                            // before the incoming page's ground and heroRise begin, eliminating the mid-transition flash.
+                            fadeOut(tween(160, delayMillis = 40, easing = PageEaseOut))
                         } else {
                             // clearClock completes in 310ms; unplace Tabs shortly after instead of keeping both screens alive for 820ms.
                             androidx.compose.animation.scaleOut(tween(380, easing = LinearEasing), targetScale = KEEP_ALIVE_SCALE)
@@ -1614,6 +1613,7 @@ fun MainLayout() {
                     // Back to the list: it is there, and each item comes back by itself from the one that was touched.
                     val toHeroList = targetState.destination.route == AuraDestination.Tabs.route ||
                         isArtistRoute(targetState.destination.route) ||
+                        targetState.destination.route.orEmpty().startsWith("playlist/") ||
                         (isArtistRoute(initialState.destination.route) && isAlbumKind(targetState.destination.route)) ||
                         com.ikko.aura.navigation.isSettingsPageRoute(targetState.destination.route)
                     if (returningToSearch) {
@@ -1657,6 +1657,7 @@ fun MainLayout() {
                     }
                     val toHeroList = targetState.destination.route == AuraDestination.Tabs.route ||
                         isArtistRoute(targetState.destination.route) ||
+                        targetState.destination.route.orEmpty().startsWith("playlist/") ||
                         (isArtistRoute(initialState.destination.route) && isAlbumKind(targetState.destination.route)) ||
                         com.ikko.aura.navigation.isSettingsPageRoute(targetState.destination.route)
                     if (returningToSearch) {

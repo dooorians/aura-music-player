@@ -150,11 +150,10 @@ fun ArtistPageContent(
     // Not while the player is open over this page: its own back closes the player, and this one would leave the page too
     // (and play the page's return) from under it.
     com.ikko.aura.PageBackHandler {
-        // Opened from an album's page (its artist), this page has no trip of its own to close: the open one is the album's,
-        // and closing it here would hide that page for good.
+        // Only skip closing when this artist page has no Hero trip of its own (i.e. no saved parent trip underneath).
         val under = navController.previousBackStackEntry?.destination?.route.orEmpty()
         val overHeroPage = listOf("album/", "ytm_album/", "remote_album/", "playlist/").any { under.startsWith(it) }
-        if (hero.canClose && !overHeroPage) hero.startClosing()
+        if (hero.canClose && (!overHeroPage || hero.hasParentTrip)) hero.startClosing()
         navController.popBackStack()
     }
 
