@@ -5,8 +5,11 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -158,11 +161,11 @@ fun QueueList(
     val autoplayFromNow by rememberUpdatedState(autoplayFrom)
 
     val u = designUnit()
-    val artSize = u * 120f
-    val titleSize = designSp(40f)
-    val titleLine = designSp(48f)
-    val subtitleSize = designSp(32f)
-    val subtitleLine = designSp(40f)
+    val artSize = u * 104f
+    val titleSize = designSp(38f)
+    val titleLine = designSp(46f)
+    val subtitleSize = designSp(30f)
+    val subtitleLine = designSp(38f)
     val titleStyle = remember(titleSize, titleLine) { QUEUE_ROW_TITLE_STYLE.copy(fontSize = titleSize, lineHeight = titleLine) }
     val subtitleStyle = remember(subtitleSize, subtitleLine) { QUEUE_ROW_SUBTITLE_STYLE.copy(fontSize = subtitleSize, lineHeight = subtitleLine) }
     val titleColor = vibrantTitle(Color.White)
@@ -295,7 +298,8 @@ fun QueueList(
                             leadingContent = {
                                 Box(
                                     modifier = Modifier
-                                        .size(width = u * 92f, height = u * 124f)
+                                        .systemGestureExclusion()
+                                        .size(width = u * 88f, height = u * 114f)
                                         .pointerInput(itemKey) {
                                             fun settleDrop() {
                                                 val releaseOffset = dragOffset
@@ -319,51 +323,65 @@ fun QueueList(
                                                     }
                                                 }
                                             }
-                                            detectDragGestures(
-                                                onDragStart = {
-                                                    settlingKey = null
-                                                    draggedIndex = rowIndex
-                                                    dragOffset = 0f
-                                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                },
-                                                onDragEnd = { settleDrop() },
-                                                onDragCancel = { settleDrop() },
-                                            ) { change, drag ->
-                                                change.consume()
-                                                dragOffset += drag.y
-                                                val from = draggedIndex ?: return@detectDragGestures
-                                                val curIdx = currentIndexNow
-                                                val listIdx = upcomingListIndexOfEntry(from, curIdx, autoplayFromNow)
-                                                val row = listState.layoutInfo.visibleItemsInfo
-                                                    .firstOrNull { it.index == listIdx }
-                                                val rowHeight = row?.size?.takeIf { it > 0 }
-                                                    ?: return@detectDragGestures
+                                            // Immediate pointer capture on the drag handle so neither Android's left-edge
+                                            // back gesture, LazyColumn vertical scroll, nor SwipeToRemoveRow can steal it.
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown(requireUnconsumed = false)
+                                                down.consume()
+                                                settlingKey = null
+                                                draggedIndex = rowIndex
+                                                dragOffset = 0f
+                                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                try {
+                                                    while (true) {
+                                                        val event = awaitPointerEvent()
+                                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                                            ?: event.changes.firstOrNull()
+                                                            ?: break
+                                                        if (!change.pressed) {
+                                                            change.consume()
+                                                            break
+                                                        }
+                                                        val dy = change.positionChange().y
+                                                        change.consume()
+                                                        if (dy != 0f) {
+                                                            dragOffset += dy
+                                                            val from = draggedIndex ?: continue
+                                                            val curIdx = currentIndexNow
+                                                            val listIdx = upcomingListIndexOfEntry(from, curIdx, autoplayFromNow)
+                                                            val row = listState.layoutInfo.visibleItemsInfo
+                                                                .firstOrNull { it.index == listIdx }
+                                                            val rowHeight = row?.size?.takeIf { it > 0 } ?: continue
 
-                                                val steps = (dragOffset / rowHeight).roundToInt()
-                                                if (steps != 0) {
-                                                    // Keep reordered items strictly inside "À suivre".
-                                                    val minTarget = (curIdx + 1).coerceAtMost(queueLastIndexNow)
-                                                    val to = (from + steps).coerceIn(minTarget, queueLastIndexNow)
-                                                    if (to != from) {
-                                                        playerViewModel.moveInQueue(from, to)
-                                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                                        dragOffset -= (to - from) * rowHeight
-                                                        draggedIndex = to
-                                                    }
-                                                }
+                                                            val steps = (dragOffset / rowHeight).roundToInt()
+                                                            if (steps != 0) {
+                                                                val minTarget = (curIdx + 1).coerceAtMost(queueLastIndexNow)
+                                                                val to = (from + steps).coerceIn(minTarget, queueLastIndexNow)
+                                                                if (to != from) {
+                                                                    playerViewModel.moveInQueue(from, to)
+                                                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                                    dragOffset -= (to - from) * rowHeight
+                                                                    draggedIndex = to
+                                                                }
+                                                            }
 
-                                                val viewport = listState.layoutInfo.viewportEndOffset
-                                                val centre = row.offset + dragOffset + rowHeight / 2f
-                                                edgeScrollSpeedPxPerSec = when {
-                                                    centre < EDGE_ZONE_PX -> {
-                                                        val ratio = ((EDGE_ZONE_PX - centre) / EDGE_ZONE_PX).coerceIn(0f, 1f)
-                                                        -850f * ratio
+                                                            val viewport = listState.layoutInfo.viewportEndOffset
+                                                            val centre = row.offset + dragOffset + rowHeight / 2f
+                                                            edgeScrollSpeedPxPerSec = when {
+                                                                centre < EDGE_ZONE_PX -> {
+                                                                    val ratio = ((EDGE_ZONE_PX - centre) / EDGE_ZONE_PX).coerceIn(0f, 1f)
+                                                                    -850f * ratio
+                                                                }
+                                                                centre > viewport - EDGE_ZONE_PX -> {
+                                                                    val ratio = ((centre - (viewport - EDGE_ZONE_PX)) / EDGE_ZONE_PX).coerceIn(0f, 1f)
+                                                                    850f * ratio
+                                                                }
+                                                                else -> 0f
+                                                            }
+                                                        }
                                                     }
-                                                    centre > viewport - EDGE_ZONE_PX -> {
-                                                        val ratio = ((centre - (viewport - EDGE_ZONE_PX)) / EDGE_ZONE_PX).coerceIn(0f, 1f)
-                                                        850f * ratio
-                                                    }
-                                                    else -> 0f
+                                                } finally {
+                                                    settleDrop()
                                                 }
                                             }
                                         },
@@ -373,13 +391,13 @@ fun QueueList(
                                         imageVector = CupertinoIcons.DragHandle,
                                         contentDescription = "Déplacer dans la file",
                                         tint = if (isDragged) Color.White else handleTint,
-                                        modifier = Modifier.size(u * 48f),
+                                        modifier = Modifier.size(u * 44f),
                                     )
                                 }
                             },
                         )
                         if (showDivider && !isDragged) {
-                            QueueRowHairline(leadingInset = QUEUE_ROW_INSET + u * 92f + artSize + u * 26f)
+                            QueueRowHairline(leadingInset = QUEUE_ROW_INSET + u * 88f + artSize + u * 22f)
                         }
                     }
                 }
@@ -756,66 +774,72 @@ private fun QueueTrackRow(
     val durationColor = vibrantSubtitle(Color.White.copy(alpha = 0.56f))
     Row(
         modifier = modifier
-            .pressScale(
-                pressedScale = 0.965f,
-                highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
-                highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
-                highlightInsetY = 1.dp,
-            )
-            .clip(ROW_SHAPE)
-            .combinedClickable(
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-                onLongClick = onLongClick,
-            )
-            .heightIn(min = u * 158f)
+            .heightIn(min = u * 132f)
             .padding(
                 start = if (leadingContent != null) 2.dp else QUEUE_ROW_INSET,
                 end = QUEUE_ROW_INSET,
-                top = u * 14f,
-                bottom = u * 14f,
+                top = u * 10f,
+                bottom = u * 10f,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leadingContent != null) {
             leadingContent()
         }
-        AlbumArt(
-            uri = track.artworkUri,
-            contentDescription = track.album,
-            shape = AuraShapes.AlbumCover,
-            modifier = Modifier.size(artSize),
-            targetSizeDp = artSize,
-            cacheKey = track.albumId.toString(),
-        )
-        Spacer(Modifier.width(u * 26f))
-        Column(modifier = Modifier.weight(1f)) {
-            BasicText(
-                text = cleanTitle,
-                style = titleStyle,
-                color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .pressScale(
+                    pressedScale = 0.965f,
+                    highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
+                    highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
+                    highlightInsetY = 1.dp,
+                )
+                .clip(ROW_SHAPE)
+                .combinedClickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AlbumArt(
+                uri = track.artworkUri,
+                contentDescription = track.album,
+                shape = AuraShapes.AlbumCover,
+                modifier = Modifier.size(artSize),
+                targetSizeDp = artSize,
+                cacheKey = track.albumId.toString(),
             )
-            BasicText(
-                text = track.artist,
-                style = subtitleStyle,
-                color = subtitleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (durationLabel.isNotEmpty()) {
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = durationLabel,
-                fontFamily = AuraFontFamily,
-                fontWeight = FontWeight.Medium,
-                fontSize = designSp(30f),
-                color = durationColor,
-                maxLines = 1,
-            )
+            Spacer(Modifier.width(u * 22f))
+            Column(modifier = Modifier.weight(1f)) {
+                BasicText(
+                    text = cleanTitle,
+                    style = titleStyle,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                BasicText(
+                    text = track.artist,
+                    style = subtitleStyle,
+                    color = subtitleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (durationLabel.isNotEmpty()) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = durationLabel,
+                    fontFamily = AuraFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = designSp(28f),
+                    color = durationColor,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

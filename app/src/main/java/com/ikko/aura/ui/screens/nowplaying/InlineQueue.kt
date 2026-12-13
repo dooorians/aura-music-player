@@ -617,20 +617,19 @@ private fun QueueHeading(
         }
     }
 
-    // Match Aura's LyricsClose & ActionBar circular glass button proportions (96u button, 44u icon, 16u gap).
-    val headerButtonSize = u * 96f
-    val headerIconSize = u * 44f
-    val pillShape = RoundedCornerShape(u * 36f)
-    val nowPlayingCardShape = RoundedCornerShape(u * 40f)
+    // Clean, compact Aura proportions: frameless Now Playing + clear Liquid Glass controls (no dark smoked boxes).
+    val headerButtonSize = u * 88f
+    val headerIconSize = u * 40f
+    val pillShape = RoundedCornerShape(u * 28f)
     val currentTrack = uiState.currentTrack
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = QUEUE_ROW_INSET)
-            .padding(top = 4.dp, bottom = 6.dp),
+            .padding(top = 2.dp, bottom = 2.dp),
     ) {
-        // Row 1: Elevated frosted Now Playing bar + full-size circular History & Overflow glass buttons
+        // Row 1: Frameless Now Playing row directly on the frosted backdrop + circular History & Overflow glass buttons
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -639,9 +638,7 @@ private fun QueueHeading(
                 modifier = Modifier
                     .weight(1f)
                     .pressScale(pressedScale = 0.97f, highlightAlpha = 0f)
-                    .shadow(elevation = 10.dp, shape = nowPlayingCardShape, clip = false, ambientColor = Color.Black.copy(alpha = 0.28f), spotColor = Color.Black.copy(alpha = 0.36f))
-                    .clip(nowPlayingCardShape)
-                    .darkGlass(nowPlayingCardShape, u * 1.5f)
+                    .clip(RoundedCornerShape(u * 28f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -650,7 +647,7 @@ private fun QueueHeading(
                             onClose()
                         },
                     )
-                    .padding(horizontal = u * 20f, vertical = u * 16f),
+                    .padding(vertical = u * 6f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (currentTrack != null) {
@@ -658,21 +655,19 @@ private fun QueueHeading(
                         uri = currentTrack.artworkUri,
                         contentDescription = currentTrack.album,
                         shape = AuraShapes.AlbumCover,
-                        modifier = Modifier
-                            .size(u * 124f)
-                            .shadow(elevation = 6.dp, shape = AuraShapes.AlbumCover, clip = false),
-                        targetSizeDp = u * 124f,
+                        modifier = Modifier.size(u * 100f),
+                        targetSizeDp = u * 100f,
                         cacheKey = currentTrack.albumId.toString(),
                     )
-                    androidx.compose.foundation.layout.Spacer(Modifier.size(u * 26f))
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(u * 24f))
                     val cleanTitle = remember(currentTrack.title) { TrackCredits.cleanTitle(currentTrack.title) }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = cleanTitle,
                             fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = designSp(44f),
-                            lineHeight = designSp(52f),
+                            fontSize = designSp(40f),
+                            lineHeight = designSp(48f),
                             color = vibrantTitle(Color.White),
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -681,9 +676,9 @@ private fun QueueHeading(
                             text = currentTrack.artist,
                             fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = designSp(34f),
-                            lineHeight = designSp(42f),
-                            color = vibrantSubtitle(Color.White.copy(alpha = 0.74f)),
+                            fontSize = designSp(31f),
+                            lineHeight = designSp(38f),
+                            color = vibrantSubtitle(Color.White.copy(alpha = 0.72f)),
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
@@ -693,17 +688,17 @@ private fun QueueHeading(
                         text = "File d'attente",
                         fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = designSp(46f),
+                        fontSize = designSp(42f),
                         color = vibrantTitle(Color.White),
                         maxLines = 1,
                         modifier = Modifier.weight(1f),
                     )
                 }
             }
-            androidx.compose.foundation.layout.Spacer(Modifier.size(u * 20f))
+            androidx.compose.foundation.layout.Spacer(Modifier.size(u * 16f))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(u * 16f),
+                horizontalArrangement = Arrangement.spacedBy(u * 14f),
             ) {
                 // History toggle (clock icon): filled accent pill when viewing History, clear Liquid Glass when viewing Up Next.
                 Box(
@@ -754,23 +749,23 @@ private fun QueueHeading(
             }
         }
 
-        // Row 2: Apple Music 3-pill Liquid Glass bar (Shuffle · Repeat · Autoplay) sized to Aura's 1080u grid
+        // Row 2: Compact 3-pill clear Liquid Glass bar (Shuffle · Repeat · Autoplay)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = u * 26f),
-            horizontalArrangement = Arrangement.spacedBy(u * 20f),
+                .padding(top = u * 18f),
+            horizontalArrangement = Arrangement.spacedBy(u * 16f),
         ) {
             QueueControlPill(
                 icon = CupertinoIcons.Shuffle,
                 contentDescription = if (shuffle) "Lecture aléatoire activée" else "Activer la lecture aléatoire",
                 active = shuffle,
                 shape = pillShape,
-                height = u * 114f,
-                iconSize = u * 48f,
+                height = u * 88f,
+                iconSize = u * 42f,
                 primaryFill = buttonColors.primaryFill,
                 primaryInk = buttonColors.primaryInk,
-                inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.90f)),
+                inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.88f)),
                 onClick = {
                     tick()
                     viewModel.toggleShuffle()
@@ -786,11 +781,11 @@ private fun QueueHeading(
                 },
                 active = repeatMode != RepeatMode.OFF,
                 shape = pillShape,
-                height = u * 114f,
-                iconSize = u * 48f,
+                height = u * 88f,
+                iconSize = u * 42f,
                 primaryFill = buttonColors.primaryFill,
                 primaryInk = buttonColors.primaryInk,
-                inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.90f)),
+                inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.88f)),
                 onClick = {
                     tick()
                     viewModel.cycleRepeatMode()
@@ -802,11 +797,11 @@ private fun QueueHeading(
                 contentDescription = if (autoplay) "Titres similaires activés" else "Activer les titres similaires",
                 active = autoplay,
                 shape = pillShape,
-                height = u * 114f,
-                iconSize = u * 48f,
+                height = u * 88f,
+                iconSize = u * 42f,
                 primaryFill = buttonColors.primaryFill,
                 primaryInk = buttonColors.primaryInk,
-                inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.90f)),
+                inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.88f)),
                 onClick = {
                     tick()
                     viewModel.toggleAutoplaySimilar()
@@ -815,31 +810,35 @@ private fun QueueHeading(
             )
         }
 
-        // Row 3: Section title ("À suivre" / "Historique") + count/duration + full-size Liquid Glass "Effacer" pill
+        // Row 3: Tight single-line section bar ("À suivre · 12 titres" + "Effacer" pill)
         val canClear = if (showHistory) historyCount > 0 else upNextCount > 0
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = u * 30f, bottom = u * 10f),
+                .padding(top = u * 20f, bottom = u * 6f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(u * 14f),
+            ) {
                 Text(
                     text = if (showHistory) "Historique" else "À suivre",
                     fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = designSp(46f),
-                    lineHeight = designSp(54f),
+                    fontSize = designSp(40f),
+                    lineHeight = designSp(46f),
                     color = vibrantTitle(Color.White),
                     maxLines = 1,
                 )
                 Text(
-                    text = sectionSubtitle,
+                    text = "· $sectionSubtitle",
                     fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = designSp(30f),
-                    lineHeight = designSp(36f),
-                    color = vibrantSubtitle(Color.White.copy(alpha = 0.66f)),
+                    fontSize = designSp(28f),
+                    lineHeight = designSp(34f),
+                    color = vibrantSubtitle(Color.White.copy(alpha = 0.62f)),
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
@@ -861,14 +860,14 @@ private fun QueueHeading(
                             },
                             clear = true,
                         )
-                        .padding(horizontal = u * 34f, vertical = u * 18f),
+                        .padding(horizontal = u * 26f, vertical = u * 12f),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = "Effacer",
                         fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = designSp(32f),
+                        fontSize = designSp(28f),
                         color = accent,
                     )
                 }
@@ -959,26 +958,12 @@ private fun QueueControlPill(
     Box(
         modifier = modifier
             .height(height)
-            .shadow(
-                elevation = if (active) 10.dp else 4.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = Color.Black.copy(alpha = if (active) 0.30f else 0.16f),
-                spotColor = Color.Black.copy(alpha = if (active) 0.38f else 0.22f),
-            )
             .wispGlassButton(
                 shape = shape,
                 onClick = onClick,
                 flat = active,
                 flatFill = primaryFill,
                 clear = !active,
-            )
-            .then(
-                if (active) {
-                    Modifier.border(1.dp, Color.White.copy(alpha = 0.32f), shape)
-                } else {
-                    Modifier.border(0.75.dp, Color.White.copy(alpha = 0.14f), shape)
-                },
             ),
         contentAlignment = Alignment.Center,
     ) {
