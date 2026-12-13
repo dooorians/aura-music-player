@@ -265,19 +265,6 @@ fun WavyProgressBar(
                             )
                         }
 
-                        // Crisp subtle marker line at the exact Automix entry point when not yet passed.
-                        if (window != null) {
-                            val x0 = (size.width * window.start).coerceIn(0f, size.width)
-                            if (x0 > 1f && x0 < size.width - 1f) {
-                                val markW = 1.5.dp.toPx()
-                                drawRect(
-                                    color = Color.White.copy(alpha = if (filled >= x0) 0.45f else 0.78f),
-                                    topLeft = Offset((x0 - markW / 2f).coerceAtLeast(0f), 0f),
-                                    size = Size(markW, size.height),
-                                )
-                            }
-                        }
-
                         // Liquid luminous shimmer sweeping across the capsule during an active Automix blend.
                         if (mix > 0.001f) {
                             val halfSpan = (size.width * 0.34f).coerceAtLeast(24.dp.toPx())
