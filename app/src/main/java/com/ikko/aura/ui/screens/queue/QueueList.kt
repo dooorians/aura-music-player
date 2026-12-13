@@ -162,7 +162,7 @@ fun QueueList(
 
     val u = designUnit()
     val artSize = u * 114f
-    val artShape = remember(u) { RoundedCornerShape(u * 28f) }
+    val artShape = AuraShapes.AlbumCover
     val titleSize = designSp(40f)
     val titleLine = designSp(48f)
     val subtitleSize = designSp(32f)
@@ -817,7 +817,7 @@ private fun QueueTrackRow(
                 uri = track.artworkUri,
                 contentDescription = track.album,
                 shape = artShape,
-                modifier = Modifier.size(artSize),
+                modifier = Modifier.size(artSize).clip(artShape),
                 targetSizeDp = artSize,
                 cacheKey = track.albumId.toString(),
             )

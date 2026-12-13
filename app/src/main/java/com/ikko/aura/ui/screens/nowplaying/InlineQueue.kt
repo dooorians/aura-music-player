@@ -651,12 +651,11 @@ private fun QueueHeading(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (currentTrack != null) {
-                    val coverShape = RoundedCornerShape(u * 26f)
                     AlbumArt(
                         uri = currentTrack.artworkUri,
                         contentDescription = currentTrack.album,
-                        shape = coverShape,
-                        modifier = Modifier.size(u * 108f),
+                        shape = AuraShapes.AlbumCover,
+                        modifier = Modifier.size(u * 108f).clip(AuraShapes.AlbumCover),
                         targetSizeDp = u * 108f,
                         cacheKey = currentTrack.albumId.toString(),
                     )
