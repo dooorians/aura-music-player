@@ -1582,7 +1582,7 @@ private fun SearchField(
             .fillMaxWidth()
             .layout { measurable, constraints ->
                 val p = progressProvider().coerceIn(0f, 1f)
-                val inset = ((1f - p) * extraEndPx).toInt()
+                val inset = kotlin.math.round((1f - p) * extraEndPx).toInt()
                 val w = (constraints.maxWidth - inset).coerceAtLeast(1)
                 val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
                 layout(constraints.maxWidth, placeable.height) {

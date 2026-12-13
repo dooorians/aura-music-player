@@ -1028,7 +1028,14 @@ fun MainLayout() {
             if (pageMotion.reduceMotion) {
                 searchPull.animateTo(1f, tween(160, easing = PageEaseOut))
             } else {
-                searchPull.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 260f))
+                searchPull.animateTo(
+                    1f,
+                    androidx.compose.animation.core.spring(
+                        dampingRatio = 0.94f,
+                        stiffness = 195f,
+                        visibilityThreshold = 0.0005f,
+                    ),
+                )
             }
         }
     }
@@ -1040,7 +1047,14 @@ fun MainLayout() {
             if (pageMotion.reduceMotion) {
                 searchPull.animateTo(0f, tween(130, easing = PageEaseOut))
             } else {
-                searchPull.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 320f))
+                searchPull.animateTo(
+                    0f,
+                    androidx.compose.animation.core.spring(
+                        dampingRatio = 0.96f,
+                        stiffness = 240f,
+                        visibilityThreshold = 0.0005f,
+                    ),
+                )
             }
         }
     }

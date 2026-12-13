@@ -165,10 +165,11 @@ private fun ProfileOrb(
             .graphicsLayer {
                 val p = searchProgress().coerceIn(0f, 1f)
                 if (p > 0.001f) {
-                    val s = 1f - 0.16f * p
+                    val s = 1f - 0.14f * p
                     scaleX = s
                     scaleY = s
-                    alpha = (1f - p * 2.4f).coerceIn(0f, 1f)
+                    translationX = p * (u * 18f).toPx()
+                    alpha = (1f - p * 1.9f).coerceIn(0f, 1f)
                 }
             }
             .wispGlass(CircleShape, profileJelly, backdrop = LocalAuraBackdrop.current, resolutionScale = 0.75f)
