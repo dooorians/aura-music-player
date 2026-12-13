@@ -740,11 +740,15 @@ private fun AlbumHeader(
             val inkMeta = com.ikko.aura.ui.theme.vibrantMeta(Color.White.copy(alpha = 0.78f))
             val artistColor = inkSub
             val hero = com.ikko.aura.ui.components.LocalHero.current
+            val riseCover = remember { !hero.drawCover }
+            val riseTitle = remember { hero.srcTitle == null }
+            val riseSub = remember { hero.srcTitle == null && hero.srcSub == null }
             AlbumArt(
                 uri = if (keepTripCover) uiState.coverUri else uiState.tracks.firstOrNull()?.artworkUri ?: uiState.coverUri,
                 contentDescription = uiState.title,
                 shape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover,
                 modifier = Modifier
+                    .then(if (riseCover) Modifier.heroRise(0) else Modifier)
                     .heroTarget(heroKey, radiusPx = with(heroDensity) { 8.dp.toPx() })
                     .size(u * 240f),
                 targetSizeDp = u * 240f,
@@ -758,9 +762,9 @@ private fun AlbumHeader(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(u * 6f)) {
               if (uiState.loading && uiState.title.isBlank()) {
                 // A page that is still being fetched, from a place that did not say what it is: the lines' own heights, in grey.
-                Box(Modifier.height(u * 76f), contentAlignment = Alignment.CenterStart) { com.ikko.aura.ui.components.SkeletonBar(Modifier.fillMaxWidth(0.7f).height(u * 44f)) }
-                Box(Modifier.height(u * 48f), contentAlignment = Alignment.CenterStart) { com.ikko.aura.ui.components.SkeletonBar(Modifier.fillMaxWidth(0.45f).height(u * 30f)) }
-                Box(Modifier.height(u * 40f), contentAlignment = Alignment.CenterStart) { com.ikko.aura.ui.components.SkeletonBar(Modifier.fillMaxWidth(0.3f).height(u * 24f)) }
+                Box(Modifier.heroRise(0).height(u * 76f), contentAlignment = Alignment.CenterStart) { com.ikko.aura.ui.components.SkeletonBar(Modifier.fillMaxWidth(0.7f).height(u * 44f)) }
+                Box(Modifier.heroRise(0).height(u * 48f), contentAlignment = Alignment.CenterStart) { com.ikko.aura.ui.components.SkeletonBar(Modifier.fillMaxWidth(0.45f).height(u * 30f)) }
+                Box(Modifier.heroRise(0).height(u * 40f), contentAlignment = Alignment.CenterStart) { com.ikko.aura.ui.components.SkeletonBar(Modifier.fillMaxWidth(0.3f).height(u * 24f)) }
               } else {
                 Text(
                     text = uiState.title.trim(),
@@ -774,6 +778,7 @@ private fun AlbumHeader(
                     modifier = Modifier
                         // Compensate the wider left sidebearing of the 66f ExtraBold title so its visible ink aligns flush with the subtitle below.
                         .offset(x = (-1.5).dp)
+                        .then(if (riseTitle) Modifier.heroRise(0) else Modifier)
                         // heroTarget captures c.size.width directly inside onGloballyPositioned so AlbumHeader never
                         // triggers a second full recomposition on Frame 2 just to report titleWidth.
                         .heroTarget(heroKey, text = com.ikko.aura.ui.components.HeroText(uiState.title.trim(), androidx.compose.ui.geometry.Rect.Zero, heroTitleStyle, inkTitle, maxLines = 2)),
@@ -784,6 +789,7 @@ private fun AlbumHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
+                        .then(if (riseSub) Modifier.heroRise(0) else Modifier)
                         .heroTarget(heroKey, isSub = true, text = com.ikko.aura.ui.components.HeroText(uiState.artist.trim(), androidx.compose.ui.geometry.Rect.Zero, heroSubStyle, inkSub))
                         .then(
                             if (artistTripKey != null) Modifier.heroAnchor(artistTripKey, artistAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE)
@@ -814,7 +820,7 @@ private fun AlbumHeader(
                         ),
                 )
                 if (uiState.loading) {
-                    Box(Modifier.height(u * 40f), contentAlignment = Alignment.CenterStart) { com.ikko.aura.ui.components.SkeletonBar(Modifier.fillMaxWidth(0.3f).height(u * 24f)) }
+                    Box(Modifier.heroRise(0).height(u * 40f), contentAlignment = Alignment.CenterStart) { com.ikko.aura.ui.components.SkeletonBar(Modifier.fillMaxWidth(0.3f).height(u * 24f)) }
                 } else Text(
                     text = meta.ifEmpty { "${uiState.tracks.size} titre${if (uiState.tracks.size > 1) "s" else ""}" },
                     fontWeight = FontWeight.SemiBold,
@@ -822,7 +828,7 @@ private fun AlbumHeader(
                     lineHeight = com.ikko.aura.ui.components.designSp(40f),
                     color = inkMeta,
                     maxLines = 1,
-                    modifier = Modifier.arrivesAfterLoading(0, loadedAt, beganLoading),
+                    modifier = Modifier.heroRise(0).arrivesAfterLoading(0, loadedAt, beganLoading),
                 )
               }
             }

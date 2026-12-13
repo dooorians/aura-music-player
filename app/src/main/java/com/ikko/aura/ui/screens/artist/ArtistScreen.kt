@@ -391,8 +391,9 @@ fun ArtistPageContent(
                     ) {
                         // The picture's place: a grey disc while it is not known (one never played comes a moment after the page), and the
                         // picture itself, which fades in over the disc when it comes late, instead of standing there all at once.
+                        val riseTitle = remember { hero.srcTitle == null }
                         if (photo != null || headerLoading || photoPending) {
-                            Box(Modifier.size(u * 240f)) {
+                            Box(Modifier.heroRise(0).size(u * 240f)) {
                                 if (photo == null || photoLate) LoadingBar(Modifier.fillMaxSize(), CircleShape)
                                 photo?.let { photo ->
                                     val fade = remember { androidx.compose.animation.core.Animatable(if (photoLate) 0f else 1f) }
@@ -420,6 +421,7 @@ fun ArtistPageContent(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
                                     .offset(x = (-1.5).dp)
+                                    .then(if (riseTitle) Modifier.heroRise(0) else Modifier)
                                     .heroTarget(
                                         heroKey ?: "",
                                     text = com.ikko.aura.ui.components.HeroText(
@@ -440,7 +442,7 @@ fun ArtistPageContent(
                             )
                             if (headerLoading) {
                                 // The real line's own height (a transparent space in its style), the grey bar inside it.
-                                Box(contentAlignment = Alignment.CenterStart) {
+                                Box(Modifier.heroRise(0), contentAlignment = Alignment.CenterStart) {
                                     Text("\u00A0", style = MaterialTheme.typography.bodyLarge, color = androidx.compose.ui.graphics.Color.Transparent, maxLines = 1)
                                     LoadingBar(Modifier.width(150.dp).height(14.dp))
                                 }
@@ -470,7 +472,7 @@ fun ArtistPageContent(
                                     color = com.ikko.aura.ui.theme.vibrantMeta(AuraColors.TextSecondary),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.arriving(0, loadedAt, beganLoading),
+                                    modifier = Modifier.heroRise(0).arriving(0, loadedAt, beganLoading),
                                 )
                                 artistGenre?.takeIf { it.isNotBlank() }?.let { genreLabel ->
                                     Text(
@@ -481,7 +483,7 @@ fun ArtistPageContent(
                                         color = com.ikko.aura.ui.theme.vibrantMeta(AuraColors.TextSecondary).copy(alpha = 0.85f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.arriving(0, loadedAt, beganLoading),
+                                        modifier = Modifier.heroRise(0).arriving(0, loadedAt, beganLoading),
                                     )
                                 }
                             }
