@@ -1,6 +1,10 @@
 package com.ikko.aura.ui.screens.nowplaying
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.draw.shadow
+import com.ikko.aura.ui.screens.home.darkGlass
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -233,14 +237,14 @@ class QueueSlide(private val scope: CoroutineScope, private val animations: () -
             if (animations()) {
                 val spec = if (fromGesture) {
                     androidx.compose.animation.core.spring(
-                        dampingRatio = 0.92f,
-                        stiffness = 240f,
+                        dampingRatio = 0.90f,
+                        stiffness = 260f,
                         visibilityThreshold = 0.001f,
                     )
                 } else {
                     androidx.compose.animation.core.spring(
-                        dampingRatio = 1f,
-                        stiffness = 250f,
+                        dampingRatio = 0.96f,
+                        stiffness = 280f,
                         visibilityThreshold = 0.001f,
                     )
                 }
@@ -267,8 +271,8 @@ fun rememberQueueSlide(): QueueSlide {
     }
 }
 
-/** How far the list has faded up while sliding in (both gesture and button opening run in parallel with travel). */
-private fun pullAlpha(progress: Float): Float = ((progress - 0.25f) / 0.75f).coerceIn(0f, 1f)
+/** How far the list has faded up while sliding in (starts early so the open feels cohesive and fluid). */
+private fun pullAlpha(progress: Float): Float = ((progress - 0.12f) / 0.88f).coerceIn(0f, 1f)
 
 /**
  * The queue's own part of the player: a line of titles and two actions, then the whole queue, opened on what comes next (what was
@@ -294,6 +298,8 @@ internal fun QueuePanel(
     prewarm: Boolean = false,
     /** How far the list runs on, once the lyric line and the bar are gone, behind the buttons of the player (on a ground that deepens towards them). */
     behindPx: () -> Int = { 0 },
+    /** Called when scrolling down hides or scrolling up reveals the player's bottom transport controls. */
+    onDeckHiddenChange: (Boolean) -> Unit = {},
 ) {
     val fade = remember { Animatable(0f) }
     // Built a moment after the player is up, and then kept: a lazy list with a drag state per row is the heaviest thing this page composes, and built on the
@@ -329,8 +335,15 @@ internal fun QueuePanel(
     var headingPx by remember { mutableIntStateOf(0) }
     // Apple Music–style mode toggle: Up Next ("À suivre") by default, History ("Historique") when toggled from the header.
     var showHistory by remember { mutableStateOf(false) }
+    val onDeckHiddenNow = androidx.compose.runtime.rememberUpdatedState(onDeckHiddenChange)
     LaunchedEffect(shown) {
-        if (!shown) showHistory = false
+        if (!shown) {
+            showHistory = false
+            onDeckHiddenNow.value(false)
+        }
+    }
+    LaunchedEffect(showHistory) {
+        onDeckHiddenNow.value(false)
     }
 
     Box(
@@ -347,9 +360,6 @@ internal fun QueuePanel(
                 layout(placeable.width, constraints.maxHeight) { placeable.place(0, -above) }
             }
             .fillMaxSize()
-            // Rises the last few dp as it fades up. No alpha here: the heading and the list each fade in their own layer (the list in the one its fade
-            // already needs), where this made a third full pass over everything for every frame of the travel.
-            .graphicsLayer { translationY = (1f - slide.progress) * 26.dp.toPx() }
             .semantics { paneTitle = if (showHistory) "Historique" else "À suivre" },
     ) {
     if (uiState.queue.isEmpty()) {
@@ -373,7 +383,11 @@ internal fun QueuePanel(
         // scrolled with the pull.
         val arrived by remember(slide) { derivedStateOf { !slide.dragging && slide.open && slide.progress >= 1f } }
         val density = LocalDensity.current
-        val dismissConnection = remember(slide) {
+        val dismissConnection = remember(slide, density) {
+            val hideThresholdPx = with(density) { 26.dp.toPx() }
+            val showThresholdPx = with(density) { 18.dp.toPx() }
+            var scrollAccumPx = 0f
+            var deckHidden = false
             object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
                 override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
                     if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput && slide.dragging) {
@@ -388,10 +402,32 @@ internal fun QueuePanel(
                     available: androidx.compose.ui.geometry.Offset,
                     source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
                 ): androidx.compose.ui.geometry.Offset {
-                    if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput && available.y > 0f) {
-                        if (!slide.dragging) slide.beginDrag()
-                        slide.dragTo(queueProgressAfterDrag(slide.progress, -available.y, slide.travelPx))
-                        return androidx.compose.ui.geometry.Offset(0f, available.y)
+                    if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.UserInput) {
+                        // Track vertical list scroll direction to hide/reveal the bottom transport controls smoothly.
+                        if (consumed.y < -0.5f) {
+                            // User is scrolling down through the list -> hide bottom controls.
+                            scrollAccumPx = if (scrollAccumPx > 0f) consumed.y else scrollAccumPx + consumed.y
+                            if (!deckHidden && scrollAccumPx <= -hideThresholdPx) {
+                                deckHidden = true
+                                onDeckHiddenNow.value(true)
+                            }
+                        } else if (consumed.y > 0.5f) {
+                            // User is scrolling back up -> reveal bottom controls.
+                            scrollAccumPx = if (scrollAccumPx < 0f) consumed.y else scrollAccumPx + consumed.y
+                            if (deckHidden && scrollAccumPx >= showThresholdPx) {
+                                deckHidden = false
+                                onDeckHiddenNow.value(false)
+                            }
+                        }
+                        if (available.y > 0f) {
+                            if (deckHidden) {
+                                deckHidden = false
+                                onDeckHiddenNow.value(false)
+                            }
+                            if (!slide.dragging) slide.beginDrag()
+                            slide.dragTo(queueProgressAfterDrag(slide.progress, -available.y, slide.travelPx))
+                            return androidx.compose.ui.geometry.Offset(0f, available.y)
+                        }
                     }
                     return androidx.compose.ui.geometry.Offset.Zero
                 }
@@ -423,6 +459,14 @@ internal fun QueuePanel(
             // Crisp top erase behind the pinned header + subtle 26 dp bottom feather so the luminous album art shines all the way down (no dark bar).
             modifier = Modifier
                 .nestedScroll(dismissConnection)
+                .graphicsLayer {
+                    val p = slide.progress
+                    val s = 0.968f + 0.032f * p
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.32f)
+                    translationY = (1f - p) * 18.dp.toPx()
+                }
                 .queueFadingEdges(
                     clearTopPx = { slide.abovePx + headingPx - 4.dp.roundToPx() },
                     fadeTopBand = 8.dp,
@@ -452,13 +496,19 @@ internal fun QueuePanel(
             feedbackBanner = null
         }
     }
-    // The heading, in the room's own corner (the box is taller than the room, up to the top of the screen).
+    // The heading, in the room's own corner (pinned TopGround never shifts; only content blooms in with Aura's Hero motion).
     Box(
         Modifier
             .align(Alignment.TopStart)
             .offset { IntOffset(0, slide.abovePx) }
             .onSizeChanged { headingPx = it.height }
             .graphicsLayer {
+                val p = slide.progress
+                val s = 0.968f + 0.032f * p
+                scaleX = s
+                scaleY = s
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
+                translationY = (1f - p) * 14.dp.toPx()
                 // Each glyph and glass button faded as it is drawn, with no layer of its own around the heading (they do not overlap).
                 compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                 alpha = if (shown) fade.value else 0f
@@ -526,6 +576,8 @@ private fun QueueHeading(
     onFeedback: (String) -> Unit,
 ) {
     val u = designUnit()
+    val view = LocalView.current
+    val tick: () -> Unit = { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
     val autoplay = uiState.autoplaySimilar
     val shuffle = uiState.shuffleEnabled
     val repeatMode = uiState.repeatMode
@@ -565,17 +617,20 @@ private fun QueueHeading(
         }
     }
 
-    val headerButtonSize = u * 76f
-    val headerIconSize = u * 36f
+    // Match Aura's LyricsClose & ActionBar circular glass button proportions (96u button, 44u icon, 16u gap).
+    val headerButtonSize = u * 96f
+    val headerIconSize = u * 44f
+    val pillShape = RoundedCornerShape(u * 36f)
+    val nowPlayingCardShape = RoundedCornerShape(u * 40f)
     val currentTrack = uiState.currentTrack
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = QUEUE_ROW_INSET)
-            .padding(top = 4.dp, bottom = 4.dp),
+            .padding(top = 4.dp, bottom = 6.dp),
     ) {
-        // Row 1: Compact pinned Now Playing bar + History toggle + More menu
+        // Row 1: Elevated frosted Now Playing bar + full-size circular History & Overflow glass buttons
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -584,13 +639,18 @@ private fun QueueHeading(
                 modifier = Modifier
                     .weight(1f)
                     .pressScale(pressedScale = 0.97f, highlightAlpha = 0f)
-                    .clip(RoundedCornerShape(14.dp))
+                    .shadow(elevation = 10.dp, shape = nowPlayingCardShape, clip = false, ambientColor = Color.Black.copy(alpha = 0.28f), spotColor = Color.Black.copy(alpha = 0.36f))
+                    .clip(nowPlayingCardShape)
+                    .darkGlass(nowPlayingCardShape, u * 1.5f)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onClose,
+                        onClick = {
+                            tick()
+                            onClose()
+                        },
                     )
-                    .padding(vertical = 2.dp),
+                    .padding(horizontal = u * 20f, vertical = u * 16f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (currentTrack != null) {
@@ -598,19 +658,21 @@ private fun QueueHeading(
                         uri = currentTrack.artworkUri,
                         contentDescription = currentTrack.album,
                         shape = AuraShapes.AlbumCover,
-                        modifier = Modifier.size(46.dp),
-                        targetSizeDp = 46.dp,
+                        modifier = Modifier
+                            .size(u * 124f)
+                            .shadow(elevation = 6.dp, shape = AuraShapes.AlbumCover, clip = false),
+                        targetSizeDp = u * 124f,
                         cacheKey = currentTrack.albumId.toString(),
                     )
-                    androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(u * 26f))
                     val cleanTitle = remember(currentTrack.title) { TrackCredits.cleanTitle(currentTrack.title) }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = cleanTitle,
                             fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = designSp(36f),
-                            lineHeight = designSp(42f),
+                            fontSize = designSp(44f),
+                            lineHeight = designSp(52f),
                             color = vibrantTitle(Color.White),
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -619,9 +681,9 @@ private fun QueueHeading(
                             text = currentTrack.artist,
                             fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = designSp(27f),
-                            lineHeight = designSp(33f),
-                            color = vibrantSubtitle(Color.White.copy(alpha = 0.72f)),
+                            fontSize = designSp(34f),
+                            lineHeight = designSp(42f),
+                            color = vibrantSubtitle(Color.White.copy(alpha = 0.74f)),
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         )
@@ -631,17 +693,17 @@ private fun QueueHeading(
                         text = "File d'attente",
                         fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = designSp(44f),
+                        fontSize = designSp(46f),
                         color = vibrantTitle(Color.White),
                         maxLines = 1,
                         modifier = Modifier.weight(1f),
                     )
                 }
             }
-            androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
+            androidx.compose.foundation.layout.Spacer(Modifier.size(u * 20f))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(u * 12f),
+                horizontalArrangement = Arrangement.spacedBy(u * 16f),
             ) {
                 // History toggle (clock icon): filled accent pill when viewing History, clear Liquid Glass when viewing Up Next.
                 Box(
@@ -649,7 +711,10 @@ private fun QueueHeading(
                         .size(headerButtonSize)
                         .wispGlassButton(
                             CircleShape,
-                            onClick = onToggleHistory,
+                            onClick = {
+                                tick()
+                                onToggleHistory()
+                            },
                             flat = showHistory,
                             flatFill = buttonColors.primaryFill,
                             clear = !showHistory,
@@ -669,7 +734,14 @@ private fun QueueHeading(
                     Modifier
                         .glassMenuAnchor(actionsMenu)
                         .size(headerButtonSize)
-                        .wispGlassButton(CircleShape, onClick = { actionsMenu.open() }, clear = true),
+                        .wispGlassButton(
+                            CircleShape,
+                            onClick = {
+                                tick()
+                                actionsMenu.open()
+                            },
+                            clear = true,
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -682,21 +754,27 @@ private fun QueueHeading(
             }
         }
 
-        // Row 2: Apple Music 3-pill Liquid Glass bar (Shuffle · Repeat · Autoplay)
+        // Row 2: Apple Music 3-pill Liquid Glass bar (Shuffle · Repeat · Autoplay) sized to Aura's 1080u grid
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(top = u * 26f),
+            horizontalArrangement = Arrangement.spacedBy(u * 20f),
         ) {
             QueueControlPill(
                 icon = CupertinoIcons.Shuffle,
                 contentDescription = if (shuffle) "Lecture aléatoire activée" else "Activer la lecture aléatoire",
                 active = shuffle,
+                shape = pillShape,
+                height = u * 114f,
+                iconSize = u * 48f,
                 primaryFill = buttonColors.primaryFill,
                 primaryInk = buttonColors.primaryInk,
-                inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.88f)),
-                onClick = { viewModel.toggleShuffle() },
+                inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.90f)),
+                onClick = {
+                    tick()
+                    viewModel.toggleShuffle()
+                },
                 modifier = Modifier.weight(1f),
             )
             QueueControlPill(
@@ -707,30 +785,42 @@ private fun QueueHeading(
                     RepeatMode.ONE -> "Répéter le titre"
                 },
                 active = repeatMode != RepeatMode.OFF,
+                shape = pillShape,
+                height = u * 114f,
+                iconSize = u * 48f,
                 primaryFill = buttonColors.primaryFill,
                 primaryInk = buttonColors.primaryInk,
-                inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.88f)),
-                onClick = { viewModel.cycleRepeatMode() },
+                inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.90f)),
+                onClick = {
+                    tick()
+                    viewModel.cycleRepeatMode()
+                },
                 modifier = Modifier.weight(1f),
             )
             QueueControlPill(
                 icon = CupertinoIcons.Radio,
                 contentDescription = if (autoplay) "Titres similaires activés" else "Activer les titres similaires",
                 active = autoplay,
+                shape = pillShape,
+                height = u * 114f,
+                iconSize = u * 48f,
                 primaryFill = buttonColors.primaryFill,
                 primaryInk = buttonColors.primaryInk,
-                inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.88f)),
-                onClick = { viewModel.toggleAutoplaySimilar() },
+                inactiveTint = vibrantTitle(Color.White.copy(alpha = 0.90f)),
+                onClick = {
+                    tick()
+                    viewModel.toggleAutoplaySimilar()
+                },
                 modifier = Modifier.weight(1f),
             )
         }
 
-        // Row 3: Section title ("À suivre" / "Historique") + count/duration + sleek "Effacer" pill
+        // Row 3: Section title ("À suivre" / "Historique") + count/duration + full-size Liquid Glass "Effacer" pill
         val canClear = if (showHistory) historyCount > 0 else upNextCount > 0
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 14.dp, bottom = 4.dp),
+                .padding(top = u * 30f, bottom = u * 10f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -738,8 +828,8 @@ private fun QueueHeading(
                     text = if (showHistory) "Historique" else "À suivre",
                     fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = designSp(36f),
-                    lineHeight = designSp(42f),
+                    fontSize = designSp(46f),
+                    lineHeight = designSp(54f),
                     color = vibrantTitle(Color.White),
                     maxLines = 1,
                 )
@@ -747,9 +837,9 @@ private fun QueueHeading(
                     text = sectionSubtitle,
                     fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = designSp(24f),
-                    lineHeight = designSp(30f),
-                    color = vibrantSubtitle(Color.White.copy(alpha = 0.62f)),
+                    fontSize = designSp(30f),
+                    lineHeight = designSp(36f),
+                    color = vibrantSubtitle(Color.White.copy(alpha = 0.66f)),
                     maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
@@ -760,6 +850,7 @@ private fun QueueHeading(
                         .wispGlassButton(
                             RoundedCornerShape(50),
                             onClick = {
+                                tick()
                                 if (showHistory) {
                                     viewModel.clearHistory()
                                     onFeedback("Historique effacé")
@@ -770,14 +861,14 @@ private fun QueueHeading(
                             },
                             clear = true,
                         )
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                        .padding(horizontal = u * 34f, vertical = u * 18f),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = "Effacer",
                         fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = designSp(26f),
+                        fontSize = designSp(32f),
                         color = accent,
                     )
                 }
@@ -856,6 +947,9 @@ private fun QueueControlPill(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String,
     active: Boolean,
+    shape: androidx.compose.foundation.shape.CornerBasedShape,
+    height: androidx.compose.ui.unit.Dp,
+    iconSize: androidx.compose.ui.unit.Dp,
     primaryFill: Color,
     primaryInk: Color,
     inactiveTint: Color,
@@ -864,9 +958,16 @@ private fun QueueControlPill(
 ) {
     Box(
         modifier = modifier
-            .height(42.dp)
+            .height(height)
+            .shadow(
+                elevation = if (active) 10.dp else 4.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = if (active) 0.30f else 0.16f),
+                spotColor = Color.Black.copy(alpha = if (active) 0.38f else 0.22f),
+            )
             .wispGlassButton(
-                shape = QUEUE_CONTROL_PILL_SHAPE,
+                shape = shape,
                 onClick = onClick,
                 flat = active,
                 flatFill = primaryFill,
@@ -874,9 +975,9 @@ private fun QueueControlPill(
             )
             .then(
                 if (active) {
-                    Modifier.border(1.dp, Color.White.copy(alpha = 0.24f), QUEUE_CONTROL_PILL_SHAPE)
+                    Modifier.border(1.dp, Color.White.copy(alpha = 0.32f), shape)
                 } else {
-                    Modifier
+                    Modifier.border(0.75.dp, Color.White.copy(alpha = 0.14f), shape)
                 },
             ),
         contentAlignment = Alignment.Center,
@@ -885,7 +986,7 @@ private fun QueueControlPill(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (active) primaryInk else inactiveTint,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(iconSize),
         )
     }
 }

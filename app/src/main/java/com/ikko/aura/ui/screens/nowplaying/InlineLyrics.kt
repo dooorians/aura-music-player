@@ -111,23 +111,22 @@ private const val LYRICS_AWAY_PX = 100_000
 /** What the panel's margin leaves between it and the screen's edge (the page's margin less the rows' own inset): the ground behind it runs over it. */
 internal val PANEL_SIDE_BLEED = 4.dp
 
-/** How opaque a row is by its distance, in rows, from the one being sung: the two around it stay readable, the rest recedes to a floor. */
-private val FALLOFF_ALPHA = floatArrayOf(1f, 0.74f, 0.6f, 0.48f, 0.4f, 0.34f)
+/**
+ * Strictly 2 coherent text states across the entire lyrics screen:
+ *  - Sung ("lu"): full vibrant `accent` ink (1.0f), past lines receding gently with blur & distance.
+ *  - Unsung ("pas lu"): unified `accent` at [UNREAD_ALPHA] (0.36f) — identical on both the unread words
+ *    of the active line and upcoming lines below, so there is never a 3rd greyed tint or brightness jump.
+ */
+private val PAST_FALLOFF_ALPHA = floatArrayOf(1f, 0.62f, 0.48f, 0.40f, 0.34f, 0.30f)
+
+/** Unified opacity for all unread lyrics ("pas lu"): same accent hue, zero desaturation mismatch. */
+private const val UNREAD_ALPHA = 0.36f
 
 /** How much a row is blurred by its distance (dp): none on the sung line, a little on its neighbours. */
 private val FALLOFF_BLUR = floatArrayOf(0f, 1f, 1f, 1.7f, 2.4f)
 
 /** What a row reads at while the page is scrolled by hand: no row is pointed at, no blur. */
-private const val BROWSING_ALPHA = 0.8f
-
-/** What the lines still to be sung keep of their light (the sung ones keep the table's): they read as not yet read. */
-private const val UNSUNG_DIM = 0.72f
-
-/** The words of the sung line that are still to come: the accent, with part of its colour taken out (same hue, greyed) and half its light. */
-private fun Color.greyed(): Color {
-    val grey = androidx.compose.ui.graphics.Color(luminance(), luminance(), luminance())
-    return androidx.compose.ui.graphics.lerp(this, grey, 0.4f).copy(alpha = 0.4f)
-}
+private const val BROWSING_ALPHA = 0.78f
 
 /**
  * A line the source only stamped as a whole, given words so the sweep can cross it: its length of singing is its own end when the source
@@ -233,7 +232,7 @@ internal fun LyricsPanel(
     }
     val shown by remember(slide) { derivedStateOf { slide.dragging || slide.progress > 0.01f } }
     LaunchedEffect(slide) {
-        snapshotFlow { ((slide.progress - 0.25f) / 0.75f).coerceIn(0f, 1f) }.collect { fade.snapTo(it) }
+        snapshotFlow { ((slide.progress - 0.12f) / 0.88f).coerceIn(0f, 1f) }.collect { fade.snapTo(it) }
     }
     if (!shown && !prewarmed) return
 
@@ -250,51 +249,67 @@ internal fun LyricsPanel(
                 layout(placeable.width, constraints.maxHeight) { placeable.place(0, -above) }
             }
             .fillMaxSize()
-            // Rises the last few dp as it fades up, like the queue's.
-            .graphicsLayer { translationY = (1f - slide.progress) * 26.dp.toPx() }
             .semantics { paneTitle = "Paroles" },
     ) {
-        when (lyricsState) {
-            is LyricsUiState.Loading -> Box(
-                Modifier.fillMaxSize().graphicsLayer { alpha = if (shown) fade.value else 0f },
-                contentAlignment = Alignment.Center,
-            ) { CircularProgressIndicator(color = Color.White) }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = slide.progress
+                    val s = 0.968f + 0.032f * p
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = TransformOrigin(0.5f, 0.35f)
+                    translationY = (1f - p) * 18.dp.toPx()
+                },
+        ) {
+            when (lyricsState) {
+                is LyricsUiState.Loading -> Box(
+                    Modifier.fillMaxSize().graphicsLayer { alpha = if (shown) fade.value else 0f },
+                    contentAlignment = Alignment.Center,
+                ) { CircularProgressIndicator(color = Color.White) }
 
-            is LyricsUiState.Unavailable -> Box(
-                Modifier.fillMaxSize().graphicsLayer { alpha = if (shown) fade.value else 0f },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "Paroles indisponibles pour ce titre",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = AuraColors.TextSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 32.dp),
+                is LyricsUiState.Unavailable -> Box(
+                    Modifier.fillMaxSize().graphicsLayer { alpha = if (shown) fade.value else 0f },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "Paroles indisponibles pour ce titre",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = AuraColors.TextSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 32.dp),
+                    )
+                }
+
+                is LyricsUiState.Available -> LyricsList(
+                    lines = lyricsState.lines,
+                    livePosition = livePosition,
+                    isPlaying = isPlaying,
+                    // Moving only once it is seen: built ahead, it has nothing to follow.
+                    active = shown,
+                    arrived = shown,
+                    fadeAlpha = { if (shown) fade.value else 0f },
+                    onSeek = onSeek,
+                    abovePx = slide.abovePx,
+                    belowPx = extraBelowPx(),
+                    immersive = immersive,
                 )
             }
-
-            is LyricsUiState.Available -> LyricsList(
-                lines = lyricsState.lines,
-                livePosition = livePosition,
-                isPlaying = isPlaying,
-                // Moving only once it is seen: built ahead, it has nothing to follow.
-                active = shown,
-                arrived = shown,
-                fadeAlpha = { if (shown) fade.value else 0f },
-                onSeek = onSeek,
-                abovePx = slide.abovePx,
-                belowPx = extraBelowPx(),
-                immersive = immersive,
-            )
         }
-        // A light ground at the very top, behind the clock and the battery: the words run up into it and melt away.
-        TopGround(Modifier.align(Alignment.TopCenter), { slide.abovePx + 90.dp.roundToPx() }, strength = 0.3f) { if (shown) fade.value else 0f }
-        // The ground behind the bar and the buttons: clear where they begin and darker towards the foot, so the words melt into it instead of being cut.
+        // Pinned TopGround & BottomGround: fade smoothly in place without translating vertically like a moving dark bar.
+        TopGround(Modifier.align(Alignment.TopCenter), { slide.abovePx + 90.dp.roundToPx() }, strength = 0.28f) { if (shown) fade.value else 0f }
         BottomGround(Modifier.align(Alignment.BottomCenter), extraBelowPx) { if (shown) fade.value * (1f - immersive() * 0.85f) else 0f }
         // The one thing left of the heading: the way out. The words run behind it, up to the top of the room.
         Box(
             // In the room's own corner, where the heading's buttons were: the box is taller than the room, up to the top of the screen.
             Modifier.align(Alignment.TopEnd).offset { IntOffset(0, slide.abovePx) }.graphicsLayer {
+                val p = slide.progress
+                val s = 0.968f + 0.032f * p
+                scaleX = s
+                scaleY = s
+                transformOrigin = TransformOrigin(1f, 0f)
+                translationY = (1f - p) * 14.dp.toPx()
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 alpha = if (shown) fade.value else 0f
             },
@@ -532,17 +547,25 @@ private fun LyricsList(
                 val rowEffects = Modifier
                     .fillMaxWidth()
                     .graphicsLayer {
-                        val distance = abs(index - focus.value)
+                        val signedDist = index - focus.value
+                        val distance = abs(signedDist)
                         val mix = browseMix.value
-                        // The lines still to be sung are left duller than the ones already sung, and dull less while the page is being read by hand.
-                        val toCome = lerpF(1f, UNSUNG_DIM, (index - focus.value).coerceIn(0f, 1f))
-                        alpha = lerpF(alphaAt(distance), BROWSING_ALPHA, mix) * lerpF(toCome, 1f, mix * 0.6f)
+                        // Strictly 2 coherent visual states:
+                        // - Upcoming ("pas lu", signedDist > 0): unified UNREAD_ALPHA (matches SweepLyricLine's dimColor exactly).
+                        // - Active ("lu" sweeping, signedDist == 0): 1.0f.
+                        // - Past ("lu", signedDist < 0): same accent ink receding smoothly with distance + blur.
+                        val restAlpha = if (signedDist > 0f) {
+                            lerpF(1f, UNREAD_ALPHA, signedDist.coerceIn(0f, 1f))
+                        } else {
+                            alphaAt(distance)
+                        }
+                        alpha = lerpF(restAlpha, BROWSING_ALPHA, mix)
                         val s = 1f - (1f - INACTIVE_SCALE) * distance.coerceIn(0f, 1f)
                         scaleX = s
                         scaleY = s
                         transformOrigin = TransformOrigin(0f, 0.5f)
-                        // Only the lines already sung are blurred: the ones still to come stay sharp, only duller.
-                        val blurDp = blurAt(distance) * (1f - mix) * (1f - (index - focus.value).coerceIn(0f, 1f))
+                        // Only the lines already sung are blurred: the ones still to come stay sharp.
+                        val blurDp = blurAt(distance) * (1f - mix) * (1f - signedDist.coerceIn(0f, 1f))
                         renderEffect = if (blurDp > 0.05f) {
                             val px = blurDp * density.density
                             blurSlot[0]?.takeIf { blurSlotPx[0] == px }
@@ -590,7 +613,7 @@ private fun LyricsList(
                                 positionProvider = { clock.longValue },
                                 style = activeStyle,
                                 litColor = accent,
-                                dimColor = accent.greyed(),
+                                dimColor = accent.copy(alpha = UNREAD_ALPHA),
                                 textAlign = TextAlign.Start,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -608,7 +631,7 @@ private fun LyricsList(
                             Text(
                                 text = backing.text,
                                 style = activeStyle.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold),
-                                color = accent.copy(alpha = 0.75f),
+                                color = accent,
                                 textAlign = TextAlign.Start,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -664,7 +687,7 @@ private fun GapDots(
 
 private fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
-private fun alphaAt(distance: Float): Float = tableAt(FALLOFF_ALPHA, distance)
+private fun alphaAt(distance: Float): Float = tableAt(PAST_FALLOFF_ALPHA, distance)
 
 private fun blurAt(distance: Float): Float = tableAt(FALLOFF_BLUR, distance)
 

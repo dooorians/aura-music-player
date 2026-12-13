@@ -1,5 +1,6 @@
 package com.ikko.aura.ui.screens.queue
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,12 +41,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
@@ -109,6 +113,7 @@ fun QueueList(
     onSelectTrack: (Int) -> Unit = playerViewModel::jumpToQueueIndex,
 ) {
     val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
     var draggedIndex by remember { mutableStateOf<Int?>(null) }
@@ -153,17 +158,18 @@ fun QueueList(
     val autoplayFromNow by rememberUpdatedState(autoplayFrom)
 
     val u = designUnit()
-    val titleSize = designSp(39f)
-    val titleLine = designSp(47f)
-    val subtitleSize = designSp(31f)
-    val subtitleLine = designSp(39f)
+    val artSize = u * 120f
+    val titleSize = designSp(40f)
+    val titleLine = designSp(48f)
+    val subtitleSize = designSp(32f)
+    val subtitleLine = designSp(40f)
     val titleStyle = remember(titleSize, titleLine) { QUEUE_ROW_TITLE_STYLE.copy(fontSize = titleSize, lineHeight = titleLine) }
     val subtitleStyle = remember(subtitleSize, subtitleLine) { QUEUE_ROW_SUBTITLE_STYLE.copy(fontSize = subtitleSize, lineHeight = subtitleLine) }
     val titleColor = vibrantTitle(Color.White)
-    val subtitleColor = vibrantSubtitle(Color.White.copy(alpha = 0.76f))
+    val subtitleColor = vibrantSubtitle(Color.White.copy(alpha = 0.74f))
     val titleColorProducer = remember(titleColor) { ColorProducer { titleColor } }
     val subtitleColorProducer = remember(subtitleColor) { ColorProducer { subtitleColor } }
-    val handleTint = vibrantSubtitle(Color.White.copy(alpha = 0.48f))
+    val handleTint = vibrantSubtitle(Color.White.copy(alpha = 0.56f))
     val accent = rememberPlayerInk()
 
     val upNextStart = currentIndex + 1
@@ -191,27 +197,30 @@ fun QueueList(
                     SwipeToRemoveRow(
                         itemKey = itemKey,
                         onRemove = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             playerViewModel.removeFromQueue(index)
                         },
                     ) {
                         Column(Modifier.fillMaxWidth()) {
                             QueueTrackRow(
                                 track = track,
+                                artSize = artSize,
                                 titleStyle = titleStyle,
                                 subtitleStyle = subtitleStyle,
                                 titleColor = titleColorProducer,
                                 subtitleColor = subtitleColorProducer,
-                                onClick = { onSelectTrack(index) },
+                                onClick = {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    onSelectTrack(index)
+                                },
                                 onLongClick = { onRowLongClick(track) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .alpha(if (dimPlayed) PLAYED_ALPHA else 1f)
                                     .semantics { stateDescription = "Déjà écouté" },
-                                trailingContent = null,
+                                leadingContent = null,
                             )
                             if (offset < currentIndex - 1) {
-                                QueueRowHairline()
+                                QueueRowHairline(leadingInset = QUEUE_ROW_INSET + artSize + u * 26f)
                             }
                         }
                     }
@@ -234,7 +243,6 @@ fun QueueList(
                     itemKey = itemKey,
                     enabled = !reorderActive,
                     onRemove = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         playerViewModel.removeFromQueue(rowIndex)
                     },
                     modifier = Modifier
@@ -248,6 +256,9 @@ fun QueueList(
                                         scaleX = s
                                         scaleY = s
                                         translationY = if (isDragged) dragOffset else settlingOffset.value
+                                        shadowElevation = if (isDragged) 22.dp.toPx() else 0f
+                                        shape = ROW_SHAPE
+                                        clip = false
                                     }
                             } else if (reorderActive) {
                                 Modifier.animateItem(fadeInSpec = null, fadeOutSpec = null)
@@ -259,31 +270,39 @@ fun QueueList(
                     Column(Modifier.fillMaxWidth()) {
                         QueueTrackRow(
                             track = track,
+                            artSize = artSize,
                             titleStyle = titleStyle,
                             subtitleStyle = subtitleStyle,
                             titleColor = titleColorProducer,
                             subtitleColor = subtitleColorProducer,
-                            onClick = { onSelectTrack(index) },
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                onSelectTrack(index)
+                            },
                             onLongClick = { onRowLongClick(track) },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .then(
-                                    if (isDragged) Modifier.clip(ROW_SHAPE).background(Color.White.copy(alpha = 0.14f)) else Modifier,
+                                    if (isDragged) {
+                                        Modifier
+                                            .clip(ROW_SHAPE)
+                                            .background(Color.White.copy(alpha = 0.16f))
+                                            .border(1.dp, Color.White.copy(alpha = 0.28f), ROW_SHAPE)
+                                    } else {
+                                        Modifier
+                                    },
                                 ),
-                            trailingContent = {
-                                Icon(
-                                    imageVector = CupertinoIcons.DragHandle,
-                                    contentDescription = "Déplacer dans la file",
-                                    tint = handleTint,
+                            leadingContent = {
+                                Box(
                                     modifier = Modifier
-                                        .size(44.dp)
-                                        .padding(10.dp)
+                                        .size(width = u * 92f, height = u * 124f)
                                         .pointerInput(itemKey) {
                                             fun settleDrop() {
                                                 val releaseOffset = dragOffset
                                                 draggedIndex = null
                                                 dragOffset = 0f
                                                 edgeScrollSpeedPxPerSec = 0f
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                                 if (kotlin.math.abs(releaseOffset) > 0.5f) {
                                                     settlingKey = itemKey
                                                     scope.launch {
@@ -327,7 +346,7 @@ fun QueueList(
                                                     val to = (from + steps).coerceIn(minTarget, queueLastIndexNow)
                                                     if (to != from) {
                                                         playerViewModel.moveInQueue(from, to)
-                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                                                         dragOffset -= (to - from) * rowHeight
                                                         draggedIndex = to
                                                     }
@@ -348,11 +367,19 @@ fun QueueList(
                                                 }
                                             }
                                         },
-                                )
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = CupertinoIcons.DragHandle,
+                                        contentDescription = "Déplacer dans la file",
+                                        tint = if (isDragged) Color.White else handleTint,
+                                        modifier = Modifier.size(u * 48f),
+                                    )
+                                }
                             },
                         )
                         if (showDivider && !isDragged) {
-                            QueueRowHairline()
+                            QueueRowHairline(leadingInset = QUEUE_ROW_INSET + u * 92f + artSize + u * 26f)
                         }
                     }
                 }
@@ -469,70 +496,154 @@ private fun SwipeToRemoveRow(
     content: @Composable () -> Unit,
 ) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val view = LocalView.current
+    val u = designUnit()
     val offsetX = remember(itemKey) { androidx.compose.animation.core.Animatable(0f) }
+    val collapse = remember(itemKey) { androidx.compose.animation.core.Animatable(1f) }
+    var dismissing by remember(itemKey) { mutableStateOf(false) }
+    var crossedThreshold by remember(itemKey) { mutableStateOf(false) }
     val density = androidx.compose.ui.platform.LocalDensity.current
-    val thresholdPx = with(density) { 80.dp.toPx() }
-    val maxSwipePx = with(density) { 124.dp.toPx() }
+    val thresholdPx = with(density) { 86.dp.toPx() }
+    val maxSwipePx = with(density) { 160.dp.toPx() }
     val onRemoveNow by rememberUpdatedState(onRemove)
 
-    Box(modifier = modifier.fillMaxWidth()) {
-        if (offsetX.value < -2f) {
+    val armedScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (crossedThreshold) 1.12f else 1f,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 520f),
+        label = "swipeArmed",
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val h = (placeable.height * collapse.value).roundToInt().coerceAtLeast(0)
+                layout(placeable.width, h) {
+                    placeable.place(0, 0)
+                }
+            }
+            .graphicsLayer {
+                alpha = collapse.value.coerceIn(0f, 1f)
+            },
+    ) {
+        if (offsetX.value < -1f) {
             val reveal = (-offsetX.value / thresholdPx).coerceIn(0f, 1f)
+            val crimson = if (crossedThreshold) Color(0xFFFF3B30) else Color(0xFFFF453A)
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .padding(horizontal = QUEUE_ROW_INSET, vertical = 4.dp)
+                    .shadow(
+                        elevation = (8f * reveal).dp,
+                        shape = ROW_SHAPE,
+                        clip = false,
+                        ambientColor = Color(0xFFFF3B30).copy(alpha = 0.35f * reveal),
+                        spotColor = Color(0xFFFF3B30).copy(alpha = 0.45f * reveal),
+                    )
                     .clip(ROW_SHAPE)
-                    .background(Color(0xFFFF453A).copy(alpha = 0.22f + 0.30f * reveal)),
+                    .background(crimson.copy(alpha = (0.28f + 0.64f * reveal).coerceAtMost(0.95f)))
+                    .border(
+                        width = 0.75.dp,
+                        color = Color.White.copy(alpha = 0.24f * reveal),
+                        shape = ROW_SHAPE,
+                    ),
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                Icon(
-                    imageVector = CupertinoIcons.Delete,
-                    contentDescription = "Retirer de la file",
-                    tint = Color.White.copy(alpha = 0.55f + 0.45f * reveal),
+                Row(
                     modifier = Modifier
                         .padding(end = 18.dp)
-                        .size(20.dp)
                         .graphicsLayer {
-                            val s = 0.85f + 0.20f * reveal
+                            val s = (0.82f + 0.18f * reveal) * armedScale
                             scaleX = s
                             scaleY = s
+                            alpha = (reveal * 1.35f).coerceIn(0f, 1f)
                         },
-                )
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (crossedThreshold) {
+                        Text(
+                            text = "Retirer",
+                            fontFamily = AuraFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = designSp(30f),
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                    }
+                    Icon(
+                        imageVector = CupertinoIcons.Delete,
+                        contentDescription = "Retirer de la file",
+                        tint = Color.White,
+                        modifier = Modifier.size(u * 48f),
+                    )
+                }
             }
         }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer { translationX = offsetX.value }
+                .graphicsLayer {
+                    translationX = offsetX.value
+                }
                 .then(
-                    if (enabled) {
+                    if (enabled && !dismissing) {
                         Modifier.pointerInput(itemKey) {
+                            val rowWidthPx = size.width.toFloat().coerceAtLeast(320f)
                             detectHorizontalDragGestures(
                                 onDragEnd = {
                                     if (offsetX.value <= -thresholdPx) {
-                                        onRemoveNow()
+                                        dismissing = true
+                                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                        scope.launch {
+                                            // Fly out horizontally, then smoothly collapse row height before mutating the queue.
+                                            offsetX.animateTo(
+                                                targetValue = -rowWidthPx * 1.05f,
+                                                animationSpec = androidx.compose.animation.core.tween(
+                                                    durationMillis = 170,
+                                                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                                                ),
+                                            )
+                                            collapse.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = androidx.compose.animation.core.tween(
+                                                    durationMillis = 160,
+                                                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                                                ),
+                                            )
+                                            onRemoveNow()
+                                        }
                                     } else {
+                                        crossedThreshold = false
                                         scope.launch {
                                             offsetX.animateTo(
                                                 0f,
-                                                androidx.compose.animation.core.spring(dampingRatio = 0.84f, stiffness = 500f),
+                                                androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 460f),
                                             )
                                         }
                                     }
                                 },
                                 onDragCancel = {
+                                    crossedThreshold = false
                                     scope.launch {
                                         offsetX.animateTo(
                                             0f,
-                                            androidx.compose.animation.core.spring(dampingRatio = 0.84f, stiffness = 500f),
+                                            androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 460f),
                                         )
                                     }
                                 },
                                 onHorizontalDrag = { change, dragAmount ->
-                                    val next = (offsetX.value + dragAmount).coerceIn(-maxSwipePx, 0f)
+                                    // Rubber-band damping past threshold for iOS tactile resistance.
+                                    val damping = if (offsetX.value < -thresholdPx && dragAmount < 0f) 0.35f else 1f
+                                    val next = (offsetX.value + dragAmount * damping).coerceIn(-maxSwipePx, 0f)
                                     if (next < 0f || offsetX.value < 0f) {
                                         change.consume()
+                                        val nowCrossed = next <= -thresholdPx
+                                        if (nowCrossed != crossedThreshold) {
+                                            crossedThreshold = nowCrossed
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        }
                                         scope.launch { offsetX.snapTo(next) }
                                     }
                                 },
@@ -629,6 +740,7 @@ private fun NowPlayingQueueCard(
 @Composable
 private fun QueueTrackRow(
     track: Track,
+    artSize: androidx.compose.ui.unit.Dp,
     titleStyle: TextStyle,
     subtitleStyle: TextStyle,
     titleColor: ColorProducer,
@@ -636,12 +748,12 @@ private fun QueueTrackRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
-    trailingContent: (@Composable () -> Unit)? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
 ) {
     val u = designUnit()
     val cleanTitle = remember(track.title) { TrackCredits.cleanTitle(track.title) }
     val durationLabel = remember(track.durationMs) { formatSingleTrackDuration(track.durationMs) }
-    val durationColor = vibrantSubtitle(Color.White.copy(alpha = 0.50f))
+    val durationColor = vibrantSubtitle(Color.White.copy(alpha = 0.56f))
     Row(
         modifier = modifier
             .pressScale(
@@ -657,16 +769,24 @@ private fun QueueTrackRow(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .heightIn(min = 58.dp)
-            .padding(start = QUEUE_ROW_INSET, end = if (trailingContent != null) 4.dp else QUEUE_ROW_INSET, top = 5.dp, bottom = 5.dp),
+            .heightIn(min = u * 158f)
+            .padding(
+                start = if (leadingContent != null) 2.dp else QUEUE_ROW_INSET,
+                end = QUEUE_ROW_INSET,
+                top = u * 14f,
+                bottom = u * 14f,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (leadingContent != null) {
+            leadingContent()
+        }
         AlbumArt(
             uri = track.artworkUri,
             contentDescription = track.album,
             shape = AuraShapes.AlbumCover,
-            modifier = Modifier.size(QUEUE_ART_SIZE),
-            targetSizeDp = QUEUE_ART_SIZE,
+            modifier = Modifier.size(artSize),
+            targetSizeDp = artSize,
             cacheKey = track.albumId.toString(),
         )
         Spacer(Modifier.width(u * 26f))
@@ -687,19 +807,15 @@ private fun QueueTrackRow(
             )
         }
         if (durationLabel.isNotEmpty()) {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(10.dp))
             Text(
                 text = durationLabel,
                 fontFamily = AuraFontFamily,
                 fontWeight = FontWeight.Medium,
-                fontSize = designSp(26f),
+                fontSize = designSp(30f),
                 color = durationColor,
                 maxLines = 1,
             )
-        }
-        if (trailingContent != null) {
-            Spacer(Modifier.width(4.dp))
-            trailingContent()
         }
     }
 }
@@ -805,11 +921,11 @@ private fun AutoplayLoadingRow(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun QueueRowHairline() {
+private fun QueueRowHairline(leadingInset: androidx.compose.ui.unit.Dp) {
     Box(
         Modifier
             .fillMaxWidth()
-            .padding(start = QUEUE_ROW_INSET + QUEUE_ART_SIZE + 12.dp, end = QUEUE_ROW_INSET)
+            .padding(start = leadingInset, end = QUEUE_ROW_INSET)
             .height(0.5.dp)
             .background(Color.White.copy(alpha = 0.09f)),
     )

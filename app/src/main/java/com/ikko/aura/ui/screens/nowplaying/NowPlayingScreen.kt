@@ -226,7 +226,7 @@ private val QUEUE_BARS_DROP = 28.dp
 private val LYRICS_FULL_DROP = 36.dp
 
 /** How dark the ground is when the queue is all the way in. */
-private const val QUEUE_SCRIM_ALPHA = 0.3f
+private const val QUEUE_SCRIM_ALPHA = 0.24f
 
 /** How far a transport button sinks under the finger. */
 private const val PRESSED_SCALE = 0.96f
@@ -376,6 +376,21 @@ fun NowPlayingScreen(
     // Once they have gone they are not placed at all: nothing of them can take a touch meant for the words.
     val fullGone = remember(fullP) { androidx.compose.runtime.derivedStateOf { fullP.value >= 0.999f } }
     LaunchedEffect(lyrics.open) { if (!lyrics.open) lyricsFull = false }
+    // Scrolling down in the queue smoothly tucks the bottom transport controls away; scrolling up brings them back.
+    var queueDeckHidden by remember { mutableStateOf(false) }
+    val queueDeckP = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (queueDeckHidden && queue.open) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.90f,
+            stiffness = 320f,
+            visibilityThreshold = 0.001f,
+        ),
+        label = "queueDeckHidden",
+    )
+    val deckHiddenGone = remember(fullP, queueDeckP) {
+        androidx.compose.runtime.derivedStateOf { maxOf(fullP.value, queueDeckP.value) >= 0.999f }
+    }
+    LaunchedEffect(queue.open) { if (!queue.open) queueDeckHidden = false }
     val lyricsGapPx = with(androidx.compose.ui.platform.LocalDensity.current) { (GROUP_GAP * 2).roundToPx() }
     val showLyrics: () -> Unit = {
         queue.snapClosed()
@@ -880,21 +895,14 @@ fun NowPlayingScreen(
             )
         }
     }
-    // The ground goes darker as the queue comes in, so the list reads on any cover. Drawn, not composed: it follows the queue's progress.
+    // Uniform soft veil as the queue/lyrics open so text stays legible on any cover without creating a horizontal dark bar.
     Box(
         Modifier
             .fillMaxSize()
             .drawBehind {
                 val a = maxOf(queue.progress, lyrics.progress) * QUEUE_SCRIM_ALPHA
-                // Almost nothing at the very top (the picture already carries a dark fade for the clock and the battery), full from a third of the way down.
                 if (a > 0f) {
-                    drawRect(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = a * 0.12f),
-                            0.3f to Color.Black.copy(alpha = a),
-                            1f to Color.Black.copy(alpha = a),
-                        ),
-                    )
+                    drawRect(Color.Black.copy(alpha = a))
                 }
             },
     )
@@ -1050,7 +1058,10 @@ fun NowPlayingScreen(
                                 if (!queueBarsGone.value && !lyricsUp.value) {
                                     placeable.placeWithLayer(0, 0) {
                                         val away = maxOf(queue.progress, lyrics.progress)
-                                        alpha = (1f - away * 1.6f).coerceIn(0f, 1f)
+                                        alpha = (1f - away * 1.45f).coerceIn(0f, 1f)
+                                        val s = 1f - away * 0.04f
+                                        scaleX = s
+                                        scaleY = s
                                         translationY = -away * QUEUE_NAMES_RISE.toPx()
                                     }
                                 }
@@ -1155,6 +1166,7 @@ fun NowPlayingScreen(
                     prewarm = active && !leavingSideways,
                     // Behind the buttons: down to the foot of the row they stand in (it is drawn `give` higher than it is laid out once the bar is gone).
                     behindPx = { queue.deckPx + lyricsGapPx },
+                    onDeckHiddenChange = { queueDeckHidden = it },
                 )
                 }
                 // Freeze LyricsPanel's state & colours while closed (matching QueuePanel) so reopening
@@ -1250,14 +1262,18 @@ fun NowPlayingScreen(
                         val placeable = measurable.measure(constraints)
                         lyrics.deckPx = placeable.height
                         queue.deckPx = placeable.height
-                        layout(placeable.width, placeable.height) { if (!fullGone.value) placeable.place(0, 0) }
+                        layout(placeable.width, placeable.height) { if (!deckHiddenGone.value) placeable.place(0, 0) }
                     }
-                    // Nor is a touch between the buttons: it would play the row, or seek the line, that is behind it.
-                    .blockTouchesBehind(queue.open || lyrics.open)
+                    // Nor is a touch between the buttons: it would play the row, or seek the line, that is behind it (disabled when hidden on queue scroll).
+                    .blockTouchesBehind((queue.open && !queueDeckHidden) || (lyrics.open && !lyricsFull))
                     .padding(horizontal = designUnit() * 40f)
                     .graphicsLayer {
-                        alpha = heroState.playerUiAlpha() * (1f - fullP.value)
-                        translationY = heroState.playerUiRise() * 12.dp.toPx() + fullP.value * LYRICS_FULL_DROP.toPx()
+                        val deckHide = maxOf(fullP.value, queueDeckP.value)
+                        alpha = heroState.playerUiAlpha() * (1f - deckHide)
+                        val s = 1f - deckHide * 0.05f
+                        scaleX = s
+                        scaleY = s
+                        translationY = heroState.playerUiRise() * 12.dp.toPx() + deckHide * LYRICS_FULL_DROP.toPx()
                     },
                 contentAlignment = Alignment.Center,
             ) {
@@ -1397,10 +1413,22 @@ private fun PlayerCoverGround(track: Track?, nextTrack: Track?, solid: Color, bl
                             .fillMaxWidth()
                             .aspectRatio(1f)
                             .offset(y = u * GROUND_COVER_TOP)
-                            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+                            .graphicsLayer {
+                                // Respect queue/lyrics blur on Frame 0 so changing tracks while in the queue
+                                // shows the full-screen GPU-blurred backdrop immediately (never flashing the sharp cover).
+                                val sharpAlpha = (1f - blur()).coerceIn(0f, 1f)
+                                alpha = sharpAlpha
+                                compositingStrategy = if (sharpAlpha > 0.001f) {
+                                    androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                                } else {
+                                    androidx.compose.ui.graphics.CompositingStrategy.Auto
+                                }
+                            }
                             .drawWithContent {
-                                drawContent()
-                                drawRect(topMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                                if (blur() < 0.999f) {
+                                    drawContent()
+                                    drawRect(topMask, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                                }
                             },
                         // 540: a size a copy already in memory answers at once while songs are skipped fast. At 1000 (cc82ef1a) it was decoded
                         // on its own almost every time, and the empty cover's grey showed over the top until it came: a veil, then the cover.
