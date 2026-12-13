@@ -316,7 +316,8 @@ fun NowPlayingScreen(
     wasLeavingSidewaysRef[0] = leavingSideways
     // The player is lit the way an album's page is: by the colours of its own cover (its theme), the very ink and accent of those pages, and made in the
     // composition that changes the cover, so nothing is seen in between.
-    val playerTheme = remember(uiState.albumTheme) { mutableStateOf<com.ikko.aura.ui.components.AlbumTheme?>(uiState.albumTheme) }
+    val playerTheme = remember { mutableStateOf<com.ikko.aura.ui.components.AlbumTheme?>(uiState.albumTheme) }
+    playerTheme.value = uiState.albumTheme
     val playerInk = com.ikko.aura.ui.theme.rememberPageVibrantInk(playerTheme, waiting = false)
     // The words that leave for a page start as the player's own: the same ink, not a colour of their own.
     // The ground's cover is a picture of the whole screen; the copy starts as that very picture.

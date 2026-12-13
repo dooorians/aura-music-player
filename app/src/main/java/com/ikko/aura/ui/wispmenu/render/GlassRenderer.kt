@@ -49,6 +49,8 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
   private val union = RectF()
   private var warmed = false
   private var lastSmoothing = 0f
+  private var cachedBlurRadius = Float.NaN
+  private var cachedBlurEffect: RenderEffect? = null
 
   init {
     warmField()
@@ -204,7 +206,14 @@ internal class GlassRenderer(private val density: Float, private val minimumFiel
     material.setFloatUniform("pressLift", state.pressLift)
     material.setFloatUniform("rimLift", state.rimLift)
 
-    val blur = RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP)
+    val blur = if (blurRadius == cachedBlurRadius && cachedBlurEffect != null) {
+      cachedBlurEffect!!
+    } else {
+      RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP).also {
+        cachedBlurRadius = blurRadius
+        cachedBlurEffect = it
+      }
+    }
     glassNode.setRenderEffect(
       RenderEffect.createChainEffect(RenderEffect.createRuntimeShaderEffect(material, "content"), blur),
     )

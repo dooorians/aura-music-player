@@ -87,13 +87,13 @@ class LastFmEnricher @Inject constructor(
     }
 
     /** Tags cleaned of what says nothing ("seen live") and of what is no genre, then the graph restricted to the library. */
-    private suspend fun enrich(key: String, name: String) {
+    private suspend fun enrich(key: String, name: String, cachedLocalKeys: Map<String, String>? = null) {
         // A credit line ("A & B") is asked about as written first, then by its first artist: Last.fm knows the one and not the other.
         val alt = ArtistNames.primary(name, beforeAmpersand = true).takeIf { it != name && it.isNotBlank() }
         val tags = insight.tags(name) ?: alt?.let { insight.tags(it) } ?: return
         val genres = tags.mapNotNull { GenreNormalizer.normalize(it) }.filterNot { it.lowercase() in TasteGate.NOISE }.distinct().take(8)
         val similar = insight.similarScored(name).orEmpty().ifEmpty { alt?.let { insight.similarScored(it) }.orEmpty() }
-        val local = libraryArtistKeys()
+        val local = cachedLocalKeys ?: libraryArtistKeys()
         val rows = similar.mapNotNull { (n, score) ->
             val target = ArtistNames.key(n)
             if (target != key && target in local) ArtistSimilarityEntity(key, target, score.coerceIn(0.0, 1.0)) else null
@@ -153,6 +153,7 @@ class LastFmEnricher @Inject constructor(
         val local = kotlinx.coroutines.withTimeoutOrNull(5_000L) { library.tracks.first { it.isNotEmpty() } } ?: library.tracks.value
         val kept = runCatching { streamed.observeKept().first() }.getOrDefault(emptyList())
         val tracks = (local + kept).distinctBy { it.id }
+        val localArtistKeys = tracks.associate { ArtistNames.primaryKey(it.artist) to ArtistNames.primary(it.artist) }
         val names = tracks.groupingBy { ArtistNames.primary(it.artist) }.eachCount()
             .entries.sortedByDescending { it.value }.map { it.key }.filter { !it.startsWith("Artiste inconnu") }.take(LIBRARY_ARTISTS)
         for (name in names) {
@@ -160,7 +161,7 @@ class LastFmEnricher @Inject constructor(
             val meta = dao.artist(key)
             val stale = meta == null || System.currentTimeMillis() - meta.lastFmFetchedTimestamp > RecommendationConfig.LASTFM_TTL_MS
             if (stale && synchronized(inFlight) { inFlight.add(key) }) {
-                try { enrich(key, name) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* a missing answer is tried at the next run */ }
+                try { enrich(key, name, localArtistKeys) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { /* a missing answer is tried at the next run */ }
                 finally { synchronized(inFlight) { inFlight.remove(key) } }
                 kotlinx.coroutines.delay(300)
             }
@@ -199,7 +200,7 @@ class LastFmEnricher @Inject constructor(
                             )
                         }
                     }
-                    val local = libraryArtistKeys()
+                    val local = tracks.associate { ArtistNames.primaryKey(it.artist) to ArtistNames.primary(it.artist) }
                     profile.topArtists.forEach { (n, plays) ->
                         val k = ArtistNames.key(n)
                         if (k in local) {

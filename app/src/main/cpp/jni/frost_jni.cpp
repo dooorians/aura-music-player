@@ -3,8 +3,10 @@
 // addition fusionnée (-ffp-contract=off, voir CMakeLists.txt), donc les mêmes pixels (vérifié sur le téléphone contre la version Kotlin).
 #include <jni.h>
 #include <android/bitmap.h>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 namespace {
 
@@ -208,5 +210,253 @@ Java_com_ikko_aura_ui_components_AlbumThemeNative_nativeDownsample24(
 
     env->ReleasePrimitiveArrayCritical(jOut576, out, 0);
     AndroidBitmap_unlockPixels(env, jBitmap);
+    return JNI_TRUE;
+}
+
+namespace {
+
+// Separable box blur on a single 8.8 fixed-point plane (max value 65280).
+// Uses cache-friendly row-major vertical sweep and compile-time/magic division.
+void auroraBoxBlurPlane(int32_t* plane, int32_t* scratch, int32_t* sums, int w, int h, int r) {
+    const uint32_t span = (uint32_t)(2 * r + 1);
+    const int lastX = w - 1;
+    const int lastY = h - 1;
+
+    // Horizontal pass: plane -> scratch
+    for (int y = 0; y < h; ++y) {
+        const int32_t* row = plane + y * w;
+        int32_t* dst = scratch + y * w;
+        int32_t sum = 0;
+        for (int k = -r; k <= r; ++k) {
+            sum += row[k < 0 ? 0 : (k > lastX ? lastX : k)];
+        }
+        for (int x = 0; x < w; ++x) {
+            dst[x] = (int32_t)((uint32_t)sum / span);
+            const int add = x + r + 1;
+            const int sub = x - r;
+            sum += row[add > lastX ? lastX : add] - row[sub < 0 ? 0 : sub];
+        }
+    }
+
+    // Vertical pass (row-major for L1 cache locality & NEON auto-vectorization): scratch -> plane
+    std::memset(sums, 0, sizeof(int32_t) * w);
+    for (int k = -r; k <= r; ++k) {
+        const int32_t* srcRow = scratch + (k < 0 ? 0 : (k > lastY ? lastY : k)) * w;
+        for (int x = 0; x < w; ++x) sums[x] += srcRow[x];
+    }
+    for (int y = 0; y < h; ++y) {
+        int32_t* dstRow = plane + y * w;
+        for (int x = 0; x < w; ++x) {
+            dstRow[x] = (int32_t)((uint32_t)sums[x] / span);
+        }
+        const int addY = y + r + 1;
+        const int subY = y - r;
+        const int32_t* addRow = scratch + (addY > lastY ? lastY : addY) * w;
+        const int32_t* subRow = scratch + (subY < 0 ? 0 : subY) * w;
+        for (int x = 0; x < w; ++x) {
+            sums[x] += addRow[x] - subRow[x];
+        }
+    }
+}
+
+void auroraGradePlanes(
+    int32_t* outR, int32_t* outG, int32_t* outB, int count,
+    float boost, float vGain, float shadowDepth, float knee, float kneeSlope
+) {
+    constexpr float inv256 = 1.0f / 256.0f;
+    constexpr float inv96 = 1.0f / 96.0f;
+    for (int i = 0; i < count; ++i) {
+        float nr = (float)outR[i] * inv256;
+        float ng = (float)outG[i] * inv256;
+        float nb = (float)outB[i] * inv256;
+        const float lum = 0.2126f * nr + 0.7152f * ng + 0.0722f * nb;
+        float tr = lum + (nr - lum) * boost;
+        float tg = lum + (ng - lum) * boost;
+        float tb = lum + (nb - lum) * boost;
+        nr = (tr > 0.0f ? tr : 0.0f) * vGain;
+        ng = (tg > 0.0f ? tg : 0.0f) * vGain;
+        nb = (tb > 0.0f ? tb : 0.0f) * vGain;
+        if (shadowDepth > 0.0f) {
+            float lf = lum * inv96;
+            if (lf < 0.0f) lf = 0.0f;
+            else if (lf > 1.0f) lf = 1.0f;
+            const float darkFactor = 1.0f - shadowDepth * (1.0f - lf);
+            nr *= darkFactor;
+            ng *= darkFactor;
+            nb *= darkFactor;
+        }
+        const float ny = 0.2126f * nr + 0.7152f * ng + 0.0722f * nb;
+        if (ny > knee) {
+            const float k = (knee + (ny - knee) * kneeSlope) / ny;
+            nr *= k;
+            ng *= k;
+            nb *= k;
+        }
+        int32_t ir = (int32_t)(nr * 256.0f + 0.5f);
+        int32_t ig = (int32_t)(ng * 256.0f + 0.5f);
+        int32_t ib = (int32_t)(nb * 256.0f + 0.5f);
+        outR[i] = ir < 0 ? 0 : (ir > 65280 ? 65280 : ir);
+        outG[i] = ig < 0 ? 0 : (ig > 65280 ? 65280 : ig);
+        outB[i] = ib < 0 ? 0 : (ib > 65280 ? 65280 : ib);
+    }
+}
+
+}  // namespace
+
+// Unpacks meshed RGBA_8888 bitmap directly into 8.8 fixed-point RGB planes, runs 3-pass separable
+// box blur, and optionally applies the colour grade in a single JNI call.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ikko_aura_ui_components_AuroraNative_nativeBlurAndGrade(
+    JNIEnv* env,
+    jclass,
+    jobject jBitmap,
+    jintArray jOutR,
+    jintArray jOutG,
+    jintArray jOutB,
+    jintArray jScratch,
+    jint radius,
+    jint passes,
+    jboolean applyGrade,
+    jfloat boost,
+    jfloat vGain,
+    jfloat shadowDepth,
+    jfloat knee,
+    jfloat kneeSlope
+) {
+    AndroidBitmapInfo info;
+    if (AndroidBitmap_getInfo(env, jBitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS) return JNI_FALSE;
+    if (info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || info.width == 0 || info.height == 0) return JNI_FALSE;
+
+    void* pixels = nullptr;
+    if (AndroidBitmap_lockPixels(env, jBitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS || !pixels) return JNI_FALSE;
+
+    const int w = (int)info.width;
+    const int h = (int)info.height;
+    const int count = w * h;
+    const uint32_t stride = info.stride;
+
+    auto* outR = (int32_t*)env->GetPrimitiveArrayCritical(jOutR, nullptr);
+    auto* outG = (int32_t*)env->GetPrimitiveArrayCritical(jOutG, nullptr);
+    auto* outB = (int32_t*)env->GetPrimitiveArrayCritical(jOutB, nullptr);
+    auto* scratch = (int32_t*)env->GetPrimitiveArrayCritical(jScratch, nullptr);
+
+    bool ok = false;
+    if (outR && outG && outB && scratch) {
+        const uint8_t* base = static_cast<const uint8_t*>(pixels);
+        for (int y = 0; y < h; ++y) {
+            const uint8_t* row = base + y * stride;
+            int idx = y * w;
+            for (int x = 0; x < w; ++x, ++idx) {
+                const uint8_t* px = row + x * 4;
+                outR[idx] = ((int32_t)px[0]) << 8;
+                outG[idx] = ((int32_t)px[1]) << 8;
+                outB[idx] = ((int32_t)px[2]) << 8;
+            }
+        }
+
+        int32_t stackSums[256];
+        std::vector<int32_t> heapSums;
+        int32_t* sums = stackSums;
+        if (w > 256) {
+            heapSums.resize(w);
+            sums = heapSums.data();
+        }
+
+        for (int p = 0; p < passes; ++p) {
+            auroraBoxBlurPlane(outR, scratch, sums, w, h, radius);
+            auroraBoxBlurPlane(outG, scratch, sums, w, h, radius);
+            auroraBoxBlurPlane(outB, scratch, sums, w, h, radius);
+        }
+
+        if (applyGrade) {
+            auroraGradePlanes(outR, outG, outB, count, boost, vGain, shadowDepth, knee, kneeSlope);
+        }
+        ok = true;
+    }
+
+    if (scratch) env->ReleasePrimitiveArrayCritical(jScratch, scratch, JNI_ABORT);
+    if (outB) env->ReleasePrimitiveArrayCritical(jOutB, outB, 0);
+    if (outG) env->ReleasePrimitiveArrayCritical(jOutG, outG, 0);
+    if (outR) env->ReleasePrimitiveArrayCritical(jOutR, outR, 0);
+    AndroidBitmap_unlockPixels(env, jBitmap);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+// Native zero-Java-alloc FrostStill: boosts saturation and runs 3-pass separable box blur
+// directly from source RGBA_8888 Bitmap into dst RGBA_8888 Bitmap.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_ikko_aura_ui_wispmenu_render_FrostStillNative_nativeFrostBitmap(
+    JNIEnv* env,
+    jclass,
+    jobject jSrc,
+    jobject jDst,
+    jintArray jBoxes,
+    jfloat saturation
+) {
+    AndroidBitmapInfo srcInfo, dstInfo;
+    if (AndroidBitmap_getInfo(env, jSrc, &srcInfo) != ANDROID_BITMAP_RESULT_SUCCESS) return JNI_FALSE;
+    if (AndroidBitmap_getInfo(env, jDst, &dstInfo) != ANDROID_BITMAP_RESULT_SUCCESS) return JNI_FALSE;
+    if (srcInfo.format != ANDROID_BITMAP_FORMAT_RGBA_8888 || dstInfo.format != ANDROID_BITMAP_FORMAT_RGBA_8888) return JNI_FALSE;
+    if (srcInfo.width != dstInfo.width || srcInfo.height != dstInfo.height || srcInfo.width == 0 || srcInfo.height == 0) return JNI_FALSE;
+
+    void* srcPixels = nullptr;
+    void* dstPixels = nullptr;
+    if (AndroidBitmap_lockPixels(env, jSrc, &srcPixels) != ANDROID_BITMAP_RESULT_SUCCESS || !srcPixels) return JNI_FALSE;
+    if (AndroidBitmap_lockPixels(env, jDst, &dstPixels) != ANDROID_BITMAP_RESULT_SUCCESS || !dstPixels) {
+        AndroidBitmap_unlockPixels(env, jSrc);
+        return JNI_FALSE;
+    }
+
+    const int w = (int)srcInfo.width;
+    const int h = (int)srcInfo.height;
+    const int n = w * h;
+
+    const jsize boxCount = env->GetArrayLength(jBoxes);
+    int32_t boxes[8];
+    const int clampedBoxes = boxCount > 8 ? 8 : (int)boxCount;
+    env->GetIntArrayRegion(jBoxes, 0, clampedBoxes, boxes);
+
+    std::vector<int32_t> rgb((size_t)n * 3);
+    std::vector<int32_t> scratch((size_t)n * 3);
+    std::vector<int32_t> sums((size_t)w * 3);
+
+    const uint8_t* srcBase = static_cast<const uint8_t*>(srcPixels);
+    for (int y = 0; y < h; ++y) {
+        const uint8_t* row = srcBase + y * srcInfo.stride;
+        int32_t* out = rgb.data() + y * w * 3;
+        for (int x = 0; x < w; ++x) {
+            const uint8_t* px = row + x * 4;
+            const float r = (float)px[0];
+            const float g = (float)px[1];
+            const float b = (float)px[2];
+            const float lum = (0.213f * r + 0.715f * g) + 0.072f * b;
+            out[0] = clamp255((int32_t)std::lround(lum + (r - lum) * saturation));
+            out[1] = clamp255((int32_t)std::lround(lum + (g - lum) * saturation));
+            out[2] = clamp255((int32_t)std::lround(lum + (b - lum) * saturation));
+            out += 3;
+        }
+    }
+
+    for (int i = 0; i < clampedBoxes; ++i) {
+        const int r = (boxes[i] - 1) / 2;
+        if (r > 0) boxBlurRgbRows(rgb.data(), scratch.data(), sums.data(), w, h, r, 0);
+    }
+
+    uint8_t* dstBase = static_cast<uint8_t*>(dstPixels);
+    for (int y = 0; y < h; ++y) {
+        uint8_t* row = dstBase + y * dstInfo.stride;
+        const int32_t* in = rgb.data() + y * w * 3;
+        for (int x = 0; x < w; ++x) {
+            uint8_t* px = row + x * 4;
+            px[0] = (uint8_t)in[0];
+            px[1] = (uint8_t)in[1];
+            px[2] = (uint8_t)in[2];
+            px[3] = 255;
+            in += 3;
+        }
+    }
+
+    AndroidBitmap_unlockPixels(env, jDst);
+    AndroidBitmap_unlockPixels(env, jSrc);
     return JNI_TRUE;
 }

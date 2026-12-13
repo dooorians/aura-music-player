@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextLayoutResult
@@ -190,6 +191,11 @@ fun SweepLyricLine(
                         center = Offset.Zero,
                         radius = glowRadius,
                     )
+                    val featherBrush = Brush.horizontalGradient(
+                        colors = FEATHER_COLOURS,
+                        startX = 0f,
+                        endX = featherPx.coerceAtLeast(1f),
+                    )
                     onDrawWithContent {
                     val result = layout ?: return@onDrawWithContent
                     // Read once per frame: the sweep and the bloom below are at the same moment of the song.
@@ -221,12 +227,32 @@ fun SweepLyricLine(
                         // words, a feathered one as the words lighting up as they are sung (BitChord's WIPE_FEATHER).
                         if (!plain && right < result.getLineRight(row) - 0.5f) {
                             val from = maxOf(left, right - featherPx)
-                            drawRect(
-                                brush = Brush.horizontalGradient(FEATHER_COLOURS, startX = from, endX = right),
-                                topLeft = Offset(from, top),
-                                size = androidx.compose.ui.geometry.Size(right - from, bottom - top),
-                                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                            )
+                            val span = right - from
+                            if (span > 0.01f) {
+                                translate(from, top) {
+                                    if (span < featherPx - 0.01f) {
+                                        scale(
+                                            scaleX = span / featherPx,
+                                            scaleY = 1f,
+                                            pivot = Offset.Zero,
+                                        ) {
+                                            drawRect(
+                                                brush = featherBrush,
+                                                topLeft = Offset.Zero,
+                                                size = androidx.compose.ui.geometry.Size(featherPx, bottom - top),
+                                                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                                            )
+                                        }
+                                    } else {
+                                        drawRect(
+                                            brush = featherBrush,
+                                            topLeft = Offset.Zero,
+                                            size = androidx.compose.ui.geometry.Size(featherPx, bottom - top),
+                                            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 

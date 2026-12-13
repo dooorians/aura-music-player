@@ -26,7 +26,11 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -333,7 +337,12 @@ fun Modifier.wispGlass(
             .then(if (jelly != null) Modifier.graphicsLayer { deform(jelly, density) } else Modifier)
             .clip(shape)
             .drawWithCache {
-                val lightRadiusPx = LIGHT_RADIUS_DP * d
+                val lightRadiusPx = (LIGHT_RADIUS_DP * d).coerceAtLeast(1f)
+                val poolBrush = Brush.radialGradient(
+                    colors = listOf(Color.White, Color.Transparent),
+                    center = Offset.Zero,
+                    radius = lightRadiusPx,
+                )
                 onDrawBehind {
                     drawRect(flatFill)
                     val glow = jelly?.glow?.value?.coerceIn(0f, 1f) ?: 0f
@@ -341,16 +350,14 @@ fun Modifier.wispGlass(
                         val lx = jelly?.lightX?.value ?: (size.width * 0.5f)
                         val ly = jelly?.lightY?.value ?: (size.height * 0.5f)
                         drawRect(Color.White.copy(alpha = (LIGHT_LIFT * glow).coerceIn(0f, 1f)))
-                        drawRect(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = (LIGHT_POOL * glow).coerceIn(0f, 1f)),
-                                    Color.Transparent,
-                                ),
-                                center = Offset(lx, ly),
-                                radius = lightRadiusPx.coerceAtLeast(1f),
-                            ),
-                        )
+                        translate(lx, ly) {
+                            drawCircle(
+                                brush = poolBrush,
+                                radius = lightRadiusPx,
+                                center = Offset.Zero,
+                                alpha = (LIGHT_POOL * glow).coerceIn(0f, 1f),
+                            )
+                        }
                     }
                 }
             }
@@ -438,27 +445,31 @@ fun Modifier.wispGlass(
                 Modifier.drawWithCache {
                     val radiusPx = (LIGHT_RADIUS_DP * d).coerceAtLeast(1f)
                     val outline = shape.createOutline(size, layoutDirection, this)
+                    val clipPath = Path().apply {
+                        addOutline(outline)
+                    }
+                    val poolBrush = Brush.radialGradient(
+                        colors = listOf(Color.White, Color.Transparent),
+                        center = Offset.Zero,
+                        radius = radiusPx,
+                    )
                     onDrawWithContent {
                         drawContent()
                         val glow = jelly.glow.value.coerceIn(0f, 1f)
                         if (glow > 0.001f) {
                             val lx = jelly.lightX.value
                             val ly = jelly.lightY.value
-                            drawOutline(
-                                outline = outline,
-                                color = Color.White.copy(alpha = (LIGHT_LIFT * glow).coerceIn(0f, 1f)),
-                            )
-                            drawOutline(
-                                outline = outline,
-                                brush = Brush.radialGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = (LIGHT_POOL * glow).coerceIn(0f, 1f)),
-                                        Color.Transparent,
-                                    ),
-                                    center = Offset(lx, ly),
-                                    radius = radiusPx,
-                                ),
-                            )
+                            clipPath(clipPath) {
+                                drawRect(Color.White.copy(alpha = (LIGHT_LIFT * glow).coerceIn(0f, 1f)))
+                                translate(lx, ly) {
+                                    drawCircle(
+                                        brush = poolBrush,
+                                        radius = radiusPx,
+                                        center = Offset.Zero,
+                                        alpha = (LIGHT_POOL * glow).coerceIn(0f, 1f),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

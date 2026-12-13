@@ -409,7 +409,7 @@ fun GlassPlayerPill(
                             val p = crossfade.value
                             val a = if (isActive) p else outStartAlpha * (1f - p)
                             alpha = a
-                            val animating = (p < 0.999f && a > 0.001f) || (isActive && jelly.isDeformed)
+                            val animating = (p < 0.999f && a > 0.001f)
                             compositingStrategy = if (animating) {
                                 androidx.compose.ui.graphics.CompositingStrategy.Offscreen
                             } else {

@@ -151,7 +151,7 @@ interface PlaylistDao {
         com.ikko.aura.catalog.TrackSearchEntity::class,
         com.ikko.aura.reco.ListenTransitionEntity::class,
     ],
-    version = 23,
+    version = 24,
     exportSchema = true,
 )
 abstract class AuraDatabase : RoomDatabase() {

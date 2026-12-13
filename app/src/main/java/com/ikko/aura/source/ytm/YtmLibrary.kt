@@ -117,7 +117,8 @@ class YtmLibrary @Inject constructor(
 
     /** Takes a song out of the library. Still known, so a playlist that holds it keeps it. */
     suspend fun unkeep(keys: Collection<String>) {
-        keys.forEach { dao.setInLibrary(it, false) }
+        if (keys.isEmpty()) return
+        dao.setInLibraryChunked(keys, false)
     }
 
     /** What the library lists: the kept songs, while the source is on. */

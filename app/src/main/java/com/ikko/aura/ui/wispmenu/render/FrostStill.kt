@@ -19,6 +19,18 @@ import kotlin.math.sqrt
  * while the panel grows or sits there: the panel is the still drawn through its shape, under a veil of its own colour. Taking it costs a copy of the
  * window at a quarter of its size and a blur of that, once, off the main thread.
  */
+internal object FrostStillNative {
+  val available: Boolean = runCatching { System.loadLibrary("aura_frost") }.isSuccess
+
+  @JvmStatic
+  external fun nativeFrostBitmap(
+    src: Bitmap,
+    dst: Bitmap,
+    boxes: IntArray,
+    saturation: Float,
+  ): Boolean
+}
+
 internal object FrostStill {
   private const val Reduction = 4
   private const val Saturation = 1.8f
@@ -83,6 +95,14 @@ internal object FrostStill {
   internal fun frostBitmap(source: Bitmap, sigmaPx: Float, saturation: Float = Saturation): Bitmap {
     val width = source.width
     val height = source.height
+    val boxes = boxesForGauss(sigmaPx.coerceAtLeast(0.5f))
+    if (FrostStillNative.available && source.config == Bitmap.Config.ARGB_8888) {
+      val dst = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+      if (FrostStillNative.nativeFrostBitmap(source, dst, boxes, saturation)) {
+        return dst
+      }
+      dst.recycle()
+    }
     val pixels = IntArray(width * height)
     source.getPixels(pixels, 0, width, 0, 0, width, height)
     val red = IntArray(pixels.size)
@@ -99,7 +119,6 @@ internal object FrostStill {
       blue[i] = (luminance + (b - luminance) * saturation).roundToInt().coerceIn(0, 255)
     }
     val scratch = IntArray(pixels.size)
-    val boxes = boxesForGauss(sigmaPx.coerceAtLeast(0.5f))
     for (channel in arrayOf(red, green, blue)) {
       for (size in boxes) boxBlur(channel, scratch, width, height, (size - 1) / 2)
     }

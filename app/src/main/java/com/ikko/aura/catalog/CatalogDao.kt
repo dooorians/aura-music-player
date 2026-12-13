@@ -10,7 +10,10 @@ import androidx.room.Query
 import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
-@Entity(tableName = "catalog_tracks")
+@Entity(
+    tableName = "catalog_tracks",
+    indices = [Index("albumRef")],
+)
 data class CatalogTrackEntity(
     @PrimaryKey val key: String,
     val title: String,
@@ -152,6 +155,14 @@ interface CatalogDao {
     @Query("UPDATE catalog_tracks SET inLibrary = :inLibrary WHERE `key` = :key")
     suspend fun setInLibrary(key: String, inLibrary: Boolean)
 
+    @Query("UPDATE catalog_tracks SET inLibrary = :inLibrary WHERE `key` IN (:keys)")
+    suspend fun setInLibraryBatch(keys: Collection<String>, inLibrary: Boolean)
+
+    @Transaction
+    suspend fun setInLibraryChunked(keys: Collection<String>, inLibrary: Boolean) {
+        keys.chunked(SQL_IN_CHUNK).forEach { setInLibraryBatch(it, inLibrary) }
+    }
+
     /**
      * Streamed songs that are in no library and no playlist and have not been seen for a while: nothing refers to
      * them any more.
@@ -269,5 +280,12 @@ val MIGRATION_22_23 = object : androidx.room.migration.Migration(22, 23) {
         db.execSQL("ALTER TABLE catalog_tracks ADD COLUMN year INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE catalog_tracks ADD COLUMN trackNumber INTEGER NOT NULL DEFAULT 0")
         db.execSQL("ALTER TABLE catalog_tracks ADD COLUMN genre TEXT NOT NULL DEFAULT ''")
+    }
+}
+
+/** Additive migration adding an index on catalog_tracks.albumRef to eliminate full-table scans on album open/meta update. */
+val MIGRATION_23_24 = object : androidx.room.migration.Migration(23, 24) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_catalog_tracks_albumRef ON catalog_tracks(albumRef)")
     }
 }

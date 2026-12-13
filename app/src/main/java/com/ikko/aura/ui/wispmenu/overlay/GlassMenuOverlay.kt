@@ -85,8 +85,13 @@ internal class GlassMenuOverlay private constructor(
     }
   }
 
+  private var backdropDirty = true
+  private var backdropWidth = 0
+  private var backdropHeight = 0
+
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
+    backdropDirty = true
     viewTreeObserver.addOnPreDrawListener(this)
     if (session != null || anchors.any { !it.jelly.isSettled }) requestFrame()
   }
@@ -105,7 +110,9 @@ internal class GlassMenuOverlay private constructor(
 
   override fun onPreDraw(): Boolean {
     if (!needsBackdropDraw()) return true
-    if (backdropChanged() or anchorsMoved()) invalidate()
+    val bgChanged = backdropChanged()
+    if (bgChanged) backdropDirty = true
+    if (bgChanged or anchorsMoved()) invalidate()
     return true
   }
 
@@ -146,7 +153,9 @@ internal class GlassMenuOverlay private constructor(
   @RequiresApi(Build.VERSION_CODES.TIRAMISU)
   private fun drawGlass(canvas: Canvas, active: GlassMenuSession?) {
     val node = backdrop ?: return
-    if (active?.anchor?.frost == null) run {
+    if (active?.anchor?.frost == null &&
+      (backdropDirty || !node.hasDisplayList() || width != backdropWidth || height != backdropHeight)
+    ) {
       node.setPosition(limits)
       val recording = node.beginRecording(width, height)
       recording.drawColor(if (anchors.firstOrNull()?.isDark() != false) Color.BLACK else Color.WHITE)
@@ -158,6 +167,9 @@ internal class GlassMenuOverlay private constructor(
         ) child.draw(recording)
       }
       node.endRecording()
+      backdropDirty = false
+      backdropWidth = width
+      backdropHeight = height
     }
 
     for (anchor in anchors) {

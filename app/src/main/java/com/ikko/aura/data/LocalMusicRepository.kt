@@ -32,6 +32,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withContext
@@ -89,11 +91,11 @@ class LocalMusicRepository @Inject constructor(
 
     override val albums: StateFlow<List<Album>> = combine(_tracks, _scanned) { local, scanned ->
         if (scanned) groupAlbums(local) else emptyList()
-    }.stateIn(repositoryScope, SharingStarted.Eagerly, emptyList())
+    }.conflate().distinctUntilChanged().stateIn(repositoryScope, SharingStarted.Eagerly, emptyList())
 
     override val artists: StateFlow<List<Artist>> = combine(_tracks, _scanned) { local, scanned ->
         if (scanned) groupArtists(local) else emptyList()
-    }.stateIn(repositoryScope, SharingStarted.Eagerly, emptyList())
+    }.conflate().distinctUntilChanged().stateIn(repositoryScope, SharingStarted.Eagerly, emptyList())
 
     private val _isScanning = MutableStateFlow(false)
     override val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()

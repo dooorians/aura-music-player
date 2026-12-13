@@ -229,7 +229,7 @@ fun LibraryScreen(
         }
         androidx.compose.animation.core.Animatable(if (listsScrolled) 0f else 1f)
     }
-    var subMenuScrollAccumulator by remember { mutableFloatStateOf(0f) }
+    val subMenuScrollAccumulator = remember { floatArrayOf(0f) }
     val densityFactor = density.density
     val subMenuScrollConnection = remember(densityFactor) {
         object : NestedScrollConnection {
@@ -237,9 +237,9 @@ fun LibraryScreen(
                 val dy = available.y
                 if (dy < -4f) {
                     // Scrolling down (finger moves up, list moves down) -> hide header
-                    if (subMenuScrollAccumulator > 0f) subMenuScrollAccumulator = 0f
-                    subMenuScrollAccumulator += dy
-                    if (subMenuScrollAccumulator < -10f * densityFactor && subMenuHeaderVisible.targetValue > 0f) {
+                    if (subMenuScrollAccumulator[0] > 0f) subMenuScrollAccumulator[0] = 0f
+                    subMenuScrollAccumulator[0] += dy
+                    if (subMenuScrollAccumulator[0] < -10f * densityFactor && subMenuHeaderVisible.targetValue > 0f) {
                         scope.launch {
                             subMenuHeaderVisible.animateTo(
                                 0f,
@@ -249,9 +249,9 @@ fun LibraryScreen(
                     }
                 } else if (dy > 2f) {
                     // Scrolling up (finger moves down, scrolling back to top) -> instantly reappear on very slight scroll
-                    if (subMenuScrollAccumulator < 0f) subMenuScrollAccumulator = 0f
-                    subMenuScrollAccumulator += dy
-                    if (subMenuScrollAccumulator > 4f * densityFactor && subMenuHeaderVisible.targetValue < 1f) {
+                    if (subMenuScrollAccumulator[0] < 0f) subMenuScrollAccumulator[0] = 0f
+                    subMenuScrollAccumulator[0] += dy
+                    if (subMenuScrollAccumulator[0] > 4f * densityFactor && subMenuHeaderVisible.targetValue < 1f) {
                         scope.launch {
                             subMenuHeaderVisible.animateTo(
                                 1f,
@@ -324,7 +324,7 @@ fun LibraryScreen(
         closing = false
         shown = filter.name
         scope.launch { subMenuHeaderVisible.snapTo(1f) }
-        subMenuScrollAccumulator = 0f
+        subMenuScrollAccumulator[0] = 0f
     }
     // The page was closed while another trip (an album's return) was still running: when that trip ends, the library's own is put back at
     // rest under a page that is no longer there. It is let go, or it would be pushed under the next one.

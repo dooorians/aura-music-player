@@ -81,6 +81,27 @@ private const val MESH_H = 16
 
 internal const val AURORA_PIXELS = AURORA_W * AURORA_H
 
+internal object AuroraNative {
+    val available: Boolean = runCatching { System.loadLibrary("aura_frost") }.isSuccess
+
+    @JvmStatic
+    external fun nativeBlurAndGrade(
+        bitmap: Bitmap,
+        outR: IntArray,
+        outG: IntArray,
+        outB: IntArray,
+        scratch: IntArray,
+        radius: Int,
+        passes: Int,
+        applyGrade: Boolean,
+        boost: Float,
+        vGain: Float,
+        shadowDepth: Float,
+        knee: Float,
+        kneeSlope: Float,
+    ): Boolean
+}
+
 /** [vivid]: the colourful look of the library's pages, saturated well past the cover's own and a little brighter. */
 internal class AuroraRenderer(originalArt: Bitmap, private val vivid: Boolean = false) {
     private val art = android.graphics.Bitmap.createScaledBitmap(originalArt, 64, 64, true)
@@ -169,6 +190,15 @@ internal class AuroraRenderer(originalArt: Bitmap, private val vivid: Boolean = 
         twistMesh(t, w, h)
         meshedCanvas.drawColor(ground)
         meshedCanvas.drawBitmapMesh(scene, MESH_W, MESH_H, mesh, 0, null, 0, meshPaint)
+        val shadowDepth = if (coverV < 0.28f) ((0.28f - coverV) / 0.28f).coerceIn(0f, 1f) * 0.35f else 0f
+        if (AuroraNative.available && AuroraNative.nativeBlurAndGrade(
+                meshed, outR, outG, outB, scratch, BLUR_RADIUS, BLUR_PASSES,
+                calibrated, boost, vGain, shadowDepth, KNEE, KNEE_SLOPE,
+            )
+        ) {
+            if (!calibrated) grade()
+            return
+        }
         meshed.getPixels(pixels, 0, AURORA_W, 0, 0, AURORA_W, AURORA_H)
         for (i in 0 until AURORA_PIXELS) {
             val c = pixels[i]

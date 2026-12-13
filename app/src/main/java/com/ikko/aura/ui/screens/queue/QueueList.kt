@@ -334,9 +334,12 @@ fun QueueList(
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(animatedProgress)
+                                .fillMaxWidth()
                                 .height(3.5.dp)
-                                .clip(CircleShape)
+                                .graphicsLayer {
+                                    scaleX = animatedProgress
+                                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                                }
                                 .background(accent.copy(alpha = 0.90f)),
                         )
                     }
