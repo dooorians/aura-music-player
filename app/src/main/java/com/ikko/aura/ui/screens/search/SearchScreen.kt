@@ -553,8 +553,9 @@ fun SearchPanel(
                                                         radiusPx = albumCornerPx,
                                                         title = recent.title,
                                                         subtitle = recent.artist,
-                                                        anyOfKind = false,
-                                                        route = AuraDestination.AlbumPattern.route(recent.albumId.toString()),
+                                                        anyOfKind = searchViewModel.resolveLocalAlbum(recent.albumId)?.remoteId != null,
+                                                        route = searchViewModel.resolveLocalAlbum(recent.albumId)?.remoteId?.let { streamedAlbumRoute(it, online = false) }
+                                                            ?: AuraDestination.AlbumPattern.route(recent.albumId.toString()),
                                                     )
                                                 },
                                                 onLongClick = {
@@ -798,9 +799,10 @@ fun SearchPanel(
                                             query = query,
                                             accent = accent,
                                             onOpenLocal = { artist, coverAnchor, titleAnchor ->
+                                                val isDownloadedOnly = artist.id < 0L
                                                 openHeroDestination(
-                                                    item = RecentSearchItem.fromLocalArtist(artist),
-                                                    heroKey = "artist:${artist.id}",
+                                                    item = if (isDownloadedOnly) RecentSearchItem.fromRemoteArtist("ytm", artist.name) else RecentSearchItem.fromLocalArtist(artist),
+                                                    heroKey = if (isDownloadedOnly) "artist:${artist.name}" else "artist:${artist.id}",
                                                     coverUri = null,
                                                     cacheKey = null,
                                                     coverAnchor = coverAnchor,
@@ -808,8 +810,8 @@ fun SearchPanel(
                                                     radiusPx = carouselArtistCornerPx,
                                                     title = artist.name,
                                                     subtitle = null,
-                                                    anyOfKind = false,
-                                                    route = AuraDestination.ArtistPattern.route(artist.id.toString()),
+                                                    anyOfKind = isDownloadedOnly,
+                                                    route = if (isDownloadedOnly) AuraDestination.RemoteArtistPattern.route("ytm", artist.name) else AuraDestination.ArtistPattern.route(artist.id.toString()),
                                                 )
                                             },
                                             onOpenRemote = { sourceId, name, coverAnchor, titleAnchor ->
@@ -844,18 +846,19 @@ fun SearchPanel(
                                             query = query,
                                             accent = accent,
                                             onOpenLocal = { album, coverAnchor, titleAnchor ->
+                                                val remoteId = album.remoteId
                                                 openHeroDestination(
                                                     item = RecentSearchItem.fromLocalAlbum(album),
-                                                    heroKey = "album:${album.id}",
+                                                    heroKey = if (remoteId != null) "album:$remoteId" else "album:${album.id}",
                                                     coverUri = album.artworkUri,
-                                                    cacheKey = album.id.toString(),
+                                                    cacheKey = if (remoteId != null) "ytmalbum:$remoteId" else album.id.toString(),
                                                     coverAnchor = coverAnchor,
                                                     titleAnchor = titleAnchor,
                                                     radiusPx = albumCornerPx,
                                                     title = album.title,
                                                     subtitle = album.artist,
-                                                    anyOfKind = false,
-                                                    route = AuraDestination.AlbumPattern.route(album.id.toString()),
+                                                    anyOfKind = remoteId != null,
+                                                    route = if (remoteId != null) streamedAlbumRoute(remoteId, online = false) else AuraDestination.AlbumPattern.route(album.id.toString()),
                                                 )
                                             },
                                             onLongClickLocal = { album ->
@@ -896,18 +899,19 @@ fun SearchPanel(
                                             query = query,
                                             accent = accent,
                                             onOpenLocal = { album, coverAnchor, titleAnchor ->
+                                                val remoteId = album.remoteId
                                                 openHeroDestination(
                                                     item = RecentSearchItem.fromLocalAlbum(album),
-                                                    heroKey = "album:${album.id}",
+                                                    heroKey = if (remoteId != null) "album:$remoteId" else "album:${album.id}",
                                                     coverUri = album.artworkUri,
-                                                    cacheKey = album.id.toString(),
+                                                    cacheKey = if (remoteId != null) "ytmalbum:$remoteId" else album.id.toString(),
                                                     coverAnchor = coverAnchor,
                                                     titleAnchor = titleAnchor,
                                                     radiusPx = albumCornerPx,
                                                     title = album.title,
                                                     subtitle = album.artist,
-                                                    anyOfKind = false,
-                                                    route = AuraDestination.AlbumPattern.route(album.id.toString()),
+                                                    anyOfKind = remoteId != null,
+                                                    route = if (remoteId != null) streamedAlbumRoute(remoteId, online = false) else AuraDestination.AlbumPattern.route(album.id.toString()),
                                                 )
                                             },
                                             onLongClickLocal = { album ->

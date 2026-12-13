@@ -42,6 +42,7 @@ class SmartRecommendationEngine @Inject constructor(
     private val recommendations: RecommendationEngine,
     private val acoustics: AcousticBridge,
     private val ytmClient: dagger.Lazy<com.ikko.aura.source.ytm.YtmClient>,
+    private val jioSaavnClient: dagger.Lazy<com.ikko.aura.source.jiosaavn.JioSaavnClient>,
 ) {
     /** The library's artist keys and canonical song keys, rebuilt only when the library itself changes. */
     private class Indexed(val source: List<Track>, val artistKeys: Map<String, String>, val canon: Map<String, String>)
@@ -142,22 +143,23 @@ class SmartRecommendationEngine @Inject constructor(
             val cancel: () -> Unit = { job?.ensureActive() }
             val canStream = allowStreaming && online()
 
-            // 1. Primary path for "Lecture automatique de musique similaire": live YouTube Music Radio (RDAMVM<videoId>)
-            // seeded directly from the currently playing track (both YTM streams and local tracks resolved via YTM search).
+            // 1. Primary path for "Lecture automatique de musique similaire": live track-specific radio
+            // (JioSaavn song recommendations + YouTube Music Radio/Related) seeded directly from [current].
             val radioTracks = if (canStream && current != null) {
-                pickFromYtmRadio(current, count, excludeIds, excludeCanonKeys)
+                pickFromLiveRadio(current, count, excludeIds, excludeCanonKeys, rng)
             } else {
                 emptyList()
             }
             if (radioTracks.size >= count) return@withContext radioTracks.take(count)
 
             // 2. Fallback / top-up: pre-generated recommendations + local library taste/similarity ranker.
+            // Read current library snapshot immediately without blocking for 10s when the user has 0 MediaStore files!
             val needed = count - radioTracks.size
             val alreadyIds = excludeIds + radioTracks.map { it.id } + listOfNotNull(current?.id)
             val alreadyCanon = excludeCanonKeys + radioTracks.map { TrackIdentity.key(it.title, it.artist) } +
                 listOfNotNull(current?.let { TrackIdentity.key(it.title, it.artist) })
 
-            val tracks = withTimeoutOrNull(LIBRARY_WAIT_MS) { library.tracks.first { it.isNotEmpty() } }.orEmpty()
+            val tracks = library.tracks.value
             val streamCount = when {
                 !canStream -> 0
                 tracks.isEmpty() || streamedOnly -> needed
@@ -183,41 +185,91 @@ class SmartRecommendationEngine @Inject constructor(
             (radioTracks + extras).take(count)
         }
 
-    private suspend fun pickFromYtmRadio(
+    private suspend fun pickFromLiveRadio(
         current: Track,
         count: Int,
         excludeIds: Set<String>,
         excludeCanonKeys: Set<String>,
+        rng: Random,
     ): List<Track> = withContext(Dispatchers.IO) {
-        val client = ytmClient.get()
-        if (!client.isEnabled()) return@withContext emptyList()
-        val seedVideoId = if (current.id.startsWith("ytm:")) {
-            current.id.removePrefix("ytm:")
-        } else {
-            val cleanTitle = TrackCredits.cleanTitle(current.title)
-            val query = "${current.artist} $cleanTitle".trim()
-            if (query.isBlank()) return@withContext emptyList()
-            runCatching { client.search(query).songs.firstOrNull()?.videoId }.getOrNull()
-        } ?: return@withContext emptyList()
-
-        val songs = runCatching { client.radio(seedVideoId, limit = (count * 2).coerceAtLeast(16)) }
-            .getOrDefault(emptyList())
-        if (songs.isEmpty()) return@withContext emptyList()
-
         val recent = tracker.session.recentTrackIds()
         val seenIds = HashSet<String>(excludeIds).apply { add(current.id) }
         val seenCanon = HashSet<String>(excludeCanonKeys).apply { add(TrackIdentity.key(current.title, current.artist)) }
-
         val out = ArrayList<Track>(count)
-        for (song in songs) {
-            if (out.size >= count) break
-            val track = YtmLibrary.trackOf(song)
-            val canon = TrackIdentity.key(track.title, track.artist)
-            if (track.id in seenIds || track.id in recent || canon in seenCanon) continue
-            seenIds += track.id
-            seenCanon += canon
-            out += track
+
+        fun collectUnique(candidates: List<Track>) {
+            val fresh = candidates.filter { track ->
+                val canon = TrackIdentity.key(track.title, track.artist)
+                track.id !in seenIds &&
+                    track.id !in recent &&
+                    canon !in seenCanon &&
+                    !Eligibility.isJunkArtist(track.artist) &&
+                    !com.ikko.aura.reco.authority.CompilationTitles.matches(track.title)
+            }
+            // Keep top 2 closest matches, gently shuffle the rest so each track & refresh feels genuinely fresh.
+            val ordered = if (fresh.size > 3) {
+                fresh.take(2) + fresh.drop(2).shuffled(rng)
+            } else {
+                fresh
+            }
+            for (track in ordered) {
+                if (out.size >= count) break
+                val canon = TrackIdentity.key(track.title, track.artist)
+                if (seenIds.add(track.id) && seenCanon.add(canon)) {
+                    out += track
+                }
+            }
         }
+
+        // Source A: JioSaavn live track recommendations when the seed is a JioSaavn track.
+        if (current.id.startsWith("jiosaavn:")) {
+            val saavnId = current.id.removePrefix("jiosaavn:")
+            val recs = runCatching {
+                jioSaavnClient.get().recommendationsOrThrow(saavnId)
+                    .map(com.ikko.aura.source.jiosaavn.JioSaavnTracks::trackOf)
+            }.getOrDefault(emptyList())
+            collectUnique(recs)
+            if (out.size >= count) return@withContext out
+        }
+
+        // Source B: YouTube Music Radio / Related seeded directly from the track.
+        val ytm = ytmClient.get()
+        if (ytm.isEnabled()) {
+            val seedVideoId = if (current.id.startsWith("ytm:")) {
+                current.id.removePrefix("ytm:")
+            } else {
+                val cleanTitle = TrackCredits.cleanTitle(current.title)
+                val query = "${current.artist} $cleanTitle".trim()
+                if (query.isNotBlank()) {
+                    runCatching { ytm.search(query).songs.firstOrNull()?.videoId }.getOrNull()
+                } else {
+                    null
+                }
+            }
+            if (seedVideoId != null) {
+                val songs = runCatching { ytm.radio(seedVideoId, limit = (count * 3).coerceAtLeast(20)) }
+                    .getOrDefault(emptyList())
+                collectUnique(songs.map(YtmLibrary::trackOf))
+                if (out.size >= count) return@withContext out
+            }
+        }
+
+        // Source C: If YTM is off or returned too few, resolve via JioSaavn search + recommendations for any track!
+        if (!current.id.startsWith("jiosaavn:") && out.size < count) {
+            val cleanTitle = TrackCredits.cleanTitle(current.title)
+            val query = "${current.artist} $cleanTitle".trim()
+            if (query.isNotBlank()) {
+                val seedSong = runCatching { jioSaavnClient.get().searchSongsOrThrow(query).firstOrNull() }.getOrNull()
+                if (seedSong != null) {
+                    val recs = runCatching {
+                        jioSaavnClient.get().recommendationsOrThrow(seedSong.id)
+                            .map(com.ikko.aura.source.jiosaavn.JioSaavnTracks::trackOf)
+                    }.getOrDefault(emptyList())
+                    collectUnique(recs)
+                }
+            }
+        }
+
         out
     }
 

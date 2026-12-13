@@ -936,6 +936,7 @@ class PlayerViewModel @Inject constructor(
             } else {
                 playerController.playQueue(tracks, safeStartIndex, context = context)
             }
+            refillFoundNothingAtMs = Long.MIN_VALUE
             refillIfNeeded()
             return
         }

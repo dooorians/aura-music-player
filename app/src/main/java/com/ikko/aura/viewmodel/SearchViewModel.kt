@@ -108,6 +108,7 @@ class SearchViewModel @Inject constructor(
     private val settings: SettingsStore,
     private val ytmClient: YtmClient,
     private val ytmLibrary: YtmLibrary,
+    private val ytmDownloads: com.ikko.aura.source.ytm.YtmDownloads,
     private val remoteSources: com.ikko.aura.source.remote.RemoteSources,
     private val jioSaavnClient: com.ikko.aura.source.jiosaavn.JioSaavnClient,
     private val searchIndex: com.ikko.aura.catalog.TrackSearchIndex,
@@ -303,13 +304,63 @@ class SearchViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) { runCatching { ytmLibrary.unkeep(listOf(track.id)) } }
     }
 
+    /** In-app downloaded tracks (JioSaavn / YTM / remote) presented seamlessly inside Local Search. */
+    private val downloadedTracks: StateFlow<List<Track>> = combine(
+        ytmLibrary.observeKept(),
+        ytmDownloads.entries,
+    ) { kept, entries ->
+        kept.filter { entries[it.id]?.state == com.ikko.aura.source.ytm.DownloadState.DONE }
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val localCatalog: StateFlow<Triple<List<Track>, List<Album>, List<Artist>>> = combine(
+        repository.tracks,
+        repository.albums,
+        repository.artists,
+        downloadedTracks,
+    ) { mediaTracks, mediaAlbums, mediaArtists, dlTracks ->
+        if (dlTracks.isEmpty()) {
+            Triple(mediaTracks, mediaAlbums, mediaArtists)
+        } else {
+            val existingTrackIds = mediaTracks.mapTo(HashSet(mediaTracks.size)) { it.id }
+            val extraTracks = dlTracks.filter { it.id !in existingTrackIds }
+            val allTracks = mediaTracks + extraTracks
+
+            val existingAlbumKeys = mediaAlbums.mapTo(HashSet(mediaAlbums.size)) {
+                "${it.title.lowercase().trim()}|${it.artist.lowercase().trim()}"
+            }
+            val dlAlbums = YtmLibrary.albumsOf(dlTracks).filter {
+                "${it.title.lowercase().trim()}|${it.artist.lowercase().trim()}" !in existingAlbumKeys
+            }
+            val allAlbums = mediaAlbums + dlAlbums
+
+            val existingArtistKeys = mediaArtists.mapTo(HashSet(mediaArtists.size)) {
+                com.ikko.aura.reco.ArtistNames.primaryKey(it.name)
+            }
+            val dlArtists = dlTracks
+                .groupBy { com.ikko.aura.reco.ArtistNames.primaryKey(it.artist) }
+                .filter { (key, _) -> key.isNotEmpty() && key !in existingArtistKeys }
+                .map { (key, list) ->
+                    val displayName = list.first().artist.substringBefore(',').substringBefore(" feat.").trim().ifEmpty { list.first().artist }
+                    val albumCount = list.map { it.album.lowercase().trim() }.distinct().size
+                    val syntheticId = -((key.hashCode().toLong() and 0x7FFFFFFFL).coerceAtLeast(1L))
+                    Artist(
+                        id = syntheticId,
+                        name = displayName,
+                        albumCount = albumCount,
+                        trackCount = list.size,
+                    )
+                }
+            val allArtists = mediaArtists + dlArtists
+            Triple(allTracks, allAlbums, allArtists)
+        }
+    }.distinctUntilChanged().flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Triple(emptyList(), emptyList(), emptyList()))
+
     val uiState: StateFlow<SearchUiState> = combine(
         query.debounce { if (it.isBlank()) 0L else FILTER_DEBOUNCE_MS },
         filter,
-        repository.tracks,
-        repository.albums,
-        repository.artists
-    ) { q, f, tracks, albums, artists ->
+        localCatalog,
+        downloadedTracks,
+    ) { q, f, (tracks, albums, artists), dlTracks ->
         if (q.isBlank()) {
             SearchUiState(query = q, filter = f)
         } else {
@@ -318,11 +369,15 @@ class SearchViewModel @Inject constructor(
                 albums = if (f == SearchFilter.ALL || f == SearchFilter.ALBUMS) 20 else 0,
                 artists = if (f == SearchFilter.ALL || f == SearchFilter.ARTISTS) 15 else 0,
             )
-            // The FTS index first: word prefixes, case and accents aside. A part of a word ("eatles") is not in it, so
-            // when it finds nothing — or cannot answer — the lists are scanned as before.
-            val indexed = searchIndex.hits(q)
-                ?.let { com.ikko.aura.catalog.LocalSearch.fromHits(q, it, tracks, albums, artists, limits) }
-                ?.takeUnless { it.isEmpty }
+            // When in-app downloads exist (not in MediaStore FTS index), scan the unified local catalog directly
+            // so downloaded tracks, albums, singles and artists are always found alongside device files.
+            val indexed = if (dlTracks.isEmpty()) {
+                searchIndex.hits(q)
+                    ?.let { com.ikko.aura.catalog.LocalSearch.fromHits(q, it, tracks, albums, artists, limits) }
+                    ?.takeUnless { it.isEmpty }
+            } else {
+                null
+            }
             val found = indexed ?: com.ikko.aura.catalog.LocalSearch.scan(q, tracks, albums, artists, limits)
 
             val (localSingles, localFullAlbums) = found.albums.partition { isLocalSingleOrEp(it) }
@@ -435,12 +490,15 @@ class SearchViewModel @Inject constructor(
         viewModelScope.launch { settings.addSearchRecent(item) }
     }
 
-    /** Resolves a recent track entry against the live local library when available, falling back to its saved fields. */
+    /** Resolves a recent track entry against the live local library (including in-app downloads) when available. */
     fun resolveTrack(entry: com.ikko.aura.data.RecentSearchItem.TrackEntry): Track =
-        repository.tracks.value.firstOrNull { it.id == entry.id } ?: entry.toTrack()
+        repository.tracks.value.firstOrNull { it.id == entry.id }
+            ?: downloadedTracks.value.firstOrNull { it.id == entry.id }
+            ?: entry.toTrack()
 
     fun resolveLocalAlbum(albumId: Long): Album? =
         repository.albums.value.firstOrNull { it.id == albumId }
+            ?: localCatalog.value.second.firstOrNull { it.id == albumId }
 
     fun clearRecents() {
         viewModelScope.launch { settings.clearSearchRecents() }
