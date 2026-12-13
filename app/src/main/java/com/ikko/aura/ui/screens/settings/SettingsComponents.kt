@@ -1,5 +1,8 @@
 package com.ikko.aura.ui.screens.settings
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -435,12 +438,22 @@ internal fun SettingsGlassDialog(
     val u = designUnit()
     val shape = remember(u) { RoundedCornerShape(u * 42f) }
     val enter = remember { Animatable(0f) }
+    val dialogScope = rememberCoroutineScope()
+    var dismissing by remember { mutableStateOf(false) }
+    fun animateDismiss() {
+        if (dismissing) return
+        dismissing = true
+        dialogScope.launch {
+            enter.animateTo(0f, tween(140, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)))
+            onDismiss()
+        }
+    }
     LaunchedEffect(Unit) {
         enter.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 420f))
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = ::animateDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(
@@ -451,7 +464,7 @@ internal fun SettingsGlassDialog(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismiss,
+                    onClick = ::animateDismiss,
                 )
                 .padding(horizontal = u * 44f, vertical = u * 40f),
             contentAlignment = Alignment.Center,

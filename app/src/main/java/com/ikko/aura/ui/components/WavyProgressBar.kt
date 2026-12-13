@@ -72,10 +72,15 @@ fun WavyProgressBar(
     val height = animateDpAsState(
         targetValue = if (dragging) ACTIVE_HEIGHT else IDLE_HEIGHT,
         animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = 620f,
+            dampingRatio = 0.72f,
+            stiffness = 460f,
         ),
         label = "progress-height",
+    )
+    val scrubEmphasis = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (dragging) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = 420f),
+        label = "progress-scrub-emphasis",
     )
 
     Column(
@@ -175,6 +180,7 @@ fun WavyProgressBar(
             totalSec = totalSec,
             color = accent,
             edgeInset = edgeInset,
+            emphasis = { scrubEmphasis.value },
         )
     }
 }
@@ -184,11 +190,18 @@ fun WavyProgressBar(
  * texts alone, not the bar, its touch area and its canvas.
  */
 @Composable
-private fun ProgressTimes(displayedSec: () -> Long, totalSec: Long, color: Color, edgeInset: Dp) {
+private fun ProgressTimes(
+    displayedSec: () -> Long,
+    totalSec: Long,
+    color: Color,
+    edgeInset: Dp,
+    emphasis: () -> Float = { 0f },
+) {
     val sec = displayedSec()
     val labelStyle = MaterialTheme.typography.labelMedium
     val style = remember(labelStyle) { labelStyle.copy(fontFeatureSettings = com.ikko.aura.ui.theme.TABULAR_NUMBERS) }
-    val ink = color.copy(alpha = 0.7f)
+    val leftOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+    val rightOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0.5f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -198,12 +211,28 @@ private fun ProgressTimes(displayedSec: () -> Long, totalSec: Long, color: Color
         Text(
             text = remember(sec) { formatSeconds(sec) },
             style = style,
-            color = ink,
+            color = color,
+            modifier = Modifier.graphicsLayer {
+                val e = emphasis().coerceIn(0f, 1f)
+                alpha = 0.70f + 0.28f * e
+                val s = 1f + 0.07f * e
+                scaleX = s
+                scaleY = s
+                transformOrigin = leftOrigin
+            },
         )
         Text(
             text = remember(sec, totalSec) { "-${formatSeconds((totalSec - sec).coerceAtLeast(0L))}" },
             style = style,
-            color = ink,
+            color = color,
+            modifier = Modifier.graphicsLayer {
+                val e = emphasis().coerceIn(0f, 1f)
+                alpha = 0.70f + 0.28f * e
+                val s = 1f + 0.07f * e
+                scaleX = s
+                scaleY = s
+                transformOrigin = rightOrigin
+            },
         )
     }
 }

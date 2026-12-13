@@ -273,7 +273,7 @@ fun ArtistPageContent(
             if (showOnline != firstSide) switchedOnce[0] = true
             if (!switchedOnce[0]) return@LaunchedEffect
             sideArrival.snapTo(0f)
-            sideArrival.animateTo(1f, androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.CubicBezierEasing(0.16f, 1f, 0.3f, 1f)))
+            sideArrival.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 280f, visibilityThreshold = 0.001f))
         }
         val sideRise = with(density) { 12.dp.toPx() }
         val sideIn = Modifier.graphicsLayer {
