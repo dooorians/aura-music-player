@@ -1129,6 +1129,7 @@ fun MainLayout() {
             com.ikko.aura.ui.components.LocalMeshBackdrop provides meshSnapshot,
             LocalSearchOpener provides openSearchProvider,
             LocalSearchBarJelly provides searchBarJelly,
+            LocalSearchProgress provides remember(searchPull) { { searchPull.value } },
             com.ikko.aura.ui.theme.LocalWispDeckOpener provides openDeckProvider,
             com.ikko.aura.ui.components.LocalHero provides hero,
             LocalPageTheme provides pageTheme,
@@ -2571,6 +2572,9 @@ val LocalButtonsSlot = androidx.compose.runtime.staticCompositionLocalOf<android
 /** Shared jelly physics between CommonHeader's search bar and SearchScreen's SearchField so the tap bounce never cuts off on handoff. */
 val LocalSearchBarJelly = androidx.compose.runtime.staticCompositionLocalOf<com.ikko.aura.ui.components.WispJelly?> { null }
 
+/** Live search overlay open progress (0..1) so CommonHeader's profile orb recedes as the search bar expands into its slot. */
+val LocalSearchProgress = androidx.compose.runtime.staticCompositionLocalOf<() -> Float> { { 0f } }
+
 /** Whether the root Tabs route (Home / Library) is currently the top route (used to guard BackHandlers while TabPager stays alive). */
 internal val LocalTabsActive = androidx.compose.runtime.compositionLocalOf { true }
 
@@ -2813,12 +2817,13 @@ private fun TabPager(
             val profileTripKey = com.ikko.aura.navigation.settingsTripKey(AuraDestination.Settings.route)
             val headerSlot = LocalHeaderSlot.current
             val sharedSearchBarJelly = LocalSearchBarJelly.current
+            val sharedSearchProgress = LocalSearchProgress.current
             val headerGoneState = rememberUpdatedState(headerGone)
             val barPhraseState = rememberUpdatedState(barPhraseText)
             val profileUriState = rememberUpdatedState(profileUri)
             val openSearchState = rememberUpdatedState(openSearch)
             val headerContent: @Composable () -> Unit = remember(
-                profileTripHero, profileAnchor, profileTripKey, sharedSearchBarJelly,
+                profileTripHero, profileAnchor, profileTripKey, sharedSearchBarJelly, sharedSearchProgress,
                 navController, motion, libraryCollapseOffsetPx, headerShown, libraryPageProgress,
                 unitPx, fadeSpanPx, density,
             ) {
@@ -2840,6 +2845,7 @@ private fun TabPager(
                         profileAnchor = profileAnchor,
                         profileTripKey = profileTripKey,
                         jelly = sharedSearchBarJelly ?: com.ikko.aura.ui.components.rememberWispJelly(),
+                        searchProgress = sharedSearchProgress,
                         modifier = Modifier
                             .offset {
                                 val libWeight = motion.p.coerceIn(0f, 1f)

@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.SpanStyle
@@ -1573,18 +1574,37 @@ private fun SearchField(
 ) {
     val u = designUnit()
     val closing = timeline.closing
+    val extraEndPx = with(LocalDensity.current) {
+        (u * (PageHeader.BAR_HEIGHT + PageHeader.PROFILE_GAP)).toPx()
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .layout { measurable, constraints ->
+                val p = progressProvider().coerceIn(0f, 1f)
+                val inset = ((1f - p) * extraEndPx).toInt()
+                val w = (constraints.maxWidth - inset).coerceAtLeast(1)
+                val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
+                layout(constraints.maxWidth, placeable.height) {
+                    placeable.placeRelative(0, 0)
+                }
+            }
             .height(u * PageHeader.BAR_HEIGHT)
             .wispGlass(RoundedCornerShape(16.dp), jelly = jelly, backdrop = backdrop, resolutionScale = 0.65f)
             .padding(start = u * PageHeader.BAR_CONTENT_START, end = u * 8f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(u * 60f), contentAlignment = Alignment.Center) {
-            Icon(CupertinoIcons.Search, null, tint = Color.White, modifier = Modifier.size(u * 48f))
+        Box(Modifier.size(u * 52f), contentAlignment = Alignment.Center) {
+            Icon(
+                painter = androidx.compose.ui.res.painterResource(com.ikko.aura.R.drawable.ic_search_bar),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier
+                    .size(u * 44f)
+                    .graphicsLayer { alpha = 0.58f + 0.42f * progressProvider().coerceIn(0f, 1f) },
+            )
         }
-        Spacer(Modifier.width(u * 22f))
+        Spacer(Modifier.width(u * 20f))
         Box(
             Modifier
                 .weight(1f)
