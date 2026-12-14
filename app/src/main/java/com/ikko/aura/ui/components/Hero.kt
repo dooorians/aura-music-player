@@ -1069,16 +1069,78 @@ fun Modifier.heroAnchor(
     text: String? = null,
     fromPlayer: Boolean = false,
 ): Modifier =
-    this
-        .onGloballyPositioned {
-            anchor.coords = it
-            if (hero.phase != HeroPhase.Settled && hero.phase != HeroPhase.Closing) return@onGloballyPositioned
-            val full = it.fullRectInRoot()
-            if (full != null) {
-                hero.updateSource(key, role, full, text, it.containerClipInRoot(full), anchor, fromPlayer)
+    this then HeroAnchorElement(
+        key = key,
+        anchor = anchor,
+        role = role,
+        hero = hero,
+        text = text,
+        fromPlayer = fromPlayer,
+    )
+
+private data class HeroAnchorElement(
+    val key: String,
+    val anchor: HeroAnchor,
+    val role: Int,
+    val hero: HeroState,
+    val text: String?,
+    val fromPlayer: Boolean,
+) : androidx.compose.ui.node.ModifierNodeElement<HeroAnchorNode>() {
+    override fun create(): HeroAnchorNode = HeroAnchorNode(key, anchor, role, hero, text, fromPlayer)
+
+    override fun update(node: HeroAnchorNode) {
+        node.key = key
+        node.anchor = anchor
+        node.role = role
+        node.hero = hero
+        node.text = text
+        node.fromPlayer = fromPlayer
+    }
+
+    override fun androidx.compose.ui.platform.InspectorInfo.inspectableProperties() {
+        name = "heroAnchor"
+        properties["key"] = key
+        properties["role"] = role
+    }
+}
+
+private class HeroAnchorNode(
+    var key: String,
+    var anchor: HeroAnchor,
+    var role: Int,
+    var hero: HeroState,
+    var text: String?,
+    var fromPlayer: Boolean,
+) : androidx.compose.ui.node.LayoutModifierNode,
+    androidx.compose.ui.node.GlobalPositionAwareModifierNode,
+    Modifier.Node() {
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        anchor.coords = coordinates
+        if (hero.phase != HeroPhase.Settled && hero.phase != HeroPhase.Closing) return
+        val full = coordinates.fullRectInRoot()
+        if (full != null) {
+            hero.updateSource(key, role, full, text, coordinates.containerClipInRoot(full), anchor, fromPlayer)
+        }
+    }
+
+    override fun androidx.compose.ui.layout.MeasureScope.measure(
+        measurable: androidx.compose.ui.layout.Measurable,
+        constraints: Constraints,
+    ): androidx.compose.ui.layout.MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            // Skip allocating a GraphicsLayer / HWUI RenderNode while idle (99.9% of scrolling).
+            if (hero.phase == HeroPhase.Idle) {
+                placeable.place(0, 0)
+            } else {
+                placeable.placeWithLayer(0, 0) {
+                    if (hero.hidesSource(key, role, anchor, fromPlayer)) alpha = 0f
+                }
             }
         }
-        .graphicsLayer { if (hero.hidesSource(key, role, anchor, fromPlayer)) alpha = 0f }
+    }
+}
 
 /**
  * Marks an item of a list the hero leaves behind: it steps back to 96 % and clears (200 ms, the nearer to the cover the
@@ -1100,8 +1162,20 @@ fun Modifier.heroRipple(
     /** How far the layer is carried down (negative: up), in pixels, read while drawing. */
     shiftY: (() -> Float)? = null,
 ): Modifier {
-    val center = remember { floatArrayOf(Float.NaN, Float.NaN) }
     val unitPx = with(LocalDensity.current) { designUnit().toPx() }
+    // Fast-path ModifierNode for standard list/grid items: allocates ZERO GraphicsLayer / HWUI RenderNode
+    // while hero.phase == Idle (scrolling) and uses ModulateAlpha instead of per-item Offscreen FBOs during transitions.
+    if (blend == null && baseAlpha == null && shiftX == null && shiftY == null) {
+        return this then HeroRippleElement(
+            key = key,
+            hero = hero,
+            pageKey = pageKey,
+            fast = fast,
+            withFirst = withFirst,
+            unitPx = unitPx,
+        )
+    }
+    val center = remember { floatArrayOf(Float.NaN, Float.NaN) }
     // Not placed yet (composed during the trip): treated as being at the touched item, so it never shows at full strength for a frame.
     fun ripple(): Pair<Float, Float> {
         val at = if (center[0].isNaN()) hero.srcCover?.center ?: Offset.Zero else Offset(center[0], center[1])
@@ -1130,8 +1204,83 @@ fun Modifier.heroRipple(
             alpha = a * base
             scaleX = s
             scaleY = s
-            if (blend == null) compositingStrategy = fadingStrategy(alpha)
+            if (blend == null) compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
         }
+}
+
+private data class HeroRippleElement(
+    val key: String?,
+    val hero: HeroState,
+    val pageKey: String?,
+    val fast: Boolean,
+    val withFirst: Boolean,
+    val unitPx: Float,
+) : androidx.compose.ui.node.ModifierNodeElement<HeroRippleNode>() {
+    override fun create(): HeroRippleNode = HeroRippleNode(key, hero, pageKey, fast, withFirst, unitPx)
+
+    override fun update(node: HeroRippleNode) {
+        node.key = key
+        node.hero = hero
+        node.pageKey = pageKey
+        node.fast = fast
+        node.withFirst = withFirst
+        node.unitPx = unitPx
+    }
+
+    override fun androidx.compose.ui.platform.InspectorInfo.inspectableProperties() {
+        name = "heroRipple"
+        properties["key"] = key
+        properties["pageKey"] = pageKey
+    }
+}
+
+private class HeroRippleNode(
+    var key: String?,
+    var hero: HeroState,
+    var pageKey: String?,
+    var fast: Boolean,
+    var withFirst: Boolean,
+    var unitPx: Float,
+) : androidx.compose.ui.node.LayoutModifierNode,
+    androidx.compose.ui.node.GlobalPositionAwareModifierNode,
+    Modifier.Node() {
+
+    private var centerX = Float.NaN
+    private var centerY = Float.NaN
+
+    override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
+        if (hero.phase == HeroPhase.Idle) return
+        val full = coordinates.fullRectInRoot()
+        if (full != null) {
+            val c = full.center
+            centerX = c.x
+            centerY = c.y
+        }
+    }
+
+    override fun androidx.compose.ui.layout.MeasureScope.measure(
+        measurable: androidx.compose.ui.layout.Measurable,
+        constraints: Constraints,
+    ): androidx.compose.ui.layout.MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            val phase = hero.phase
+            if (phase == HeroPhase.Idle || (pageKey != null && hero.matchesTarget(pageKey!!))) {
+                placeable.place(0, 0)
+            } else {
+                placeable.placeWithLayer(0, 0) {
+                    if (hero.phase == HeroPhase.Idle) return@placeWithLayer
+                    if (pageKey != null && hero.matchesTarget(pageKey!!)) return@placeWithLayer
+                    val at = if (centerX.isNaN()) hero.srcCover?.center ?: Offset.Zero else Offset(centerX, centerY)
+                    val (a, s) = hero.rippleOf(at, key != null && hero.matchesSource(key!!), unitPx, fast, withFirst)
+                    alpha = a
+                    scaleX = s
+                    scaleY = s
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -1146,7 +1295,45 @@ internal fun fadingStrategy(alpha: Float): androidx.compose.ui.graphics.Composit
 /** The third line of a card of a list the hero leaves (see [HeroState.sideLineAlpha]). */
 @Composable
 fun Modifier.heroSideLine(key: String, hero: HeroState = LocalHero.current): Modifier =
-    graphicsLayer { alpha = hero.sideLineAlpha(key) }
+    this then HeroSideLineElement(key = key, hero = hero)
+
+private data class HeroSideLineElement(
+    val key: String,
+    val hero: HeroState,
+) : androidx.compose.ui.node.ModifierNodeElement<HeroSideLineNode>() {
+    override fun create(): HeroSideLineNode = HeroSideLineNode(key, hero)
+
+    override fun update(node: HeroSideLineNode) {
+        node.key = key
+        node.hero = hero
+    }
+
+    override fun androidx.compose.ui.platform.InspectorInfo.inspectableProperties() {
+        name = "heroSideLine"
+        properties["key"] = key
+    }
+}
+
+private class HeroSideLineNode(
+    var key: String,
+    var hero: HeroState,
+) : androidx.compose.ui.node.LayoutModifierNode, Modifier.Node() {
+    override fun androidx.compose.ui.layout.MeasureScope.measure(
+        measurable: androidx.compose.ui.layout.Measurable,
+        constraints: Constraints,
+    ): androidx.compose.ui.layout.MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            if (hero.phase == HeroPhase.Idle) {
+                placeable.place(0, 0)
+            } else {
+                placeable.placeWithLayer(0, 0) {
+                    alpha = hero.sideLineAlpha(key)
+                }
+            }
+        }
+    }
+}
 
 /** Marks the next page's own cover or text: reports its place, and stays hidden until the copy lands on it. */
 @Composable

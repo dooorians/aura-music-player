@@ -396,85 +396,101 @@ internal fun LibraryPageHeader(
     // down and comes back as soon as it goes up, as the buttons do.
     val slot = com.ikko.aura.LocalButtonsSlot.current
     val pageKey = LocalLibraryPageKey.current
-    val buttons: @Composable () -> Unit = {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(u * 236f)
-                .graphicsLayer {
-                    val clamped = visibleProgress().coerceIn(0f, 1f)
-                    alpha = clamped * pageAlpha().coerceIn(0f, 1f)
-                    translationY = -u.toPx() * 50f * (1f - clamped)
-                }
-                .graphicsLayer {
-                    if (libraryHero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && libraryHero.returnRunning && !libraryHero.fromPlayer &&
-                        libraryHero.key?.startsWith("settings:library/") == true
-                    ) {
-                        alpha *= 1f - (libraryHero.contentOut.value * 2.4f).coerceIn(0f, 1f)
+    val queryState = androidx.compose.runtime.rememberUpdatedState(query)
+    val onQueryChangeState = androidx.compose.runtime.rememberUpdatedState(onQueryChange)
+    val listScrolledState = androidx.compose.runtime.rememberUpdatedState(listScrolled)
+    val onScrollToTopState = androidx.compose.runtime.rememberUpdatedState(onScrollToTop)
+    val onShuffleState = androidx.compose.runtime.rememberUpdatedState(onShuffle)
+    val onCreateState = androidx.compose.runtime.rememberUpdatedState(onCreate)
+    val onAiState = androidx.compose.runtime.rememberUpdatedState(onAi)
+    val visibleProgressState = androidx.compose.runtime.rememberUpdatedState(visibleProgress)
+    val pageAlphaState = androidx.compose.runtime.rememberUpdatedState(pageAlpha)
+    val buttons: @Composable () -> Unit = remember(filter, sortMenu, libraryHero, pageKey, u) {
+        {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(u * 236f)
+                    .graphicsLayer {
+                        val clamped = visibleProgressState.value().coerceIn(0f, 1f)
+                        alpha = clamped * pageAlphaState.value().coerceIn(0f, 1f)
+                        translationY = -u.toPx() * 50f * (1f - clamped)
                     }
-                },
-        ) {
-        // The search bar at the left, on the buttons' line (their glass is 96 high in a 120 touch row: the bar's 96 sits on it), and the
-        // capsule at the right of the margin, where it always was.
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = u * 40f)
-                .offset(y = u * 100f)
-                .height(u * 120f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-        LibraryPageSearchBar(
-            query = query,
-            onQueryChange = onQueryChange,
-            placeholder = searchPlaceholder(filter),
-            listScrolled = listScrolled,
-            onScrollToTop = onScrollToTop,
-            // It stays where it is as the list scrolls, as the buttons beside it do.
-            modifier = Modifier
-                .weight(1f)
-                .height(u * PageHeader.BAR_HEIGHT)
-                .heroRipple(pageKey = pageKey)
-                .heroRise(4),
-        )
-        Spacer(Modifier.width(u * 20f))
-        com.ikko.aura.ui.components.GlassButtonGroup(
-            Modifier
-                .heroRipple(pageKey = pageKey)
-                .heroRise(5),
-        ) {
-            if (filter == LibraryFilter.PLAYLISTS && onAi != null) {
-                // The playlist assistant: a playlist composed from a sentence, on the device.
-                com.ikko.aura.ui.components.GroupButton(onClick = onAi) {
-                    Icon(CupertinoIcons.AutoAwesome, contentDescription = "Composer une playlist avec l'IA", tint = Color.White, modifier = Modifier.size(u * 48f))
-                }
-            }
-
-            if (filter == LibraryFilter.PLAYLISTS) {
-                // New playlist button (+)
-                com.ikko.aura.ui.components.GroupButton(onClick = onCreate) {
-                    Icon(CupertinoIcons.Add, contentDescription = "Nouvelle playlist", tint = Color.White, modifier = Modifier.size(u * 50f))
-                }
-                // Options button (3 dots, anchor for sort/layout/filter menu)
-                com.ikko.aura.ui.components.GroupButton(onClick = sortMenu::open, modifier = Modifier.glassMenuAnchor(sortMenu)) {
-                    Icon(CupertinoIcons.MoreVertical, contentDescription = "Options", tint = Color.White, modifier = Modifier.size(u * 46f))
-                }
-            } else {
-                // Shuffle button
-                com.ikko.aura.ui.components.GroupButton(onClick = onShuffle) {
-                    Icon(CupertinoIcons.Shuffle, contentDescription = "Lecture aléatoire", tint = Color.White, modifier = Modifier.size(u * 48f))
+                    .graphicsLayer {
+                        if (libraryHero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && libraryHero.returnRunning && !libraryHero.fromPlayer &&
+                            libraryHero.key?.startsWith("settings:library/") == true
+                        ) {
+                            alpha *= 1f - (libraryHero.contentOut.value * 2.4f).coerceIn(0f, 1f)
+                        }
+                    },
+            ) {
+            // The search bar at the left, on the buttons' line (their glass is 96 high in a 120 touch row: the bar's 96 sits on it), and the
+            // capsule at the right of the margin, where it always was.
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = u * 40f)
+                    .offset(y = u * 100f)
+                    .height(u * 120f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+            LibraryPageSearchBar(
+                query = queryState.value,
+                onQueryChange = { onQueryChangeState.value(it) },
+                placeholder = searchPlaceholder(filter),
+                listScrolled = { listScrolledState.value() },
+                onScrollToTop = { onScrollToTopState.value() },
+                // It stays where it is as the list scrolls, as the buttons beside it do.
+                modifier = Modifier
+                    .weight(1f)
+                    .height(u * PageHeader.BAR_HEIGHT)
+                    .heroRipple(pageKey = pageKey)
+                    .heroRise(4),
+            )
+            Spacer(Modifier.width(u * 20f))
+            com.ikko.aura.ui.components.GlassButtonGroup(
+                Modifier
+                    .heroRipple(pageKey = pageKey)
+                    .heroRise(5),
+            ) {
+                val aiAction = onAiState.value
+                if (filter == LibraryFilter.PLAYLISTS && aiAction != null) {
+                    // The playlist assistant: a playlist composed from a sentence, on the device.
+                    com.ikko.aura.ui.components.GroupButton(onClick = aiAction) {
+                        Icon(CupertinoIcons.AutoAwesome, contentDescription = "Composer une playlist avec l'IA", tint = Color.White, modifier = Modifier.size(u * 48f))
+                    }
                 }
 
-                // Options button (3 dots, anchor for sort/layout/filter menu)
-                com.ikko.aura.ui.components.GroupButton(onClick = sortMenu::open, modifier = Modifier.glassMenuAnchor(sortMenu)) {
-                    Icon(CupertinoIcons.MoreVertical, contentDescription = "Options", tint = Color.White, modifier = Modifier.size(u * 46f))
+                if (filter == LibraryFilter.PLAYLISTS) {
+                    // New playlist button (+)
+                    com.ikko.aura.ui.components.GroupButton(onClick = { onCreateState.value() }) {
+                        Icon(CupertinoIcons.Add, contentDescription = "Nouvelle playlist", tint = Color.White, modifier = Modifier.size(u * 50f))
+                    }
+                    // Options button (3 dots, anchor for sort/layout/filter menu)
+                    com.ikko.aura.ui.components.GroupButton(onClick = sortMenu::open, modifier = Modifier.glassMenuAnchor(sortMenu)) {
+                        Icon(CupertinoIcons.MoreVertical, contentDescription = "Options", tint = Color.White, modifier = Modifier.size(u * 46f))
+                    }
+                } else {
+                    // Shuffle button
+                    com.ikko.aura.ui.components.GroupButton(onClick = { onShuffleState.value() }) {
+                        Icon(CupertinoIcons.Shuffle, contentDescription = "Lecture aléatoire", tint = Color.White, modifier = Modifier.size(u * 48f))
+                    }
+
+                    // Options button (3 dots, anchor for sort/layout/filter menu)
+                    com.ikko.aura.ui.components.GroupButton(onClick = sortMenu::open, modifier = Modifier.glassMenuAnchor(sortMenu)) {
+                        Icon(CupertinoIcons.MoreVertical, contentDescription = "Options", tint = Color.White, modifier = Modifier.size(u * 46f))
+                    }
                 }
             }
-        }
-        }
+            }
+            }
         }
     }
-    androidx.compose.runtime.SideEffect { slot?.value = buttons }
+    androidx.compose.runtime.SideEffect {
+        if (slot != null && slot.value !== buttons) {
+            slot.value = buttons
+        }
+    }
     androidx.compose.runtime.DisposableEffect(slot) { onDispose { slot?.value = null } }
 }
 
@@ -523,7 +539,7 @@ internal fun LibraryPageSearchBar(
     )
     Row(
         modifier
-            .wispGlass(RoundedCornerShape(16.dp), backdrop = com.ikko.aura.ui.components.LocalAuraBackdrop.current)
+            .wispGlass(RoundedCornerShape(16.dp), backdrop = com.ikko.aura.ui.components.LocalAuraBackdrop.current, resolutionScale = 0.70f)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focusRequester.requestFocus() }
             .padding(start = u * PageHeader.BAR_CONTENT_START, end = u * 8f),
         verticalAlignment = Alignment.CenterVertically,
