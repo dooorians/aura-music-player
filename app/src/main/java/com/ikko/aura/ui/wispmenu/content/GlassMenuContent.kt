@@ -27,11 +27,11 @@ private object Metrics {
   const val PlateInsetX = 8f
   const val RowHeight = 44f
   const val SubtitleExtra = 18f
-  const val TileStripHeight = 76f
+  const val TileStripHeight = 66f
   const val TileGap = 4f
-  const val TileCorner = 24f
-  const val TileIconSize = 23f
-  const val TileLabelSize = 13.5f
+  const val TileCorner = 18f
+  const val TileIconSize = 20f
+  const val TileLabelSize = 12f
   const val SeparatorBlock = 18f
   const val SeparatorInset = 24f
   const val HeadingHeight = 30f
@@ -96,7 +96,7 @@ internal class GlassMenuContent(
     for (item in items) {
       val tiles = item.tiles
       if (!tiles.isNullOrEmpty()) {
-        val neededTilesW = tiles.size * 92f * density + Metrics.PlateInsetX * 2f * density
+        val neededTilesW = tiles.size * 72f * density + Metrics.PlateInsetX * 2f * density
         widest = max(widest, neededTilesW)
         for (tile in tiles) {
           val synthetic = GlassMenuItemRecord(
@@ -266,10 +266,10 @@ internal class GlassMenuContent(
         }
         val tileColor = if (tile.selected) foreground else withAlpha(foreground, 0.88f)
         val cx = row.rect.centerX()
-        val iconY = row.rect.top + row.rect.height() * 0.36f
+        val iconY = row.rect.top + row.rect.height() * 0.37f
         drawIcon(canvas, tile.icon, null, cx, iconY, Metrics.TileIconSize, tileColor, 1.7f)
         tileLabelPaint.color = tileColor
-        val labelY = row.rect.bottom - 14f * density
+        val labelY = row.rect.bottom - 12f * density
         canvas.drawText(row.title, 0, row.title.length, cx, labelY, tileLabelPaint)
         continue
       }

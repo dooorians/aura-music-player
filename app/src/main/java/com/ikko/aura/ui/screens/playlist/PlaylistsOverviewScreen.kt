@@ -192,7 +192,7 @@ fun PlaylistsOverviewScreen(
 
     DesignMenu(
         state = sortMenu,
-        width = 286.dp,
+        width = 248.dp,
         shade = 0.16f,
         closeIcon = CupertinoIcons.Check,
     ) {
