@@ -814,9 +814,9 @@ internal fun TrackLayoutChooser(selected: TrackLayoutMode, onSelect: (TrackLayou
 @Composable
 internal fun ArtistLayoutChooser(selected: ArtistLayoutMode, onSelect: (ArtistLayoutMode) -> Unit) {
     PreviewRow {
+        PreviewOption(selected == ArtistLayoutMode.GRID_2, "2 colonnes", { onSelect(ArtistLayoutMode.GRID_2) }, Modifier.weight(1f)) { inScreen { drawCoverGrid(2) } }
+        PreviewOption(selected == ArtistLayoutMode.GRID_3, "3 colonnes", { onSelect(ArtistLayoutMode.GRID_3) }, Modifier.weight(1f)) { inScreen { drawCoverGrid(3) } }
         PreviewOption(selected == ArtistLayoutMode.LIST, "Liste", { onSelect(ArtistLayoutMode.LIST) }, Modifier.weight(1f)) { inScreen { drawRows(columns = 1, rows = 4) } }
-        PreviewOption(selected == ArtistLayoutMode.GRID_2, "2 colonnes", { onSelect(ArtistLayoutMode.GRID_2) }, Modifier.weight(1f)) { inScreen { drawRows(columns = 2, rows = 4) } }
-        Spacer(Modifier.weight(1f))
     }
 }
 

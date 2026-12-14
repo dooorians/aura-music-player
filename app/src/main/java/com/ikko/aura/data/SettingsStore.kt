@@ -36,10 +36,11 @@ enum class TrackLayoutMode(val label: String) {
     GRID_2("Grille 2 colonnes"),
 }
 
-/** The artists' page: one artist a row, or two side by side (as it always was). */
+/** The artists' page: one artist a row, two columns, or three columns (matching albums). */
 enum class ArtistLayoutMode(val label: String) {
     LIST("Liste"),
     GRID_2("Grille 2 colonnes"),
+    GRID_3("Grille 3 colonnes"),
 }
 
 @Singleton

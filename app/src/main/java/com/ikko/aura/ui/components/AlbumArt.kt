@@ -587,13 +587,20 @@ fun AlbumArt(
         }
     }
 
+    val currentBitmap = bitmap
+    val needsPlaceholderBg = currentBitmap == null || reveal != null
     Box(
         modifier = modifier
             .clip(shape)
-            .groundFill(androidx.compose.ui.graphics.SolidColor(AuraColors.SurfaceVariantDark), shape),
+            .then(
+                if (needsPlaceholderBg) {
+                    Modifier.groundFill(androidx.compose.ui.graphics.SolidColor(AuraColors.SurfaceVariantDark), shape)
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        val currentBitmap = bitmap
         if (currentBitmap != null) {
             // Wrapped once per bitmap rather than once per recomposition. `asImageBitmap` alone
             // allocates a new wrapper each call, and BitmapPainter another on top of it, so the

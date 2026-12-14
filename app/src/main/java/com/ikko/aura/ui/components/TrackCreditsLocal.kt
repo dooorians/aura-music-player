@@ -28,8 +28,8 @@ fun rememberCredits(track: Track?): List<String>? {
         kotlinx.coroutines.delay(250L)
         store.want(track.id)
     }
-    val all by store.credits.collectAsStateWithLifecycle()
-    // Read for this song only: a row recomposes when its own credits come, not when another song's do.
-    val mine by remember(track.id) { derivedStateOf { all[track.id] } }
+    val allState = store.credits.collectAsStateWithLifecycle()
+    // Read for this song only inside derivedStateOf: a row recomposes ONLY when its own credits arrive, not when another song's do.
+    val mine by remember(track.id, allState) { derivedStateOf { allState.value[track.id] } }
     return mine
 }

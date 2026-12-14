@@ -86,8 +86,6 @@ fun TrackListItem(
                 highlightRadius = LIST_ROW_PRESS_RADIUS,
                 highlightInsetY = 2.dp,
             )
-            // The press highlight is cut to the mini-player's 16 dp rounded shape.
-            .clip(ROW_PRESS_SHAPE)
             // combinedClickable only where a long press is actually handled: it makes every tap
             // wait out the long-press timeout before it reports, and a row with no menu behind it
             // has no reason to pay that.
@@ -105,7 +103,7 @@ fun TrackListItem(
     ) {
         val thumbSize = if (compact) u * 84f else artSize
         androidx.compose.foundation.layout.Box(
-            modifier = Modifier.size(thumbSize).clip(coverShape),
+            modifier = Modifier.size(thumbSize).then(if (isPlayingTrack) Modifier.clip(coverShape) else Modifier),
         ) {
             AlbumArt(
                 uri = track.artworkUri,

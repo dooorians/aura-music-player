@@ -89,10 +89,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -100,6 +102,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -968,11 +971,19 @@ fun LibraryScreen(
                                 ),
                                 com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord(
                                     id = "artist_grid2",
-                                    label = "2 colonnes",
-                                    icon = "columns2",
+                                    label = "Grille 2×2",
+                                    icon = "grid",
                                     selected = mode == com.ikko.aura.data.ArtistLayoutMode.GRID_2,
                                     keepOpen = true,
                                     onSelect = { libraryViewModel.setArtistLayoutMode(com.ikko.aura.data.ArtistLayoutMode.GRID_2) },
+                                ),
+                                com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord(
+                                    id = "artist_grid3",
+                                    label = "Grille 3×3",
+                                    icon = "grid3",
+                                    selected = mode == com.ikko.aura.data.ArtistLayoutMode.GRID_3,
+                                    keepOpen = true,
+                                    onSelect = { libraryViewModel.setArtistLayoutMode(com.ikko.aura.data.ArtistLayoutMode.GRID_3) },
                                 ),
                             ),
                         )
@@ -1207,10 +1218,21 @@ internal fun LibraryListRow(
     // Every album cover has Apple Music's small corners, the same everywhere (the Home's four cards and the mini player aside).
     val coverShape = com.ikko.aura.ui.theme.AuraShapes.AlbumCover
     val face = com.ikko.aura.ui.theme.AuraFontFamily
+    val hairlineStart = u * (116f + 28f)
+    val hairlineHeight = u * 1.5f
     Box(
         Modifier
             .fillMaxWidth()
-            .height(u * 138f),
+            .height(u * 138f)
+            .drawBehind {
+                val startX = hairlineStart.toPx()
+                val h = hairlineHeight.toPx()
+                drawRect(
+                    color = Color.White.copy(alpha = 0.16f),
+                    topLeft = Offset(startX, size.height - h),
+                    size = androidx.compose.ui.geometry.Size((size.width - startX).coerceAtLeast(0f), h),
+                )
+            },
     ) {
         Row(
             Modifier
@@ -1231,7 +1253,7 @@ internal fun LibraryListRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(u * 28f),
         ) {
-            Box(Modifier.size(u * 116f).clip(coverShape)) {
+            Box(Modifier.size(u * 116f).then(if (playing) Modifier.clip(coverShape) else Modifier)) {
                 com.ikko.aura.ui.components.AlbumArt(
                     uri = coverUri, contentDescription = coverDescription, shape = coverShape,
                     modifier = Modifier.fillMaxSize(), targetSizeDp = u * 116f, cacheKey = coverKey,
@@ -1265,7 +1287,16 @@ internal fun LibraryListRow(
                     )
                 } else
                 // The menu: three dots in a 76 touch area (a long press does the same).
-                Box(Modifier.size(u * 76f).clickable(onClick = onLongClick), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .size(u * 76f)
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                            onClick = onLongClick,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
                     androidx.compose.foundation.Canvas(Modifier.size(width = u * 44f, height = u * 10f)) {
                         val r = size.height / 2f
                         repeat(3) { i -> drawCircle(Color.White.copy(alpha = 0.7f), r, Offset(r + i * (size.width - 2 * r) / 2f, r)) }
@@ -1273,15 +1304,6 @@ internal fun LibraryListRow(
                 }
             }
         }
-        // The hairline starts under the words, not under the cover.
-        Box(
-            Modifier
-                .align(Alignment.BottomEnd)
-                .padding(start = u * (116f + 28f))
-                .fillMaxWidth()
-                .height(u * 1.5f)
-                .background(Color.White.copy(alpha = 0.16f)),
-        )
     }
 }
 
@@ -1563,26 +1585,77 @@ private fun ArtistList(
     onJumped: (Boolean) -> Unit,
 ) {
     val u = com.ikko.aura.ui.components.designUnit()
-    // One artist a row in the list, two side by side otherwise: a grid of single artists (as the albums are), each keyed on itself, so a new sort
-    // moves each to its new place. Kept as rows of two keyed by the pair, every row was new after a sort, and the page was swapped instead of moved.
-    val columns = if (layoutMode == com.ikko.aura.data.ArtistLayoutMode.LIST) 1 else 2
-    // The artists' photos are decoded (at the size this list draws them) as the page opens, from the top, off the main thread: scrolling then draws
-    // them from memory, instead of decoding and uploading each as its row arrives (the first pass over the list stuttered at every new row).
+    val columns = when (layoutMode) {
+        com.ikko.aura.data.ArtistLayoutMode.LIST -> 1
+        com.ikko.aura.data.ArtistLayoutMode.GRID_2 -> 2
+        com.ikko.aura.data.ArtistLayoutMode.GRID_3 -> 3
+    }
+    val isList = columns == 1
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val targetArtDp = when (columns) {
+        1 -> u * 112f
+        2 -> 260.dp
+        else -> 180.dp
+    }
+    val photoSizePx = with(density) { targetArtDp.toPx().toInt().coerceAtLeast(1) }
+    val hero = com.ikko.aura.ui.components.LocalHero.current
+    val pageKey = LocalLibraryPageKey.current
+    val libInk = LibInk
+    val libMuted = LibMuted
+    val titleFontSize = com.ikko.aura.ui.components.designSp(if (isList) 36f else 34f)
+    val titleLineHeight = com.ikko.aura.ui.components.designSp(if (isList) 44f else 42f)
+    val subFontSize = com.ikko.aura.ui.components.designSp(30f)
+    val subLineHeight = com.ikko.aura.ui.components.designSp(38f)
+    val nameStyle = remember(titleFontSize, titleLineHeight, libInk) {
+        androidx.compose.ui.text.TextStyle(
+            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+            color = libInk,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = titleFontSize,
+            lineHeight = titleLineHeight,
+        )
+    }
+    val subStyle = remember(subFontSize, subLineHeight, libMuted) {
+        androidx.compose.ui.text.TextStyle(
+            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+            color = libMuted,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = subFontSize,
+            lineHeight = subLineHeight,
+        )
+    }
+    val monogramStyle = remember(isList, columns) {
+        androidx.compose.ui.text.TextStyle(
+            fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
+            color = Color(0xFFC4C4CD),
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = if (isList) 18.sp else if (columns == 2) 42.sp else 30.sp,
+        )
+    }
+    // Warm artist photos & themes strictly AFTER the page open animation has settled (420 ms)
+    // and pause whenever the user is scrolling so neither page open nor 96 Hz flings compete for CPU/IO.
     val photoContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
-    val photoSizePx = with(androidx.compose.ui.platform.LocalDensity.current) { (u * 112f).toPx().toInt().coerceAtLeast(1) }
     androidx.compose.runtime.LaunchedEffect(artists, photoSizePx) {
+        kotlinx.coroutines.delay(420L)
+        val images = dagger.hilt.EntryPoints.get(photoContext, com.ikko.aura.data.ArtistImagesEntryPoint::class.java).artistImages()
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val images = dagger.hilt.EntryPoints.get(photoContext, com.ikko.aura.data.ArtistImagesEntryPoint::class.java).artistImages()
             for (artist in artists) {
+                if (listState.isScrollInProgress) {
+                    androidx.compose.runtime.snapshotFlow { !listState.isScrollInProgress }.first { it }
+                }
                 val photo = images.peek(artist.name)?.let(android.net.Uri::parse) ?: continue
-                com.ikko.aura.ui.components.AlbumArtCache.load(photoContext, photo, photoSizePx, photo.toString(), shrink = true)
+                if (com.ikko.aura.ui.components.AlbumArtCache.peek(photo.toString(), photoSizePx) == null) {
+                    com.ikko.aura.ui.components.AlbumArtCache.load(photoContext, photo, photoSizePx, photo.toString(), shrink = true)
+                    kotlinx.coroutines.delay(16L)
+                }
             }
-            // Then, one at a time and without hurry (the list is being scrolled), the colours each artist's page will be lit with: they are there
-            // when a page opens, instead of a moment after it. Every artist of the list.
             for (artist in artists) {
+                if (listState.isScrollInProgress) {
+                    androidx.compose.runtime.snapshotFlow { !listState.isScrollInProgress }.first { it }
+                }
                 val photo = images.peek(artist.name)?.let(android.net.Uri::parse) ?: continue
                 com.ikko.aura.ui.components.ArtistThemes.of(photoContext, photo)
-                kotlinx.coroutines.delay(60)
+                kotlinx.coroutines.delay(60L)
             }
         }
     }
@@ -1593,25 +1666,62 @@ private fun ArtistList(
         },
         onJumped = onJumped,
     ) {
-    LazyVerticalGrid(
-        state = listState,
-        columns = GridCells.Fixed(columns),
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = u * 40f, end = u * 40f, top = u * 236f, bottom = listBottomPadding() + 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(u * 40f),
-        flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
-    ) {
-        gridItemsIndexed(artists, key = { _, a -> a.id }, contentType = { _, _ -> "artist" }) { index, artist ->
-                    val hero = com.ikko.aura.ui.components.LocalHero.current
-                    val heroKey = "artist:${artist.id}"
-                    val coverAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
-                    val titleAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
-                    val rowDensity = androidx.compose.ui.platform.LocalDensity.current
-                    val libInk = LibInk
-                    val nameStyle = androidx.compose.ui.text.TextStyle(
-                        fontFamily = com.ikko.aura.ui.theme.AuraFontFamily, fontWeight = FontWeight.ExtraBold,
-                        fontSize = com.ikko.aura.ui.components.designSp(36f), lineHeight = com.ikko.aura.ui.components.designSp(44f),
-                    )
+        LazyVerticalGrid(
+            state = listState,
+            columns = GridCells.Fixed(columns),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = u * 40f,
+                end = u * 40f,
+                top = u * 236f,
+                bottom = listBottomPadding() + 12.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(if (isList) 0.dp else u * 26f),
+            verticalArrangement = Arrangement.spacedBy(if (isList) 0.dp else u * 32f),
+            flingBehavior = com.ikko.aura.ui.components.rememberGlideFling(),
+        ) {
+            gridItemsIndexed(
+                artists,
+                key = { _, a -> a.id },
+                contentType = { _, _ -> if (isList) "artist_row" else "artist_cell" },
+            ) { index, artist ->
+                val heroKey = "artist:${artist.id}"
+                val coverAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
+                val titleAnchor = remember { com.ikko.aura.ui.components.HeroAnchor() }
+                val subtitle = remember(artist.trackCount, artist.albumCount) {
+                    buildString {
+                        if (artist.trackCount > 0) {
+                            append(artist.trackCount)
+                            append(if (artist.trackCount > 1) " titres" else " titre")
+                        }
+                        if (artist.albumCount > 0) {
+                            if (isNotEmpty()) append(" · ")
+                            append(artist.albumCount)
+                            append(if (artist.albumCount > 1) " albums" else " album")
+                        }
+                    }
+                }
+                val openArtist: () -> Unit = {
+                    val radiusPx = with(density) { (targetArtDp / 2f).toPx() }
+                    if (hero.begin(
+                            key = heroKey,
+                            uri = null,
+                            cacheKey = null,
+                            cover = coverAnchor,
+                            radiusPx = radiusPx,
+                            title = titleAnchor to com.ikko.aura.ui.components.HeroText(artist.name, androidx.compose.ui.geometry.Rect.Zero, nameStyle, libInk),
+                            sub = null,
+                            drawCover = false,
+                            anyOfKind = artist.id < 0,
+                        )
+                    ) {
+                        navController.navigate(
+                            if (artist.id < 0) AuraDestination.YtmArtistPattern.route(artist.name, local = true)
+                            else AuraDestination.ArtistPattern.route(artist.id.toString()),
+                        )
+                    }
+                }
+                if (isList) {
                     Row(
                         modifier = Modifier
                             .animateItem(
@@ -1619,80 +1729,147 @@ private fun ArtistList(
                                 fadeOutSpec = ITEM_FADE_OUT_SPEC,
                                 placementSpec = ITEM_PLACEMENT_SPEC,
                             )
-                            .heroRise(index / columns, rows = true)
+                            .heroRise(index, rows = true)
                             .height(u * 132f)
-                            .heroRipple(heroKey, pageKey = LocalLibraryPageKey.current)
+                            .heroRipple(heroKey, pageKey = pageKey)
                             .pressScale(
                                 pressedScale = 0.965f,
                                 highlightAlpha = com.ikko.aura.ui.components.LIST_ROW_PRESS_ALPHA,
                                 highlightRadius = com.ikko.aura.ui.components.LIST_ROW_PRESS_RADIUS,
-                                highlightOutset = if (columns > 1) 6.dp else 8.dp,
+                                highlightOutset = 8.dp,
                                 highlightInsetY = 2.dp,
                             )
                             .clickable(
                                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                 indication = null,
-                            ) {
-                                if (hero.begin(
-                                    key = heroKey,
-                                    uri = null,
-                                    cacheKey = null,
-                                    cover = coverAnchor,
-                                    radiusPx = with(rowDensity) { (u * 56f).toPx() },
-                                    title = titleAnchor to com.ikko.aura.ui.components.HeroText(artist.name, androidx.compose.ui.geometry.Rect.Zero, nameStyle, libInk),
-                                    sub = null,
-                                    drawCover = false,
-                                    // The online page has its own key: matched by kind, as an album of a source is.
-                                    anyOfKind = artist.id < 0,
-                                )) navController.navigate(
-                                    // An artist of the songs added from the other sources (a negative id) opens on Local when downloaded.
-                                    if (artist.id < 0) AuraDestination.YtmArtistPattern.route(artist.name, local = true)
-                                    else AuraDestination.ArtistPattern.route(artist.id.toString()),
-                                )
-                            },
+                                onClick = openArtist,
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(u * 24f),
                     ) {
-                        Box(
-                            Modifier.size(u * 112f).heroAnchor(heroKey, coverAnchor).clip(CircleShape).background(Color(0xFF1F1F27)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            val photo = com.ikko.aura.data.rememberArtistImage(artist.name)
-                            // The letter stands in for the photo, and is under it: with the photo in memory it is never seen, and not built.
-                            val photoReady = remember(photo) {
-                                photo != null && com.ikko.aura.ui.components.AlbumArtCache.peek(photo.toString(), photoSizePx) != null
-                            }
-                            if (!photoReady) Text(
-                                artist.name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
-                                color = Color(0xFFC4C4CD), fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-                                fontWeight = FontWeight.ExtraBold, fontSize = com.ikko.aura.ui.components.designSp(44f),
+                        ArtistAvatarCircle(
+                            artistName = artist.name,
+                            targetArtDp = targetArtDp,
+                            photoSizePx = photoSizePx,
+                            monogramStyle = monogramStyle,
+                            modifier = Modifier.size(u * 112f).heroAnchor(heroKey, coverAnchor),
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                artist.name,
+                                style = nameStyle,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.heroAnchor(heroKey, titleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE),
                             )
-                            photo?.let { photo ->
-                                com.ikko.aura.ui.components.AlbumArt(
-                                    uri = photo, contentDescription = artist.name, shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-                                    modifier = Modifier.fillMaxSize(), targetSizeDp = u * 112f, cacheKey = photo.toString(),
+                            if (subtitle.isNotEmpty()) {
+                                Text(
+                                    subtitle,
+                                    style = subStyle,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.heroSideLine(heroKey),
                                 )
                             }
                         }
-                        Column(Modifier.weight(1f)) {
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .animateItem(
+                                fadeInSpec = ITEM_FADE_IN_SPEC,
+                                fadeOutSpec = ITEM_FADE_OUT_SPEC,
+                                placementSpec = ITEM_PLACEMENT_SPEC,
+                            )
+                            .heroRise(index, rows = true)
+                            .pressScale()
+                            .heroRipple(heroKey, pageKey = pageKey)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                                onClick = openArtist,
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(u * 12f),
+                    ) {
+                        ArtistAvatarCircle(
+                            artistName = artist.name,
+                            targetArtDp = targetArtDp,
+                            photoSizePx = photoSizePx,
+                            monogramStyle = monogramStyle,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .heroAnchor(heroKey, coverAnchor),
+                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
                             Text(
-                                artist.name, color = LibInk, fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-                                fontWeight = FontWeight.ExtraBold, fontSize = com.ikko.aura.ui.components.designSp(36f),
-                                lineHeight = com.ikko.aura.ui.components.designSp(44f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                text = artist.name,
+                                style = nameStyle,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.heroAnchor(heroKey, titleAnchor, com.ikko.aura.ui.components.HeroState.ROLE_TITLE),
                             )
-                            Text(
-                                "${artist.trackCount} ${if (artist.trackCount > 1) "titres" else "titre"} · " +
-                                    "${artist.albumCount} ${if (artist.albumCount > 1) "albums" else "album"}",
-                                color = LibMuted, fontFamily = com.ikko.aura.ui.theme.AuraFontFamily,
-                                fontWeight = FontWeight.SemiBold, fontSize = com.ikko.aura.ui.components.designSp(30f),
-                                lineHeight = com.ikko.aura.ui.components.designSp(38f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.heroSideLine(heroKey),
-                            )
+                            if (subtitle.isNotEmpty()) {
+                                Text(
+                                    text = subtitle,
+                                    style = subStyle,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.heroSideLine(heroKey),
+                                )
+                            }
                         }
                     }
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun ArtistAvatarCircle(
+    artistName: String,
+    targetArtDp: Dp,
+    photoSizePx: Int,
+    monogramStyle: androidx.compose.ui.text.TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    val photo = com.ikko.aura.data.rememberArtistImage(artistName)
+    val photoReady = remember(photo, photoSizePx) {
+        photo != null && com.ikko.aura.ui.components.AlbumArtCache.peek(photo.toString(), photoSizePx) != null
+    }
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .then(if (!photoReady) Modifier.background(Color(0xFF1F1F27)) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!photoReady) {
+            Text(
+                artistName.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "#",
+                style = monogramStyle,
+            )
+        }
+        photo?.let { uri ->
+            com.ikko.aura.ui.components.AlbumArt(
+                uri = uri,
+                contentDescription = artistName,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxSize(),
+                targetSizeDp = targetArtDp,
+                cacheKey = uri.toString(),
+            )
+        }
     }
 }
 

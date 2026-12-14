@@ -428,10 +428,13 @@ fun rememberArtistImage(name: String): Uri? {
         dagger.hilt.EntryPoints.get(context, ArtistImagesEntryPoint::class.java).artistImages()
     }
     // The first answer is worked out once per name (a normalisation of the name, and maybe a read of the preferences and a file), not at
-    // every recomposition of the row that shows it: produceState only uses it the first time anyway.
+    // every recomposition of the row that shows it. When already cached, return synchronously with zero coroutine/IO overhead during open & scroll.
     val first = androidx.compose.runtime.remember(name) { images.peek(name) }
-    val url by produceState(first, name) { value = images.urlFor(name) }
-    return url?.let(Uri::parse)
+    if (first != null) {
+        return androidx.compose.runtime.remember(first) { Uri.parse(first) }
+    }
+    val url by produceState<String?>(null, name) { value = images.urlFor(name) }
+    return androidx.compose.runtime.remember(url) { url?.let(Uri::parse) }
 }
 
 /** An artist's photo and whether the lookup is over: a null [uri] with [resolved] true is an artist that has none. */
