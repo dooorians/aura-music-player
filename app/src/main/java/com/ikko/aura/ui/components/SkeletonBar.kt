@@ -21,11 +21,19 @@ import androidx.compose.ui.unit.dp
 /** A part of a page that is still being fetched: a soft grey shape that breathes. */
 @Composable
 fun SkeletonBar(modifier: Modifier, shape: Shape = RoundedCornerShape(6.dp)) {
-    val pulse = rememberInfiniteTransition(label = "skeleton").animateFloat(
-        initialValue = 0.07f,
-        targetValue = 0.15f,
-        animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "skeleton-pulse",
-    )
-    Box(modifier.clip(shape).drawBehind { drawRect(Color.White.copy(alpha = pulse.value)) })
+    val sheetCard = com.ikko.aura.LocalSheetCard.current
+    val active by androidx.compose.runtime.remember(sheetCard) {
+        androidx.compose.runtime.derivedStateOf { sheetCard.owner == null }
+    }
+    if (active) {
+        val pulse = rememberInfiniteTransition(label = "skeleton").animateFloat(
+            initialValue = 0.07f,
+            targetValue = 0.15f,
+            animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "skeleton-pulse",
+        )
+        Box(modifier.clip(shape).drawBehind { drawRect(Color.White.copy(alpha = pulse.value)) })
+    } else {
+        Box(modifier.clip(shape).drawBehind { drawRect(Color.White.copy(alpha = 0.10f)) })
+    }
 }

@@ -32,6 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import androidx.navigation.NavHostController
 import com.ikko.aura.data.model.Track
 import com.ikko.aura.navigation.AuraDestination
@@ -63,13 +66,13 @@ fun YtmAlbumScreen(
     isTransitioning: Boolean = false,
     viewModel: YtmAlbumViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val page by viewModel.page.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectDeferredWhileSheetMoving()
+    val uiState by viewModel.uiState.collectDeferredWhileSheetMoving()
+    val page by viewModel.page.collectDeferredWhileSheetMoving()
     val online by viewModel.onlineFlow.collectAsStateWithLifecycle()
     val hasLocal by viewModel.hasLocal.collectAsStateWithLifecycle()
     val complete by viewModel.complete.collectAsStateWithLifecycle()
-    val decided by viewModel.decided.collectAsStateWithLifecycle()
+    val decided by viewModel.decided.collectDeferredWhileSheetMoving()
     // The last downloaded song going (the download removed from the check's menu) leaves nothing on the device to list: the page
     // goes to the whole album, where the plus is to download it again.
     val hadLocal = androidx.compose.runtime.remember { booleanArrayOf(hasLocal) }
@@ -160,8 +163,8 @@ fun YtmArtistScreen(
     preferLocal: Boolean = false,
     viewModel: YtmArtistViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectDeferredWhileSheetMoving()
+    val uiState by viewModel.uiState.collectDeferredWhileSheetMoving()
     // One call for the page while it loads and once it has loaded, so the page is the same one throughout: it is there at
     // once (its parts grey), and the cover has a place to land on without waiting for the source.
     when {
@@ -179,13 +182,13 @@ fun RemoteAlbumScreen(
     isTransitioning: Boolean = false,
     viewModel: RemoteAlbumViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val page by viewModel.page.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectDeferredWhileSheetMoving()
+    val uiState by viewModel.uiState.collectDeferredWhileSheetMoving()
+    val page by viewModel.page.collectDeferredWhileSheetMoving()
     val online by viewModel.onlineFlow.collectAsStateWithLifecycle()
     val hasLocal by viewModel.hasLocal.collectAsStateWithLifecycle()
     val complete by viewModel.complete.collectAsStateWithLifecycle()
-    val decided by viewModel.decided.collectAsStateWithLifecycle()
+    val decided by viewModel.decided.collectDeferredWhileSheetMoving()
     // The last downloaded song going (the download removed from the check's menu) leaves nothing on the device to list: the page
     // goes to the whole album, where the plus is to download it again.
     val hadLocal = androidx.compose.runtime.remember { booleanArrayOf(hasLocal) }
@@ -275,8 +278,8 @@ fun RemoteArtistScreen(
     playerViewModel: PlayerViewModel,
     viewModel: RemoteArtistViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectDeferredWhileSheetMoving()
+    val uiState by viewModel.uiState.collectDeferredWhileSheetMoving()
     // One call for the page while it loads and once it has loaded, so the page is the same one throughout: it is there at
     // once (its parts grey), and the cover has a place to land on without waiting for the source.
     when {
@@ -302,4 +305,29 @@ private fun Failed(onRetry: () -> Unit) {
             AuraButton(onClick = onRetry) { Text("Réessayer", fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
         }
     }
+}
+
+/**
+ * Collects a streaming screen's [kotlinx.coroutines.flow.StateFlow] normally at rest, but holds
+ * incoming network updates while the fullscreen player sheet is actively morphing open or closed
+ * (`sheetCard.frozen == true`) so a network payload arriving mid-spring never triggers a full
+ * underlying page recomposition on the Main thread.
+ */
+@Composable
+private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectDeferredWhileSheetMoving(): androidx.compose.runtime.State<T> {
+    val sheetCard = com.ikko.aura.LocalSheetCard.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val state = remember(this) { androidx.compose.runtime.mutableStateOf(value) }
+    androidx.compose.runtime.LaunchedEffect(this, lifecycle, sheetCard) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            collectLatest { incoming ->
+                if (sheetCard.frozen) {
+                    androidx.compose.runtime.snapshotFlow { !sheetCard.frozen }
+                        .first { it }
+                }
+                state.value = incoming
+            }
+        }
+    }
+    return state
 }

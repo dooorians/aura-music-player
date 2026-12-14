@@ -43,6 +43,7 @@ import com.ikko.aura.util.AlbumCovers
 import com.ikko.aura.util.SingleFlight
 import com.ikko.aura.util.reductionSteps
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -544,6 +545,8 @@ fun AlbumArt(
     val reveal = remember(effectiveKey, targetSizePx) { if (seeded != null || previewSeed != null) null else Animatable(0f) }
 
     val folderTracker = LocalFolderLayerTracker.current
+    val sheetCard = com.ikko.aura.LocalSheetCard.current
+    val insidePlayer = com.ikko.aura.ui.screens.nowplaying.LocalGroundPicture.current != null
     if (seeded == null) {
         LaunchedEffect(effectiveKey, targetSizePx) {
             if (!settled) {
@@ -553,6 +556,12 @@ fun AlbumArt(
                     }
                 } else {
                     AlbumArtCache.load(context, uri, targetSizePx, effectiveKey, shrink = true)
+                }
+                // Defer committing newly decoded artwork & GPU texture uploads on underlying pages
+                // while the player card is actively morphing open or closed (zero 96Hz frame drops).
+                if (!insidePlayer && sheetCard.frozen) {
+                    androidx.compose.runtime.snapshotFlow { !sheetCard.frozen }
+                        .first { it }
                 }
                 if (loaded != null) bitmap = loaded
                 settled = true
