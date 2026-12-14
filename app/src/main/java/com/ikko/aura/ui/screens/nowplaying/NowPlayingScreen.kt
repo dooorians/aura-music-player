@@ -2733,7 +2733,7 @@ private fun PlayerToolbar(
             modifier = Modifier.glassMenuAnchor(moreMenu),
         )
     }
-    DesignMenu(state = moreMenu, width = 250.dp, shade = 0.24f) {
+    DesignMenu(state = moreMenu, shade = 0.24f) {
         val go: (() -> Unit) -> () -> Unit = { action -> { moreMenu.close(); action() } }
         when (menuPage) {
             PlayerMoreMenuPage.OUTPUTS -> {
