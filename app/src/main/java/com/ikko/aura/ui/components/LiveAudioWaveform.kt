@@ -175,7 +175,7 @@ fun PlayingCoverVeil(
     modifier: Modifier = Modifier,
 ) {
     val sheetCard = com.ikko.aura.LocalSheetCard.current
-    val covered by remember(sheetCard) { androidx.compose.runtime.derivedStateOf { sheetCard.coversPages } }
+    val covered by remember(sheetCard) { androidx.compose.runtime.derivedStateOf { sheetCard.owner != null } }
     val barTint = remember(color) { lerp(color, Color.White, 0.32f) }
     Box(
         modifier = modifier

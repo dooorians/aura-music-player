@@ -1251,7 +1251,14 @@ fun MainLayout() {
                 meshPalette,
                 drifting = !behindPlayer && !searchOpen && currentRoute !in AuraDestination.fullScreenRoutes,
                 fadeMs = effectiveMeshFadeMs,
-                pauseDrift = { pageMotion.inTransit || hero.phase != com.ikko.aura.ui.components.HeroPhase.Idle || searchPull.value > 0f },
+                pauseDrift = {
+                    pageMotion.inTransit ||
+                        hero.phase != com.ikko.aura.ui.components.HeroPhase.Idle ||
+                        searchPull.value > 0f ||
+                        sheetCard.owner != null ||
+                        !playerFullyBack ||
+                        deckOpenness() > 0f
+                },
             )
         }
         if (amoledBackgroundEnabled && scrimAboveZero) {
@@ -1353,7 +1360,14 @@ fun MainLayout() {
                 fadeMs = effectiveMeshFadeMs,
                 snapshot = meshSnapshot,
                 drifting = !behindPlayer && !searchOpen && currentRoute !in AuraDestination.fullScreenRoutes,
-                pauseDrift = { pageMotion.inTransit || hero.phase != com.ikko.aura.ui.components.HeroPhase.Idle || searchPull.value > 0f },
+                pauseDrift = {
+                    pageMotion.inTransit ||
+                        hero.phase != com.ikko.aura.ui.components.HeroPhase.Idle ||
+                        searchPull.value > 0f ||
+                        sheetCard.owner != null ||
+                        !playerFullyBack ||
+                        deckOpenness() > 0f
+                },
             )
         }
         val pillBackdropAllowed = rememberUpdatedState(miniPlayerGlass && showPill && (!playerOpen || playerClosingToPill))
@@ -1464,24 +1478,9 @@ fun MainLayout() {
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    // While EctoMesh drifts at 30 fps behind a completely still page, cache the foreground page
-                    // in a HWUI hardware texture so HWUI blits 1 cached quad instead of re-executing Home/Library's
-                    // entire display list (covers, glass cards, TopBlur, text) 30 times/second. HWUI automatically
-                    // re-renders the texture if anything inside the page changes, and drops back to Auto on touch.
+                    // Wisp Deck over it: the page draws back, as the design has it (scaled to 92 % from its top middle, 28 down, corners of 52).
                     val d = deckOpenness()
                     val p = effectiveSearchPull()
-                    val cacheStaticPage = com.ikko.aura.ui.components.MeshIdleLayer.active.value &&
-                        d == 0f &&
-                        p == 0f &&
-                        sheetCard.owner == null &&
-                        !pageMotion.inTransit &&
-                        hero.phase == com.ikko.aura.ui.components.HeroPhase.Idle
-                    compositingStrategy = if (cacheStaticPage) {
-                        androidx.compose.ui.graphics.CompositingStrategy.Offscreen
-                    } else {
-                        androidx.compose.ui.graphics.CompositingStrategy.Auto
-                    }
-                    // Wisp Deck over it: the page draws back, as the design has it (scaled to 92 % from its top middle, 28 down, corners of 52).
                     if (d > 0f) {
                         val unit = size.width / 1080f
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)

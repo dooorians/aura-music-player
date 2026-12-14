@@ -132,11 +132,6 @@ private object MeshClock {
     val seconds = androidx.compose.runtime.mutableFloatStateOf(0f)
 }
 
-/** True while [EctoMesh] is actively drifting over a still, untouched screen (used to keep the static foreground page in a HWUI texture). */
-internal object MeshIdleLayer {
-    val active = androidx.compose.runtime.mutableStateOf(false)
-}
-
 private const val MESH_PERIOD_S = 70f
 
 // 1/8 linear scale (1/64 pixel count: 135x155 on 1080x1240) is visually identical for ~350px soft Gaussian aurora blobs
@@ -223,12 +218,10 @@ fun EctoMesh(
                     if (pauseDriftNow() || touchAgeMs < 600L) {
                         // Pause the 70s slow drift during active gestures/swipes/taps so RenderThread stays 100% free for 96Hz UI animations.
                         // Sleep with delay() instead of spinning withFrameNanos at 96 Hz!
-                        if (MeshIdleLayer.active.value) MeshIdleLayer.active.value = false
                         last = 0L
                         kotlinx.coroutines.delay(50L)
                         continue
                     }
-                    if (!MeshIdleLayer.active.value) MeshIdleLayer.active.value = true
                     // Sleep ~33ms (or ~45ms right after touch) before synchronizing to the next VSYNC so Choreographer
                     // wakes up exactly once per frame (~30 Hz instead of 60–96 Hz) while keeping exact 30 fps drift.
                     val targetIntervalMs = if (touchAgeMs < 1500L) 45L else 33L
@@ -250,7 +243,7 @@ fun EctoMesh(
                     }
                 }
             } finally {
-                MeshIdleLayer.active.value = false
+                // Nothing to clean up; drift coroutine cancelled cleanly.
             }
         }
     }
