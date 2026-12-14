@@ -356,6 +356,7 @@ fun NowPlayingScreen(
     // Where the Automix will blend into the next song; read while the bar draws, so a new plan does not recompose the player.
     val windowState = com.ikko.aura.player.smart.AutomixSettings.smartTransitionWindow.collectAsStateWithLifecycle()
     val smartMixInProgressState = com.ikko.aura.player.smart.AutomixSettings.smartMixInProgress.collectAsStateWithLifecycle()
+    val downloadStates by viewModel.downloadStates.collectWhileActive(liveActive)
     val automixOn = uiState.automixEnabled
 
     // The queue lives in the player: the names travel up to the head of the page and the list comes in under them (see InlineQueue.kt).
@@ -1087,6 +1088,16 @@ fun NowPlayingScreen(
                     onDislike = viewModel::dislikeCurrent,
                     automixEnabled = uiState.automixEnabled,
                     onAutomixToggle = viewModel::toggleAutomix,
+                    downloadState = uiState.currentTrack?.takeIf(com.ikko.aura.source.ytm.YtmLibrary::isStreamed)?.let { downloadStates[it.id] },
+                    onDownloadToggle = {
+                        val t = uiState.currentTrack ?: return@HeroPanel
+                        if (downloadStates[t.id]?.state == com.ikko.aura.source.ytm.DownloadState.DONE) {
+                            viewModel.removeDownloads(listOf(t))
+                        } else {
+                            viewModel.downloadStreamed(listOf(t))
+                        }
+                    },
+                    isStreamedTrack = uiState.currentTrack?.let(com.ikko.aura.source.ytm.YtmLibrary::isStreamed) == true,
                     audioOutput = uiState.audioOutput,
                     onSelectAudioOutput = viewModel::selectAudioOutput,
                     queueOpen = queue.open,
@@ -2172,6 +2183,9 @@ private fun HeroPanel(
     onDislike: () -> Unit,
     automixEnabled: Boolean,
     onAutomixToggle: () -> Unit,
+    downloadState: com.ikko.aura.source.ytm.DownloadEntry? = null,
+    onDownloadToggle: () -> Unit = {},
+    isStreamedTrack: Boolean = false,
     audioOutput: com.ikko.aura.data.model.AudioOutputState,
     onSelectAudioOutput: (Int?) -> Unit,
     queueOpen: Boolean,
@@ -2321,6 +2335,9 @@ private fun HeroPanel(
                     PlayerToolbar(
                         automixEnabled = automixEnabled,
                         onAutomixToggle = onAutomixToggle,
+                        downloadState = downloadState,
+                        onDownloadToggle = onDownloadToggle,
+                        isStreamedTrack = isStreamedTrack,
                         isLiked = isLiked,
                         onLikeToggle = onLikeToggle,
                         onDislike = onDislike,
@@ -2666,6 +2683,9 @@ private fun PlayerToolbar(
     onDislike: () -> Unit,
     isFavorite: Boolean,
     onFavoriteToggle: () -> Unit,
+    downloadState: com.ikko.aura.source.ytm.DownloadEntry? = null,
+    onDownloadToggle: () -> Unit = {},
+    isStreamedTrack: Boolean = false,
     audioOutput: com.ikko.aura.data.model.AudioOutputState,
     onSelectAudioOutput: (Int?) -> Unit,
     queueOpen: Boolean,
@@ -2768,15 +2788,49 @@ private fun PlayerToolbar(
                 }
             }
             PlayerMoreMenuPage.ROOT -> {
-                DesignMenuRow(
-                    label = if (isLiked) "Je n'aime plus" else "J'aime bien",
-                    icon = if (isLiked) CupertinoIcons.HeartFilled else CupertinoIcons.Heart,
-                    selected = isLiked, accent = accent, onClick = go(onLikeToggle),
+                com.ikko.aura.ui.components.DesignMenuTiles(
+                    listOf(
+                        com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord(
+                            id = "player_like",
+                            label = if (isLiked) "Aimé" else "J'aime",
+                            icon = "heart",
+                            selected = isLiked,
+                            keepOpen = false,
+                            onSelect = onLikeToggle,
+                        ),
+                        com.ikko.aura.ui.wispmenu.records.GlassMenuTileRecord(
+                            id = "player_dislike",
+                            label = "Je n'aime pas",
+                            icon = "close",
+                            selected = false,
+                            keepOpen = false,
+                            onSelect = onDislike,
+                        ),
+                    ),
                 )
+                DesignMenuDivider()
                 DesignMenuRow(
                     label = "Automix", subtitle = if (automixEnabled) "Activé" else "Désactivé",
                     icon = CupertinoIcons.AutoAwesome, selected = automixEnabled, accent = accent, onClick = go(onAutomixToggle),
                 )
+                if (isStreamedTrack) {
+                    val dlState = downloadState?.state
+                    val isDone = dlState == com.ikko.aura.source.ytm.DownloadState.DONE
+                    val isBusy = dlState == com.ikko.aura.source.ytm.DownloadState.QUEUED ||
+                        dlState == com.ikko.aura.source.ytm.DownloadState.DOWNLOADING
+                    DesignMenuRow(
+                        label = when {
+                            isDone -> "Téléchargé"
+                            isBusy -> "Téléchargement…"
+                            else -> "Télécharger"
+                        },
+                        subtitle = if (isDone) "Sur l'appareil" else null,
+                        icon = if (isDone) CupertinoIcons.Check else CupertinoIcons.ArrowDownCircle,
+                        selected = isDone || isBusy,
+                        accent = accent,
+                        onClick = go(onDownloadToggle),
+                    )
+                }
                 DesignMenuDivider()
                 DesignMenuRow(
                     label = if (queueOpen) "Masquer la file" else "File d'attente",
@@ -2797,8 +2851,6 @@ private fun PlayerToolbar(
                     subtitle = audioOutput.deviceName ?: audioOutput.type.label(),
                     icon = CupertinoIcons.Headphones, keepOpen = true, onClick = { menuPage = PlayerMoreMenuPage.OUTPUTS },
                 )
-                DesignMenuDivider()
-                DesignMenuRow(label = "Je n'aime pas", subtitle = "Passe au suivant", icon = CupertinoIcons.Close, onClick = go(onDislike))
             }
         }
     }
