@@ -22,7 +22,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 private object Metrics {
-  const val MinimumWidth = 250f
+  const val MinimumWidth = 180f
   const val ContentInsetY = 10f
   const val PlateInsetX = 8f
   const val RowHeight = 44f
@@ -97,7 +97,9 @@ internal class GlassMenuContent(
     for (item in items) {
       val tiles = item.tiles
       if (!tiles.isNullOrEmpty()) {
-        val neededTilesW = tiles.size * 72f * density + Metrics.PlateInsetX * 2f * density
+        val neededTilesW = tiles.size * 76f * density +
+          (tiles.size - 1).coerceAtLeast(0) * Metrics.TileGap * density +
+          Metrics.PlateInsetX * 2f * density
         widest = max(widest, neededTilesW)
         for (tile in tiles) {
           val synthetic = GlassMenuItemRecord(
@@ -113,7 +115,10 @@ internal class GlassMenuContent(
         val row = GlassRow(item, rowIndex++)
         built.add(row)
         if (!row.isSeparator) {
-          val text = titlePaint.measureText(item.title)
+          val text = max(
+            titlePaint.measureText(item.title),
+            item.subtitle?.let { subtitlePaint.measureText(it) } ?: 0f,
+          )
           val rightPad = (Metrics.TrailingInset + if (item.chevron) Metrics.ChevronExtraInset else 0f) * density
           val needed = leading(item) * density + text + rightPad
           widest = max(widest, needed)

@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.isSpecified
 import com.ikko.aura.ui.theme.LocalCoverColors
 import com.ikko.aura.ui.theme.LocalPageTheme
 import com.ikko.aura.ui.wispmenu.records.GlassMenuItemRecord
@@ -22,7 +23,7 @@ import com.ikko.aura.ui.wispmenu.records.GlassMenuItemRecord
 @Composable
 fun DesignMenu(
     state: GlassMenuState,
-    width: Dp,
+    width: Dp = Dp.Unspecified,
     @Suppress("UNUSED_PARAMETER") shade: Float,
     @Suppress("UNUSED_PARAMETER") modifier: Modifier = Modifier,
     @Suppress("UNUSED_PARAMETER") closeIcon: ImageVector = NoCloseIcon,
@@ -30,7 +31,7 @@ fun DesignMenu(
     alignStart: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    WispMenuRows(state, width, alignStart, content)
+    WispMenuRows(state, width.takeIf { it.isSpecified }, alignStart, content)
 }
 
 /** A row of a [DesignMenu]: an icon (or the room for one), the label, a check at the end when [selected] is not null, and an optional trailing chevron. */
