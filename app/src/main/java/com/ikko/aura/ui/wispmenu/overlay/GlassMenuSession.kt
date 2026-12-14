@@ -20,8 +20,11 @@ import com.ikko.aura.ui.wispmenu.motion.GlassSpring
 import com.ikko.aura.ui.wispmenu.motion.GlassSpringSpec
 import com.ikko.aura.ui.wispmenu.render.GlassSurfaceState
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sign
+import kotlin.math.tanh
 
 internal class GlassMenuSession(
   private val overlay: GlassMenuOverlay,
@@ -60,9 +63,13 @@ internal class GlassMenuSession(
 
   private var scroll = 0f
   private var maximumScroll = 0f
+  private var scrollVelocity = 0f
   private var touchStartX = 0f
   private var touchStartY = 0f
+  private var lastTouchY = 0f
+  private var lastTouchTimeMs = 0L
   private var touchStartScroll = 0f
+  private var pointerDown = false
   private var scrolling = false
   private var touchInside = false
   private var animating = true
@@ -101,8 +108,12 @@ internal class GlassMenuSession(
     return t * t * (3f - 2f * t)
   }
 
+  private val scrollActive: Boolean
+    get() = !pointerDown && maximumScroll > 0f &&
+      (abs(scrollVelocity) > 18f * density || scroll < -0.4f || scroll > maximumScroll + 0.4f)
+
   val needsFrame: Boolean
-    get() = animating || !plateAlpha.isSettled || !plateTop.isSettled || !plateHeight.isSettled ||
+    get() = animating || scrollActive || !plateAlpha.isSettled || !plateTop.isSettled || !plateHeight.isSettled ||
       !plateLeft.isSettled || !plateWidth.isSettled || !jelly.isSettled
 
   init {
@@ -153,6 +164,8 @@ internal class GlassMenuSession(
     val height = min(content.height, maximumHeight)
     maximumScroll = max(content.height - height, 0f)
     scroll = 0f
+    scrollVelocity = 0f
+    pointerDown = false
     activeRow = null
     plateVisible = false
     plateAlpha.reset(0f)
@@ -206,7 +219,34 @@ internal class GlassMenuSession(
     plateHeight.advance(seconds)
     plateAlpha.advance(seconds)
     jelly.advance(seconds)
+    advanceScroll(seconds)
     return settled && !expanded
+  }
+
+  /** Momentum fling + critically-damped iOS rubber-band bounce back when released past the edges. */
+  private fun advanceScroll(seconds: Float) {
+    if (pointerDown || maximumScroll <= 0f) return
+    val prev = scroll
+    if (scroll < 0f || scroll > maximumScroll) {
+      val bound = scroll.coerceIn(0f, maximumScroll)
+      val displacement = scroll - bound
+      scrollVelocity = (scrollVelocity - displacement * 260f * seconds) * exp(-seconds * 26f)
+      scroll += scrollVelocity * seconds
+      if (abs(scroll - bound) < 0.4f && abs(scrollVelocity) < 18f * density) {
+        scroll = bound
+        scrollVelocity = 0f
+      }
+    } else if (abs(scrollVelocity) > 18f * density) {
+      scroll += scrollVelocity * seconds
+      scrollVelocity *= exp(-seconds * 4.2f)
+      if (scroll < 0f || scroll > maximumScroll) {
+        // Gentle iOS edge bounce rather than a hard wall.
+        scrollVelocity *= 0.42f
+      }
+    } else if (scrollVelocity != 0f) {
+      scrollVelocity = 0f
+    }
+    if (scroll != prev) rowsDirty = true
   }
 
   private fun updateCaptureBounds() {
@@ -446,7 +486,11 @@ internal class GlassMenuSession(
         dismissOnUp = !touchInside
         touchStartX = x
         touchStartY = y
+        lastTouchY = y
+        lastTouchTimeMs = event.eventTime
         touchStartScroll = scroll
+        scrollVelocity = 0f
+        pointerDown = touchInside
         scrolling = false
         if (touchInside) {
           jelly.down(x, y)
@@ -455,15 +499,36 @@ internal class GlassMenuSession(
       }
       MotionEvent.ACTION_MOVE -> {
         if (!touchInside) return
+        val dtMs = (event.eventTime - lastTouchTimeMs).coerceAtLeast(1L)
+        val instVelocity = -(y - lastTouchY) * 1000f / dtMs.toFloat()
+        scrollVelocity = scrollVelocity * 0.60f + instVelocity * 0.40f
+        lastTouchY = y
+        lastTouchTimeMs = event.eventTime
+
         val dy = y - touchStartY
-        if (maximumScroll > 0f && (scrolling || abs(dy) > 10f * density)) {
+        if (maximumScroll > 0f && (scrolling || abs(dy) > 8f * density)) {
           if (!scrolling) {
             highlight(null, immediate = false)
-            jelly.releaseDrag()
           }
           scrolling = true
-          scroll = (touchStartScroll - dy).coerceIn(0f, maximumScroll)
+          val raw = touchStartScroll - dy
+          val overscroll = when {
+            raw < 0f -> raw
+            raw > maximumScroll -> raw - maximumScroll
+            else -> 0f
+          }
+          scroll = if (overscroll == 0f) {
+            raw
+          } else {
+            val base = if (overscroll < 0f) 0f else maximumScroll
+            val maxPull = 52f * density
+            base + sign(overscroll) * maxPull * tanh(abs(overscroll) / (maxPull * 2.2f))
+          }
+          // Keep GlassJelly alive while scrolling: horizontal lean always responds, and pulling
+          // past the top or bottom edge stretches the frosted glass panel elastically like iOS.
+          jelly.move(x, touchStartY - overscroll * 0.85f)
           rowsDirty = true
+          overlay.requestFrame()
           overlay.invalidate()
           return
         }
@@ -471,6 +536,9 @@ internal class GlassMenuSession(
         highlight(rowFor(x, y), immediate = false)
       }
       MotionEvent.ACTION_UP -> {
+        pointerDown = false
+        if (event.eventTime - lastTouchTimeMs > 80L) scrollVelocity = 0f
+        scrollVelocity = scrollVelocity.coerceIn(-4200f * density, 4200f * density)
         jelly.release()
         val row = content.rowAt(x - target.left, y - target.top + scroll)
         when {
@@ -480,6 +548,8 @@ internal class GlassMenuSession(
         }
       }
       MotionEvent.ACTION_CANCEL -> {
+        pointerDown = false
+        scrollVelocity = 0f
         jelly.release()
         highlight(null, immediate = false)
       }
