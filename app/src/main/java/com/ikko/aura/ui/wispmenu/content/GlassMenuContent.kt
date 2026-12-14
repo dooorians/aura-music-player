@@ -189,8 +189,8 @@ internal class GlassMenuContent(
     }.getOrNull() ?: Typeface.create(Typeface.DEFAULT, fallbackStyle)
 
     return MenuTypefaces(
-      title = buildWeight(500, Typeface.NORMAL),
-      subtitle = buildWeight(400, Typeface.NORMAL),
+      title = buildWeight(700, Typeface.BOLD),
+      subtitle = buildWeight(500, Typeface.NORMAL),
       tile = buildWeight(700, Typeface.BOLD),
     ).also { cachedTypefaces = it }
   }
