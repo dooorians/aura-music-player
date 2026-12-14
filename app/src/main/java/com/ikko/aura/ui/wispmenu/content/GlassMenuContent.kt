@@ -266,11 +266,9 @@ internal class GlassMenuContent(
         val tile = row.tile!!
         val r = min(Metrics.TileCorner * density, min(row.rect.width(), row.rect.height()) / 2f)
         if (tile.selected) {
-          fillPaint.color = if (dark) Color.argb(52, 255, 255, 255) else Color.argb(30, 0, 0, 0)
-        } else {
-          fillPaint.color = if (dark) Color.argb(20, 255, 255, 255) else Color.argb(12, 0, 0, 0)
+          fillPaint.color = if (dark) Color.argb(46, 255, 255, 255) else Color.argb(28, 0, 0, 0)
+          canvas.drawRoundRect(row.rect, r, r, fillPaint)
         }
-        canvas.drawRoundRect(row.rect, r, r, fillPaint)
         val tileColor = if (tile.selected) foreground else withAlpha(foreground, 0.88f)
         val cx = row.rect.centerX()
         val iconY = row.rect.top + row.rect.height() * 0.37f
