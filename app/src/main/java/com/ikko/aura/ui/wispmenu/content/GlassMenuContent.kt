@@ -76,12 +76,11 @@ internal class GlassMenuContent(
   var dark = true
 
   fun setItems(items: List<GlassMenuItemRecord>, requestedWidth: Float?, maximumWidth: Float, fontFamily: String?) {
-    val typeface = resolveTypeface(fontFamily)
-    val boldFace = Typeface.create(typeface, Typeface.BOLD)
+    val faces = resolveTypefaces(context, fontFamily)
     val fontScale = min(context.resources.configuration.fontScale, 1.35f)
-    titlePaint.typeface = typeface
-    subtitlePaint.typeface = typeface
-    tileLabelPaint.typeface = boldFace
+    titlePaint.typeface = faces.title
+    subtitlePaint.typeface = faces.subtitle
+    tileLabelPaint.typeface = faces.tile
     titlePaint.textSize = Metrics.TitleSize * density * fontScale * FontFit
     subtitlePaint.textSize = Metrics.SubtitleSize * density * fontScale * FontFit
     tileLabelPaint.textSize = Metrics.TileLabelSize * density * fontScale * FontFit
@@ -174,8 +173,27 @@ internal class GlassMenuContent(
 
   private fun hasIcon(item: GlassMenuItemRecord) = item.icon != null || item.iconPath != null || item.iconShape != null
 
-  private fun resolveTypeface(@Suppress("UNUSED_PARAMETER") family: String?): Typeface =
-    runCatching { ResourcesCompat.getFont(context, R.font.plus_jakarta_sans) }.getOrNull() ?: Typeface.DEFAULT
+  private data class MenuTypefaces(val title: Typeface, val subtitle: Typeface, val tile: Typeface)
+
+  private fun resolveTypefaces(ctx: Context, @Suppress("UNUSED_PARAMETER") family: String?): MenuTypefaces {
+    cachedTypefaces?.let { return it }
+    fun buildWeight(weight: Int, fallbackStyle: Int): Typeface = runCatching {
+      val font = android.graphics.fonts.Font.Builder(ctx.resources, R.font.plus_jakarta_sans)
+        .setFontVariationSettings("'wght' $weight")
+        .build()
+      val fontFamily = android.graphics.fonts.FontFamily.Builder(font).build()
+      Typeface.CustomFallbackBuilder(fontFamily).build()
+    }.getOrNull() ?: runCatching {
+      val base = ResourcesCompat.getFont(ctx, R.font.plus_jakarta_sans) ?: Typeface.DEFAULT
+      Typeface.create(base, weight, false)
+    }.getOrNull() ?: Typeface.create(Typeface.DEFAULT, fallbackStyle)
+
+    return MenuTypefaces(
+      title = buildWeight(500, Typeface.NORMAL),
+      subtitle = buildWeight(400, Typeface.NORMAL),
+      tile = buildWeight(700, Typeface.BOLD),
+    ).also { cachedTypefaces = it }
+  }
 
   fun rowAt(x: Float, y: Float): GlassRow? =
     rows.firstOrNull { row ->
@@ -325,6 +343,8 @@ internal class GlassMenuContent(
   }
 
   private companion object {
+    @Volatile
+    private var cachedTypefaces: MenuTypefaces? = null
     const val FontFit = .978f
     const val TitleTracking = -.012f
     const val PlateDark = .155f
