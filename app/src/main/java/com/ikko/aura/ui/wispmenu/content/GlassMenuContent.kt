@@ -28,7 +28,8 @@ private object Metrics {
   const val RowHeight = 44f
   const val SubtitleExtra = 18f
   const val TileStripHeight = 66f
-  const val TileGap = 4f
+  const val TileGap = 6f
+  const val MaxTileWidth = 82f
   const val TileCorner = 18f
   const val TileIconSize = 20f
   const val TileLabelSize = 12f
@@ -133,10 +134,13 @@ internal class GlassMenuContent(
         val insetX = Metrics.PlateInsetX * density
         val gap = Metrics.TileGap * density
         val tileH = Metrics.TileStripHeight * rowScale * density
-        val tileW = (width - insetX * 2f - gap * (count - 1)) / count
+        val maxTileW = Metrics.MaxTileWidth * density
+        val tileW = min((width - insetX * 2f - gap * (count - 1)) / count, maxTileW)
+        val totalTilesW = count * tileW + gap * (count - 1)
+        val startX = (width - totalTilesW) * 0.5f
         for (k in 0 until count) {
           val tileRow = built[i + k]
-          val left = insetX + k * (tileW + gap)
+          val left = startX + k * (tileW + gap)
           tileRow.rect.set(left, y, left + tileW, y + tileH)
           tileRow.title = TextUtils.ellipsize(tileRow.tile!!.label, tileLabelPaint, tileW - 10f * density, TextUtils.TruncateAt.END)
         }
