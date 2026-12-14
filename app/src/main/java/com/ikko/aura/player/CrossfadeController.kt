@@ -239,6 +239,24 @@ class CrossfadeController(
     private var incomingCueTimeMs: Long = 0L
 
     /**
+     * Actual position [incoming] was at when [startFade] started it.
+     * Streamed or CBR/Opus containers sometimes land earlier than
+     * [incomingCueTimeMs] (or at 0 ms if initial seek fell back); measuring
+     * fade progress from [incomingCueTimeMs] would then pin `elapsed = 0`
+     * while the outgoing track plays to the end at full volume and the
+     * incoming track advances silently at volume 0.
+     */
+    private var fadeStartPositionMs: Long = 0L
+
+    /**
+     * Wall-clock playing time accumulated while `incoming.isPlaying` during
+     * [Phase.FADING]. Acts as a safety fallback if [ExoPlayer.getCurrentPosition]
+     * stalls briefly, while still pausing cleanly whenever playback is paused.
+     */
+    private var fadePlayingElapsedMs: Long = 0L
+    private var lastFadeTickMs: Long = 0L
+
+    /**
      * The tempo-stretch ratio applied to the incoming track for the
      * transition, stacked on top of whatever [AutomixSettings.playbackSpeed] the
      * listener already has set — 1.0 is a no-op. This is what actually
@@ -998,11 +1016,31 @@ class CrossfadeController(
         // with a copy of it; those tracks would otherwise be lost at the swap.
         reconcileQueue(out, into)
 
+        val now = SystemClock.elapsedRealtime()
+        fadeStartedAt = now
+        lastFadeTickMs = now
+        fadePlayingElapsedMs = 0L
+        fadeStartPositionMs = into.currentPosition.coerceAtLeast(0L)
+
+        // If standby finished buffering late (past the ideal fade-start point),
+        // tighten the fade span to the outgoing track's actual remaining tail
+        // so the crossfade still completes smoothly before [out] hits STATE_ENDED.
+        val outEnd = when {
+            fadeEndMs > 0L -> fadeEndMs
+            out.duration != C.TIME_UNSET && out.duration > 0L -> out.duration
+            else -> 0L
+        }
+        if (outEnd > 0L) {
+            val outRemaining = (outEnd - out.currentPosition).coerceAtLeast(400L)
+            if (outRemaining < fadeMs) {
+                fadeMs = outRemaining
+            }
+        }
+
         into.volume = 0f
         into.playWhenReady = true
-        fadeStartedAt = SystemClock.elapsedRealtime()
 
-        Log.w(TAG, "handoff at cue=${into.currentPosition}ms out=${out.currentPosition}ms")
+        Log.w(TAG, "handoff at cue=${fadeStartPositionMs}ms (target=${incomingCueTimeMs}ms) out=${out.currentPosition}ms fade=${fadeMs}ms")
 
         // Before the swap, so the listener follows the session rather than
         // firing on a player this class is about to demote.
@@ -1081,13 +1119,32 @@ class CrossfadeController(
         // end of an 8-second fade — finishing the blend on its first tick and
         // landing as an abrupt cut, which is precisely the failure a cued
         // transition is supposed to avoid.
+        val now = SystemClock.elapsedRealtime()
+        val dt = if (lastFadeTickMs > 0L) (now - lastFadeTickMs).coerceIn(0L, 500L) else 0L
+        lastFadeTickMs = now
+        if (player.isPlaying) {
+            fadePlayingElapsedMs += dt
+        }
+
+        val currentPos = player.currentPosition.coerceAtLeast(0L)
+        // If ExoPlayer's stream seek settled behind our initial snapshot (e.g. reset to 0),
+        // re-anchor the start position so elapsed progress never stalls at 0.
+        if (currentPos < fadeStartPositionMs) {
+            fadeStartPositionMs = currentPos
+        }
+
         val remainingIncoming = player.duration
             .takeIf { it != C.TIME_UNSET && it > 0L }
-            ?.minus(incomingCueTimeMs)
+            ?.minus(fadeStartPositionMs)
             ?.coerceAtLeast(0L)
         val incomingCap = remainingIncoming?.div(3) ?: Long.MAX_VALUE
         val span = minOf(fadeMs, incomingCap).coerceAtLeast(1L)
-        val elapsed = (player.currentPosition - incomingCueTimeMs).coerceAtLeast(0L)
+        val posElapsed = (currentPos - fadeStartPositionMs).coerceAtLeast(0L)
+        val elapsed = if (posElapsed == 0L && fadePlayingElapsedMs > 250L) {
+            fadePlayingElapsedMs
+        } else {
+            posElapsed
+        }
         val progress = (elapsed.toFloat() / span).coerceIn(0f, 1f)
         if (AutomixSettings.smartMixInProgress.value) {
             AutomixSettings.smartMixProgress.value = progress
@@ -1207,6 +1264,9 @@ class CrossfadeController(
         handedOff = false
         queuedItemCount = 0
         incomingCueTimeMs = 0L
+        fadeStartPositionMs = 0L
+        fadePlayingElapsedMs = 0L
+        lastFadeTickMs = 0L
         incomingPlaybackRate = 1.0
         phase = Phase.IDLE
     }
@@ -1227,6 +1287,7 @@ class CrossfadeController(
      * of preparing it.
      */
     private fun retire(player: ExoPlayer) {
+        player.playWhenReady = false
         player.stop()
         player.clearMediaItems()
         player.volume = 1f
