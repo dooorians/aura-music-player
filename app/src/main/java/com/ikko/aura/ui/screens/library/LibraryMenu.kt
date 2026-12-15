@@ -565,6 +565,16 @@ internal fun LibraryPageSearchBar(
         color = Color.White.copy(alpha = 0.88f),
     )
     val jelly = com.ikko.aura.ui.components.rememberWispJelly()
+    val listScrolledState = androidx.compose.runtime.rememberUpdatedState(listScrolled)
+    val onScrollToTopState = androidx.compose.runtime.rememberUpdatedState(onScrollToTop)
+    val lastScrollTopAt = remember { longArrayOf(0L) }
+    fun triggerScrollToTopIfNeeded() {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastScrollTopAt[0] > 250L && listScrolledState.value()) {
+            lastScrollTopAt[0] = now
+            onScrollToTopState.value()
+        }
+    }
     Row(
         modifier
             .wispGlass(
@@ -574,7 +584,8 @@ internal fun LibraryPageSearchBar(
                 resolutionScale = 0.70f,
             )
             // Observe touches in Initial pass (non-consuming) so the glass bar gets full elastic WispJelly
-            // swell, stretch, and glow even when tapping directly into BasicTextField or the clear button.
+            // swell, stretch, and glow even when tapping directly into BasicTextField or the clear button,
+            // AND always triggers scroll-to-top on every tap even when BasicTextField already holds focus.
             .pointerInput(jelly) {
                 awaitEachGesture {
                     val down = awaitFirstDown(
@@ -585,15 +596,26 @@ internal fun LibraryPageSearchBar(
                     while (true) {
                         val event = awaitPointerEvent(pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id }
-                        if (change == null || change.changedToUpIgnoreConsumed()) {
+                        if (change == null) {
                             jelly.release()
+                            return@awaitEachGesture
+                        }
+                        if (change.changedToUpIgnoreConsumed()) {
+                            jelly.release()
+                            val p = change.position
+                            if (p.x in 0f..size.width.toFloat() && p.y in 0f..size.height.toFloat()) {
+                                triggerScrollToTopIfNeeded()
+                            }
                             return@awaitEachGesture
                         }
                         jelly.move(change.position)
                     }
                 }
             }
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focusRequester.requestFocus() }
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                triggerScrollToTopIfNeeded()
+                focusRequester.requestFocus()
+            }
             .padding(start = u * PageHeader.BAR_CONTENT_START, end = u * 8f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -616,7 +638,7 @@ internal fun LibraryPageSearchBar(
                     .focusRequester(focusRequester)
                     .onFocusChanged {
                         // Touched while the list is further down: the list goes back to its top as the keyboard comes, so the search is read from it.
-                        if (it.isFocused && !focused && listScrolled()) onScrollToTop()
+                        if (it.isFocused && !focused) triggerScrollToTopIfNeeded()
                         focused = it.isFocused
                     }
                     .semantics { contentDescription = placeholder },
