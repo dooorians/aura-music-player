@@ -461,19 +461,19 @@ private class SheetFlags(private val card: SheetCard) {
 }
 
 /**
- * How much of the mini player and the tab capsule is left while the search is in: all of it when it is shut, none of it
- * once it is half way in. Going out it follows the search's pull at once; coming back it waits for the page to be nearly
- * itself again ([BACK_FROM], [BACK_TO]) — their glass shows what is behind it, and with the page still blurred and
- * shrunk (and the fade not done) it was see-through for the first moments, the text of the page showing in it.
+ * Unified Hero-matched opacity & scale progression for Home/Library, the mini player, and the tab capsule
+ * during Search open & close. Opening steps the page back briskly (`0 -> 0.55`); closing uses exit-before-enter
+ * (waits for Search to clear across `1.0 -> 0.55`, then glides cleanly in on `searchPull`'s own iOS deceleration
+ * curve with zero double-easing).
  */
-private const val BACK_FROM = 0.72f
-private const val BACK_TO = 0.08f
+private const val BACK_FROM = 0.55f
+private const val BACK_TO = 0.0f
 
 private fun searchClear(pull: Float, closing: Boolean): Float {
-    val out = (1f - pull * 2f).coerceIn(0f, 1f)
-    val back = ((BACK_FROM - pull) / (BACK_FROM - BACK_TO)).coerceIn(0f, 1f)
-    val u = if (closing) back else out
-    return u * u * (3f - 2f * u)
+    if (!closing) {
+        return (1f - pull / 0.55f).coerceIn(0f, 1f)
+    }
+    return ((BACK_FROM - pull) / (BACK_FROM - BACK_TO)).coerceIn(0f, 1f)
 }
 
 /** How dim the page under the player's card is, 0..1. Read in draw only. */
@@ -1491,13 +1491,19 @@ fun MainLayout() {
                         clip = true
                     }
                     if (p == 0f) return@graphicsLayer
+                    val sc = searchClear(p, !searchActiveOnTop)
                     if (d == 0f) {
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.30f)
-                        translationY = 12.dp.toPx() * p
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin.Center
                     }
-                    val shrink = (1f - PAGE_RECEDE * p) * (1f - 0.08f * d)
+                    // Match the app-wide Hero return wave: centered 0.96 -> 1.0 depth settle and clean opacity
+                    // (no vertical drop, no off-center pivot, ModulateAlpha so Mali-G57 skips full-screen FBOs).
+                    val shrink = (1f - PAGE_RECEDE * (1f - sc)) * (1f - 0.08f * d)
                     scaleX = shrink
                     scaleY = shrink
+                    alpha = sc
+                    if (sc < 0.999f) {
+                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                    }
                     val blurPx = SEARCH_BLUR_DP.dp.toPx() * p
                     renderEffect = if (blurPx >= 1f) {
                         androidx.compose.ui.graphics.BlurEffect(blurPx, blurPx, androidx.compose.ui.graphics.TileMode.Clamp)
@@ -2291,9 +2297,9 @@ fun MainLayout() {
                                 } else 0f
                                 val sc = searchClear(effectiveSearchPull(), !searchActiveOnTop)
                                 // The mini player rides the closing landing bounce identically to the card and MorphTravellers,
-                                // and glides gently up with a subtle scale as Search closes.
-                                translationY = (1f - a) * PageMotionSpec.CAPSULE_RISE_DP.dp.toPx() + landingDrop + (1f - sc) * 14.dp.toPx()
-                                val searchScale = 0.94f + 0.06f * sc
+                                // and settles back in lockstep with Home/Library's Hero return scale (0.96 -> 1.0, no vertical drop).
+                                translationY = (1f - a) * PageMotionSpec.CAPSULE_RISE_DP.dp.toPx() + landingDrop
+                                val searchScale = 0.96f + 0.04f * sc
                                 scaleX = (if (landing != 0f) com.ikko.aura.ui.components.PlayerMorph.landingScaleX(landing) else 1f) * searchScale
                                 scaleY = (if (landing != 0f) com.ikko.aura.ui.components.PlayerMorph.landingScaleY(landing) else 1f) * searchScale
                                 // Must be >= 0.01f (matching WARMING_ALPHA) so Android HWUI does not cull the RenderNode draw pass during preCloseWarm.
@@ -2994,8 +3000,8 @@ private fun SearchOverlay(
     }
 }
 
-/** How much the page shrinks and slides as it recedes behind Search. */
-private const val PAGE_RECEDE = 0.036f
+/** Matches Hero rippleOf's 4% depth recede (0.96 -> 1.0) behind Search. */
+private const val PAGE_RECEDE = 0.04f
 
 /** The blur of the page behind the search, at full pull. */
 private const val SEARCH_BLUR_DP = 0f

@@ -393,7 +393,16 @@ fun SearchPanel(
                 Modifier
                     .fillMaxSize()
                     .layerBackdrop(overlayBackdrop)
-                    .graphicsLayer { alpha = progressProvider().coerceIn(0f, 1f) },
+                    .graphicsLayer {
+                        val p = progressProvider().coerceIn(0f, 1f)
+                        // Exit-before-enter: clears briskly during the first ~95ms of close (matching Hero's exit)
+                        // before Home/Library settles back in, eliminating muddy cross-dissolve overlap.
+                        alpha = if (closing) {
+                            ((p - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                        } else {
+                            (p / 0.65f).coerceIn(0f, 1f)
+                        }
+                    },
             ) {
                 val searchPalette = LocalEctoPalette.current
                 Box(Modifier.fillMaxSize().background(searchPalette.ground)) {
