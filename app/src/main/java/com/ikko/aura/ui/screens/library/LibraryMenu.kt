@@ -4,6 +4,10 @@ import com.ikko.aura.ui.components.wispGlassButton
 import com.ikko.aura.ui.components.wispGlass
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -560,9 +564,35 @@ internal fun LibraryPageSearchBar(
         letterSpacing = designSp(40f * -0.02f),
         color = Color.White.copy(alpha = 0.88f),
     )
+    val jelly = com.ikko.aura.ui.components.rememberWispJelly()
     Row(
         modifier
-            .wispGlass(RoundedCornerShape(16.dp), backdrop = com.ikko.aura.ui.components.LocalAuraBackdrop.current, resolutionScale = 0.70f)
+            .wispGlass(
+                RoundedCornerShape(16.dp),
+                jelly = jelly,
+                backdrop = com.ikko.aura.ui.components.LocalAuraBackdrop.current,
+                resolutionScale = 0.70f,
+            )
+            // Observe touches in Initial pass (non-consuming) so the glass bar gets full elastic WispJelly
+            // swell, stretch, and glow even when tapping directly into BasicTextField or the clear button.
+            .pointerInput(jelly) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial,
+                    )
+                    jelly.down(down.position)
+                    while (true) {
+                        val event = awaitPointerEvent(pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null || change.changedToUpIgnoreConsumed()) {
+                            jelly.release()
+                            return@awaitEachGesture
+                        }
+                        jelly.move(change.position)
+                    }
+                }
+            }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { focusRequester.requestFocus() }
             .padding(start = u * PageHeader.BAR_CONTENT_START, end = u * 8f),
         verticalAlignment = Alignment.CenterVertically,
