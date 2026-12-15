@@ -428,7 +428,7 @@ private class DrawBackdropNode(
                     settle?.scrollFrozen == true ||
                     (settle?.frozen == true && !(contentChanged && settle.allowContentRefresh))
                 )
-            if (settle?.heroFrozen == true && hasRecordedLayer) {
+            if (settle?.heroFrozen == true) {
                 wasHeroFrozen = true
             }
 
@@ -509,7 +509,7 @@ private class DrawBackdropNode(
             val prev = unfreezePrevLayer
             val crossfading = prev != null && drawnLayer === baked && unfreezeProgress < 1f
             if (crossfading) {
-                if (prev!!.topLeft != targetTopLeft) prev.topLeft = targetTopLeft
+                if (prev.topLeft != targetTopLeft) prev.topLeft = targetTopLeft
                 prev.alpha = 1f
                 if (drawnLayer.topLeft != targetTopLeft) drawnLayer.topLeft = targetTopLeft
                 drawnLayer.alpha = unfreezeProgress

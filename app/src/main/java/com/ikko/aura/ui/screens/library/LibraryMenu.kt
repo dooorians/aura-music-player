@@ -424,6 +424,16 @@ internal fun LibraryPageHeader(
                         }
                     },
             ) {
+            // While heroFrozen is active on page open, pillBackdrop still holds the previous Library root menu.
+            // Sample the clean Aurora meshBackdrop until the open animation settles (since at scroll=0 nothing
+            // sits behind the top bar except Aurora), so the 2 top glass capsules wear the exact right colour from Frame 0.
+            val meshBackdrop = com.ikko.aura.ui.components.LocalMeshBackdrop.current
+            val liveBackdrop = com.ikko.aura.ui.components.LocalAuraBackdrop.current
+            val glassSettle = com.ikko.aura.ui.components.backdrop.LocalGlassSettle.current
+            val headerBackdrop = if (glassSettle?.heroFrozen == true && meshBackdrop != null) meshBackdrop else liveBackdrop
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.ikko.aura.ui.components.LocalAuraBackdrop provides headerBackdrop,
+            ) {
             // The search bar at the left, on the buttons' line (their glass is 96 high in a 120 touch row: the bar's 96 sits on it), and the
             // capsule at the right of the margin, where it always was.
             Row(
@@ -481,6 +491,7 @@ internal fun LibraryPageHeader(
                         Icon(CupertinoIcons.MoreVertical, contentDescription = "Options", tint = Color.White, modifier = Modifier.size(u * 46f))
                     }
                 }
+            }
             }
             }
             }
