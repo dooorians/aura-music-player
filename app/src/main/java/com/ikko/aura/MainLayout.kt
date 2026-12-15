@@ -1022,6 +1022,15 @@ fun MainLayout() {
     fun openSearch() {
         if (searchOpen) return
         searchHostEntryId = navController.currentBackStackEntry?.id
+        // Trigger the exact native Hero ripple cascade across Home / Library cards radiating from the search bar.
+        val dm = rootView.resources.displayMetrics
+        val barRect = androidx.compose.ui.geometry.Rect(
+            0f,
+            0f,
+            dm.widthPixels.toFloat().coerceAtLeast(1f),
+            dm.widthPixels.toFloat().coerceAtLeast(1f) * 0.22f,
+        )
+        hero.beginAt(SEARCH_HERO_KEY, barRect)
         searchOpen = true
         scope.launch {
             searchPageAlpha.snapTo(1f)
@@ -1039,6 +1048,16 @@ fun MainLayout() {
     fun closeSearch() {
         searchOpen = false
         searchHostEntryId = null
+        // Mirror LibraryScreen.closePage(): close the Search Hero trip so Home/Library cards cascade back in
+        // with the exact same native heroRipple reaction as returning from Album, Artist, Playlist, or Settings.
+        if (hero.phase == com.ikko.aura.ui.components.HeroPhase.Closing && !hero.fromPlayer &&
+            !hero.matchesTarget(SEARCH_HERO_KEY)
+        ) {
+            hero.reset()
+        }
+        if (hero.canClose && hero.matchesTarget(SEARCH_HERO_KEY)) {
+            hero.startClosing()
+        }
         scope.launch {
             if (pageMotion.reduceMotion) {
                 searchPull.animateTo(0f, tween(130, easing = PageEaseOut))
@@ -1048,6 +1067,13 @@ fun MainLayout() {
                     tween(340, easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)),
                 )
             }
+        }
+    }
+
+    // Safety net: if Search was closed indirectly (e.g. backstack reset) while Hero remained settled on Search, release it.
+    LaunchedEffect(searchOpen, hero.phase, hero.key) {
+        if (!searchOpen && hero.phase == com.ikko.aura.ui.components.HeroPhase.Settled && hero.key == SEARCH_HERO_KEY) {
+            hero.reset()
         }
     }
 
@@ -1490,20 +1516,9 @@ fun MainLayout() {
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(52f * unit * d)
                         clip = true
                     }
+                    // Home/Library's individual cards now react via the native Hero ripple cascade (SEARCH_HERO_KEY);
+                    // no whole-Column artificial shrink/fade needed behind Search.
                     if (p == 0f) return@graphicsLayer
-                    val sc = searchClear(p, !searchActiveOnTop)
-                    if (d == 0f) {
-                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin.Center
-                    }
-                    // Match the app-wide Hero return wave: centered 0.96 -> 1.0 depth settle and clean opacity
-                    // (no vertical drop, no off-center pivot, ModulateAlpha so Mali-G57 skips full-screen FBOs).
-                    val shrink = (1f - PAGE_RECEDE * (1f - sc)) * (1f - 0.08f * d)
-                    scaleX = shrink
-                    scaleY = shrink
-                    alpha = sc
-                    if (sc < 0.999f) {
-                        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
-                    }
                     val blurPx = SEARCH_BLUR_DP.dp.toPx() * p
                     renderEffect = if (blurPx >= 1f) {
                         androidx.compose.ui.graphics.BlurEffect(blurPx, blurPx, androidx.compose.ui.graphics.TileMode.Clamp)
@@ -2999,6 +3014,9 @@ private fun SearchOverlay(
         }
     }
 }
+
+/** Hero trip key for the Search overlay so Home/Library react with native [heroRipple]. */
+private const val SEARCH_HERO_KEY = "search:overlay"
 
 /** Matches Hero rippleOf's 4% depth recede (0.96 -> 1.0) behind Search. */
 private const val PAGE_RECEDE = 0.04f

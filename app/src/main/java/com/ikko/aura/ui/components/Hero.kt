@@ -569,6 +569,28 @@ class HeroState {
         return true
     }
 
+    /**
+     * Starts a content-only Hero trip (no flying cover) radiating from [originRect] — used by the
+     * Search overlay so Home and Library react with their exact native [heroRipple] cascade on
+     * both open and close, and automatically stack under any Album/Artist opened from Search.
+     */
+    fun beginAt(key: String, originRect: Rect): Boolean {
+        if (phase == HeroPhase.Opening) return false
+        start(
+            key = key,
+            uri = null,
+            cacheKey = null,
+            cover = originRect,
+            clip = OPEN_CLIP,
+            radiusPx = 0f,
+            coverAnchor = null,
+            title = null,
+            sub = null,
+        )
+        drawCover = false
+        return true
+    }
+
     /** A trip from the player: its cover is a picture of the ground, not a composable of its own. */
     fun beginFromPlayer(
         key: String,
