@@ -46,8 +46,6 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import com.ikko.aura.ui.components.backdrop.backdrops.LayerBackdrop
 import com.ikko.aura.ui.components.backdrop.highlight.Highlight
 import com.ikko.aura.ui.components.backdrop.highlight.HighlightElement
@@ -325,11 +323,6 @@ private class DrawBackdropNode(
     private var graphicsLayer: GraphicsLayer? = null
     /** Persistent offscreen layer with renderEffect == null that caches the POST-RenderEffect (AGSL glass) pixels. */
     private var bakedLayer: GraphicsLayer? = null
-    /** Temporary previous post-AGSL layer kept only during a 160 ms unfreeze crossfade (0 extra AGSL shader runs). */
-    private var unfreezePrevLayer: GraphicsLayer? = null
-    private var wasHeroFrozen = false
-    private var unfreezeProgress = 1f
-    private var unfreezeJob: Job? = null
     private var hasRecordedLayer = false
     private var bakedDirty = true
 
@@ -428,9 +421,6 @@ private class DrawBackdropNode(
                     settle?.scrollFrozen == true ||
                     (settle?.frozen == true && !(contentChanged && settle.allowContentRefresh))
                 )
-            if (settle?.heroFrozen == true) {
-                wasHeroFrozen = true
-            }
 
             if (!frozen) {
                 // Detect ancestor graphicsLayer translations (e.g. PagedContainer sliding Home from -width to 0)
@@ -478,24 +468,9 @@ private class DrawBackdropNode(
             val targetTopLeft =
                 if (padding != 0f) IntOffset(-padding.toInt(), -padding.toInt())
                 else IntOffset.Zero
-            var baked = bakedLayer
+            val baked = bakedLayer
             val drawnLayer = if (baked != null && hasRecordedLayer && layer.renderEffect != null && lastRecordSize.width > 0 && lastRecordSize.height > 0) {
                 if ((!frozen && bakedDirty) || baked.size != lastRecordSize) {
-                    // When thawing after a Hero open transition, swap the already-baked frozen texture into
-                    // [unfreezePrevLayer] and dissolve the new texture over it in 160 ms (2 cached GPU quads,
-                    // 0 extra AGSL shader runs, 0 cost during the open transition itself).
-                    if (!frozen && wasHeroFrozen && baked.size == lastRecordSize && isAttached) {
-                        wasHeroFrozen = false
-                        val nextBaked = unfreezePrevLayer ?: requireGraphicsContext().createGraphicsLayer().apply {
-                            compositingStrategy = androidx.compose.ui.graphics.layer.CompositingStrategy.Offscreen
-                        }
-                        unfreezePrevLayer = baked
-                        bakedLayer = nextBaked
-                        baked = nextBaked
-                        startUnfreezeCrossfade()
-                    } else if (!frozen) {
-                        wasHeroFrozen = false
-                    }
                     layer.topLeft = IntOffset.Zero
                     baked.record(size = lastRecordSize) {
                         drawLayer(layer)
@@ -506,36 +481,17 @@ private class DrawBackdropNode(
             } else {
                 layer
             }
-            val prev = unfreezePrevLayer
-            val crossfading = prev != null && drawnLayer === baked && unfreezeProgress < 1f
-            if (crossfading) {
-                if (prev.topLeft != targetTopLeft) prev.topLeft = targetTopLeft
-                prev.alpha = 1f
-                if (drawnLayer.topLeft != targetTopLeft) drawnLayer.topLeft = targetTopLeft
-                drawnLayer.alpha = unfreezeProgress
-                if (scale != 1f) {
-                    scale(1f / scale, pivot = Offset.Zero) {
-                        drawLayer(prev)
-                        drawLayer(drawnLayer)
-                    }
-                } else {
-                    drawLayer(prev)
+            if (drawnLayer.topLeft != targetTopLeft) {
+                drawnLayer.topLeft = targetTopLeft
+            }
+            if (scale != 1f) {
+                // Vendored addition: stretch the low resolution layer back over the
+                // full surface; the blur in the effect chain masks the upscaling.
+                scale(1f / scale, pivot = Offset.Zero) {
                     drawLayer(drawnLayer)
                 }
             } else {
-                if (drawnLayer.alpha != 1f) drawnLayer.alpha = 1f
-                if (drawnLayer.topLeft != targetTopLeft) {
-                    drawnLayer.topLeft = targetTopLeft
-                }
-                if (scale != 1f) {
-                    // Vendored addition: stretch the low resolution layer back over the
-                    // full surface; the blur in the effect chain masks the upscaling.
-                    scale(1f / scale, pivot = Offset.Zero) {
-                        drawLayer(drawnLayer)
-                    }
-                } else {
-                    drawLayer(drawnLayer)
-                }
+                drawLayer(drawnLayer)
             }
         }
     }
@@ -637,33 +593,6 @@ private class DrawBackdropNode(
         padding = effectScope.padding
     }
 
-    private fun startUnfreezeCrossfade() {
-        unfreezeJob?.cancel()
-        unfreezeProgress = 0f
-        unfreezeJob = coroutineScope.launch {
-            var startNs = -1L
-            val durationNs = 160_000_000L
-            while (true) {
-                val now = androidx.compose.runtime.withFrameNanos { it }
-                if (startNs < 0L) startNs = now
-                val raw = ((now - startNs).toFloat() / durationNs).coerceIn(0f, 1f)
-                // Quadratic ease-out: gentle, seamless liquid-glass thaw.
-                unfreezeProgress = raw * (2f - raw)
-                invalidateDraw()
-                if (raw >= 1f) break
-            }
-            unfreezeProgress = 1f
-            releaseUnfreezePrevLayer()
-        }
-    }
-
-    private fun releaseUnfreezePrevLayer() {
-        unfreezePrevLayer?.let { prev ->
-            if (isAttached) requireGraphicsContext().releaseGraphicsLayer(prev)
-            unfreezePrevLayer = null
-        }
-    }
-
     override fun onAttach() {
         val graphicsContext = requireGraphicsContext()
         graphicsLayer = graphicsContext.createGraphicsLayer()
@@ -676,10 +605,6 @@ private class DrawBackdropNode(
     }
 
     override fun onDetach() {
-        unfreezeJob?.cancel()
-        unfreezeJob = null
-        unfreezeProgress = 1f
-        wasHeroFrozen = false
         val graphicsContext = requireGraphicsContext()
         graphicsLayer?.let { layer ->
             graphicsContext.releaseGraphicsLayer(layer)
@@ -688,10 +613,6 @@ private class DrawBackdropNode(
         bakedLayer?.let { layer ->
             graphicsContext.releaseGraphicsLayer(layer)
             bakedLayer = null
-        }
-        unfreezePrevLayer?.let { layer ->
-            graphicsContext.releaseGraphicsLayer(layer)
-            unfreezePrevLayer = null
         }
 
         hasRecordedLayer = false

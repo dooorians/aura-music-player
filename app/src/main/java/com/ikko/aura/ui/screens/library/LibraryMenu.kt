@@ -424,13 +424,25 @@ internal fun LibraryPageHeader(
                         }
                     },
             ) {
-            // While heroFrozen is active on page open, pillBackdrop still holds the previous Library root menu.
-            // Sample the clean Aurora meshBackdrop until the open animation settles (since at scroll=0 nothing
-            // sits behind the top bar except Aurora), so the 2 top glass capsules wear the exact right colour from Frame 0.
+            // While heroFrozen is active on page open (plus 2 frames after it thaws so pillBackdrop finishes
+            // recording the settled new page), sample the clean Aurora meshBackdrop: at scroll=0 nothing sits
+            // behind the top bar except Aurora, so switching to liveBackdrop 2 frames later is bit-for-bit
+            // identical (zero colour jump, zero 1-frame stale-backdrop flash, 100% identical performance).
             val meshBackdrop = com.ikko.aura.ui.components.LocalMeshBackdrop.current
             val liveBackdrop = com.ikko.aura.ui.components.LocalAuraBackdrop.current
             val glassSettle = com.ikko.aura.ui.components.backdrop.LocalGlassSettle.current
-            val headerBackdrop = if (glassSettle?.heroFrozen == true && meshBackdrop != null) meshBackdrop else liveBackdrop
+            val heroFrozen = glassSettle?.heroFrozen == true
+            var useLiveBackdrop by remember { androidx.compose.runtime.mutableStateOf(!heroFrozen) }
+            androidx.compose.runtime.LaunchedEffect(heroFrozen) {
+                if (heroFrozen) {
+                    useLiveBackdrop = false
+                } else {
+                    androidx.compose.runtime.withFrameNanos { }
+                    androidx.compose.runtime.withFrameNanos { }
+                    useLiveBackdrop = true
+                }
+            }
+            val headerBackdrop = if (!useLiveBackdrop && meshBackdrop != null) meshBackdrop else liveBackdrop
             androidx.compose.runtime.CompositionLocalProvider(
                 com.ikko.aura.ui.components.LocalAuraBackdrop provides headerBackdrop,
             ) {
